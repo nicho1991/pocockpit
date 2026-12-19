@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Pocockpit #4 prototype — pi InteractiveMode in xterm.js</title>
+    <link rel="stylesheet" href="./node_modules/@xterm/xterm/css/xterm.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        width: 100%;
+        background: #000;
+        overflow: hidden;
+      }
+      #terminal-container {
+        width: 100vw;
+        height: 100vh;
+        padding: 4px;
+        box-sizing: border-box;
+        background: #000;
+      }
+      #status {
+        position: fixed;
+        right: 6px;
+        bottom: 2px;
+        font: 10px/1.2 monospace;
+        color: #555;
+        pointer-events: none;
+        z-index: 10;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="terminal-container"></div>
+    <div id="status">starting…</div>
+    <script src="./node_modules/@xterm/xterm/lib/xterm.js"></script>
+    <script src="./node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

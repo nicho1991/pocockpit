@@ -1,0 +1,17 @@
+{
+  "name": "pocockpit-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "description": "THROWAWAY prototype for wayfinder #4: pi InteractiveMode -> custom Terminal -> xterm.js",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "start": "electron . --ozone-platform=wayland"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^1.10.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron": "^45.8.2"
+  }
+}
