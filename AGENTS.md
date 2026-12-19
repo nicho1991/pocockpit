@@ -13,3 +13,9 @@ Default five-role vocabulary (`needs-triage`, `needs-info`, `ready-for-agent`, `
 ### Domain docs
 
 Single-context layout: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+## Workspace hygiene
+
+- Keep everything inside the repo directory. Never create sibling directories in `$HOME`.
+- Git worktrees for throwaway work (prototypes, research branches) live under `.worktrees/<name>/` inside this repo (gitignored via `.worktrees/`), never at `~/pocockpit-*`.
+- One writer per working tree; keep throwaway work on its branch and never merge it unasked.
