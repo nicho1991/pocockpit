@@ -4,7 +4,7 @@
 
 ### Issue tracker
 
-Issues and the wayfinder map live in GitHub Issues on `nicho1991/pocock-pi-harness`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues and the wayfinder map live in GitHub Issues on `nicho1991/pocockpit`, managed with the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
