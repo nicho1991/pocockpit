@@ -51,6 +51,10 @@
       </div>
     </header>
     <div id="terminal"></div>
+    <section id="runtime-status" class="runtime-status" role="status" aria-live="polite" hidden>
+      <p id="runtime-status-message" class="runtime-status-message"></p>
+      <button id="runtime-restart" class="runtime-restart" type="button">Restart</button>
+    </section>
     <script type="module" src="./renderer.ts"></script>
   </body>
 </html>

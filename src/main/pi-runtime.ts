@@ -3,10 +3,14 @@ import { dirname, join } from 'node:path';
 
 import type {
   CreateAgentSessionRuntimeFactory,
+  InteractiveMode,
   PackageSource,
   SettingsManager,
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
+
+import { errorMessage } from './error-message';
+import { interceptProcessExit } from './process-exit';
 
 const PI_CODING_AGENT_PACKAGE = '@earendil-works/pi-coding-agent';
 const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
@@ -79,26 +83,87 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
-  const interactiveMode = new pi.InteractiveMode(runtime, {
-    terminal: options.terminal,
-    startupDiagnostics: diagnostics,
-    ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+  let interactiveMode: InteractiveMode;
+  try {
+    interactiveMode = new pi.InteractiveMode(runtime, {
+      terminal: options.terminal,
+      startupDiagnostics: diagnostics,
+      ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+    });
+  } catch (error) {
+    try {
+      await runtime.dispose();
+    } catch (disposeError) {
+      console.error('[pocockpit] failed to dispose pi runtime:', disposeError);
+    }
+    throw error;
+  }
+
+  let settled = false;
+  let resolveDone: () => void = () => undefined;
+  let rejectDone: (reason: unknown) => void = () => undefined;
+  const done = new Promise<void>((resolve, reject) => {
+    resolveDone = resolve;
+    rejectDone = reject;
+  });
+  // A crash can land before the bridge attaches its handler; keep that rejection observed.
+  void done.catch(() => undefined);
+
+  let runtimeDisposed = false;
+
+  const settleClean = (): void => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    resolveDone();
+  };
+
+  const settleCrash = (error: unknown): void => {
+    if (settled) {
+      return;
+    }
+    settled = true;
+    rejectDone(error);
+  };
+
+  const exitInterception = interceptProcessExit((code) => {
+    if (code === 0) {
+      // pi disposes the runtime and stops the TUI before its shutdown path calls process.exit(0).
+      runtimeDisposed = true;
+      settleClean();
+      return;
+    }
+    settleCrash(new Error(`pi exited with code ${String(code)}`));
   });
 
-  const done = (async (): Promise<void> => {
-    await interactiveMode.init();
-    await interactiveMode.run();
+  void (async (): Promise<void> => {
+    try {
+      await interactiveMode.init();
+      await interactiveMode.run();
+      settleClean();
+    } catch (error) {
+      settleCrash(error instanceof Error ? error : new Error(errorMessage(error)));
+    }
   })();
-  let stopping: Promise<void> | null = null;
+
+  let stoppingPromise: Promise<void> | null = null;
 
   return {
     done,
     stop(): Promise<void> {
-      stopping ??= (async (): Promise<void> => {
-        interactiveMode.stop();
-        await runtime.dispose();
+      stoppingPromise ??= (async (): Promise<void> => {
+        try {
+          if (!runtimeDisposed) {
+            interactiveMode.stop();
+            await runtime.dispose();
+            runtimeDisposed = true;
+          }
+        } finally {
+          exitInterception.restore();
+        }
       })();
-      return stopping;
+      return stoppingPromise;
     },
   };
 }
