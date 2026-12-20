@@ -5,8 +5,9 @@ import {
   isTerminalInput,
   isTerminalOutput,
   parseTerminalSize,
+  parseWindowState,
 } from '../shared/bridge';
-import type { PocockpitBridge, TerminalSize } from '../shared/bridge';
+import type { PocockpitBridge, TerminalSize, WindowState } from '../shared/bridge';
 
 const bridge: PocockpitBridge = {
   sendTerminalInput(data: string): void {
@@ -28,6 +29,27 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid terminal size payload');
     }
     ipcRenderer.send(IPC_CHANNELS.terminalReady, parsed);
+  },
+  minimizeWindow(): void {
+    ipcRenderer.send(IPC_CHANNELS.windowMinimize);
+  },
+  toggleMaximizeWindow(): void {
+    ipcRenderer.send(IPC_CHANNELS.windowMaximizeToggle);
+  },
+  closeWindow(): void {
+    ipcRenderer.send(IPC_CHANNELS.windowClose);
+  },
+  async getWindowState(): Promise<WindowState | null> {
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.windowGetState);
+    return parseWindowState(payload);
+  },
+  onWindowStateChanged(listener: (state: WindowState) => void): void {
+    ipcRenderer.on(IPC_CHANNELS.windowStateChanged, (_event, payload: unknown) => {
+      const state = parseWindowState(payload);
+      if (state !== null) {
+        listener(state);
+      }
+    });
   },
 };
 

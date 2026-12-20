@@ -1,0 +1,58 @@
+export type ShutdownHook = () => void | Promise<void>;
+
+export interface ShutdownCoordinator {
+  register(hook: ShutdownHook): () => void;
+  run(): Promise<void>;
+}
+
+function logShutdownError(error: unknown): void {
+  console.error('Pocockpit shutdown hook failed', error);
+}
+
+async function runHooks(hooks: readonly ShutdownHook[], logError: (error: unknown) => void) {
+  for (const hook of hooks) {
+    try {
+      await hook();
+    } catch (error) {
+      logError(error);
+    }
+  }
+}
+
+export function createShutdownCoordinator(
+  logError: (error: unknown) => void = logShutdownError,
+): ShutdownCoordinator {
+  const hooks = new Set<ShutdownHook>();
+  let running: Promise<void> | null = null;
+
+  return {
+    register(hook) {
+      if (running !== null) {
+        void runHooks([hook], logError);
+        return () => undefined;
+      }
+      hooks.add(hook);
+      return () => {
+        hooks.delete(hook);
+      };
+    },
+    run() {
+      if (running === null) {
+        const pending = [...hooks];
+        hooks.clear();
+        running = runHooks(pending, logError);
+      }
+      return running;
+    },
+  };
+}
+
+const defaultCoordinator = createShutdownCoordinator();
+
+export function registerShutdownHook(hook: ShutdownHook): () => void {
+  return defaultCoordinator.register(hook);
+}
+
+export function runShutdownHooks(): Promise<void> {
+  return defaultCoordinator.run();
+}
