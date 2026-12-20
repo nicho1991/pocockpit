@@ -2,6 +2,7 @@ export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
   terminalOutput: 'terminal:output',
   terminalReady: 'terminal:ready',
+  terminalResize: 'terminal:resize',
 } as const;
 
 export interface TerminalSize {
@@ -13,6 +14,7 @@ export interface PocockpitBridge {
   sendTerminalInput(data: string): void;
   onTerminalOutput(listener: (data: string) => void): void;
   notifyTerminalReady(size: TerminalSize): void;
+  notifyTerminalResize(size: TerminalSize): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {

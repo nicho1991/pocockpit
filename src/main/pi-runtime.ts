@@ -1,0 +1,166 @@
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+import type {
+  CreateAgentSessionRuntimeFactory,
+  PackageSource,
+  SettingsManager,
+} from '@earendil-works/pi-coding-agent';
+import type { Terminal } from '@earendil-works/pi-tui';
+
+const PI_CODING_AGENT_PACKAGE = '@earendil-works/pi-coding-agent';
+const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
+// pi-subagents resolves the host pi package for background runners and spawns through this variable.
+const PI_SUBAGENTS_PACKAGE_ROOT_ENV = 'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT';
+
+export interface StartPiSessionOptions {
+  readonly cwd: string;
+  readonly terminal: Terminal;
+}
+
+export interface PiSessionHandle {
+  readonly done: Promise<void>;
+  stop(): Promise<void>;
+}
+
+export function preparePiEnvironment(): void {
+  process.env['PI_SKIP_VERSION_CHECK'] = '1';
+  // GUI launches have no TERM/COLORTERM, so pi's capability detection needs xterm.js defaults.
+  process.env['COLORTERM'] ??= 'truecolor';
+  process.env['PI_HYPERLINKS'] ??= '1';
+  process.env['PI_IMAGE_PROTOCOL'] ??= 'none';
+  const piPackageRoot = resolvePackageRoot(PI_CODING_AGENT_PACKAGE);
+  if (piPackageRoot !== undefined) {
+    process.env[PI_SUBAGENTS_PACKAGE_ROOT_ENV] = piPackageRoot;
+  }
+}
+
+export async function startPiSession(options: StartPiSessionOptions): Promise<PiSessionHandle> {
+  preparePiEnvironment();
+  const pi = await import('@earendil-works/pi-coding-agent');
+  const agentDir = pi.getAgentDir();
+  mkdirSync(agentDir, { recursive: true });
+
+  const createRuntime: CreateAgentSessionRuntimeFactory = async ({
+    cwd,
+    agentDir: runtimeAgentDir,
+    sessionManager,
+    sessionStartEvent,
+  }) => {
+    const settingsManager = pi.SettingsManager.create(cwd, runtimeAgentDir);
+    const additionalExtensionPaths = resolveBundledExtensionPaths(settingsManager);
+    const services = await pi.createAgentSessionServices({
+      cwd,
+      agentDir: runtimeAgentDir,
+      settingsManager,
+      resourceLoaderOptions: {
+        extensionFactories: [
+          pi.createCodemodeExtension(),
+          pi.createToolSearchExtension(),
+          pi.createMcpExtension(),
+        ],
+        ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
+      },
+    });
+    // Runtime-only override: the mouse policy drops all-motion tracking, so keep the scrollbar visible.
+    services.settingsManager.applyOverrides({ fullscreenScrollbar: 'always' });
+    const created = await pi.createAgentSessionFromServices({
+      services,
+      sessionManager,
+      ...(sessionStartEvent !== undefined ? { sessionStartEvent } : {}),
+    });
+    return { ...created, services, diagnostics: services.diagnostics };
+  };
+
+  const runtime = await pi.createAgentSessionRuntime(createRuntime, {
+    cwd: options.cwd,
+    agentDir,
+    sessionManager: pi.SessionManager.create(options.cwd),
+  });
+  const diagnostics = runtime.takeUnreportedDiagnostics();
+  const modelFallbackMessage = runtime.modelFallbackMessage;
+  const interactiveMode = new pi.InteractiveMode(runtime, {
+    terminal: options.terminal,
+    startupDiagnostics: diagnostics,
+    ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+  });
+
+  const done = (async (): Promise<void> => {
+    await interactiveMode.init();
+    await interactiveMode.run();
+  })();
+  let stopping: Promise<void> | null = null;
+
+  return {
+    done,
+    stop(): Promise<void> {
+      stopping ??= (async (): Promise<void> => {
+        interactiveMode.stop();
+        await runtime.dispose();
+      })();
+      return stopping;
+    },
+  };
+}
+
+function resolveBundledExtensionPaths(settingsManager: SettingsManager): string[] {
+  if (settingsConfigurePackage(settingsManager, PI_SUBAGENTS_PACKAGE)) {
+    return [];
+  }
+  const subagentsRoot = resolvePackageRoot(PI_SUBAGENTS_PACKAGE);
+  if (subagentsRoot === undefined) {
+    console.error('[pocockpit] bundled pi-subagents package was not found');
+    return [];
+  }
+  return [subagentsRoot];
+}
+
+function settingsConfigurePackage(settingsManager: SettingsManager, packageName: string): boolean {
+  const packages: PackageSource[] = [
+    ...(settingsManager.getGlobalSettings().packages ?? []),
+    ...(settingsManager.getProjectSettings().packages ?? []),
+  ];
+  return packages.some((entry) => packageSourceName(entry) === packageName);
+}
+
+function packageSourceName(entry: PackageSource): string | undefined {
+  const source = typeof entry === 'string' ? entry : entry.source;
+  if (source.startsWith('npm:')) {
+    const spec = source.slice('npm:'.length).trim();
+    if (spec.startsWith('@')) {
+      const versionIndex = spec.indexOf('@', 1);
+      return versionIndex === -1 ? spec : spec.slice(0, versionIndex);
+    }
+    const versionIndex = spec.indexOf('@');
+    return versionIndex === -1 ? spec : spec.slice(0, versionIndex);
+  }
+  const trimmed = source.replace(/\/+$/, '').replace(/\.git$/, '');
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+}
+
+function resolvePackageRoot(packageName: string): string | undefined {
+  let directory = __dirname;
+  for (;;) {
+    const candidate = join(directory, 'node_modules', packageName);
+    const manifestPath = join(candidate, 'package.json');
+    if (existsSync(manifestPath)) {
+      try {
+        const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+        if (isRecord(manifest) && manifest['name'] === packageName) {
+          return candidate;
+        }
+      } catch {
+        return undefined;
+      }
+    }
+    const parent = dirname(directory);
+    if (parent === directory) {
+      return undefined;
+    }
+    directory = parent;
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}

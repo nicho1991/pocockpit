@@ -13,8 +13,6 @@ const terminal = new Terminal({ cursorBlink: true, fontSize: 14 });
 const fitAddon = new FitAddon();
 terminal.loadAddon(fitAddon);
 terminal.open(container);
-fitAddon.fit();
-terminal.focus();
 
 window.pocockpit.onTerminalOutput((data) => {
   terminal.write(data);
@@ -22,9 +20,27 @@ window.pocockpit.onTerminalOutput((data) => {
 terminal.onData((data) => {
   window.pocockpit.sendTerminalInput(data);
 });
+
+let rendererReady = false;
+terminal.onResize(({ cols, rows }) => {
+  if (rendererReady) {
+    window.pocockpit.notifyTerminalResize({ cols, rows });
+  }
+});
+
+fitAddon.fit();
+terminal.focus();
+rendererReady = true;
 window.pocockpit.notifyTerminalReady({ cols: terminal.cols, rows: terminal.rows });
 
 const resizeObserver = new ResizeObserver(() => {
   fitAddon.fit();
 });
 resizeObserver.observe(container);
+
+window.addEventListener('focus', () => {
+  terminal.focus();
+});
+container.addEventListener('mousedown', () => {
+  terminal.focus();
+});

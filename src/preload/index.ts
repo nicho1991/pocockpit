@@ -29,6 +29,13 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.terminalReady, parsed);
   },
+  notifyTerminalResize(size: TerminalSize): void {
+    const parsed = parseTerminalSize(size);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid terminal size payload');
+    }
+    ipcRenderer.send(IPC_CHANNELS.terminalResize, parsed);
+  },
 };
 
 contextBridge.exposeInMainWorld('pocockpit', bridge);
