@@ -2,8 +2,9 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import type { BrowserWindow, IpcMain, WebContents } from 'electron';
 
 import { IPC_CHANNELS, isTerminalInput, parseTerminalSize } from '../shared/bridge';
-import type { TerminalSize } from '../shared/bridge';
+import type { RuntimeState, TerminalSize } from '../shared/bridge';
 import type { ThemeMode } from '../shared/theme';
+import { errorMessage } from './error-message';
 import type { PiSessionHandle } from './pi-runtime';
 
 const BRACKETED_PASTE_START = '\x1b[?2004h';
@@ -25,6 +26,7 @@ export class BridgeTerminal implements Terminal {
   #outputFlushScheduled = false;
   #inputFlushScheduled = false;
   #mouseSequenceCarry = '';
+  #detached = false;
   // xterm.js 6 has no kitty keyboard protocol, so pi-tui falls back to legacy key encoding.
   readonly kittyProtocolActive = false;
 
@@ -57,6 +59,16 @@ export class BridgeTerminal implements Terminal {
     this.#flushOutput();
   }
 
+  // Retiring the owning session drops leftover output so it cannot bleed into the next one.
+  detach(): void {
+    this.#detached = true;
+    this.#onInput = null;
+    this.#onResize = null;
+    this.#pendingOutput = [];
+    this.#pendingInput = [];
+    this.#mouseSequenceCarry = '';
+  }
+
   restoreOnExit(before: string, after: string): void {
     this.write(`${before}${BRACKETED_PASTE_STOP}${after}`);
     this.#flushOutput();
@@ -67,7 +79,7 @@ export class BridgeTerminal implements Terminal {
   }
 
   write(data: string): void {
-    if (data.length === 0) {
+    if (data.length === 0 || this.#detached) {
       return;
     }
     this.#pendingOutput.push(data);
@@ -82,6 +94,9 @@ export class BridgeTerminal implements Terminal {
   }
 
   pushInput(data: string): void {
+    if (this.#detached) {
+      return;
+    }
     this.#pendingInput.push(data);
     this.#scheduleInputFlush();
   }
@@ -92,7 +107,9 @@ export class BridgeTerminal implements Terminal {
     }
     this.#columns = cols;
     this.#rows = rows;
-    this.#onResize?.();
+    if (!this.#detached) {
+      this.#onResize?.();
+    }
   }
 
   moveBy(lines: number): void {
@@ -136,7 +153,7 @@ export class BridgeTerminal implements Terminal {
   }
 
   #scheduleInputFlush(): void {
-    if (this.#inputFlushScheduled || this.#onInput === null) {
+    if (this.#detached || this.#inputFlushScheduled || this.#onInput === null) {
       return;
     }
     this.#inputFlushScheduled = true;
@@ -160,7 +177,7 @@ export class BridgeTerminal implements Terminal {
     }
     const output = this.#rewriteMouseModes(this.#pendingOutput.join(''));
     this.#pendingOutput = [];
-    if (output.length === 0 || this.#sender.isDestroyed()) {
+    if (this.#detached || output.length === 0 || this.#sender.isDestroyed()) {
       return;
     }
     this.#sender.send(IPC_CHANNELS.terminalOutput, output);
@@ -204,7 +221,107 @@ export function registerTerminalBridge(
   let terminal: BridgeTerminal | null = null;
   let session: PiSessionHandle | null = null;
   let sessionStart: Promise<void> | null = null;
+  let pendingCleanup: Promise<void> = Promise.resolve();
+  let sessionCwd: string | null = null;
+  let generation = 0;
   let shuttingDown = false;
+  const isShuttingDown = (): boolean => shuttingDown;
+  let shutdownPromise: Promise<void> | null = null;
+
+  const logError = (message: string, error: unknown): void => {
+    console.error(`[pocockpit] ${message}`, error);
+  };
+
+  const stopHandle = async (handle: PiSessionHandle): Promise<void> => {
+    try {
+      await handle.stop();
+    } catch (error) {
+      logError('failed to stop pi session:', error);
+    }
+  };
+
+  const sendRuntimeState = (state: RuntimeState): void => {
+    const window = getWindow();
+    if (window === null || window.isDestroyed() || window.webContents.isDestroyed()) {
+      return;
+    }
+    window.webContents.send(IPC_CHANNELS.runtimeStateChanged, state);
+  };
+
+  const handleSessionSettled = (
+    sessionGeneration: number,
+    handle: PiSessionHandle,
+    outcome: { readonly crashed: false } | { readonly crashed: true; readonly error: unknown },
+  ): void => {
+    if (sessionGeneration !== generation || isShuttingDown() || session !== handle) {
+      return;
+    }
+    session = null;
+    terminal?.detach();
+    terminal = null;
+    if (outcome.crashed) {
+      logError('pi session crashed:', outcome.error);
+    }
+    pendingCleanup = pendingCleanup.then(() => stopHandle(handle));
+    sendRuntimeState(
+      outcome.crashed
+        ? { status: 'crashed', message: errorMessage(outcome.error) }
+        : { status: 'ended' },
+    );
+  };
+
+  const startSession = (
+    sessionGeneration: number,
+    cwd: string,
+    activeTerminal: BridgeTerminal,
+  ): void => {
+    sessionStart = (async (): Promise<void> => {
+      await pendingCleanup;
+      if (sessionGeneration !== generation || isShuttingDown()) {
+        return;
+      }
+      try {
+        const handle = await options.startSession({ cwd, terminal: activeTerminal });
+        if (sessionGeneration !== generation || isShuttingDown()) {
+          await stopHandle(handle);
+          return;
+        }
+        session = handle;
+        void handle.done.then(
+          () => {
+            handleSessionSettled(sessionGeneration, handle, { crashed: false });
+          },
+          (error: unknown) => {
+            handleSessionSettled(sessionGeneration, handle, { crashed: true, error });
+          },
+        );
+      } catch (error) {
+        if (sessionGeneration !== generation || isShuttingDown()) {
+          return;
+        }
+        logError('failed to start pi runtime:', error);
+        activeTerminal.write(`\r\nPocockpit could not start pi: ${errorMessage(error)}\r\n`);
+      }
+    })();
+  };
+
+  const stopActiveSession = async (): Promise<void> => {
+    generation += 1;
+    const activeTerminal = terminal;
+    const activeSession = session;
+    const starting = sessionStart;
+    terminal = null;
+    session = null;
+    sessionStart = null;
+    activeTerminal?.detach();
+    if (activeSession !== null) {
+      await stopHandle(activeSession);
+    }
+    if (starting !== null) {
+      await starting;
+    }
+    await pendingCleanup;
+  };
 
   ipc.on(IPC_CHANNELS.terminalReady, (event, payload: unknown) => {
     if (!isFromWindow(event.sender, getWindow())) {
@@ -218,25 +335,14 @@ export function registerTerminalBridge(
       terminal.resize(size.cols, size.rows);
       return;
     }
+    if (isShuttingDown()) {
+      return;
+    }
     const activeTerminal = new BridgeTerminal(event.sender, size);
     terminal = activeTerminal;
-    sessionStart = options
-      .startSession({ cwd: options.resolveStartDirectory(), terminal: activeTerminal })
-      .then(async (handle) => {
-        if (shuttingDown) {
-          await handle.stop();
-          return;
-        }
-        session = handle;
-        void handle.done.catch((error: unknown) => {
-          console.error('[pocockpit] pi session failed:', error);
-        });
-      })
-      .catch((error: unknown) => {
-        console.error('[pocockpit] failed to start pi runtime:', error);
-        const message = error instanceof Error ? error.message : String(error);
-        activeTerminal.write(`\r\nPocockpit could not start pi: ${message}\r\n`);
-      });
+    const cwd = sessionCwd ?? options.resolveStartDirectory();
+    sessionCwd = cwd;
+    startSession(generation, cwd, activeTerminal);
   });
 
   ipc.on(IPC_CHANNELS.terminalResize, (event, payload: unknown) => {
@@ -261,13 +367,21 @@ export function registerTerminalBridge(
     terminal.pushInput(payload);
   });
 
+  ipc.handle(IPC_CHANNELS.runtimeRestart, async (event): Promise<boolean> => {
+    if (!isFromWindow(event.sender, getWindow()) || isShuttingDown()) {
+      return false;
+    }
+    await stopActiveSession();
+    return true;
+  });
+
   return {
-    async shutdown(): Promise<void> {
-      shuttingDown = true;
-      const active =
-        session ?? (sessionStart === null ? null : await sessionStart.then(() => session));
-      session = null;
-      await active?.stop();
+    shutdown(): Promise<void> {
+      shutdownPromise ??= (async (): Promise<void> => {
+        shuttingDown = true;
+        await stopActiveSession();
+      })();
+      return shutdownPromise;
     },
     notifyThemeChanged(mode: ThemeMode): void {
       terminal?.pushInput(mode === 'dark' ? COLOR_SCHEME_DARK_REPORT : COLOR_SCHEME_LIGHT_REPORT);

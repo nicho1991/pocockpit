@@ -131,3 +131,58 @@ body {
   box-sizing: border-box;
   background: var(--app-bg);
 }
+
+[hidden] {
+  display: none !important;
+}
+
+.runtime-status {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.runtime-status-message {
+  margin: 0;
+  max-width: 720px;
+  font-size: 15px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--titlebar-fg);
+}
+
+.runtime-restart {
+  padding: 8px 20px;
+  border: 1px solid var(--titlebar-border);
+  border-radius: 6px;
+  background: var(--titlebar-bg);
+  color: var(--titlebar-fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.runtime-restart:hover {
+  background: var(--titlebar-hover);
+}
+
+.runtime-restart:active {
+  background: var(--titlebar-active);
+}
+
+.runtime-restart:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.runtime-restart:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

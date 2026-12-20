@@ -5,7 +5,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
 import appIconUrl from '../../assets/pocockpit.svg';
-import type { WindowState } from '../shared/bridge';
+import type { RuntimeState, WindowState } from '../shared/bridge';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -183,6 +183,9 @@ async function startTerminal(): Promise<void> {
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
   const terminalContainer = getElement('terminal');
+  const runtimeStatus = getElement('runtime-status');
+  const runtimeStatusMessage = getElement('runtime-status-message');
+  const runtimeRestartButton = getButton('runtime-restart');
   terminal.open(terminalContainer);
   fitAddon.fit();
   terminal.focus();
@@ -204,18 +207,58 @@ async function startTerminal(): Promise<void> {
     }
   });
 
+  const showRuntimeStatus = (state: RuntimeState): void => {
+    runtimeStatusMessage.textContent =
+      state.status === 'ended' ? 'Session ended' : `pi stopped unexpectedly: ${state.message}`;
+    terminalContainer.hidden = true;
+    runtimeStatus.hidden = false;
+    runtimeRestartButton.disabled = false;
+    runtimeRestartButton.focus();
+  };
+
+  window.pocockpit.onRuntimeStateChanged(showRuntimeStatus);
+
+  const restartRuntime = async (): Promise<void> => {
+    runtimeRestartButton.disabled = true;
+    let restarted = false;
+    try {
+      restarted = await window.pocockpit.restartRuntime();
+    } catch {
+      restarted = false;
+    }
+    if (!restarted) {
+      runtimeRestartButton.disabled = false;
+      return;
+    }
+    runtimeStatus.hidden = true;
+    terminalContainer.hidden = false;
+    terminal.reset();
+    terminal.clear();
+    fitAddon.fit();
+    terminal.focus();
+    window.pocockpit.notifyTerminalReady({ cols: terminal.cols, rows: terminal.rows });
+  };
+
+  runtimeRestartButton.addEventListener('click', () => {
+    void restartRuntime();
+  });
+
   fitAddon.fit();
   terminal.focus();
   rendererReady = true;
   window.pocockpit.notifyTerminalReady({ cols: terminal.cols, rows: terminal.rows });
 
   const resizeObserver = new ResizeObserver(() => {
-    fitAddon.fit();
+    if (runtimeStatus.hidden) {
+      fitAddon.fit();
+    }
   });
   resizeObserver.observe(terminalContainer);
 
   window.addEventListener('focus', () => {
-    terminal.focus();
+    if (runtimeStatus.hidden) {
+      terminal.focus();
+    }
   });
   terminalContainer.addEventListener('mousedown', () => {
     terminal.focus();

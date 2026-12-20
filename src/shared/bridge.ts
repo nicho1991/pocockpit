@@ -7,6 +7,8 @@ export const IPC_CHANNELS = {
   terminalResize: 'terminal:resize',
   clipboardReadText: 'clipboard:read-text',
   clipboardWriteText: 'clipboard:write-text',
+  runtimeRestart: 'runtime:restart',
+  runtimeStateChanged: 'runtime:state-changed',
   windowMinimize: 'window:minimize',
   windowMaximizeToggle: 'window:maximize-toggle',
   windowClose: 'window:close',
@@ -26,6 +28,9 @@ export interface WindowState {
   readonly minimized: boolean;
 }
 
+export type RuntimeState =
+  { readonly status: 'ended' } | { readonly status: 'crashed'; readonly message: string };
+
 export interface PocockpitBridge {
   sendTerminalInput(data: string): void;
   onTerminalOutput(listener: (data: string) => void): void;
@@ -33,6 +38,8 @@ export interface PocockpitBridge {
   notifyTerminalResize(size: TerminalSize): void;
   readClipboardText(): Promise<string | null>;
   writeClipboardText(text: string): void;
+  restartRuntime(): Promise<boolean>;
+  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   closeWindow(): void;
@@ -86,4 +93,23 @@ export function parseWindowState(value: unknown): WindowState | null {
   }
 
   return { maximized, minimized };
+}
+
+export function parseRuntimeState(value: unknown): RuntimeState | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+
+  const record = value as Record<string, unknown>;
+  const status = record['status'];
+  if (status === 'ended') {
+    return { status };
+  }
+  if (status === 'crashed') {
+    const message = record['message'];
+    if (typeof message === 'string' && message.length > 0) {
+      return { status, message };
+    }
+  }
+  return null;
 }

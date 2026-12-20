@@ -5,10 +5,11 @@ import {
   isClipboardText,
   isTerminalInput,
   isTerminalOutput,
+  parseRuntimeState,
   parseTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
-import type { PocockpitBridge, TerminalSize, WindowState } from '../shared/bridge';
+import type { PocockpitBridge, RuntimeState, TerminalSize, WindowState } from '../shared/bridge';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -49,6 +50,18 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid clipboard payload');
     }
     ipcRenderer.send(IPC_CHANNELS.clipboardWriteText, text);
+  },
+  async restartRuntime(): Promise<boolean> {
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.runtimeRestart);
+    return payload === true;
+  },
+  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void {
+    ipcRenderer.on(IPC_CHANNELS.runtimeStateChanged, (_event, payload: unknown) => {
+      const state = parseRuntimeState(payload);
+      if (state !== null) {
+        listener(state);
+      }
+    });
   },
   minimizeWindow(): void {
     ipcRenderer.send(IPC_CHANNELS.windowMinimize);
