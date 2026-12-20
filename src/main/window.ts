@@ -4,8 +4,10 @@ import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
 import { IPC_CHANNELS } from '../shared/bridge';
+import { paletteFor } from '../shared/theme';
 import type { AppStateStore } from './app-state';
 import { isWaylandSession } from './platform';
+import { systemThemeMode } from './theme';
 import { windowStateOf } from './window-controls';
 import { WINDOW_DEFAULTS, resolveWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
@@ -37,7 +39,7 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     frame: false,
     show: false,
     title: APP_CONFIG.appName,
-    backgroundColor: '#12141a',
+    backgroundColor: paletteFor(systemThemeMode()).chrome.appBackground,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

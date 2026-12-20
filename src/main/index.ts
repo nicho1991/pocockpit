@@ -9,6 +9,7 @@ import type { AppStateStore } from './app-state';
 import { startPiSession } from './pi-runtime';
 import { registerShutdownHook, runShutdownHooks } from './shutdown';
 import { registerTerminalBridge } from './terminal-bridge';
+import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 
@@ -74,8 +75,16 @@ if (!hasSingleInstanceLock) {
       resolveStartDirectory: () => resolveStartDirectory(stateStore),
       startSession: startPiSession,
     });
+    const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
+      onThemeChanged: (mode) => {
+        bridge.notifyThemeChanged(mode);
+      },
+    });
     // Closing or quitting runs this hook once, stopping InteractiveMode and disposing the runtime.
     registerShutdownHook(() => bridge.shutdown());
+    registerShutdownHook(() => {
+      themeBridge.dispose();
+    });
     registerWindowControls(ipcMain, () => mainWindow);
 
     const window = createMainWindow({ store: stateStore });
