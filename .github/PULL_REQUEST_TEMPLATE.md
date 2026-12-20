@@ -15,7 +15,7 @@ Add the exact steps and what the reviewer should see. -->
 
 ## Verification evidence
 
-<!-- Commands and results, not just "gates pass". For the MVP the automated suite is deferred: acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live-desktop checks take over the user's desktop and require explicit handoff/permission first; do not run them without the user's go-ahead, and list them under Known limits if no handoff was given. Example:
+<!-- Commands and results, not just "gates pass". Automated tests cover the pure modules and the install/uninstall scripts (`npm test`, part of `npm run check`); live/UI acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live-desktop checks take over the user's desktop and require explicit handoff/permission first; do not run them without the user's go-ahead, and list them under Known limits if no handoff was given. Example:
 - `npm run check` — passed
 - `npm run build` — passed
 - Manual acceptance checklist (docs/agents/verification.md) — passed for: lifecycle launch/minimise/maximise/close; typed input echoed in the pane
