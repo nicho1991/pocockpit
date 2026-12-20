@@ -33,7 +33,7 @@ Never take over the user's live desktop without explicit handoff. Before any liv
 
 ## UI verification
 
-The MVP has no automated test suite and no smoke script (deferred by spec #13). Window, terminal, input, bridge and desktop install/uninstall changes require the manual acceptance checklist in `docs/agents/verification.md` before the PR opens, once the user has explicitly handed over the desktop; apply it identically to `npm start` and the installed desktop entry. Put commands/results, a screenshot or GIF for visible UI, and known platform limits in the PR using `.github/PULL_REQUEST_TEMPLATE.md`. If the user has not handed over the desktop, do not run live checks: ask for handoff and record the missing live verification as a known limit rather than claiming it passed.
+The MVP has no automated test suite and no smoke script (deferred by spec #13). Window, terminal, input, bridge and desktop install/uninstall changes require the manual acceptance checklist in `docs/agents/verification.md` before the PR opens, once the user has explicitly handed over the desktop; apply it identically to `npm start` and the installed desktop entry. Put commands/results, a screenshot or GIF for visible UI, and known platform limits in the PR using `.github/PULL_REQUEST_TEMPLATE.md`. If the user has not handed over the desktop, do not run live checks: ask for handoff and record the missing live verification as a known limit rather than claiming it passed. Pi 1.10.0 key bindings and keyboard-protocol quirks: `docs/agents/pi-terminal-notes.md`.
 
 ## Code comments
 
