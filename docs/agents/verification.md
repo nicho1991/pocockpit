@@ -2,6 +2,8 @@
 
 Use this for any change that touches the window, terminal rendering, input, desktop install/uninstall, or the renderer/main bridge.
 
+Use `pi-terminal-notes.md` for pi 1.10.0 key bindings and keyboard-protocol facts before changing input handling.
+
 The MVP has **no automated test suite and no smoke script** (deferred by spec #13). Verification is the static gate (`npm run check`, `npm run build`) plus the written manual acceptance checklist below, applied identically to `npm start` and the installed desktop entry.
 
 ## Ask first: explicit handoff for live desktop tests
@@ -16,7 +18,7 @@ Run the same checklist for `npm start` and for the installed desktop entry (`npm
 
 - **Lifecycle:** launch from the dock/app grid and via `npm start`; the window appears in the dock; minimise/restore works; maximise/restore works; the header controls (arrow-down/up/x) work; double-clicking the header toggles maximise; closing the window quits the app cleanly; relaunching works; a second launch focuses the existing window.
 - **Chrome/theme:** the frameless header shows the icon left, "Pocockpit" centred, and controls right; switching the system light/dark appearance updates xterm and the header; dragging the header moves the window; resize edges work on Wayland.
-- **Session fidelity:** typing a prompt streams the response and shows tool calls; Enter submits, Shift+Enter inserts a newline, Esc interrupts, Tab autocomplete works, and Ctrl+C stays pi's clear/exit and is never hijacked for copy; `/` commands and `/skill:` commands work; `/login` works in the pane; `/session` and `/settings` render; resizing reflows the TUI; copy/paste (Ctrl+Shift+C/V) works under Wayland and Ctrl+C must not copy; sessions started in the app are visible to terminal `pi` (`/resume`) and vice versa; the last-used directory is restored, else `$HOME`.
+- **Session fidelity:** typing a prompt streams the response and shows tool calls; Enter submits, Shift+Enter inserts a newline, Esc interrupts, Tab autocomplete works, and Ctrl+C stays pi's clear/exit and is never hijacked for copy; `/` commands and `/skill:` commands work; `/login` works in the pane; `/session` and `/settings` render; resizing reflows the TUI; copy/paste (Ctrl+Shift+C/V) works under Wayland and Ctrl+C must not copy; sessions started in the app are visible to terminal `pi` (`/resume`) and vice versa; the last-used directory is recorded in app state on session start and restored on relaunch, else `$HOME`.
 - **Robustness:** no-auth startup shows pi's own message; a runtime exit or crash shows the status panel with Restart; an invalid `.desktop` install fails loudly; uninstall removes only the `.desktop` file and the icon.
 
 Mark checklist items that the current change cannot exercise yet as "not applicable yet" and say why.
