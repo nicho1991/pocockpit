@@ -16,6 +16,7 @@ export default defineConfig({
   renderer: {
     build: {
       outDir: 'dist/renderer',
+      assetsInlineLimit: 0,
     },
   },
 });
