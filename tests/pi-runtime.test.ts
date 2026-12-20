@@ -1,0 +1,367 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { Terminal } from '@earendil-works/pi-tui';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { startPiSession } from '../src/main/pi-runtime';
+import type { PiSessionHandle } from '../src/main/pi-runtime';
+
+interface FakeRuntime {
+  readonly diagnostics: string[];
+  readonly modelFallbackMessage: string | undefined;
+  takeUnreportedDiagnostics(): string[];
+  dispose(): Promise<void>;
+}
+
+interface PiMockState {
+  agentDir: string;
+  runtime: FakeRuntime | null;
+  interactiveRuntime: FakeRuntime | null;
+  interactiveOptions: Record<string, unknown> | null;
+  runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
+  stopCalls: number;
+  disposeCalls: number;
+  throwOnConstruct: Error | null;
+  initImpl: () => Promise<void>;
+  runImpl: () => Promise<void>;
+}
+
+const piState = vi.hoisted((): PiMockState => ({
+  agentDir: '',
+  runtime: null,
+  interactiveRuntime: null,
+  interactiveOptions: null,
+  runtimeOptions: null,
+  stopCalls: 0,
+  disposeCalls: 0,
+  throwOnConstruct: null,
+  initImpl: () => Promise.resolve(),
+  runImpl: () => Promise.resolve(),
+}));
+
+vi.mock('@earendil-works/pi-coding-agent', () => {
+  class InteractiveMode {
+    constructor(runtime: FakeRuntime, options: Record<string, unknown>) {
+      piState.interactiveRuntime = runtime;
+      piState.interactiveOptions = options;
+      if (piState.throwOnConstruct !== null) {
+        throw piState.throwOnConstruct;
+      }
+    }
+
+    async init(): Promise<void> {
+      await piState.initImpl();
+    }
+
+    async run(): Promise<void> {
+      await piState.runImpl();
+    }
+
+    stop(): void {
+      piState.stopCalls += 1;
+    }
+  }
+
+  return {
+    getAgentDir: (): string => piState.agentDir,
+    SettingsManager: {
+      create: () => ({
+        getGlobalSettings: () => ({}),
+        getProjectSettings: () => ({}),
+        applyOverrides: () => undefined,
+      }),
+    },
+    SessionManager: {
+      create: (cwd: string) => ({ cwd }),
+    },
+    createCodemodeExtension: () => ({}),
+    createToolSearchExtension: () => ({}),
+    createMcpExtension: () => ({}),
+    createAgentSessionServices: () =>
+      Promise.resolve({
+        settingsManager: { applyOverrides: () => undefined },
+        diagnostics: [],
+      }),
+    createAgentSessionFromServices: () => Promise.resolve({}),
+    createAgentSessionRuntime: (
+      _createRuntime: unknown,
+      options: { readonly cwd: string; readonly agentDir: string },
+    ): Promise<FakeRuntime> => {
+      piState.runtimeOptions = options;
+      const runtime = piState.runtime;
+      if (runtime === null) {
+        return Promise.reject(new Error('fake pi runtime is not configured'));
+      }
+      return Promise.resolve(runtime);
+    },
+    InteractiveMode,
+  };
+});
+
+interface ProcessExitSlot {
+  exit: (code?: number | string | null) => unknown;
+}
+
+const exitSlot = process as unknown as ProcessExitSlot;
+const originalExit = exitSlot.exit;
+const projectDirectory = '/home/user/pi-project';
+const terminalStub = {} as unknown as Terminal;
+const activeSessions: PiSessionHandle[] = [];
+let agentRoot = '';
+let sentinelExitCalls: (number | string | null | undefined)[] = [];
+
+function expectExitRestored(): void {
+  sentinelExitCalls = [];
+  exitSlot.exit(0);
+  expect(sentinelExitCalls).toEqual([0]);
+}
+
+function createFakeRuntime(
+  options: {
+    readonly diagnostics?: string[];
+    readonly modelFallbackMessage?: string;
+    readonly disposeError?: Error;
+  } = {},
+): FakeRuntime {
+  const diagnostics = options.diagnostics ?? [];
+  return {
+    diagnostics,
+    modelFallbackMessage: options.modelFallbackMessage,
+    takeUnreportedDiagnostics: () => diagnostics,
+    dispose: (): Promise<void> => {
+      piState.disposeCalls += 1;
+      if (options.disposeError !== undefined) {
+        return Promise.reject(options.disposeError);
+      }
+      return Promise.resolve();
+    },
+  };
+}
+
+function requireInteractiveRuntime(): FakeRuntime {
+  const runtime = piState.interactiveRuntime;
+  if (runtime === null) {
+    throw new Error('InteractiveMode was not constructed with a runtime');
+  }
+  return runtime;
+}
+
+function requireInteractiveOptions(): Record<string, unknown> {
+  const options = piState.interactiveOptions;
+  if (options === null) {
+    throw new Error('InteractiveMode was not constructed with options');
+  }
+  return options;
+}
+
+async function startSession(): Promise<PiSessionHandle> {
+  const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+  activeSessions.push(session);
+  return session;
+}
+
+beforeEach(() => {
+  agentRoot = mkdtempSync(path.join(tmpdir(), 'pocockpit-pi-'));
+  sentinelExitCalls = [];
+  exitSlot.exit = (code?: number | string | null) => {
+    sentinelExitCalls.push(code);
+    return undefined;
+  };
+  piState.agentDir = path.join(agentRoot, 'agent');
+  piState.runtime = createFakeRuntime();
+  piState.interactiveRuntime = null;
+  piState.interactiveOptions = null;
+  piState.runtimeOptions = null;
+  piState.stopCalls = 0;
+  piState.disposeCalls = 0;
+  piState.throwOnConstruct = null;
+  piState.initImpl = () => Promise.resolve();
+  piState.runImpl = () => Promise.resolve();
+});
+
+afterEach(async () => {
+  for (const session of activeSessions.splice(0)) {
+    try {
+      await session.stop();
+    } catch {
+      // A failed test may already have restored the exit interception.
+    }
+  }
+  exitSlot.exit = originalExit;
+  vi.restoreAllMocks();
+  rmSync(agentRoot, { recursive: true, force: true });
+});
+
+describe('preparePiEnvironment', () => {
+  it('sets pi environment defaults and preserves explicit overrides', async () => {
+    const keys = [
+      'PI_SKIP_VERSION_CHECK',
+      'COLORTERM',
+      'PI_HYPERLINKS',
+      'PI_IMAGE_PROTOCOL',
+      'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT',
+    ] as const;
+    const saved = new Map<string, string | undefined>(keys.map((key) => [key, process.env[key]]));
+    try {
+      delete process.env['PI_SKIP_VERSION_CHECK'];
+      delete process.env['COLORTERM'];
+      delete process.env['PI_HYPERLINKS'];
+      delete process.env['PI_IMAGE_PROTOCOL'];
+      delete process.env['PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT'];
+
+      const { preparePiEnvironment } = await import('../src/main/pi-runtime');
+      preparePiEnvironment();
+
+      expect(process.env['PI_SKIP_VERSION_CHECK']).toBe('1');
+      expect(process.env['COLORTERM']).toBe('truecolor');
+      expect(process.env['PI_HYPERLINKS']).toBe('1');
+      expect(process.env['PI_IMAGE_PROTOCOL']).toBe('none');
+      const packageRoot = process.env['PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT'];
+      expect(packageRoot).toBeDefined();
+      expect(existsSync(path.join(packageRoot ?? '', 'package.json'))).toBe(true);
+
+      process.env['COLORTERM'] = 'custom';
+      preparePiEnvironment();
+      expect(process.env['COLORTERM']).toBe('custom');
+    } finally {
+      for (const [key, value] of saved) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, key);
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+});
+
+describe('startPiSession', () => {
+  it('creates the agent directory and passes options to the pi runtime', async () => {
+    piState.runtime = createFakeRuntime({
+      diagnostics: ['startup diagnostic'],
+      modelFallbackMessage: 'fallback model',
+    });
+
+    const session = await startSession();
+
+    expect(existsSync(piState.agentDir)).toBe(true);
+    expect(piState.runtimeOptions?.cwd).toBe(projectDirectory);
+    expect(piState.runtimeOptions?.agentDir).toBe(piState.agentDir);
+    const options = requireInteractiveOptions();
+    expect(options['terminal']).toBe(terminalStub);
+    expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
+    expect(options['modelFallbackMessage']).toBe('fallback model');
+
+    await session.stop();
+  });
+
+  it('disposes the runtime and rethrows when InteractiveMode construction fails', async () => {
+    const constructionError = new Error('tui init failed');
+    piState.throwOnConstruct = constructionError;
+
+    await expect(startPiSession({ cwd: projectDirectory, terminal: terminalStub })).rejects.toBe(
+      constructionError,
+    );
+
+    expect(piState.disposeCalls).toBe(1);
+    expectExitRestored();
+  });
+
+  it('swallows runtime dispose failures and logs them', async () => {
+    const disposeError = new Error('dispose failed');
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    piState.runtime = createFakeRuntime({ disposeError });
+    const session = await startSession();
+
+    const runtime = requireInteractiveRuntime();
+    await expect(runtime.dispose()).resolves.toBeUndefined();
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[pocockpit] failed to dispose pi runtime:',
+      disposeError,
+    );
+    expect(piState.disposeCalls).toBe(1);
+
+    await session.stop();
+    expect(piState.stopCalls).toBe(1);
+    expect(piState.disposeCalls).toBe(2);
+    expectExitRestored();
+  });
+
+  it('resolves done when pi exits cleanly after disposing the runtime', async () => {
+    piState.runImpl = async () => {
+      await requireInteractiveRuntime().dispose();
+      process.exit(0);
+    };
+    const session = await startSession();
+
+    await expect(session.done).resolves.toBeUndefined();
+    expect(piState.disposeCalls).toBe(1);
+
+    await session.stop();
+    expect(piState.stopCalls).toBe(0);
+    expect(piState.disposeCalls).toBe(1);
+    expectExitRestored();
+  });
+
+  it('rejects done when pi exits with a non-zero code', async () => {
+    piState.runImpl = () => {
+      process.exit(2);
+      return Promise.resolve();
+    };
+    const session = await startSession();
+
+    await expect(session.done).rejects.toThrow('pi exited with code 2');
+
+    await session.stop();
+    expect(piState.stopCalls).toBe(1);
+    expectExitRestored();
+  });
+
+  it('rejects done with the last uncaught error on a non-zero exit', async () => {
+    piState.runImpl = () => {
+      const emitter = process as unknown as { emit(event: string, ...args: unknown[]): boolean };
+      emitter.emit('uncaughtExceptionMonitor', new Error('kaboom'), 'uncaughtException');
+      process.exit(1);
+      return Promise.resolve();
+    };
+    const session = await startSession();
+
+    await expect(session.done).rejects.toThrow('kaboom');
+
+    await session.stop();
+    expectExitRestored();
+  });
+
+  it('rejects done when interactive mode run throws', async () => {
+    piState.runImpl = () => Promise.reject(new Error('run exploded'));
+    const session = await startSession();
+
+    await expect(session.done).rejects.toThrow('run exploded');
+
+    await session.stop();
+  });
+
+  it('rejects done when interactive mode init rejects with a non-Error value', async () => {
+    // pi can reject with a non-Error value; the runtime must still settle with its message.
+    // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+    piState.initImpl = () => Promise.reject('plain failure');
+    const session = await startSession();
+
+    await expect(session.done).rejects.toThrow('plain failure');
+
+    await session.stop();
+  });
+
+  it('stops the interactive mode and disposes the runtime once when stop is repeated', async () => {
+    piState.runImpl = () => new Promise<void>(() => undefined);
+    const session = await startSession();
+
+    await session.stop();
+    await session.stop();
+
+    expect(piState.stopCalls).toBe(1);
+    expect(piState.disposeCalls).toBe(1);
+    expectExitRestored();
+  });
+});

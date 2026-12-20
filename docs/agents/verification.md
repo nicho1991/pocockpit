@@ -2,7 +2,7 @@
 
 Use this for any change that touches the window, terminal rendering, input, desktop install/uninstall, or the renderer/main bridge.
 
-The MVP has **no automated test suite and no smoke script** (deferred by spec #13). Verification is the static gate (`npm run check`, `npm run build`) plus the written manual acceptance checklist below, applied identically to `npm start` and the installed desktop entry.
+Automated tests live in `tests/` and run via `npm test`, which is part of `npm run check`; they cover the pure modules and the desktop install/uninstall scripts, and there is still no smoke script. Verification is the static gate (`npm run check`, `npm run build`) plus the written manual acceptance checklist below, applied identically to `npm start` and the installed desktop entry.
 
 ## Ask first: explicit handoff for live desktop tests
 
@@ -23,7 +23,7 @@ Mark checklist items that the current change cannot exercise yet as "not applica
 
 ## Required before opening a PR
 
-1. **Static gates:** run `npm run check` and `npm run build` and record the results.
+1. **Static gates:** run `npm run check` (typecheck, lint, format and tests) and `npm run build` and record the results.
 2. **Live check (only after explicit handoff):** walk the checklist items the change affects on a real display, for both `npm start` and the installed desktop entry when the install path is touched. Ask first, state the commands and actions, and run them only once the user hands over the desktop.
 3. **Record evidence in the PR:** commands run and their results, a screenshot or short GIF for any visible UI change, and known platform limits (Wayland, fractional scaling, KDE version, or journeys not exercised). If no handoff was given, record live verification as pending under Known limits instead of claiming it passed.
 

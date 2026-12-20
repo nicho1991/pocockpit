@@ -86,12 +86,12 @@ export function resolveElectronBinary(rootDir) {
   );
 }
 
-export function validateDesktopEntry(content, desktopName) {
+export function validateDesktopEntry(content, desktopName, env = process.env) {
   const validationDir = mkdtempSync(join(tmpdir(), 'pocockpit-desktop-'));
   try {
     const validationFile = join(validationDir, desktopName);
     writeFileSync(validationFile, content, 'utf8');
-    const result = spawnSync('desktop-file-validate', [validationFile], { encoding: 'utf8' });
+    const result = spawnSync('desktop-file-validate', [validationFile], { encoding: 'utf8', env });
     if (result.error !== undefined) {
       throw new Error(`could not run desktop-file-validate: ${result.error.message}`);
     }
@@ -146,18 +146,18 @@ export function refreshMenuCache(env = process.env) {
 const PLASMA_SHELL_UNIT = 'plasma-plasmashell.service';
 const LINUX_PROCESS_TICKS_PER_SECOND = 100; // USER_HZ, fixed by the Linux ABI
 
-function readBootTimeSeconds() {
+function readBootTimeSeconds(procDir) {
   try {
-    const match = /^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'));
+    const match = /^btime (\d+)$/m.exec(readFileSync(join(procDir, 'stat'), 'utf8'));
     return match === null ? null : Number(match[1]);
   } catch {
     return null;
   }
 }
 
-function readProcessStartMs(pid, bootSeconds) {
+function readProcessStartMs(pid, bootSeconds, procDir) {
   try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    const stat = readFileSync(join(procDir, pid, 'stat'), 'utf8');
     const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
     const startTicks = Number(fields[19]);
     if (!Number.isFinite(startTicks)) {
@@ -169,9 +169,9 @@ function readProcessStartMs(pid, bootSeconds) {
   }
 }
 
-function readProcessDataHome(pid, systemHome) {
+function readProcessDataHome(pid, systemHome, procDir) {
   try {
-    const environ = readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0');
+    const environ = readFileSync(join(procDir, pid, 'environ'), 'utf8').split('\0');
     const read = (key) => {
       const entry = environ.find((variable) => variable.startsWith(`${key}=`));
       const value = entry?.slice(key.length + 1) ?? '';
@@ -188,31 +188,32 @@ function readProcessDataHome(pid, systemHome) {
   }
 }
 
-function listPlasmaShells(dataHome) {
-  const bootSeconds = readBootTimeSeconds();
+function listPlasmaShells(dataHome, procDir) {
+  const bootSeconds = readBootTimeSeconds(procDir);
   if (bootSeconds === null) {
     return [];
   }
   let pids;
   try {
-    pids = readdirSync('/proc').filter((entry) => /^\d+$/.test(entry));
+    pids = readdirSync(procDir).filter((entry) => /^\d+$/.test(entry));
   } catch {
     return [];
   }
   const shells = [];
   for (const pid of pids) {
+    const processDir = join(procDir, pid);
     try {
-      if (readFileSync(`/proc/${pid}/comm`, 'utf8').trim() !== 'plasmashell') {
+      if (readFileSync(join(processDir, 'comm'), 'utf8').trim() !== 'plasmashell') {
         continue;
       }
-      if (statSync(`/proc/${pid}`).uid !== process.getuid?.()) {
+      if (statSync(processDir).uid !== process.getuid?.()) {
         continue;
       }
     } catch {
       continue;
     }
-    const startMs = readProcessStartMs(pid, bootSeconds);
-    if (startMs !== null && readProcessDataHome(pid, homedir()) === dataHome) {
+    const startMs = readProcessStartMs(pid, bootSeconds, procDir);
+    if (startMs !== null && readProcessDataHome(pid, homedir(), procDir) === dataHome) {
       shells.push(startMs); // only shells that read the same icon dirs as this install
     }
   }
@@ -258,11 +259,12 @@ export function refreshPlasmaShellIconCache({
   dataHome,
   env = process.env,
   platform = process.platform,
+  procDir = '/proc',
 }) {
   if (platform !== 'linux') {
     return 'unsupported';
   }
-  const shells = listPlasmaShells(dataHome);
+  const shells = listPlasmaShells(dataHome, procDir);
   if (shells.length === 0) {
     return 'not-needed';
   }
@@ -297,7 +299,14 @@ function removeFile(filePath) {
   return true;
 }
 
-export function installDesktopEntry({ rootDir, config, env = process.env, homeDir = homedir() }) {
+export function installDesktopEntry({
+  rootDir,
+  config,
+  env = process.env,
+  homeDir = homedir(),
+  platform = process.platform,
+  procDir = '/proc',
+}) {
   const dataHome = resolveXdgDataHome(env, homeDir);
   const { desktopPath, iconPath } = resolveDesktopPaths(dataHome, config);
   const iconSource = join(rootDir, 'assets', `${config.iconName}.svg`);
@@ -307,7 +316,7 @@ export function installDesktopEntry({ rootDir, config, env = process.env, homeDi
   const electronBinary = resolveElectronBinary(rootDir);
   const content = renderDesktopEntry({ config, electronBinary, checkoutDir: rootDir });
 
-  validateDesktopEntry(content, config.desktopName);
+  validateDesktopEntry(content, config.desktopName, env);
 
   const iconDir = dirname(iconPath);
   const iconDirExisted = existsSync(iconDir);
@@ -332,6 +341,8 @@ export function installDesktopEntry({ rootDir, config, env = process.env, homeDi
     existedBefore: iconDirExisted,
     dataHome,
     env,
+    platform,
+    procDir,
   });
   return { desktopPath, iconPath, electronBinary, menuCache, shellRefresh };
 }
