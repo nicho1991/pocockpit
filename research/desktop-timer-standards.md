@@ -1,6 +1,6 @@
 # desktop_timer standards → candidate transfers for Pocockpit
 
-Source: sibling repo `/home/nicholas/desktop_timer` (branch `main`, HEAD `65a504f`, read-only inspection on 2026-12-19).
+Source: sibling repo `/home/nicholas/workspace/desktop_timer` (branch `main`, HEAD `65a504f`, read-only inspection on 2026-12-19).
 Pocockpit context: `AGENTS.md`, `INITIAL_THOUGHTS.md`, `research/pi-in-gui.md`, issues #1/#3/#5/#6.
 Note: `research/electron-wayland.md` is not on pocockpit `master`; it lives on branch `research/electron-wayland` (fetched via `git show research/electron-wayland:research/electron-wayland.md`).
 
