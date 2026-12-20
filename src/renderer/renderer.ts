@@ -133,7 +133,7 @@ async function pasteClipboard(terminal: Terminal): Promise<void> {
   terminal.focus();
 }
 
-// Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's interrupt.
+// Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
 function handleClipboardShortcut(event: KeyboardEvent, terminal: Terminal): void {
   const copy = isCopyShortcut(event);
   const paste = isPasteShortcut(event);
@@ -164,6 +164,54 @@ function installClipboardHandlers(terminal: Terminal, terminalContainer: HTMLEle
     event.preventDefault();
     void pasteClipboard(terminal);
   });
+}
+
+// xterm.js 6 has no Kitty keyboard protocol, so Shift+Enter would arrive as legacy input and
+// xterm would emit a plain \r, which pi reads as submit. Send the modifyOtherKeys sequence that
+// pi-tui's matchesKey accepts as shift+enter instead.
+const SHIFT_ENTER_SEQUENCE = '\x1b[27;2;13~';
+
+function isShiftEnter(event: KeyboardEvent): boolean {
+  return (
+    event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
+  );
+}
+
+function installShiftEnterHandler(terminalContainer: HTMLElement): void {
+  let composing = false;
+  window.addEventListener(
+    'compositionstart',
+    () => {
+      composing = true;
+    },
+    true,
+  );
+  window.addEventListener(
+    'compositionend',
+    () => {
+      composing = false;
+    },
+    true,
+  );
+
+  window.addEventListener(
+    'keydown',
+    (event: KeyboardEvent) => {
+      if (!isShiftEnter(event)) {
+        return;
+      }
+      if (composing || event.isComposing) {
+        return;
+      }
+      if (!terminalContainer.contains(document.activeElement)) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      window.pocockpit.sendTerminalInput(SHIFT_ENTER_SEQUENCE);
+    },
+    true,
+  );
 }
 
 async function startTerminal(): Promise<void> {
@@ -197,6 +245,7 @@ async function startTerminal(): Promise<void> {
   });
 
   installClipboardHandlers(terminal, terminalContainer);
+  installShiftEnterHandler(terminalContainer);
 
   let rendererReady = false;
   terminal.onResize(({ cols, rows }) => {
