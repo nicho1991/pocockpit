@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import type { AppStateStore } from './app-state';
+import { registerClipboardBridge } from './clipboard';
 import { startPiSession } from './pi-runtime';
 import { registerShutdownHook, runShutdownHooks } from './shutdown';
 import { registerTerminalBridge } from './terminal-bridge';
@@ -90,6 +91,7 @@ if (!hasSingleInstanceLock) {
     registerShutdownHook(() => {
       themeBridge.dispose();
     });
+    registerClipboardBridge(ipcMain, () => mainWindow);
     registerWindowControls(ipcMain, () => mainWindow);
 
     const window = createMainWindow({ store: stateStore });

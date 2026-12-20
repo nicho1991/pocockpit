@@ -89,6 +89,84 @@ function setTheme(mode: ThemeMode): void {
 
 window.pocockpit.onThemeChanged(setTheme);
 
+function isCopyShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === 'c'
+  );
+}
+
+function isPasteShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === 'v'
+  );
+}
+
+function copySelection(terminal: Terminal): void {
+  const selection = terminal.getSelection();
+  if (selection.length === 0) {
+    return;
+  }
+  window.pocockpit.writeClipboardText(selection);
+}
+
+async function pasteClipboard(terminal: Terminal): Promise<void> {
+  let text: string | null;
+  try {
+    text = await window.pocockpit.readClipboardText();
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to read the clipboard:', error);
+    return;
+  }
+  if (text === null || text.length === 0) {
+    return;
+  }
+  // xterm wraps the text in bracketed paste markers while pi's bracketed paste mode is active.
+  terminal.paste(text);
+  terminal.focus();
+}
+
+// Intercepted at window capture so the chord never reaches xterm, whichever control has focus.
+// Only the Ctrl+Shift chords are claimed; bare Ctrl+C stays pi's interrupt.
+function handleClipboardShortcut(event: KeyboardEvent, terminal: Terminal): void {
+  const copy = isCopyShortcut(event);
+  const paste = isPasteShortcut(event);
+  if (!copy && !paste) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type !== 'keydown') {
+    return;
+  }
+  if (copy) {
+    copySelection(terminal);
+  } else {
+    void pasteClipboard(terminal);
+  }
+}
+
+function installClipboardHandlers(terminal: Terminal, terminalContainer: HTMLElement): void {
+  const listener = (event: KeyboardEvent): void => {
+    handleClipboardShortcut(event, terminal);
+  };
+  window.addEventListener('keydown', listener, true);
+  window.addEventListener('keypress', listener, true);
+  window.addEventListener('keyup', listener, true);
+
+  terminalContainer.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    void pasteClipboard(terminal);
+  });
+}
+
 async function startTerminal(): Promise<void> {
   // Apply the system theme before the terminal opens so pi's initial OSC colour query sees it.
   const requestedMode = await window.pocockpit.getTheme();
@@ -115,6 +193,9 @@ async function startTerminal(): Promise<void> {
   terminal.onData((data) => {
     window.pocockpit.sendTerminalInput(data);
   });
+
+  // Clipboard chords are captured once the terminal exists, so they never reach xterm.
+  installClipboardHandlers(terminal, terminalContainer);
 
   let rendererReady = false;
   terminal.onResize(({ cols, rows }) => {
