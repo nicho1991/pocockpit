@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { installDesktopEntry } from './desktop-entry.mjs';
+import { plasmaShellRefreshNotice } from './plasma-icon-cache.mjs';
 import { appConfig, rootDir } from './project.mjs';
 
 try {
@@ -9,12 +10,9 @@ try {
   if (result.menuCache === null) {
     console.log('KDE menu cache tool not found; skipped cache refresh.');
   }
-  if (result.shellRefresh === 'restarted') {
-    console.log('Restarted the running Plasma shell so it scans the new icon directory.');
-  } else if (result.shellRefresh === 'failed' || result.shellRefresh === 'unavailable') {
-    console.log(
-      'Running Plasma shell predates the icon directory; restart it to see the icon: systemctl --user restart plasma-plasmashell.service',
-    );
+  const notice = plasmaShellRefreshNotice(result.shellRefresh);
+  if (notice !== null) {
+    console.log(notice);
   }
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
