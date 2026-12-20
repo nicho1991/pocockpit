@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Pocockpit</title>
+  <rect x="4" y="8" width="56" height="48" rx="9" fill="#12141a" stroke="#3daee9" stroke-width="3" />
+  <polyline
+    points="15,25 23,32 15,39"
+    fill="none"
+    stroke="#3daee9"
+    stroke-width="3.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <line x1="28" y1="39" x2="47" y2="39" stroke="#fcfcfc" stroke-width="3.5" stroke-linecap="round" />
+</svg>
