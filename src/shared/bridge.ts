@@ -1,3 +1,5 @@
+import type { ThemeMode } from './theme';
+
 export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
   terminalOutput: 'terminal:output',
@@ -8,6 +10,8 @@ export const IPC_CHANNELS = {
   windowClose: 'window:close',
   windowGetState: 'window:get-state',
   windowStateChanged: 'window:state-changed',
+  themeGet: 'theme:get',
+  themeChanged: 'theme:changed',
 } as const;
 
 export interface TerminalSize {
@@ -30,6 +34,8 @@ export interface PocockpitBridge {
   closeWindow(): void;
   getWindowState(): Promise<WindowState | null>;
   onWindowStateChanged(listener: (state: WindowState) => void): void;
+  getTheme(): Promise<ThemeMode>;
+  onThemeChanged(listener: (mode: ThemeMode) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {

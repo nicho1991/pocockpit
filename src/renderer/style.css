@@ -13,6 +13,23 @@
   --app-bg: #12141a;
 }
 
+/* Mirrors the shared light palette for first paint before the renderer applies the theme. */
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --titlebar-bg: #e9ecf1;
+    --titlebar-border: #c7ccd6;
+    --titlebar-fg: #1d232c;
+    --titlebar-muted: #454d5a;
+    --titlebar-hover: rgba(0, 0, 0, 0.07);
+    --titlebar-active: rgba(0, 0, 0, 0.13);
+    --close-hover: #d1363c;
+    --close-active: #b02a30;
+    --focus-ring: #1d74b8;
+    --app-bg: #f6f7f9;
+  }
+}
+
 html,
 body {
   height: 100%;
@@ -112,4 +129,5 @@ body {
   min-height: 0;
   padding: 10px;
   box-sizing: border-box;
+  background: var(--app-bg);
 }

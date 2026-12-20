@@ -3,12 +3,16 @@ import type { BrowserWindow, IpcMain, WebContents } from 'electron';
 
 import { IPC_CHANNELS, isTerminalInput, parseTerminalSize } from '../shared/bridge';
 import type { TerminalSize } from '../shared/bridge';
+import type { ThemeMode } from '../shared/theme';
 import type { PiSessionHandle } from './pi-runtime';
 
 const BRACKETED_PASTE_START = '\x1b[?2004h';
 const BRACKETED_PASTE_STOP = '\x1b[?2004l';
 // pi-tui turns on all-motion mouse reporting; dropping it keeps clicks/drag/wheel working without hover traffic.
 const ALL_MOTION_MOUSE_SEQUENCE = '\x1b[?1003h';
+// xterm.js does not report mode 2031 changes, so the bridge injects the CSI ?997 reply pi's TUI parses.
+const COLOR_SCHEME_DARK_REPORT = '\x1b[?997;1n';
+const COLOR_SCHEME_LIGHT_REPORT = '\x1b[?997;2n';
 
 export class BridgeTerminal implements Terminal {
   #sender: WebContents;
@@ -189,6 +193,7 @@ export interface TerminalBridgeOptions {
 
 export interface TerminalBridgeController {
   shutdown(): Promise<void>;
+  notifyThemeChanged(mode: ThemeMode): void;
 }
 
 export function registerTerminalBridge(
@@ -263,6 +268,9 @@ export function registerTerminalBridge(
         session ?? (sessionStart === null ? null : await sessionStart.then(() => session));
       session = null;
       await active?.stop();
+    },
+    notifyThemeChanged(mode: ThemeMode): void {
+      terminal?.pushInput(mode === 'dark' ? COLOR_SCHEME_DARK_REPORT : COLOR_SCHEME_LIGHT_REPORT);
     },
   };
 }

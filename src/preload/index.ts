@@ -8,6 +8,8 @@ import {
   parseWindowState,
 } from '../shared/bridge';
 import type { PocockpitBridge, TerminalSize, WindowState } from '../shared/bridge';
+import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
+import type { ThemeMode } from '../shared/theme';
 
 const bridge: PocockpitBridge = {
   sendTerminalInput(data: string): void {
@@ -55,6 +57,22 @@ const bridge: PocockpitBridge = {
       const state = parseWindowState(payload);
       if (state !== null) {
         listener(state);
+      }
+    });
+  },
+  async getTheme(): Promise<ThemeMode> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.themeGet);
+      return parseThemeMode(payload) ?? DEFAULT_THEME_MODE;
+    } catch {
+      return DEFAULT_THEME_MODE;
+    }
+  },
+  onThemeChanged(listener: (mode: ThemeMode) => void): void {
+    ipcRenderer.on(IPC_CHANNELS.themeChanged, (_event, payload: unknown) => {
+      const mode = parseThemeMode(payload);
+      if (mode !== null) {
+        listener(mode);
       }
     });
   },
