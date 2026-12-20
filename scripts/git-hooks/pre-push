@@ -1,0 +1,36 @@
+#!/bin/sh
+# Protect the master branch from direct pushes.
+#
+# Git feeds this hook lines on stdin of the form:
+#   <local ref> <local object name> <remote ref> <remote object name>
+#
+# Reject any push whose destination is refs/heads/master, EXCEPT when the
+# remote object name is all zeros (0000...0000), which means the remote
+# branch does not exist yet. That exception lets a brand-new empty repo be
+# seeded with its initial master push; every later push to master is blocked.
+# The human can bypass deliberately with: git push --no-verify
+
+zero_sha="0000000000000000000000000000000000000000"
+status=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # Skip empty lines.
+  [ -z "$local_ref" ] && [ -z "$local_sha" ] && [ -z "$remote_ref" ] && continue
+
+  if [ "$remote_ref" = "refs/heads/master" ]; then
+    if [ "$remote_sha" = "$zero_sha" ]; then
+      # Initial seeding push to a brand-new remote master: allow.
+      continue
+    fi
+
+    echo "ERROR: Direct pushes to 'master' are not allowed." >&2
+    echo "" >&2
+    echo "Push your changes to a feature branch instead, for example:" >&2
+    echo "    git push origin HEAD:refs/heads/feat/your-change-name" >&2
+    echo "" >&2
+    echo "Then open a pull request against master." >&2
+    status=1
+  fi
+done
+
+exit "$status"
