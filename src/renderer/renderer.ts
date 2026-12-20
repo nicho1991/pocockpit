@@ -79,6 +79,78 @@ terminal.onData((data) => {
   window.pocockpit.sendTerminalInput(data);
 });
 
+function isCopyShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === 'c'
+  );
+}
+
+function isPasteShortcut(event: KeyboardEvent): boolean {
+  return (
+    event.ctrlKey &&
+    event.shiftKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    event.key.toLowerCase() === 'v'
+  );
+}
+
+function copySelection(): void {
+  const selection = terminal.getSelection();
+  if (selection.length === 0) {
+    return;
+  }
+  window.pocockpit.writeClipboardText(selection);
+}
+
+async function pasteClipboard(): Promise<void> {
+  let text: string | null;
+  try {
+    text = await window.pocockpit.readClipboardText();
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to read the clipboard:', error);
+    return;
+  }
+  if (text === null || text.length === 0) {
+    return;
+  }
+  // xterm wraps the text in bracketed paste markers while pi's bracketed paste mode is active.
+  terminal.paste(text);
+  terminal.focus();
+}
+
+// Intercepted at window capture so the chord never reaches xterm, whichever control has focus.
+function handleClipboardShortcut(event: KeyboardEvent): void {
+  const copy = isCopyShortcut(event);
+  const paste = isPasteShortcut(event);
+  if (!copy && !paste) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.type !== 'keydown') {
+    return;
+  }
+  if (copy) {
+    copySelection();
+  } else {
+    void pasteClipboard();
+  }
+}
+
+window.addEventListener('keydown', handleClipboardShortcut, true);
+window.addEventListener('keypress', handleClipboardShortcut, true);
+window.addEventListener('keyup', handleClipboardShortcut, true);
+
+terminalContainer.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  void pasteClipboard();
+});
+
 let rendererReady = false;
 terminal.onResize(({ cols, rows }) => {
   if (rendererReady) {

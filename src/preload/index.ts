@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   IPC_CHANNELS,
+  isClipboardText,
   isTerminalInput,
   isTerminalOutput,
   parseTerminalSize,
@@ -36,6 +37,16 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid terminal size payload');
     }
     ipcRenderer.send(IPC_CHANNELS.terminalResize, parsed);
+  },
+  async readClipboardText(): Promise<string | null> {
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.clipboardReadText);
+    return isClipboardText(payload) ? payload : null;
+  },
+  writeClipboardText(text: string): void {
+    if (!isClipboardText(text) || text.length === 0) {
+      throw new Error('Refused to send an invalid clipboard payload');
+    }
+    ipcRenderer.send(IPC_CHANNELS.clipboardWriteText, text);
   },
   minimizeWindow(): void {
     ipcRenderer.send(IPC_CHANNELS.windowMinimize);

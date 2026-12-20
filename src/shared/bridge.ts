@@ -3,6 +3,8 @@ export const IPC_CHANNELS = {
   terminalOutput: 'terminal:output',
   terminalReady: 'terminal:ready',
   terminalResize: 'terminal:resize',
+  clipboardReadText: 'clipboard:read-text',
+  clipboardWriteText: 'clipboard:write-text',
   windowMinimize: 'window:minimize',
   windowMaximizeToggle: 'window:maximize-toggle',
   windowClose: 'window:close',
@@ -25,6 +27,8 @@ export interface PocockpitBridge {
   onTerminalOutput(listener: (data: string) => void): void;
   notifyTerminalReady(size: TerminalSize): void;
   notifyTerminalResize(size: TerminalSize): void;
+  readClipboardText(): Promise<string | null>;
+  writeClipboardText(text: string): void;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   closeWindow(): void;
@@ -37,6 +41,10 @@ export function isTerminalInput(value: unknown): value is string {
 }
 
 export function isTerminalOutput(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+export function isClipboardText(value: unknown): value is string {
   return typeof value === 'string';
 }
 
