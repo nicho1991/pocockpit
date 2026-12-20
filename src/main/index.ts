@@ -1,5 +1,5 @@
 import { app, BrowserWindow, ipcMain, Menu } from 'electron';
-import { statSync } from 'node:fs';
+import { mkdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -15,6 +15,11 @@ import { registerWindowControls } from './window-controls';
 if (process.platform === 'linux') {
   app.setDesktopName(APP_CONFIG.desktopName);
 }
+
+// Pin userData to the lowercase desktop id; productName would capitalise the directory.
+const userDataDir = join(app.getPath('appData'), APP_CONFIG.desktopName.replace(/\.desktop$/, ''));
+mkdirSync(userDataDir, { recursive: true });
+app.setPath('userData', userDataDir);
 
 let mainWindow: BrowserWindow | null = null;
 let shuttingDown = false;
