@@ -83,6 +83,15 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
+  const disposeRuntime = runtime.dispose.bind(runtime);
+  // pi's shutdown awaits dispose before process.exit(0); a rejection must not strand the TUI.
+  runtime.dispose = async (): Promise<void> => {
+    try {
+      await disposeRuntime();
+    } catch (error) {
+      console.error('[pocockpit] failed to dispose pi runtime:', error);
+    }
+  };
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
@@ -91,11 +100,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
     });
   } catch (error) {
-    try {
-      await runtime.dispose();
-    } catch (disposeError) {
-      console.error('[pocockpit] failed to dispose pi runtime:', disposeError);
-    }
+    await runtime.dispose();
     throw error;
   }
 
@@ -110,12 +115,21 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void done.catch(() => undefined);
 
   let runtimeDisposed = false;
+  let lastUncaughtError: string | null = null;
+  const recordUncaughtError = (error: unknown): void => {
+    lastUncaughtError = errorMessage(error);
+  };
+  process.on('uncaughtExceptionMonitor', recordUncaughtError);
+  const clearUncaughtMonitor = (): void => {
+    process.off('uncaughtExceptionMonitor', recordUncaughtError);
+  };
 
   const settleClean = (): void => {
     if (settled) {
       return;
     }
     settled = true;
+    clearUncaughtMonitor();
     resolveDone();
   };
 
@@ -124,6 +138,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return;
     }
     settled = true;
+    clearUncaughtMonitor();
     rejectDone(error);
   };
 
@@ -134,7 +149,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       settleClean();
       return;
     }
-    settleCrash(new Error(`pi exited with code ${String(code)}`));
+    settleCrash(new Error(lastUncaughtError ?? `pi exited with code ${String(code)}`));
   });
 
   void (async (): Promise<void> => {
@@ -161,6 +176,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           }
         } finally {
           exitInterception.restore();
+          clearUncaughtMonitor();
         }
       })();
       return stoppingPromise;

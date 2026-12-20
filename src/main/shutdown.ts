@@ -49,10 +49,34 @@ export function createShutdownCoordinator(
 
 const defaultCoordinator = createShutdownCoordinator();
 
+const SHUTDOWN_TIMEOUT_MS = 5000;
+
 export function registerShutdownHook(hook: ShutdownHook): () => void {
   return defaultCoordinator.register(hook);
 }
 
 export function runShutdownHooks(): Promise<void> {
   return defaultCoordinator.run();
+}
+
+// A hung hook (e.g. a stuck runtime.dispose()) must not keep the window from closing.
+export async function runShutdownHooksBounded(
+  timeoutMs: number = SHUTDOWN_TIMEOUT_MS,
+  logTimeout: (message: string) => void = (message) => {
+    console.error(message);
+  },
+): Promise<void> {
+  let resolveTimeout: () => void = () => undefined;
+  const timeout = new Promise<void>((resolve) => {
+    resolveTimeout = resolve;
+  });
+  const timer = setTimeout(() => {
+    logTimeout(`Pocockpit shutdown timed out after ${String(timeoutMs)} ms; quitting anyway`);
+    resolveTimeout();
+  }, timeoutMs);
+  try {
+    await Promise.race([runShutdownHooks(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

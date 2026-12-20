@@ -205,6 +205,7 @@ export class BridgeTerminal implements Terminal {
 
 export interface TerminalBridgeOptions {
   readonly resolveStartDirectory: () => string;
+  readonly recordLastProject: (projectPath: string) => void;
   readonly startSession: (options: { cwd: string; terminal: Terminal }) => Promise<PiSessionHandle>;
 }
 
@@ -281,6 +282,7 @@ export function registerTerminalBridge(
         return;
       }
       try {
+        options.recordLastProject(cwd);
         const handle = await options.startSession({ cwd, terminal: activeTerminal });
         if (sessionGeneration !== generation || isShuttingDown()) {
           await stopHandle(handle);

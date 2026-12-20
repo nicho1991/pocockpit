@@ -32,13 +32,6 @@ export function resolveDesktopPaths(dataHome, config) {
   };
 }
 
-export function desktopId(config) {
-  const suffix = '.desktop';
-  return config.desktopName.endsWith(suffix)
-    ? config.desktopName.slice(0, -suffix.length)
-    : config.desktopName;
-}
-
 export function escapeExecArgument(argument) {
   const escapedFieldCodes = argument.replace(/%/g, '%%');
   if (escapedFieldCodes.length > 0 && !EXEC_RESERVED_CHARS.test(escapedFieldCodes)) {
@@ -62,7 +55,7 @@ export function renderDesktopEntry({ config, electronBinary, checkoutDir }) {
     'Terminal=false',
     'Categories=Development;',
     'StartupNotify=false',
-    `StartupWMClass=${desktopId(config)}`,
+    `StartupWMClass=${config.desktopId}`,
     '',
   ].join('\n');
 }

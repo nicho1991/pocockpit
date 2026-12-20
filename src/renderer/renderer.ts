@@ -133,8 +133,7 @@ async function pasteClipboard(terminal: Terminal): Promise<void> {
   terminal.focus();
 }
 
-// Intercepted at window capture so the chord never reaches xterm, whichever control has focus.
-// Only the Ctrl+Shift chords are claimed; bare Ctrl+C stays pi's interrupt.
+// Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's interrupt.
 function handleClipboardShortcut(event: KeyboardEvent, terminal: Terminal): void {
   const copy = isCopyShortcut(event);
   const paste = isPasteShortcut(event);
@@ -197,7 +196,6 @@ async function startTerminal(): Promise<void> {
     window.pocockpit.sendTerminalInput(data);
   });
 
-  // Clipboard chords are captured once the terminal exists, so they never reach xterm.
   installClipboardHandlers(terminal, terminalContainer);
 
   let rendererReady = false;

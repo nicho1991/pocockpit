@@ -3,6 +3,7 @@
   "appName": "Pocockpit",
   "productName": "Pocockpit",
   "iconName": "pocockpit",
+  "desktopId": "pocockpit",
   "desktopName": "pocockpit.desktop",
   "ozonePlatform": "wayland"
 }

@@ -1,8 +1,5 @@
 #!/bin/sh
-# Protect the master branch from direct commits.
-# If HEAD is on a branch named "master", refuse the commit and tell the user
-# to work on a feature branch instead. Detached HEAD is allowed.
-# The human can bypass deliberately with: git commit --no-verify
+# Refuse direct commits on master; bypass deliberately with git commit --no-verify.
 
 branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)"
 
@@ -16,5 +13,4 @@ if [ "$branch" = "master" ]; then
   exit 1
 fi
 
-# Any other branch (or detached HEAD) is allowed.
 exit 0

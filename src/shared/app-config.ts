@@ -5,6 +5,7 @@ export interface AppConfig {
   readonly appName: string;
   readonly productName: string;
   readonly iconName: string;
+  readonly desktopId: string;
   readonly desktopName: string;
   readonly ozonePlatform: string;
 }

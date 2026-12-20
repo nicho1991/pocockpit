@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { chmodSync, copyFileSync, mkdirSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+import { rootDir } from './project.mjs';
+
 const hooksSourceDir = path.join(rootDir, 'scripts', 'git-hooks');
 
 // --git-path resolves the shared hooks directory from inside git worktrees too.

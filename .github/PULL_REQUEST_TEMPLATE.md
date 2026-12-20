@@ -3,7 +3,7 @@
 <!-- Lead with a runnable demo, not a file tree. Give the shortest path from a fresh checkout to the running app:
 npm install
 npm start
-For the installed desktop entry (once install-app exists):
+For the installed desktop entry:
 npm install
 npm run install-app
 Then launch Pocockpit from the KDE application launcher.

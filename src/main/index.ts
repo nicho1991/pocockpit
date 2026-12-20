@@ -8,18 +8,22 @@ import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import type { AppStateStore } from './app-state';
 import { registerClipboardBridge } from './clipboard';
 import { startPiSession } from './pi-runtime';
-import { registerShutdownHook, runShutdownHooks } from './shutdown';
+import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerTerminalBridge } from './terminal-bridge';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 
+app.setName(APP_CONFIG.productName);
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_CONFIG.appId);
+}
 if (process.platform === 'linux') {
   app.setDesktopName(APP_CONFIG.desktopName);
 }
 
-// Pin userData to the lowercase desktop id; productName would capitalise the directory.
-const userDataDir = join(app.getPath('appData'), APP_CONFIG.desktopName.replace(/\.desktop$/, ''));
+// Pin userData to the desktop id; Electron would otherwise derive it from the capitalised app name.
+const userDataDir = join(app.getPath('appData'), APP_CONFIG.desktopId);
 mkdirSync(userDataDir, { recursive: true });
 app.setPath('userData', userDataDir);
 
@@ -32,7 +36,7 @@ async function shutdownAndQuit(): Promise<void> {
     return;
   }
   shuttingDown = true;
-  await runShutdownHooks();
+  await runShutdownHooksBounded();
   readyToQuit = true;
   app.quit();
 }
@@ -48,7 +52,6 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
-// cwd = the last-used project from app state when it still exists, else $HOME.
 function resolveStartDirectory(store: AppStateStore): string {
   const lastProject = store.getLastProject();
   if (lastProject !== null && isExistingDirectory(lastProject)) {
@@ -79,6 +82,9 @@ if (!hasSingleInstanceLock) {
     const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
     const bridge = registerTerminalBridge(ipcMain, () => mainWindow, {
       resolveStartDirectory: () => resolveStartDirectory(stateStore),
+      recordLastProject: (cwd) => {
+        stateStore.saveLastProject(cwd);
+      },
       startSession: startPiSession,
     });
     const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
@@ -86,7 +92,6 @@ if (!hasSingleInstanceLock) {
         bridge.notifyThemeChanged(mode);
       },
     });
-    // Closing or quitting runs this hook once, stopping InteractiveMode and disposing the runtime.
     registerShutdownHook(() => bridge.shutdown());
     registerShutdownHook(() => {
       themeBridge.dispose();
