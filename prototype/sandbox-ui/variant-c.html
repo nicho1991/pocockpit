@@ -1,0 +1,2133 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit — Sandbox UI Variant C (contextual strip + slide-over drawer)</title>
+    <style>
+      /* ------------------------------------------------------------------
+         Variant C — contextual strip + slide-over drawer.
+         Palette, type and shell geometry mirror src/renderer/style.css.
+         ------------------------------------------------------------------ */
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --titlebar-active: rgba(255, 255, 255, 0.16);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --rail-width: 56px;
+        --session-list-width: 220px;
+        --drawer-width: 388px;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --titlebar-bg: #e9ecf1;
+          --titlebar-border: #c7ccd6;
+          --titlebar-fg: #1d232c;
+          --titlebar-muted: #454d5a;
+          --titlebar-hover: rgba(0, 0, 0, 0.07);
+          --titlebar-active: rgba(0, 0, 0, 0.13);
+          --focus-ring: #1d74b8;
+          --app-bg: #f6f7f9;
+          --surface: #ffffff;
+          --surface-2: #eef1f5;
+          --border: #c7ccd6;
+          --border-strong: #aeb5c2;
+          --text: #1d232c;
+          --text-muted: #5c6573;
+          --hover: rgba(0, 0, 0, 0.05);
+          --selected: rgba(29, 116, 184, 0.12);
+          --accent: #1d74b8;
+          --accent-hover: #175f96;
+          --accent-fg: #ffffff;
+          --green: #2e7d32;
+          --amber: #8a6100;
+          --red: #b3261e;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ---------------- Titlebar ---------------- */
+
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+      }
+
+      .app-icon {
+        justify-self: start;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-left: 10px;
+        border: 1px dashed var(--titlebar-border);
+        border-radius: 5px;
+        color: var(--titlebar-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      .titlebar-right {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+        align-items: center;
+      }
+
+      /* Compact top-bar/status affordance for the Sandbox inventory. */
+      .sandbox-affordance {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        margin-right: 8px;
+        padding: 0 9px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--titlebar-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .sandbox-affordance:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .sandbox-affordance[aria-expanded='true'] {
+        background: var(--titlebar-active);
+        border-color: var(--accent);
+        color: var(--titlebar-fg);
+      }
+
+      .sandbox-affordance .glyph {
+        display: block;
+        width: 9px;
+        height: 9px;
+        border: 1.5px solid currentColor;
+        border-radius: 2px;
+      }
+
+      .sandbox-affordance .count {
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--titlebar-fg);
+      }
+
+      .affordance-dot {
+        position: absolute;
+        top: 3px;
+        right: 4px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+        box-shadow: 0 0 0 2px var(--titlebar-bg);
+      }
+
+      .affordance-dot.alert {
+        background: var(--red);
+      }
+
+      .window-controls {
+        display: flex;
+        align-self: stretch;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--titlebar-muted);
+        cursor: pointer;
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .window-control:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .window-control-close:hover {
+        background: var(--close-hover);
+        color: #ffffff;
+      }
+
+      /* ---------------- App body ---------------- */
+
+      .app-body {
+        position: relative;
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 var(--rail-width);
+        width: var(--rail-width);
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-generating {
+        position: absolute;
+        right: 4px;
+        bottom: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 2px var(--surface);
+        animation: generating-pulse 1s ease-in-out infinite;
+      }
+
+      .rail-foot {
+        margin-top: auto;
+        color: var(--text-muted);
+      }
+
+      @keyframes generating-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .rail-generating,
+        .state-dot.pulse {
+          animation: none;
+        }
+      }
+
+      /* ---------------- Session list ---------------- */
+
+      .session-list {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 var(--session-list-width);
+        width: var(--session-list-width);
+        min-height: 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-list-head {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        flex: 0 0 auto;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 30px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      /* Session row: minimal icon/dot plus name link. */
+      .session-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .row-glyph {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 12px;
+        width: 12px;
+        height: 16px;
+      }
+
+      .plain-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .generating-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        animation: generating-pulse 1s ease-in-out infinite;
+      }
+
+      .row-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .row-title-line {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+      }
+
+      .row-title {
+        min-width: 0;
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title {
+        font-weight: 600;
+      }
+
+      /* Tiny Sandbox glyph: present only when the Session is linked. */
+      .sbx-mark {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        color: var(--accent);
+      }
+
+      .sbx-mark .box {
+        display: block;
+        width: 8px;
+        height: 8px;
+        border: 1.5px solid currentColor;
+        border-radius: 2px;
+      }
+
+      .sbx-mark.running {
+        color: var(--green);
+      }
+
+      .sbx-mark.stopped {
+        color: var(--text-muted);
+      }
+
+      .sbx-mark.failed {
+        color: var(--red);
+      }
+
+      .sbx-mark.starting {
+        color: var(--amber);
+      }
+
+      .sbx-mark .sbx-id {
+        font-family: var(--mono);
+        font-size: 9.5px;
+        letter-spacing: -0.01em;
+      }
+
+      .row-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+
+      /* ---------------- Main pane ---------------- */
+
+      .main-pane {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--app-bg);
+      }
+
+      /* Contextual Sandbox strip: one slim line, above the terminal. */
+      .sbx-strip {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .sbx-strip.unlinked {
+        color: var(--text-muted);
+      }
+
+      .strip-glyph {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 10px;
+        height: 10px;
+        border: 1.5px solid currentColor;
+        border-radius: 2px;
+      }
+
+      .sbx-strip.state-running .strip-glyph {
+        color: var(--green);
+      }
+
+      .sbx-strip.state-stopped .strip-glyph {
+        color: var(--text-muted);
+      }
+
+      .sbx-strip.state-failed .strip-glyph {
+        color: var(--red);
+      }
+
+      .sbx-strip.state-starting .strip-glyph {
+        color: var(--amber);
+      }
+
+      .strip-id {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .strip-state {
+        font-weight: 600;
+      }
+
+      .sbx-strip.state-running .strip-state {
+        color: var(--green);
+      }
+
+      .sbx-strip.state-stopped .strip-state {
+        color: var(--text-muted);
+      }
+
+      .sbx-strip.state-failed .strip-state {
+        color: var(--red);
+      }
+
+      .sbx-strip.state-starting .strip-state {
+        color: var(--amber);
+      }
+
+      .strip-path {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .strip-error {
+        color: var(--red);
+        font-size: 11px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .strip-spacer {
+        flex: 1 1 auto;
+      }
+
+      .strip-btn {
+        flex: 0 0 auto;
+        height: 22px;
+        padding: 0 9px;
+        border: 1px solid var(--border-strong);
+        border-radius: 5px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 11px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .strip-btn:hover {
+        border-color: var(--accent);
+        background: var(--hover);
+      }
+
+      .strip-btn.primary {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .strip-btn.primary:hover {
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .strip-btn.danger {
+        border-color: var(--border-strong);
+        color: var(--red);
+      }
+
+      .strip-btn.danger:hover {
+        border-color: var(--red);
+        background: var(--hover);
+      }
+
+      .strip-btn.ghost {
+        border-color: transparent;
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .strip-btn.ghost:hover {
+        color: var(--text);
+        background: var(--hover);
+      }
+
+      /* Terminal mock */
+      .terminal-views {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+
+      .terminal-view {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        padding: 12px 14px;
+        overflow: auto;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--text);
+        white-space: pre-wrap;
+      }
+
+      .t-dim {
+        color: var(--text-muted);
+      }
+
+      .t-green {
+        color: var(--green);
+      }
+
+      .t-blue {
+        color: var(--accent);
+      }
+
+      .t-red {
+        color: var(--red);
+      }
+
+      .t-amber {
+        color: var(--amber);
+      }
+
+      .queue-panel {
+        display: flex;
+        flex: 0 0 auto;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 14px 9px;
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .message-hint {
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .composer-mock {
+        flex: 1 1 auto;
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface-2);
+        display: flex;
+        align-items: center;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Draft pane ---------------- */
+
+      .draft-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 26px 28px 24px;
+      }
+
+      .draft-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      .draft-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .draft-sub {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .dir-select-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .dir-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        margin-top: 7px;
+        padding: 6px 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--text);
+      }
+
+      .dir-chip .chip-path {
+        color: var(--text);
+      }
+
+      .draft-prompt {
+        width: 100%;
+        min-height: 120px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.45;
+        resize: vertical;
+      }
+
+      .draft-prompt::placeholder {
+        color: var(--text-muted);
+        opacity: 1;
+      }
+
+      .draft-prompt:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+        border-color: var(--accent);
+      }
+
+      /* Compact inline opt-in row for Sandbox on a Draft Session. */
+      .optin-row {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        padding: 7px 10px;
+        border: 1px dashed var(--border);
+        border-radius: 7px;
+        background: var(--surface);
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .optin-row.checked {
+        border-style: solid;
+        border-color: var(--accent);
+        background: var(--selected);
+      }
+
+      .optin-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .optin-box {
+        display: grid;
+        place-items: center;
+        width: 14px;
+        height: 14px;
+        border: 1.5px solid var(--border-strong);
+        border-radius: 3px;
+        color: var(--accent-fg);
+        font-size: 10px;
+        line-height: 1;
+      }
+
+      .optin-row.checked .optin-box {
+        border-color: var(--accent);
+        background: var(--accent);
+      }
+
+      .optin-row.checked .optin-toggle {
+        color: var(--accent);
+      }
+
+      .optin-note {
+        flex: 1 1 auto;
+        min-width: 0;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .optin-row.checked .optin-note {
+        color: var(--accent);
+      }
+
+      .composer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .composer-hint {
+        margin-right: auto;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--hover);
+      }
+
+      .btn-primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn.danger {
+        border-color: var(--red);
+        background: transparent;
+        color: var(--red);
+      }
+
+      .btn.danger:hover {
+        background: var(--hover);
+      }
+
+      /* ---------------- Slide-over drawer ---------------- */
+
+      .drawer-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: 40;
+        background: rgba(0, 0, 0, 0.34);
+        opacity: 0;
+        transition: opacity 160ms ease;
+      }
+
+      .drawer-backdrop.open {
+        opacity: 1;
+      }
+
+      .sandbox-drawer {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 45;
+        display: flex;
+        flex-direction: column;
+        width: var(--drawer-width);
+        max-width: 92%;
+        border-left: 1px solid var(--border-strong);
+        background: var(--surface);
+        box-shadow: -18px 0 48px rgba(0, 0, 0, 0.42);
+        transform: translateX(100%);
+        transition: transform 180ms ease;
+      }
+
+      .sandbox-drawer.open {
+        transform: translateX(0);
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .sandbox-drawer,
+        .drawer-backdrop {
+          transition: none;
+        }
+      }
+
+      .drawer-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .drawer-head h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .drawer-head .count {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .drawer-head .spacer {
+        flex: 1 1 auto;
+      }
+
+      .drawer-close {
+        display: grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 13px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .drawer-close:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+
+      .drawer-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 8px 10px 14px;
+      }
+
+      .drawer-section-label {
+        display: flex;
+        align-items: baseline;
+        gap: 6px;
+        padding: 8px 4px 5px;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .drawer-section-label .n {
+        font-family: var(--mono);
+        letter-spacing: 0;
+      }
+
+      .drawer-empty {
+        padding: 10px 6px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* Sandbox entry: row-shaped, no card chrome. */
+      .sbx-entry {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 9px 8px;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        border-left: 2px solid transparent;
+      }
+
+      .sbx-entry + .sbx-entry {
+        margin-top: 3px;
+      }
+
+      .sbx-entry:hover {
+        background: var(--hover);
+        border-color: var(--border);
+      }
+
+      .sbx-entry.state-running {
+        border-left-color: var(--green);
+      }
+
+      .sbx-entry.state-stopped {
+        border-left-color: var(--border-strong);
+      }
+
+      .sbx-entry.state-failed {
+        border-left-color: var(--red);
+      }
+
+      .sbx-entry.state-starting {
+        border-left-color: var(--amber);
+      }
+
+      .sbx-entry.dangling {
+        border-left-color: var(--amber);
+        border-left-style: dashed;
+      }
+
+      .sbx-entry.focused-sbx {
+        background: var(--hover);
+        border-color: var(--border);
+      }
+
+      .entry-top {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .entry-id {
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .state-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 1px 7px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--text-muted);
+      }
+
+      .state-pill.running {
+        border-color: var(--green);
+        color: var(--green);
+      }
+
+      .state-pill.stopped {
+        border-color: var(--border-strong);
+        color: var(--text-muted);
+      }
+
+      .state-pill.failed {
+        border-color: var(--red);
+        color: var(--red);
+      }
+
+      .state-pill.starting {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .state-pill .state-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+
+      .state-pill.running .state-dot.pulse {
+        animation: generating-pulse 1s ease-in-out infinite;
+      }
+
+      .entry-spacer {
+        flex: 1 1 auto;
+      }
+
+      .entry-link {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .entry-link .link-btn {
+        max-width: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        font-size: 11.5px;
+        text-align: left;
+        text-decoration: underline;
+        text-decoration-style: dotted;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .entry-link .link-btn:hover {
+        color: var(--accent-hover);
+      }
+
+      .entry-path {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .entry-note {
+        font-size: 11px;
+        line-height: 1.35;
+        color: var(--text-muted);
+      }
+
+      .entry-note.error {
+        color: var(--red);
+        font-family: var(--mono);
+        font-size: 10.5px;
+      }
+
+      .entry-note.warn {
+        color: var(--amber);
+      }
+
+      .entry-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        margin-top: 1px;
+      }
+
+      .entry-actions .strip-btn {
+        height: 21px;
+        font-size: 10.5px;
+      }
+
+      .drawer-foot {
+        flex: 0 0 auto;
+        padding: 8px 12px;
+        border-top: 1px solid var(--border);
+        font-size: 10.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      /* Toast */
+      .toast {
+        position: absolute;
+        left: 50%;
+        bottom: 18px;
+        z-index: 60;
+        transform: translate(-50%, 8px);
+        padding: 7px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.4);
+        font-size: 11.5px;
+        color: var(--text);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 140ms ease,
+          transform 140ms ease;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      .proto-banner {
+        flex: 0 0 auto;
+        padding: 4px 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        letter-spacing: 0.02em;
+      }
+
+      .proto-banner b {
+        color: var(--text);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="proto-banner">
+      <b>Variant C</b> — contextual Sandbox strip + slide-over drawer · mock state only, nothing persists
+    </div>
+
+    <header class="titlebar">
+      <div class="app-icon" aria-hidden="true">pi</div>
+      <h1 class="app-title">Pocockpit</h1>
+      <div class="titlebar-right">
+        <button
+          id="sandbox-affordance"
+          class="sandbox-affordance"
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded="false"
+          aria-controls="sandbox-drawer"
+          title="Open the Sandbox inventory"
+        >
+          <span class="glyph" aria-hidden="true"></span>
+          <span class="label">Sandboxes</span>
+          <span class="count" id="affordance-count">4</span>
+          <span class="affordance-dot" id="affordance-dot" hidden></span>
+        </button>
+        <div class="window-controls">
+          <button class="window-control" type="button" aria-label="Minimise">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+            </svg>
+          </button>
+          <button class="window-control" type="button" aria-label="Maximise">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+            </svg>
+          </button>
+          <button class="window-control window-control-close" type="button" aria-label="Close">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="app-body" id="app-body">
+      <nav class="project-rail" aria-label="Projects" id="project-rail"></nav>
+
+      <aside class="session-list" aria-label="Sessions" id="session-list"></aside>
+
+      <main class="main-pane" id="main-pane">
+        <section class="sbx-strip" id="sbx-strip" aria-label="Sandbox context"></section>
+        <div id="pane-body" style="display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0"></div>
+      </main>
+
+      <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+      <aside
+        class="sandbox-drawer"
+        id="sandbox-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sandboxes"
+      >
+        <div class="drawer-head">
+          <h2>Sandboxes</h2>
+          <span class="count" id="drawer-count"></span>
+          <span class="spacer"></span>
+          <button class="drawer-close" id="drawer-close" type="button" aria-label="Close Sandboxes">
+            ✕
+          </button>
+        </div>
+        <div class="drawer-body" id="drawer-body"></div>
+        <div class="drawer-foot">
+          Harness-managed Sandboxes on this machine. Terminating a Sandbox discards its working tree.
+          Prototype mock — actions are not persisted.
+        </div>
+      </aside>
+
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        /* ------------------------------------------------------------------
+           Mock state
+           ------------------------------------------------------------------ */
+        var nextId = 1;
+
+        var state = {
+          drawerOpen: false,
+          focusedProject: 'pocockpit',
+          focused: { kind: 'session', id: 's1' },
+          projects: [
+            { id: 'pocockpit', name: 'pocockpit', path: '~/workspace/pocockpit', initial: 'P', generating: true },
+            { id: 'pi-harness', name: 'pi-harness', path: '~/workspace/pi-harness', initial: 'h', generating: false },
+          ],
+          sessions: [
+            { id: 's1', project: 'pocockpit', title: 'Fix draft slash command race', running: true, sandboxId: 'sbx-7f2a', generating: true },
+            { id: 's2', project: 'pocockpit', title: 'Audit Harness terminate path', running: true, sandboxId: null, generating: false },
+            { id: 's4', project: 'pocockpit', title: 'Refactor session list rail', running: true, sandboxId: 'sbx-1c90', generating: false },
+            { id: 's5', project: 'pocockpit', title: 'Trim install script output', running: true, sandboxId: 'sbx-3b6e', generating: false },
+            { id: 's3', project: 'pocockpit', title: 'Artifacts panel spike', running: false, sandboxId: null, generating: false },
+          ],
+          sandboxes: [
+            {
+              id: 'sbx-7f2a',
+              state: 'running',
+              path: '/tmp/harness/sbx-7f2a',
+              sessionId: 's1',
+              note: 'started 12m ago · 3.1k tokens',
+            },
+            {
+              id: 'sbx-1c90',
+              state: 'stopped',
+              path: '/tmp/harness/sbx-1c90',
+              sessionId: 's4',
+              note: 'exited 0 · 34m ago',
+            },
+            {
+              id: 'sbx-3b6e',
+              state: 'failed',
+              path: '/tmp/harness/sbx-3b6e',
+              sessionId: 's5',
+              note: 'harness exited with code 1 — ENOENT /usr/local/bin/harness-sandbox',
+            },
+            {
+              id: 'sbx-d41b',
+              state: 'running',
+              path: '/tmp/harness/sbx-d41b',
+              sessionId: null,
+              note: 'its Session was archived 2h ago',
+            },
+          ],
+          draft: { prompt: '', sandboxOptIn: false },
+          toastTimer: null,
+        };
+
+        /* ------------------------------------------------------------------
+           Helpers
+           ------------------------------------------------------------------ */
+        function el(tag, className, text) {
+          var node = document.createElement(tag);
+          if (className) node.className = className;
+          if (text !== undefined) node.textContent = text;
+          return node;
+        }
+
+        function sandboxById(id) {
+          for (var i = 0; i < state.sandboxes.length; i++) {
+            if (state.sandboxes[i].id === id) return state.sandboxes[i];
+          }
+          return null;
+        }
+
+        function sessionById(id) {
+          for (var i = 0; i < state.sessions.length; i++) {
+            if (state.sessions[i].id === id) return state.sessions[i];
+          }
+          return null;
+        }
+
+        function focusedSession() {
+          if (state.focused.kind !== 'session') return null;
+          return sessionById(state.focused.id);
+        }
+
+        function stateLabel(sbx) {
+          if (sbx.state === 'running') return 'live';
+          if (sbx.state === 'stopped') return 'exited';
+          if (sbx.state === 'failed') return 'start failed';
+          if (sbx.state === 'starting') return 'starting…';
+          if (sbx.state === 'terminating') return 'terminating…';
+          return sbx.state;
+        }
+
+        function shortId(id) {
+          return id.replace(/^sbx-/, '');
+        }
+
+        function isDangling(sbx) {
+          if (sbx.sessionId) return false;
+          return sbx.state !== 'terminating';
+        }
+
+        function toast(message) {
+          var node = document.getElementById('toast');
+          node.textContent = message;
+          node.classList.add('show');
+          if (state.toastTimer) clearTimeout(state.toastTimer);
+          state.toastTimer = setTimeout(function () {
+            node.classList.remove('show');
+          }, 2100);
+        }
+
+        function newSandboxId() {
+          var hex = '0123456789abcdef';
+          var out = 'sbx-';
+          for (var i = 0; i < 4; i++) out += hex[Math.floor(Math.random() * 16)];
+          if (sandboxById(out)) return newSandboxId();
+          return out;
+        }
+
+        /* ------------------------------------------------------------------
+           Actions (in-memory only)
+           ------------------------------------------------------------------ */
+        function startSandbox(id, options) {
+          var sbx = sandboxById(id);
+          if (!sbx || sbx.state === 'starting' || sbx.state === 'running') return;
+          options = options || {};
+          sbx.state = 'starting';
+          sbx.note = 'provisioning Harness Sandbox…';
+          render();
+          setTimeout(function () {
+            var live = sandboxById(id);
+            if (!live || live.state !== 'starting') return;
+            if (options.fail) {
+              live.state = 'failed';
+              live.note = 'harness exited with code 1 — ENOENT /usr/local/bin/harness-sandbox';
+              toast(live.id + ' failed to start');
+            } else {
+              live.state = 'running';
+              live.note = 'started just now';
+              toast(live.id + ' is live');
+            }
+            render();
+          }, 700);
+        }
+
+        function terminateSandbox(id) {
+          var sbx = sandboxById(id);
+          if (!sbx || sbx.state === 'terminating') return;
+          sbx.state = 'terminating';
+          sbx.note = 'terminating…';
+          render();
+          setTimeout(function () {
+            state.sandboxes = state.sandboxes.filter(function (s) {
+              return s.id !== id;
+            });
+            state.sessions.forEach(function (s) {
+              if (s.sandboxId === id) s.sandboxId = null;
+            });
+            toast(id + ' terminated');
+            render();
+          }, 500);
+        }
+
+        function giveSessionSandbox(sessionId) {
+          var session = sessionById(sessionId);
+          if (!session || !session.running || session.sandboxId) return;
+          var id = newSandboxId();
+          state.sandboxes.push({
+            id: id,
+            state: 'starting',
+            path: '/tmp/harness/' + id,
+            sessionId: sessionId,
+            note: 'provisioning Harness Sandbox…',
+          });
+          session.sandboxId = id;
+          render();
+          setTimeout(function () {
+            var sbx = sandboxById(id);
+            if (!sbx || sbx.state !== 'starting') return;
+            sbx.state = 'running';
+            sbx.note = 'started just now';
+            toast(id + ' is live for “' + session.title + '”');
+            render();
+          }, 700);
+        }
+
+        function focusSession(id) {
+          state.focused = { kind: 'session', id: id };
+          render();
+        }
+
+        function openDraft() {
+          state.focused = { kind: 'draft', id: null };
+          render();
+        }
+
+        function sendDraft() {
+          var title = state.draft.prompt.trim().split('\n')[0] || 'Untitled Session';
+          if (title.length > 46) title = title.slice(0, 46) + '…';
+          var id = 's' + nextId++;
+          var sandboxId = null;
+          if (state.draft.sandboxOptIn) {
+            sandboxId = newSandboxId();
+            state.sandboxes.push({
+              id: sandboxId,
+              state: 'starting',
+              path: '/tmp/harness/' + sandboxId,
+              sessionId: id,
+              note: 'provisioning Harness Sandbox…',
+            });
+          }
+          state.sessions.unshift({
+            id: id,
+            project: 'pocockpit',
+            title: title,
+            running: true,
+            sandboxId: sandboxId,
+            generating: true,
+          });
+          state.draft.prompt = '';
+          state.draft.sandboxOptIn = false;
+          state.focused = { kind: 'session', id: id };
+          render();
+          if (sandboxId) {
+            (function (bid) {
+              setTimeout(function () {
+                var sbx = sandboxById(bid);
+                if (!sbx || sbx.state !== 'starting') return;
+                sbx.state = 'running';
+                sbx.note = 'started just now';
+                toast(bid + ' is live for the new Session');
+                render();
+              }, 800);
+            })(sandboxId);
+          }
+          toast('Session created — ‘' + title + '’');
+        }
+
+        function setDrawer(open) {
+          state.drawerOpen = open;
+          render();
+          if (open) document.getElementById('drawer-close').focus();
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: project rail
+           ------------------------------------------------------------------ */
+        function renderRail() {
+          var rail = document.getElementById('project-rail');
+          rail.textContent = '';
+          state.projects.forEach(function (project) {
+            var btn = el('button', 'rail-btn' + (project.id === state.focusedProject ? ' selected' : ''));
+            btn.type = 'button';
+            btn.title = project.name + ' — ' + project.path;
+            btn.setAttribute('aria-label', 'Project ' + project.name);
+            btn.appendChild(el('span', 'rail-initial', project.initial));
+            if (project.generating) {
+              btn.appendChild(el('span', 'rail-generating'));
+            }
+            rail.appendChild(btn);
+          });
+          var foot = el('div', 'rail-foot');
+          foot.textContent = '⚙';
+          rail.appendChild(foot);
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: Session list
+           ------------------------------------------------------------------ */
+        function renderSessionList() {
+          var list = document.getElementById('session-list');
+          list.textContent = '';
+
+          var project = state.projects.filter(function (p) {
+            return p.id === state.focusedProject;
+          })[0];
+
+          var head = el('div', 'session-list-head');
+          head.appendChild(el('div', 'project-title', project.name));
+          head.appendChild(el('div', 'project-path', project.path));
+          var newBtn = el('button', 'new-session-btn');
+          newBtn.type = 'button';
+          newBtn.appendChild(el('span', 'plus', '+'));
+          newBtn.appendChild(document.createTextNode(' New session'));
+          newBtn.addEventListener('click', openDraft);
+          head.appendChild(newBtn);
+          list.appendChild(head);
+
+          var scroll = el('div', 'session-list-scroll');
+          state.sessions
+            .filter(function (s) {
+              return s.project === state.focusedProject;
+            })
+            .forEach(function (session) {
+              var row = el(
+                'button',
+                'session-row' + (state.focused.kind === 'session' && state.focused.id === session.id ? ' focused' : '')
+              );
+              row.type = 'button';
+              row.addEventListener('click', function () {
+                focusSession(session.id);
+              });
+
+              var glyph = el('span', 'row-glyph');
+              glyph.appendChild(el('span', session.generating ? 'generating-dot' : 'plain-dot'));
+              row.appendChild(glyph);
+
+              var main = el('span', 'row-main');
+
+              var titleLine = el('span', 'row-title-line');
+              titleLine.appendChild(el('span', 'row-title', session.title));
+
+              // Minimal icon/dot for the Sandbox link; no extra row height.
+              var sbx = session.sandboxId ? sandboxById(session.sandboxId) : null;
+              if (sbx) {
+                var mark = el('span', 'sbx-mark ' + sbx.state);
+                mark.title = 'Linked Sandbox ' + sbx.id + ' — ' + stateLabel(sbx);
+                mark.appendChild(el('span', 'box'));
+                mark.appendChild(el('span', 'sbx-id', shortId(sbx.id)));
+                titleLine.appendChild(mark);
+              }
+              main.appendChild(titleLine);
+
+              var meta = el('span', 'row-meta');
+              if (sbx) {
+                meta.appendChild(el('span', '', sbx.state === 'running' ? 'running' : stateLabel(sbx)));
+              } else if (session.running) {
+                meta.appendChild(el('span', '', 'running · no Sandbox'));
+              } else {
+                meta.appendChild(el('span', '', 'idle'));
+              }
+              main.appendChild(meta);
+
+              row.appendChild(main);
+              scroll.appendChild(row);
+            });
+
+          list.appendChild(scroll);
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: contextual Sandbox strip
+           ------------------------------------------------------------------ */
+        function renderStrip() {
+          var strip = document.getElementById('sbx-strip');
+          strip.textContent = '';
+          strip.className = 'sbx-strip';
+
+          if (state.focused.kind === 'draft') {
+            strip.hidden = true;
+            return;
+          }
+          strip.hidden = false;
+
+          var session = focusedSession();
+          if (!session) return;
+
+          var sbx = session.sandboxId ? sandboxById(session.sandboxId) : null;
+          if (!sbx) {
+            strip.classList.add('unlinked');
+            if (session.running) {
+              strip.appendChild(el('span', 'strip-text', 'No Sandbox linked to this Session'));
+              var spacer = el('span', 'strip-spacer');
+              strip.appendChild(spacer);
+              var give = el('button', 'strip-btn primary', 'Give this Session a Sandbox');
+              give.type = 'button';
+              give.addEventListener('click', function () {
+                giveSessionSandbox(session.id);
+              });
+              strip.appendChild(give);
+            } else {
+              strip.appendChild(
+                el('span', 'strip-text', 'This Session is not running — start it to attach a Sandbox')
+              );
+            }
+            return;
+          }
+
+          strip.classList.add('state-' + sbx.state);
+          strip.appendChild(el('span', 'strip-glyph'));
+          strip.appendChild(el('span', 'strip-id', sbx.id));
+          strip.appendChild(el('span', 'strip-state', stateLabel(sbx)));
+
+          if (sbx.state === 'failed') {
+            strip.appendChild(el('span', 'strip-error', sbx.note));
+          } else {
+            strip.appendChild(el('span', 'strip-path', sbx.path));
+          }
+
+          strip.appendChild(el('span', 'strip-spacer'));
+
+          if (sbx.state === 'stopped' || sbx.state === 'failed') {
+            var start = el('button', 'strip-btn primary', sbx.state === 'failed' ? 'Retry' : 'Start');
+            start.type = 'button';
+            start.addEventListener('click', function () {
+              startSandbox(sbx.id);
+            });
+            strip.appendChild(start);
+          }
+          var open = el('button', 'strip-btn ghost', 'Inventory');
+          open.type = 'button';
+          open.addEventListener('click', function () {
+            setDrawer(true);
+          });
+          strip.appendChild(open);
+
+          if (sbx.state !== 'terminating') {
+            var term = el('button', 'strip-btn danger', 'Terminate');
+            term.type = 'button';
+            term.addEventListener('click', function () {
+              terminateSandbox(sbx.id);
+            });
+            strip.appendChild(term);
+          }
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: main pane body (terminal or Draft Session)
+           ------------------------------------------------------------------ */
+        function renderPaneBody() {
+          var body = document.getElementById('pane-body');
+          body.textContent = '';
+
+          if (state.focused.kind === 'draft') {
+            body.appendChild(renderDraftPane());
+            return;
+          }
+
+          var session = focusedSession();
+          if (!session) return;
+
+          var views = el('div', 'terminal-views');
+          var view = el('div', 'terminal-view');
+          var sbx = session.sandboxId ? sandboxById(session.sandboxId) : null;
+
+          var lines = [];
+          lines.push('<span class="t-dim">$</span> pi --project ~/workspace/pocockpit');
+          lines.push('<span class="t-dim">pi v0.9.3 · session ' + session.id + '</span>');
+          lines.push('');
+          if (sbx) {
+            lines.push('<span class="t-dim">sandbox</span> <span class="t-green">' + sbx.id + '</span>');
+            lines.push('<span class="t-dim">workdir</span> ' + sbx.path);
+            lines.push('');
+          }
+          lines.push('<span class="t-blue">user</span> ' + session.title);
+          lines.push('');
+          if (sbx && sbx.state === 'running') {
+            lines.push('Reading <span class="t-amber">src/renderer/renderer.ts</span> …');
+            lines.push('Reading <span class="t-amber">src/renderer/style.css</span> …');
+            lines.push('');
+            lines.push('I found the race: the draft composer clears the prompt before the slash');
+            lines.push('command resolves, so a queued <span class="t-amber">/compact</span> lands on an empty buffer.');
+            lines.push('');
+            lines.push('Plan:');
+            lines.push('  1. keep the prompt until the command settles');
+            lines.push('  2. restore the caret after the menu closes');
+            lines.push('');
+            lines.push('<span class="t-green">●</span> generating…');
+          } else if (sbx && sbx.state === 'failed') {
+            lines.push('<span class="t-red">sandbox start failed</span>');
+            lines.push(sbx.note);
+            lines.push('');
+            lines.push('<span class="t-dim">Retry from the strip above, or open the Sandbox inventory.</span>');
+          } else if (sbx) {
+            lines.push('<span class="t-dim">Sandbox ' + sbx.id + ' is ' + stateLabel(sbx) + '.</span>');
+            lines.push('<span class="t-dim">The transcript is intact — start the Sandbox to continue.</span>');
+          } else {
+            lines.push('<span class="t-dim">Running on the Project directory (no Sandbox).</span>');
+            lines.push('The agent can write anywhere in ~/workspace/pocockpit.');
+            lines.push('');
+            lines.push('<span class="t-green">●</span> running');
+          }
+          view.innerHTML = lines.join('\n');
+          views.appendChild(view);
+          body.appendChild(views);
+
+          if (session.running) {
+            var queue = el('div', 'queue-panel');
+            queue.appendChild(el('div', 'composer-mock', 'Message the Running Session…'));
+            queue.appendChild(el('div', 'message-hint', 'Enter to send · Ctrl+Enter to steer'));
+            body.appendChild(queue);
+          }
+        }
+
+        function renderDraftPane() {
+          var pane = el('section', 'draft-pane');
+          pane.setAttribute('aria-label', 'Draft Session');
+          var inner = el('div', 'draft-inner');
+
+          var head = el('div', 'draft-head');
+          head.appendChild(el('h2', '', 'Draft Session'));
+          head.appendChild(
+            el('p', 'draft-sub', 'Becomes a Session when the first message is sent.')
+          );
+          inner.appendChild(head);
+
+          var dir = el('div', 'dir-select');
+          dir.appendChild(el('div', 'dir-select-label', 'Project directory'));
+          var chip = el('span', 'dir-chip');
+          chip.appendChild(el('span', 'chip-path', '~/workspace/pocockpit'));
+          dir.appendChild(chip);
+          inner.appendChild(dir);
+
+          var prompt = el('textarea', 'draft-prompt');
+          prompt.placeholder = 'Write the first prompt for this Session…';
+          prompt.value = state.draft.prompt;
+          prompt.addEventListener('input', function () {
+            state.draft.prompt = prompt.value;
+          });
+          inner.appendChild(prompt);
+
+          // Compact inline opt-in row: one line, no separate section.
+          var optin = el('div', 'optin-row' + (state.draft.sandboxOptIn ? ' checked' : ''));
+          var toggle = el('button', 'optin-toggle');
+          toggle.type = 'button';
+          toggle.setAttribute('role', 'checkbox');
+          toggle.setAttribute('aria-checked', state.draft.sandboxOptIn ? 'true' : 'false');
+          toggle.appendChild(el('span', 'optin-box', state.draft.sandboxOptIn ? '✓' : ''));
+          toggle.appendChild(el('span', '', 'Run in a Sandbox'));
+          toggle.addEventListener('click', function () {
+            state.draft.sandboxOptIn = !state.draft.sandboxOptIn;
+            render();
+          });
+          optin.appendChild(toggle);
+          optin.appendChild(
+            el(
+              'span',
+              'optin-note',
+              state.draft.sandboxOptIn
+                ? 'a Harness Sandbox will be provisioned on send · /tmp/harness/sbx-new'
+                : 'isolated workdir instead of the Project directory'
+            )
+          );
+          if (state.draft.sandboxOptIn) {
+            var view = el('button', 'strip-btn ghost', 'Inventory');
+            view.type = 'button';
+            view.addEventListener('click', function () {
+              setDrawer(true);
+            });
+            optin.appendChild(view);
+          }
+          inner.appendChild(optin);
+
+          var actions = el('div', 'composer-actions');
+          actions.appendChild(
+            el(
+              'span',
+              'composer-hint',
+              state.draft.sandboxOptIn
+                ? 'Sandbox will be linked to this Session on send'
+                : 'No Sandbox — runs directly in the Project directory'
+            )
+          );
+          var discard = el('button', 'btn', 'Discard');
+          discard.type = 'button';
+          discard.addEventListener('click', function () {
+            state.draft.prompt = '';
+            state.draft.sandboxOptIn = false;
+            state.focused = { kind: 'session', id: state.sessions[0].id };
+            render();
+          });
+          actions.appendChild(discard);
+          var send = el('button', 'btn btn-primary', 'Send');
+          send.type = 'button';
+          send.addEventListener('click', sendDraft);
+          actions.appendChild(send);
+          inner.appendChild(actions);
+
+          pane.appendChild(inner);
+          return pane;
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: drawer (Sandbox inventory)
+           ------------------------------------------------------------------ */
+        function renderDrawer() {
+          var drawer = document.getElementById('sandbox-drawer');
+          var backdrop = document.getElementById('drawer-backdrop');
+          var affordance = document.getElementById('sandbox-affordance');
+          var count = document.getElementById('affordance-count');
+          var dot = document.getElementById('affordance-dot');
+
+          drawer.classList.toggle('open', state.drawerOpen);
+          backdrop.hidden = !state.drawerOpen;
+          backdrop.classList.toggle('open', state.drawerOpen);
+          affordance.setAttribute('aria-expanded', state.drawerOpen ? 'true' : 'false');
+
+          count.textContent = String(state.sandboxes.length);
+
+          var danglingCount = state.sandboxes.filter(isDangling).length;
+          var failedCount = state.sandboxes.filter(function (s) {
+            return s.state === 'failed';
+          }).length;
+          dot.hidden = danglingCount + failedCount === 0;
+          dot.className = 'affordance-dot' + (failedCount > 0 ? ' alert' : '');
+
+          document.getElementById('drawer-count').textContent =
+            state.sandboxes.length + ' total';
+
+          var body = document.getElementById('drawer-body');
+          body.textContent = '';
+
+          var linked = state.sandboxes.filter(function (s) {
+            return !isDangling(s);
+          });
+          var dangling = state.sandboxes.filter(isDangling);
+
+          body.appendChild(sectionLabel('Linked to a Session', linked.length));
+          if (linked.length === 0) {
+            body.appendChild(el('div', 'drawer-empty', 'No Sandbox is linked to a Session.'));
+          }
+          linked.forEach(function (sbx) {
+            body.appendChild(sandboxEntry(sbx));
+          });
+
+          body.appendChild(sectionLabel('Unlinked', dangling.length));
+          if (dangling.length === 0) {
+            body.appendChild(el('div', 'drawer-empty', 'Every Sandbox belongs to a Session.'));
+          }
+          dangling.forEach(function (sbx) {
+            body.appendChild(sandboxEntry(sbx));
+          });
+        }
+
+        function sectionLabel(text, n) {
+          var label = el('div', 'drawer-section-label');
+          label.appendChild(el('span', '', text));
+          label.appendChild(el('span', 'n', String(n)));
+          return label;
+        }
+
+        function sandboxEntry(sbx) {
+          var dangling = isDangling(sbx);
+          var focused = state.focused.kind === 'session' && focusedSession() && focusedSession().sandboxId === sbx.id;
+          var entry = el(
+            'div',
+            'sbx-entry state-' + sbx.state + (dangling ? ' dangling' : '') + (focused ? ' focused-sbx' : '')
+          );
+
+          var top = el('div', 'entry-top');
+          top.appendChild(el('span', 'entry-id', sbx.id));
+          var pill = el('span', 'state-pill ' + sbx.state);
+          if (sbx.state === 'running') pill.appendChild(el('span', 'state-dot pulse'));
+          pill.appendChild(document.createTextNode(stateLabel(sbx)));
+          top.appendChild(pill);
+          top.appendChild(el('span', 'entry-spacer'));
+          entry.appendChild(top);
+
+          // Link status
+          var link = el('div', 'entry-link');
+          var session = sbx.sessionId ? sessionById(sbx.sessionId) : null;
+          if (session) {
+            link.appendChild(document.createTextNode('Session'));
+            var linkBtn = el('button', 'link-btn', session.title);
+            linkBtn.type = 'button';
+            linkBtn.title = 'Focus this Session';
+            linkBtn.addEventListener('click', function () {
+              focusSession(session.id);
+              setDrawer(false);
+            });
+            link.appendChild(linkBtn);
+          } else {
+            link.appendChild(el('span', '', 'Unlinked — no Session owns this Sandbox'));
+          }
+          entry.appendChild(link);
+
+          entry.appendChild(el('div', 'entry-path', sbx.path));
+
+          if (sbx.note) {
+            var noteClass = 'entry-note';
+            if (sbx.state === 'failed') noteClass += ' error';
+            else if (dangling) noteClass += ' warn';
+            entry.appendChild(el('div', noteClass, sbx.note));
+          }
+
+          // Actions
+          var actions = el('div', 'entry-actions');
+          if (sbx.state === 'stopped') {
+            var start = el('button', 'strip-btn primary', 'Start');
+            start.type = 'button';
+            start.addEventListener('click', function () {
+              startSandbox(sbx.id);
+            });
+            actions.appendChild(start);
+          }
+          if (sbx.state === 'failed') {
+            var retry = el('button', 'strip-btn primary', 'Retry start');
+            retry.type = 'button';
+            retry.addEventListener('click', function () {
+              startSandbox(sbx.id);
+            });
+            actions.appendChild(retry);
+          }
+          if (!session && sbx.state === 'running') {
+            var reattach = el('button', 'strip-btn', 'Focus Draft Session');
+            reattach.type = 'button';
+            reattach.addEventListener('click', function () {
+              openDraft();
+              setDrawer(false);
+            });
+            actions.appendChild(reattach);
+          }
+          if (sbx.state !== 'terminating') {
+            var term = el('button', 'strip-btn danger', dangling ? 'Terminate dangling Sandbox' : 'Terminate');
+            term.type = 'button';
+            term.addEventListener('click', function () {
+              terminateSandbox(sbx.id);
+            });
+            actions.appendChild(term);
+          }
+          entry.appendChild(actions);
+
+          return entry;
+        }
+
+        /* ------------------------------------------------------------------
+           Top-level render
+           ------------------------------------------------------------------ */
+        function render() {
+          renderRail();
+          renderSessionList();
+          renderStrip();
+          renderPaneBody();
+          renderDrawer();
+        }
+
+        /* ------------------------------------------------------------------
+           Wiring
+           ------------------------------------------------------------------ */
+        document.getElementById('sandbox-affordance').addEventListener('click', function () {
+          setDrawer(!state.drawerOpen);
+        });
+        document.getElementById('drawer-close').addEventListener('click', function () {
+          setDrawer(false);
+        });
+        document.getElementById('drawer-backdrop').addEventListener('click', function () {
+          setDrawer(false);
+        });
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape' && state.drawerOpen) {
+            setDrawer(false);
+          }
+        });
+
+        render();
+      })();
+    </script>
+
+    <!-- Wrapper-supplied variant switching: report arrow keys upward. -->
+    <script>
+      window.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        var target = e.target;
+        if (!target) return;
+        var tag = target.tagName;
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
+        window.parent.postMessage({ type: 'prototype-key', key: e.key }, '*');
+      });
+    </script>
+  </body>
+</html>
