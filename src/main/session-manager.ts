@@ -35,18 +35,26 @@ export interface TerminalOutputEvent {
   readonly data: string;
 }
 
+export interface ArchiveConfirmationRequest {
+  readonly sessionId: string;
+  readonly title: string;
+}
+
+export type ConfirmArchive = (request: ArchiveConfirmationRequest) => Promise<boolean>;
+
 export interface SessionManagerOptions {
   readonly store: SessionStore;
   readonly spawnWorker: SessionWorkerFactory;
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
+  readonly confirmArchive?: ConfirmArchive;
 }
 
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
   selectProject(projectPath: string): void;
-  archiveSession(sessionId: string): void;
+  archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
   handleTerminalReady(sessionId: string, size: TerminalSize): void;
   handleTerminalResize(sessionId: string, size: TerminalSize): void;
@@ -85,6 +93,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const { store } = options;
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+  const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
+  const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   const sizes = new Map<string, TerminalSize>();
   const unread = new Set<string>();
@@ -287,6 +297,44 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const findSession = (sessionId: string): SessionSummary | undefined =>
+    store.snapshot().sessions.find((entry) => entry.id === sessionId);
+
+  const archiveSession = async (sessionId: string): Promise<boolean> => {
+    if (pendingArchives.has(sessionId)) {
+      return false;
+    }
+    const session = findSession(sessionId);
+    if (session === undefined || session.archived) {
+      return false;
+    }
+    if (runtimes.get(sessionId)?.generating === true) {
+      pendingArchives.add(sessionId);
+      let confirmed: boolean;
+      try {
+        confirmed = await confirmArchive({ sessionId, title: session.title });
+      } finally {
+        pendingArchives.delete(sessionId);
+      }
+      if (!confirmed) {
+        return false;
+      }
+      const current = findSession(sessionId);
+      if (current === undefined || current.archived) {
+        return false;
+      }
+    }
+    const runtime = runtimes.get(sessionId);
+    if (runtime !== undefined) {
+      void stopRuntime(sessionId, runtime);
+    }
+    unread.delete(sessionId);
+    errors.delete(sessionId);
+    store.setArchived(sessionId, true);
+    notifyCatalog();
+    return true;
+  };
+
   return {
     snapshot,
     focusSession,
@@ -297,16 +345,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
       }
     },
-    archiveSession(sessionId: string): void {
-      const runtime = runtimes.get(sessionId);
-      if (runtime !== undefined) {
-        void stopRuntime(sessionId, runtime);
-      }
-      unread.delete(sessionId);
-      errors.delete(sessionId);
-      store.setArchived(sessionId, true);
-      notifyCatalog();
-    },
+    archiveSession,
     unarchiveSession(sessionId: string): void {
       store.setArchived(sessionId, false);
       notifyCatalog();

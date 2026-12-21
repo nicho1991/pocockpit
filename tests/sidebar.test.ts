@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { projectSidebar, selectProjectInSidebar, toggleSidebar } from '../src/shared/sidebar';
+import {
+  projectSidebar,
+  selectProjectInSidebar,
+  toggleArchivedSection,
+  toggleSidebar,
+} from '../src/shared/sidebar';
 import type { SidebarViewState } from '../src/shared/sidebar';
 import type { SessionSummary } from '../src/shared/session';
 
@@ -196,6 +201,98 @@ describe('projectSidebar collapse', () => {
       focusedSessionId: 'a1',
       collapsed: false,
     });
+  });
+});
+
+describe('projectSidebar Archived section', () => {
+  const sessions: SessionSummary[] = [
+    session({
+      id: 'a1',
+      project: '/work/alpha',
+      archived: true,
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+    }),
+    session({
+      id: 'a2',
+      project: '/work/alpha',
+      archived: true,
+      title: 'Older alpha',
+      modifiedAt: '2025-01-01T00:00:00.000Z',
+    }),
+    session({
+      id: 'b1',
+      project: '/work/beta',
+      archived: true,
+      modifiedAt: '2025-01-03T00:00:00.000Z',
+    }),
+    session({ id: 'live', project: '/work/beta' }),
+  ];
+
+  it('lists archived Sessions newest first with their Project and count', () => {
+    const projection = projectSidebar(sessions, { ...expanded, archivedExpanded: true });
+
+    expect(projection.archived.count).toBe(3);
+    expect(projection.archived.expanded).toBe(true);
+    expect(projection.archived.toggleLabel).toBe('Hide archived Sessions');
+    expect(projection.archived.rows).toEqual([
+      {
+        id: 'b1',
+        title: 'Session b1',
+        project: '/work/beta',
+        projectName: 'beta',
+        modifiedAt: '2025-01-03T00:00:00.000Z',
+      },
+      {
+        id: 'a1',
+        title: 'Session a1',
+        project: '/work/alpha',
+        projectName: 'alpha',
+        modifiedAt: '2025-01-02T00:00:00.000Z',
+      },
+      {
+        id: 'a2',
+        title: 'Older alpha',
+        project: '/work/alpha',
+        projectName: 'alpha',
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      },
+    ]);
+    expect(projection.projects.map((project) => project.path)).toEqual(['/work/beta']);
+  });
+
+  it('keeps the archived count while collapsed but hides the rows', () => {
+    const projection = projectSidebar(sessions, expanded);
+
+    expect(projection.archived.count).toBe(3);
+    expect(projection.archived.expanded).toBe(false);
+    expect(projection.archived.rows).toEqual([]);
+    expect(projection.archived.toggleLabel).toBe('Show archived Sessions');
+  });
+
+  it('reports an empty Archived section when nothing is archived', () => {
+    const projection = projectSidebar([session({ id: 'live', project: '/work/beta' })], {
+      ...expanded,
+      archivedExpanded: true,
+    });
+
+    expect(projection.archived).toEqual({
+      count: 0,
+      expanded: true,
+      rows: [],
+      toggleLabel: 'Hide archived Sessions',
+    });
+  });
+
+  it('toggles the Archived section without touching focus or selection', () => {
+    const state: SidebarViewState = {
+      selectedProject: '/work/beta',
+      focusedSessionId: 'live',
+      collapsed: false,
+      archivedExpanded: false,
+    };
+
+    expect(toggleArchivedSection(state)).toEqual({ ...state, archivedExpanded: true });
+    expect(toggleArchivedSection({ ...state, archivedExpanded: true })).toEqual(state);
   });
 });
 
