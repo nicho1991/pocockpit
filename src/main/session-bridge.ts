@@ -65,7 +65,7 @@ export function registerSessionBridge(
     if (!isFromWindow(event.sender, getWindow()) || !isSessionIdentifier(payload)) {
       return;
     }
-    manager.archiveSession(payload);
+    void manager.archiveSession(payload);
   });
 
   ipc.on(IPC_CHANNELS.catalogUnarchiveSession, (event, payload: unknown) => {
