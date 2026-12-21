@@ -245,3 +245,37 @@ describe('projectSidebar Running and unread indicators', () => {
     expect(projection.sessionList?.rows[0]?.error).toBe('Project missing');
   });
 });
+
+describe('projectSidebar queued counts', () => {
+  it('shows queued counts for focused and background Session rows', () => {
+    const sessions: SessionSummary[] = [
+      session({
+        id: 'a1',
+        project: '/work/alpha',
+        running: true,
+        queue: { steering: ['now'], followUp: ['one', 'two'] },
+      }),
+      session({
+        id: 'a2',
+        project: '/work/alpha',
+        running: true,
+        queue: { steering: [], followUp: [] },
+      }),
+    ];
+    const projection = projectSidebar(sessions, {
+      ...expanded,
+      selectedProject: '/work/alpha',
+      focusedSessionId: 'a2',
+    });
+
+    const rows = projection.sessionList?.rows ?? [];
+    expect(rows.find((row) => row.id === 'a1')?.queuedCount).toBe(3);
+    expect(rows.find((row) => row.id === 'a2')?.queuedCount).toBeUndefined();
+  });
+
+  it('omits queuedCount for dormant Sessions without a queue', () => {
+    const projection = projectSidebar([session({ id: 'a1', project: '/work/alpha' })], expanded);
+
+    expect(projection.sessionList?.rows[0]?.queuedCount).toBeUndefined();
+  });
+});

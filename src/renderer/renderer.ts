@@ -7,6 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import appIconUrl from '../../assets/pocockpit.svg';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
+import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import { projectSidebar, selectProjectInSidebar, toggleSidebar } from '../shared/sidebar';
 import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
@@ -76,6 +77,9 @@ const idlePane = getElement('idle-pane');
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
 const terminalViewsElement = getElement('terminal-views');
+const queuePanel = getElement('queue-panel');
+const queuedTray = getElement('queued-tray');
+const messageHint = getElement('message-hint');
 
 interface TerminalView {
   readonly sessionId: string;
@@ -251,8 +255,6 @@ window.addEventListener(
 // xterm.js 6 has no Kitty keyboard protocol, so Shift+Enter would arrive as legacy input and
 // xterm would emit a plain \r, which pi reads as submit. Send the modifyOtherKeys sequence that
 // pi-tui's matchesKey accepts as shift+enter instead.
-const SHIFT_ENTER_SEQUENCE = '\x1b[27;2;13~';
-
 let composing = false;
 window.addEventListener(
   'compositionstart',
@@ -452,12 +454,17 @@ function renderSessionList(projection: SidebarProjection): void {
     if (row.error !== undefined) classes.push('error');
     button.className = classes.join(' ');
     button.dataset['sessionId'] = row.id;
-    button.title = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
+    const metaParts: string[] = [];
+    if (row.running === true) metaParts.push('running');
+    if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
+    if (row.unread === true) metaParts.push('unread');
+    const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
+    button.title = metaParts.length > 0 ? `${baseTitle} — ${metaParts.join(' · ')}` : baseTitle;
     if (row.focused) {
       button.setAttribute('aria-current', 'true');
     }
-    if (row.running === true) {
-      button.setAttribute('aria-label', `${row.title} (running)`);
+    if (metaParts.length > 0) {
+      button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
     }
     const glyph = document.createElement('span');
     glyph.className = 'row-glyph';
@@ -476,6 +483,15 @@ function renderSessionList(projection: SidebarProjection): void {
     rowTitle.className = 'row-title';
     rowTitle.textContent = row.title;
     main.append(rowTitle);
+    if (row.queuedCount !== undefined) {
+      const meta = document.createElement('span');
+      meta.className = 'row-meta';
+      const queued = document.createElement('span');
+      queued.className = 'queued-label';
+      queued.textContent = `${String(row.queuedCount)} queued`;
+      meta.append(queued);
+      main.append(meta);
+    }
     button.append(glyph, main);
     button.addEventListener('click', () => {
       const projectPath = model.project?.path ?? null;
@@ -490,10 +506,67 @@ function renderSessionList(projection: SidebarProjection): void {
   sessionList.replaceChildren(head, scroll);
 }
 
+function renderQueuePanel(): void {
+  const focusedId = view.focusedSessionId ?? catalog.focusedSessionId;
+  const session =
+    focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
+  if (session === undefined) {
+    queuePanel.hidden = true;
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    messageHint.textContent = '';
+    return;
+  }
+  queuePanel.hidden = false;
+  messageHint.textContent = messageHintFor(session.generating === true);
+  const entries = queueEntries(session.queue);
+  if (entries.length === 0) {
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    return;
+  }
+  queuedTray.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'queued-tray-head';
+  const chip = document.createElement('span');
+  chip.className = 'queued-chip';
+  chip.textContent = entries.length === 1 ? '1 queued' : `${String(entries.length)} queued`;
+  const note = document.createElement('span');
+  note.textContent = 'sends after the current turn finishes';
+  head.append(chip, note);
+
+  const list = document.createElement('ol');
+  list.className = 'queued-list';
+  entries.forEach((entry, displayIndex) => {
+    const item = document.createElement('li');
+    item.className = 'queued-item';
+    const index = document.createElement('span');
+    index.className = 'queued-index';
+    index.textContent = String(displayIndex + 1);
+    const text = document.createElement('span');
+    text.className = 'queued-text';
+    text.textContent = entry.text;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'queued-remove';
+    remove.textContent = '×';
+    remove.title = 'Remove queued message';
+    remove.setAttribute('aria-label', `Remove queued message ${String(displayIndex + 1)}`);
+    remove.addEventListener('click', () => {
+      window.pocockpit.removeQueuedMessage(session.id, entry.kind, entry.index, entry.text);
+      activeTerminalView()?.terminal.focus();
+    });
+    item.append(index, text, remove);
+    list.append(item);
+  });
+  queuedTray.replaceChildren(head, list);
+}
+
 function render(): void {
   const projection = projectSidebar(catalog.sessions, view);
   renderRail(projection);
   renderSessionList(projection);
+  renderQueuePanel();
 }
 
 function applyCatalog(snapshot: CatalogSnapshot): void {

@@ -1,3 +1,4 @@
+import { queuedMessageCount } from './queue';
 import type { SessionSummary } from './session';
 
 export interface SidebarViewState {
@@ -23,6 +24,7 @@ export interface SidebarSessionRow {
   readonly running?: boolean;
   readonly generating?: boolean;
   readonly unread?: boolean;
+  readonly queuedCount?: number;
   readonly error?: string;
 }
 
@@ -182,6 +184,9 @@ export function projectSidebar(
               ...(session.running === true ? { running: true } : {}),
               ...(session.generating === true ? { generating: true } : {}),
               ...(session.unread === true && !focused ? { unread: true } : {}),
+              ...(queuedMessageCount(session.queue) > 0
+                ? { queuedCount: queuedMessageCount(session.queue) }
+                : {}),
               ...(session.error !== undefined ? { error: session.error } : {}),
             };
           }) ?? [],

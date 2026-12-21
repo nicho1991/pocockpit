@@ -4,6 +4,7 @@ import { errorMessage } from './error-message';
 import { startPiSession } from './pi-runtime';
 import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './pi-runtime';
 import { WorkerTerminal } from './worker-terminal';
+import type { QueueKind } from '../shared/queue';
 import { EMPTY_WORKER_QUEUE, parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
   WorkerQueueState,
@@ -39,6 +40,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let finished = false;
   let queue: WorkerQueueState = EMPTY_WORKER_QUEUE;
   let generating = false;
+  let suppressQueueState = false;
+  let queueOps: Promise<void> = Promise.resolve();
 
   const post = (message: WorkerToMainMessage): void => {
     if (finished && message.type !== 'exited') {
@@ -91,13 +94,45 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
     if (event.type === 'queue') {
       queue = { steering: [...event.steering], followUp: [...event.followUp] };
-      post({ type: 'state', generating, queue });
+      if (!suppressQueueState) {
+        post({ type: 'state', generating, queue });
+      }
       return;
     }
     post({ type: 'name', ...(event.name !== undefined ? { name: event.name } : {}) });
   };
 
+  const removeQueuedMessage = async (
+    kind: QueueKind,
+    index: number,
+    text: string,
+  ): Promise<void> => {
+    if (starting !== null) {
+      await starting;
+    }
+    if (handle === null || finished) {
+      return;
+    }
+    suppressQueueState = true;
+    let removed = false;
+    try {
+      removed = await handle.removeQueuedMessage(kind, index, text);
+    } catch (error) {
+      console.error('[pocockpit] failed to remove queued message:', error);
+    } finally {
+      suppressQueueState = false;
+    }
+    if (removed) {
+      post({ type: 'state', generating, queue });
+    }
+  };
+
+  const scheduleRemoveQueuedMessage = (kind: QueueKind, index: number, text: string): void => {
+    queueOps = queueOps.then(() => removeQueuedMessage(kind, index, text));
+  };
+
   const stopHandle = async (): Promise<void> => {
+    await queueOps;
     if (starting !== null) {
       await starting;
     }
@@ -163,6 +198,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
     if (message.type === 'resize') {
       terminal?.resize(message.cols, message.rows);
+      return;
+    }
+    if (message.type === 'remove-queued') {
+      scheduleRemoveQueuedMessage(message.kind, message.index, message.text);
       return;
     }
     void stopHandle();

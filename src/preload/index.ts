@@ -7,12 +7,14 @@ import {
   isProjectPath,
   isSessionIdentifier,
   parseCatalogSnapshot,
+  parseRemoveQueuedMessage,
   parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
+import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
   PocockpitBridge,
@@ -151,6 +153,13 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid session identifier');
     }
     ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
+  },
+  removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
+    const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid queued message target');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogRemoveQueuedMessage, parsed);
   },
 };
 
