@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -232,6 +233,31 @@ function oldShellEntry(
 
 function installedPaths(environment: TestEnvironment): { desktopPath: string; iconPath: string } {
   return desktopEntry.resolveDesktopPaths(environment.xdgDataHome, APP_CONFIG);
+}
+
+const BUILD_ARTIFACTS = ['dist/main/index.js', 'dist/preload/index.js', 'dist/renderer/index.html'];
+
+function createCheckoutRoot(environment: TestEnvironment): string {
+  const checkout = path.join(environment.root, 'checkout');
+  mkdirSync(path.join(checkout, 'assets'), { recursive: true });
+  copyFileSync(
+    path.join(rootDir, 'assets', `${APP_CONFIG.iconName}.svg`),
+    path.join(checkout, 'assets', `${APP_CONFIG.iconName}.svg`),
+  );
+  for (const artifact of BUILD_ARTIFACTS) {
+    const artifactPath = path.join(checkout, artifact);
+    mkdirSync(path.dirname(artifactPath), { recursive: true });
+    writeFileSync(artifactPath, 'export {};\n', 'utf8');
+  }
+  const electronBinary = path.join(checkout, 'node_modules', 'electron', 'dist', 'electron');
+  mkdirSync(path.dirname(electronBinary), { recursive: true });
+  writeFileSync(electronBinary, '#!/bin/sh\n', 'utf8');
+  return checkout;
+}
+
+function installFixture(environment: TestEnvironment): string {
+  addFakeValidator(environment, path.join(environment.root, 'validate.log'));
+  return createCheckoutRoot(environment);
 }
 
 describe('renderDesktopEntry', () => {
@@ -554,9 +580,10 @@ describe('installDesktopEntry', () => {
     const menuLog = path.join(environment.root, 'menu.log');
     addFakeValidator(environment, validateLog);
     addFakeMenuCache(environment, menuLog);
+    const checkout = createCheckoutRoot(environment);
 
     const result = desktopEntry.installDesktopEntry({
-      rootDir,
+      rootDir: checkout,
       config: APP_CONFIG,
       env: environment.env,
       homeDir: environment.home,
@@ -566,18 +593,18 @@ describe('installDesktopEntry', () => {
     const { desktopPath, iconPath } = installedPaths(environment);
     expect(result.desktopPath).toBe(desktopPath);
     expect(result.iconPath).toBe(iconPath);
-    expect(result.electronBinary).toBe(desktopEntry.resolveElectronBinary(rootDir));
+    expect(result.electronBinary).toBe(desktopEntry.resolveElectronBinary(checkout));
     expect(result.menuCache).toBe('kbuildsycoca6');
     expect(result.shellRefresh).toBe('not-needed');
     expect(readFileSync(desktopPath, 'utf8')).toBe(
       desktopEntry.renderDesktopEntry({
         config: APP_CONFIG,
         electronBinary: result.electronBinary,
-        checkoutDir: rootDir,
+        checkoutDir: checkout,
       }),
     );
     expect(readFileSync(iconPath, 'utf8')).toBe(
-      readFileSync(path.join(rootDir, 'assets', `${APP_CONFIG.iconName}.svg`), 'utf8'),
+      readFileSync(path.join(checkout, 'assets', `${APP_CONFIG.iconName}.svg`), 'utf8'),
     );
     expect(readLogLines(validateLog)).toHaveLength(1);
     expect(readLogLines(menuLog)).toEqual(['--noincremental']);
@@ -587,12 +614,12 @@ describe('installDesktopEntry', () => {
 
   it('falls back to ~/.local/share when XDG_DATA_HOME is unset', () => {
     const environment = createEnvironment();
-    addFakeValidator(environment, path.join(environment.root, 'validate.log'));
+    const checkout = installFixture(environment);
     const env: NodeJS.ProcessEnv = { ...environment.env };
     delete env['XDG_DATA_HOME'];
 
     const result = desktopEntry.installDesktopEntry({
-      rootDir,
+      rootDir: checkout,
       config: APP_CONFIG,
       env,
       homeDir: environment.home,
@@ -613,11 +640,12 @@ describe('installDesktopEntry', () => {
       'desktop-file-validate',
       'echo "error: invalid desktop entry" >&2\nexit 1',
     );
+    const checkout = createCheckoutRoot(environment);
     const { desktopPath, iconPath } = installedPaths(environment);
 
     expect(() =>
       desktopEntry.installDesktopEntry({
-        rootDir,
+        rootDir: checkout,
         config: APP_CONFIG,
         env: environment.env,
         homeDir: environment.home,
@@ -631,11 +659,12 @@ describe('installDesktopEntry', () => {
 
   it('writes nothing when desktop-file-validate is missing', () => {
     const environment = createEnvironment();
+    const checkout = createCheckoutRoot(environment);
     const { desktopPath } = installedPaths(environment);
 
     expect(() =>
       desktopEntry.installDesktopEntry({
-        rootDir,
+        rootDir: checkout,
         config: APP_CONFIG,
         env: environment.env,
         homeDir: environment.home,
@@ -661,15 +690,40 @@ describe('installDesktopEntry', () => {
     expect(existsSync(environment.xdgDataHome)).toBe(false);
   });
 
+  it('fails before writing when a build output is missing', () => {
+    for (const artifact of BUILD_ARTIFACTS) {
+      const environment = createEnvironment();
+      const checkout = installFixture(environment);
+      rmSync(path.join(checkout, artifact), { force: true });
+      const { desktopPath, iconPath } = installedPaths(environment);
+
+      expect(() =>
+        desktopEntry.installDesktopEntry({
+          rootDir: checkout,
+          config: APP_CONFIG,
+          env: environment.env,
+          homeDir: environment.home,
+          procDir: environment.procDir,
+        }),
+      ).toThrow(
+        `missing build output: ${artifact}; run npm run build before installing the desktop entry`,
+      );
+      expect(existsSync(desktopPath)).toBe(false);
+      expect(existsSync(iconPath)).toBe(false);
+      expect(existsSync(environment.xdgDataHome)).toBe(false);
+    }
+  });
+
   it('removes a partially written desktop entry when copying the icon fails', () => {
     const environment = createEnvironment();
     addFakeValidator(environment, path.join(environment.root, 'validate.log'));
+    const checkout = createCheckoutRoot(environment);
     const { desktopPath, iconPath } = installedPaths(environment);
     mkdirSync(iconPath, { recursive: true });
 
     expect(() =>
       desktopEntry.installDesktopEntry({
-        rootDir,
+        rootDir: checkout,
         config: APP_CONFIG,
         env: environment.env,
         homeDir: environment.home,
@@ -690,8 +744,10 @@ describe('installDesktopEntry', () => {
       entries: [oldShellEntry(environment.xdgDataHome)],
     });
 
+    const checkout = createCheckoutRoot(environment);
+
     const result = desktopEntry.installDesktopEntry({
-      rootDir,
+      rootDir: checkout,
       config: APP_CONFIG,
       env: environment.env,
       homeDir: environment.home,
@@ -712,8 +768,9 @@ describe('uninstallDesktopEntry', () => {
     addFakeValidator(environment, path.join(environment.root, 'validate.log'));
     const menuLog = path.join(environment.root, 'menu.log');
     addFakeMenuCache(environment, menuLog);
+    const checkout = createCheckoutRoot(environment);
     desktopEntry.installDesktopEntry({
-      rootDir,
+      rootDir: checkout,
       config: APP_CONFIG,
       env: environment.env,
       homeDir: environment.home,

@@ -20,6 +20,7 @@ export { refreshPlasmaShellIconCache };
 
 const EXEC_RESERVED_CHARS = /[\s"'\\><~|&;$*?#()`]/;
 const EXEC_QUOTE_ESCAPES = /[\\"`$]/g;
+const BUILD_OUTPUTS = ['dist/renderer/index.html', 'dist/main/index.js', 'dist/preload/index.js'];
 
 export function resolveXdgDataHome(env, homeDir) {
   const configured = env['XDG_DATA_HOME'];
@@ -144,6 +145,15 @@ function removeFile(filePath) {
   return true;
 }
 
+export function assertBuildOutputs(rootDir) {
+  const missing = BUILD_OUTPUTS.filter((output) => !isFile(join(rootDir, output)));
+  if (missing.length > 0) {
+    throw new Error(
+      `missing build output: ${missing.join(', ')}; run npm run build before installing the desktop entry`,
+    );
+  }
+}
+
 export function installDesktopEntry({
   rootDir,
   config,
@@ -158,6 +168,7 @@ export function installDesktopEntry({
   if (!isFile(iconSource)) {
     throw new Error(`icon source not found: ${iconSource}`);
   }
+  assertBuildOutputs(rootDir);
   const electronBinary = resolveElectronBinary(rootDir);
   const content = renderDesktopEntry({ config, electronBinary, checkoutDir: rootDir });
 

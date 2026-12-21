@@ -25,6 +25,14 @@ describe('test tooling wiring', () => {
     expect(check).toContain('npm run test');
   });
 
+  it('builds the app before installing the desktop entry', () => {
+    const manifest = JSON.parse(read('package.json')) as PackageManifest;
+    const scripts = manifest.scripts ?? {};
+    const installApp = scripts['install-app'] ?? '';
+
+    expect(installApp).toBe('npm run build && node scripts/install-app.mjs');
+  });
+
   it('runs the check and build gates in CI', () => {
     const workflow = read('.github/workflows/ci.yml');
 
