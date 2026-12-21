@@ -423,7 +423,7 @@ function hideArtifactsPane(): void {
   renderedArtifacts = null;
 }
 
-function syncMainPane(): void {
+function syncMainPane(focusTerminal = true): void {
   if (draftUi.draft !== null) {
     mainTabs.hidden = true;
     hideArtifactsPane();
@@ -493,7 +493,9 @@ function syncMainPane(): void {
       terminalView.ready = true;
       window.pocockpit.notifyTerminalReady(focusedId, size);
     }
-    terminalView.terminal.focus();
+    if (focusTerminal) {
+      terminalView.terminal.focus();
+    }
   };
   requestAnimationFrame(prepare);
 }
@@ -657,7 +659,7 @@ async function openArtifact(artifact: Artifact): Promise<void> {
   }
   artifactOpenError = nextError;
   if (previousError !== nextError) {
-    syncMainPane();
+    syncMainPane(false);
   }
 }
 
@@ -667,7 +669,7 @@ function receiveArtifact(event: SessionArtifact): void {
   if (event.sessionId !== catalog.focusedSessionId) {
     return;
   }
-  render();
+  render(false);
 }
 
 const resizeObserver = new ResizeObserver(() => {
@@ -1710,7 +1712,7 @@ function renderSessionList(projection: SidebarProjection): void {
   sessionList.replaceChildren(...parts);
 }
 
-function render(): void {
+function render(focusTerminal = true): void {
   const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
   renderRail(projection);
   renderSessionList(projection);
@@ -1718,18 +1720,19 @@ function render(): void {
   renderQueuePanel();
   renderDiscardDialog();
   contextMenu.render();
-  syncMainPane();
+  syncMainPane(focusTerminal);
 }
 
 function applyCatalog(snapshot: CatalogSnapshot): void {
-  if (snapshot.focusedSessionId !== catalog.focusedSessionId) {
+  const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
+  if (focusChanged) {
     activeMainTab = 'terminal';
     artifactOpenError = null;
   }
   catalog = snapshot;
   view = { ...view, selectedProject: snapshot.selectedProject };
   contextMenu.close();
-  render();
+  render(focusChanged);
 }
 
 emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
