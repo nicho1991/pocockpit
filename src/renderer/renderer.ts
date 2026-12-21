@@ -39,6 +39,7 @@ import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
+import { createRenameEditor } from './rename-editor';
 import { SVG_NS, createButton, createElement, getButton, getElement } from './dom';
 
 const appIcon = getElement('app-icon');
@@ -417,6 +418,7 @@ function syncMainPane(): void {
     errorMessage.textContent = '';
   }
 
+  const focusTerminal = !renameEditor.isOpen();
   const prepare = (): void => {
     if (!terminalView.visible) {
       return;
@@ -426,7 +428,9 @@ function syncMainPane(): void {
       terminalView.ready = true;
       window.pocockpit.notifyTerminalReady(focusedId, size);
     }
-    terminalView.terminal.focus();
+    if (focusTerminal && !renameEditor.isOpen()) {
+      terminalView.terminal.focus();
+    }
   };
   requestAnimationFrame(prepare);
 }
@@ -1150,6 +1154,11 @@ function renderDraftPane(projection: SidebarProjection): void {
   updateSlashMenu();
 }
 
+const renameEditor = createRenameEditor({
+  sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  renameSession: (sessionId, title) => window.pocockpit.renameSession(sessionId, title),
+});
+
 const contextMenu = createContextMenu({
   sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
   activate: (sessionId, archived) => {
@@ -1158,6 +1167,9 @@ const contextMenu = createContextMenu({
     } else {
       window.pocockpit.archiveSession(sessionId);
     }
+  },
+  rename: (sessionId) => {
+    renameEditor.open(sessionId);
   },
 });
 
@@ -1198,6 +1210,7 @@ function renderArchivedSection(projection: SidebarProjection): HTMLElement | nul
     rowElement.className = 'archived-row';
     rowElement.dataset['sessionId'] = row.id;
     rowElement.setAttribute('role', 'listitem');
+    rowElement.tabIndex = -1;
     rowElement.setAttribute('aria-label', `${row.title} — archived in ${row.projectName}`);
     rowElement.title = `${row.title} — right-click for actions`;
     const info = document.createElement('div');
@@ -1367,6 +1380,26 @@ function renderRail(projection: SidebarProjection): void {
   rail.replaceChildren(...nodes);
 }
 
+function focusedSessionRowId(): string | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) {
+    return null;
+  }
+  if (!active.classList.contains('session-row') && !active.classList.contains('archived-row')) {
+    return null;
+  }
+  return active.dataset['sessionId'] ?? null;
+}
+
+function focusSessionRowElement(sessionId: string): void {
+  for (const row of document.querySelectorAll<HTMLElement>('.session-row, .archived-row')) {
+    if (row.dataset['sessionId'] === sessionId) {
+      row.focus({ preventScroll: true });
+      return;
+    }
+  }
+}
+
 function renderSessionList(projection: SidebarProjection): void {
   const model = projection.sessionList;
   if (model === null) {
@@ -1468,7 +1501,11 @@ function renderSessionList(projection: SidebarProjection): void {
   if (archivedFoot !== null) {
     parts.push(archivedFoot);
   }
+  const activeRowId = focusedSessionRowId();
   sessionList.replaceChildren(...parts);
+  if (activeRowId !== null) {
+    focusSessionRowElement(activeRowId);
+  }
 }
 
 function render(): void {
@@ -1479,6 +1516,7 @@ function render(): void {
   renderQueuePanel();
   renderDiscardDialog();
   contextMenu.render();
+  renameEditor.render();
   syncMainPane();
 }
 
