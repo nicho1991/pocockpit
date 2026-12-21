@@ -18,12 +18,17 @@ The parent context is kept deliberately small. The parent routes, decides, and i
 
 - Before creating a branch or worktree for a ticket, run the pre-flight acceptance check against the integration branch (see `../docs/agents/issue-tracker.md`). If every acceptance criterion is already satisfied, close the ticket with commands/evidence and skip the branch and merger; treat a verified no-op as completed, not blocked.
 - Never commit to or push `master` directly; local hooks block it (`npm run install-hooks` installs them from `scripts/git-hooks/`; the human may deliberately bypass with `--no-verify`). Work on a feature branch and open a pull request.
+- Before opening a pull request, run one review pass over the change via a subagent (`spec-reviewer` or `standards-reviewer`, or the `code-review` skill) and record the result in the PR body.
 - Never merge a pull request or enable auto-merge unless the user explicitly tells you to merge it. Opening the PR ends the task: report its URL and stop. This applies however small the change.
 - Merge only when the user asks for that specific merge.
 
 ## Domain and decisions
 
 Read `GLOSSARY.md` before naming domain concepts and `docs/adr/` before changing architecture or stack. Both are created lazily (see `../docs/agents/domain.md`); proceed silently if absent.
+
+## Architecture
+
+Build outputs, the dev server, desktop install, and the renderer/preload/main bridge boundary: `docs/agents/architecture.md`.
 
 ## Live desktop handoff
 

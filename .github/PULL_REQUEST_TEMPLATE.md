@@ -21,6 +21,10 @@ Add the exact steps and what the reviewer should see. -->
 - Manual acceptance checklist (docs/agents/verification.md) — passed for: lifecycle launch/minimise/maximise/close; typed input echoed in the pane
 If the user has not handed over the desktop, write that live verification is pending under Known limits instead of claiming it passed. -->
 
+## Review
+
+- [ ] One review pass completed via a subagent (`spec-reviewer` / `standards-reviewer` or the `code-review` skill), result noted under Details.
+
 ## Known limits
 
 <!-- Platform/environment limits, journeys not exercised, and anything a reviewer should re-check by hand (e.g. Wayland, fractional scaling, KDE version). -->
