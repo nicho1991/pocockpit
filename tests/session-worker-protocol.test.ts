@@ -57,6 +57,14 @@ describe('parseMainToWorkerMessage', () => {
       rows: 40,
     });
     expect(parseMainToWorkerMessage({ type: 'stop' })).toEqual({ type: 'stop' });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'remove-queued',
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toEqual({ type: 'remove-queued', kind: 'followUp', index: 1, text: 'middle' });
   });
 
   it('rejects malformed messages', () => {
@@ -77,6 +85,10 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'input', data: '' },
       { type: 'input', data: 7 },
       { type: 'resize', cols: 80, rows: -1 },
+      { type: 'remove-queued', kind: 'other', index: 0, text: 'x' },
+      { type: 'remove-queued', kind: 'followUp', index: -1, text: 'x' },
+      { type: 'remove-queued', kind: 'followUp', index: 0, text: '' },
+      { type: 'remove-queued', kind: 'followUp', index: 0, text: 7 },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }

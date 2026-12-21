@@ -10,6 +10,8 @@ import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 interface FakeSession {
   file: string | undefined;
   streaming: boolean;
+  queue: { steering: string[]; followUp: string[] };
+  queueCalls: string[];
   emit(event: { readonly type: string; [key: string]: unknown }): void;
 }
 
@@ -138,16 +140,27 @@ function expectExitRestored(): void {
   expect(sentinelExitCalls).toEqual([0]);
 }
 
-function createFakeSession(file = '/pi/a1.jsonl'): FakeSession {
+function createFakeSession(
+  file = '/pi/a1.jsonl',
+  initialQueue: { steering: string[]; followUp: string[] } = {
+    steering: ['steer-1'],
+    followUp: ['follow-1'],
+  },
+): FakeSession {
   const listeners: ((event: { readonly type: string }) => void)[] = [];
   const session: FakeSession = {
     file,
     streaming: false,
+    queue: { steering: [...initialQueue.steering], followUp: [...initialQueue.followUp] },
+    queueCalls: [],
     emit(event) {
       for (const listener of listeners) {
         listener(event);
       }
     },
+  };
+  const emitQueue = (): void => {
+    session.emit({ type: 'queue_update', ...session.queue });
   };
   return Object.assign(session, {
     getSessionFile: () => session.file,
@@ -155,8 +168,31 @@ function createFakeSession(file = '/pi/a1.jsonl'): FakeSession {
     get isStreaming() {
       return session.streaming;
     },
-    getSteeringMessages: () => ['steer-1'],
-    getFollowUpMessages: () => ['follow-1'],
+    getSteeringMessages: () => session.queue.steering,
+    getFollowUpMessages: () => session.queue.followUp,
+    clearQueue: () => {
+      const cleared = {
+        steering: [...session.queue.steering],
+        followUp: [...session.queue.followUp],
+      };
+      session.queue.steering = [];
+      session.queue.followUp = [];
+      session.queueCalls.push('clearQueue');
+      emitQueue();
+      return cleared;
+    },
+    steer: (text: string) => {
+      session.queue.steering.push(text);
+      session.queueCalls.push(`steer:${text}`);
+      emitQueue();
+      return Promise.resolve('queued');
+    },
+    followUp: (text: string) => {
+      session.queue.followUp.push(text);
+      session.queueCalls.push(`followUp:${text}`);
+      emitQueue();
+      return Promise.resolve('queued');
+    },
     subscribe: (listener: (event: { readonly type: string }) => void) => {
       listeners.push(listener);
       return () => undefined;
@@ -417,6 +453,47 @@ describe('startPiSession', () => {
 
     fakeSession.emit({ type: 'session_info_changed', name: 'Renamed' });
     expect(events.at(-1)).toEqual({ type: 'name', name: 'Renamed' });
+
+    await session.stop();
+  });
+
+  it('removes only the targeted queued message through pi clear and ordered re-enqueue', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: ['now'],
+      followUp: ['first', 'middle', 'last'],
+    });
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 1, 'middle')).toBe(true);
+
+    expect(fakeSession.queueCalls).toEqual([
+      'clearQueue',
+      'steer:now',
+      'followUp:first',
+      'followUp:last',
+    ]);
+    expect(fakeSession.queue).toEqual({ steering: ['now'], followUp: ['first', 'last'] });
+
+    await session.stop();
+  });
+
+  it('rejects a stale or out-of-range queued message removal without clearing pi queues', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: [],
+      followUp: ['first', 'last'],
+    });
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 0, 'stale')).toBe(false);
+    expect(await session.removeQueuedMessage('followUp', 2, 'last')).toBe(false);
+    expect(await session.removeQueuedMessage('followUp', 0, 'last')).toBe(false);
+    expect(await session.removeQueuedMessage('steering', 0, 'first')).toBe(false);
+    expect(fakeSession.queueCalls).toEqual([]);
+    expect(fakeSession.queue).toEqual({ steering: [], followUp: ['first', 'last'] });
 
     await session.stop();
   });

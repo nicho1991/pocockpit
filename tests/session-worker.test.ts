@@ -43,6 +43,7 @@ interface FakeSession {
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
+  readonly removed: { readonly kind: string; readonly index: number; readonly text: string }[];
   stopped: boolean;
   resolveDone(): void;
   rejectDone(error: Error): void;
@@ -52,6 +53,7 @@ function createStarter(
   options: {
     readonly failWith?: Error;
     readonly autoStart?: boolean;
+    readonly onRemove?: (session: FakeSession) => Promise<boolean>;
   } = {},
 ): { readonly startSession: SessionStarter; readonly sessions: FakeSession[] } {
   const sessions: FakeSession[] = [];
@@ -66,6 +68,7 @@ function createStarter(
       rejectDone = reject;
     });
     void done.catch(() => undefined);
+    const removed: { readonly kind: string; readonly index: number; readonly text: string }[] = [];
     const session: FakeSession = {
       terminal: startOptions.terminal,
       options: startOptions,
@@ -76,7 +79,12 @@ function createStarter(
           session.stopped = true;
           return Promise.resolve();
         },
+        removeQueuedMessage: (kind, index, text) => {
+          removed.push({ kind, index, text });
+          return options.onRemove !== undefined ? options.onRemove(session) : Promise.resolve(true);
+        },
       },
+      removed,
       stopped: false,
       resolveDone: () => {
         resolveDone();
@@ -217,6 +225,7 @@ describe('Session Worker wrapper', () => {
       return Promise.resolve({
         done: new Promise<void>(() => undefined),
         stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
       });
     };
     const worker = runSessionWorker({
@@ -256,6 +265,48 @@ describe('Session Worker wrapper', () => {
     expect(port.sent.filter((message) => message.type === 'output')).toEqual([
       { type: 'output', data: 'row one\r\nrow two\r\n' },
     ]);
+  });
+
+  it('removes a queued message through pi and publishes the resulting queue state once', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter({
+      onRemove: (session) => {
+        session.onEvent?.({ type: 'queue', steering: [], followUp: ['first', 'last'] });
+        return Promise.resolve(true);
+      },
+    });
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+    session.onEvent?.({ type: 'generating', generating: true });
+    session.onEvent?.({ type: 'queue', steering: [], followUp: ['first', 'middle', 'last'] });
+    port.sent.length = 0;
+
+    port.emit({ type: 'remove-queued', kind: 'followUp', index: 1, text: 'middle' });
+    await tick();
+
+    expect(session.removed).toEqual([{ kind: 'followUp', index: 1, text: 'middle' }]);
+    expect(port.sent).toEqual([
+      { type: 'state', generating: true, queue: { steering: [], followUp: ['first', 'last'] } },
+    ]);
+  });
+
+  it('ignores an invalid queued message removal without publishing a queue state', async () => {
+    const port = createFakePort();
+    const { startSession } = createStarter({ onRemove: () => Promise.resolve(false) });
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    port.emit({ type: 'remove-queued', kind: 'followUp', index: 9, text: 'missing' });
+    await tick();
+
+    expect(port.sent).toEqual([]);
   });
 
   it('stops pi and reports a clean exit when told to stop', async () => {

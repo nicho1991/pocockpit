@@ -13,6 +13,7 @@ import {
   parseDraftSendRequest,
   parseDraftSendResult,
   parseFolderPickPath,
+  parseRemoveQueuedMessage,
   parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -194,6 +195,65 @@ describe('parseCatalogSnapshot', () => {
     expect(isProjectPath('/work')).toBe(true);
     expect(isProjectPath('')).toBe(false);
     expect(isProjectPath(null)).toBe(false);
+  });
+});
+
+describe('remove queued message payload', () => {
+  it('accepts a session-scoped queued message target', () => {
+    expect(
+      parseRemoveQueuedMessage({
+        sessionId: 'a1',
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toEqual({ sessionId: 'a1', kind: 'followUp', index: 1, text: 'middle' });
+    expect(
+      parseRemoveQueuedMessage({ sessionId: 'a1', kind: 'steering', index: 0, text: 'now' }),
+    ).toEqual({ sessionId: 'a1', kind: 'steering', index: 0, text: 'now' });
+  });
+
+  it('rejects malformed targets', () => {
+    for (const value of [
+      null,
+      undefined,
+      [],
+      {},
+      { sessionId: '', kind: 'followUp', index: 0, text: 'x' },
+      { sessionId: 'a1', kind: 'other', index: 0, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: -1, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: 1.5, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: '' },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: 7 },
+    ]) {
+      expect(parseRemoveQueuedMessage(value)).toBeNull();
+    }
+  });
+});
+
+describe('catalog queue snapshot', () => {
+  it('parses a Session queue and rejects malformed queue entries', () => {
+    const session = {
+      id: 'a1',
+      path: '/pi/a1.jsonl',
+      project: '/work/alpha',
+      title: 'Alpha work',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+      running: true,
+      generating: true,
+      queue: { steering: ['now'], followUp: ['later'] },
+    };
+    expect(
+      parseCatalogSnapshot({ sessions: [session], focusedSessionId: 'a1', selectedProject: null }),
+    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: null });
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, queue: { steering: 'nope', followUp: [] } }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
   });
 });
 

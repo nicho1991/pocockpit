@@ -1,3 +1,5 @@
+import { isQueueIndex, isQueueKind } from './queue';
+import type { QueueKind, SessionQueueState } from './queue';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeDraftDirectory } from './draft';
@@ -26,6 +28,7 @@ export const IPC_CHANNELS = {
   catalogUnarchiveSession: 'catalog:unarchive-session',
   draftChooseFolder: 'draft:choose-folder',
   draftSend: 'draft:send',
+  catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
 } as const;
 
 export interface TerminalSize {
@@ -41,6 +44,13 @@ export interface SessionTerminalInput {
 export interface SessionTerminalOutput {
   readonly sessionId: string;
   readonly data: string;
+}
+
+export interface RemoveQueuedMessage {
+  readonly sessionId: string;
+  readonly kind: QueueKind;
+  readonly index: number;
+  readonly text: string;
 }
 
 export interface SessionTerminalSize {
@@ -105,6 +115,7 @@ export interface PocockpitBridge {
   unarchiveSession(sessionId: string): void;
   chooseFolder(defaultPath?: string | null): Promise<string | null>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
+  removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -139,6 +150,26 @@ export function parseSessionTerminalOutput(value: unknown): SessionTerminalOutpu
     return null;
   }
   return { sessionId, data };
+}
+
+export function parseRemoveQueuedMessage(value: unknown): RemoveQueuedMessage | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const kind = record['kind'];
+  const index = record['index'];
+  const text = record['text'];
+  if (
+    !isNonEmptyString(sessionId) ||
+    !isQueueKind(kind) ||
+    !isQueueIndex(index) ||
+    !isNonEmptyString(text)
+  ) {
+    return null;
+  }
+  return { sessionId, kind, index, text };
 }
 
 export function parseSessionTerminalSize(value: unknown): SessionTerminalSize | null {
@@ -235,6 +266,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     running?: boolean;
     generating?: boolean;
     unread?: boolean;
+    queue?: SessionQueueState;
     error?: string;
   } = { id, path: sessionPath, project, title, modifiedAt, archived };
   for (const flag of ['running', 'generating', 'unread'] as const) {
@@ -246,6 +278,14 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
       summary[flag] = raw;
     }
   }
+  const rawQueue = record['queue'];
+  if (rawQueue !== undefined) {
+    const queue = parseSessionQueueState(rawQueue);
+    if (queue === null) {
+      return null;
+    }
+    summary.queue = queue;
+  }
   const error = record['error'];
   if (error !== undefined) {
     if (typeof error !== 'string') {
@@ -254,6 +294,33 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     summary.error = error;
   }
   return summary;
+}
+
+function parseStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return null;
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+export function parseSessionQueueState(value: unknown): SessionQueueState | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const steering = parseStringList(record['steering']);
+  const followUp = parseStringList(record['followUp']);
+  if (steering === null || followUp === null) {
+    return null;
+  }
+  return { steering, followUp };
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {

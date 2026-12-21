@@ -2,6 +2,12 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
 import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
+import {
+  EMPTY_SESSION_QUEUE,
+  removeQueuedMessageFromQueue,
+  translateSessionInput,
+} from '../shared/queue';
+import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
@@ -32,6 +38,13 @@ export interface TerminalOutputEvent {
   readonly data: string;
 }
 
+export interface ArchiveConfirmationRequest {
+  readonly sessionId: string;
+  readonly title: string;
+}
+
+export type ConfirmArchive = (request: ArchiveConfirmationRequest) => Promise<boolean>;
+
 export interface SessionManagerOptions {
   readonly store: SessionStore;
   readonly spawnWorker: SessionWorkerFactory;
@@ -40,6 +53,7 @@ export interface SessionManagerOptions {
   readonly readyTimeoutMs?: number;
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
+  readonly confirmArchive?: ConfirmArchive;
 }
 
 export interface SessionManager {
@@ -47,11 +61,12 @@ export interface SessionManager {
   focusSession(sessionId: string): boolean;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectPath: string): void;
-  archiveSession(sessionId: string): void;
+  archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
   handleTerminalReady(sessionId: string, size: TerminalSize): void;
   handleTerminalResize(sessionId: string, size: TerminalSize): void;
   handleTerminalInput(sessionId: string, data: string): void;
+  removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean;
   notifyThemeChanged(mode: ThemeMode): void;
   hasGeneratingSessions(): boolean;
   shutdown(): Promise<void>;
@@ -72,6 +87,7 @@ interface SessionRuntime {
   readonly rejectReady: (error: Error) => void;
   readySettled: boolean;
   generating: boolean;
+  queue: SessionQueueState;
   stopping: boolean;
   exited: boolean;
   killTimer: ReturnType<typeof setTimeout> | null;
@@ -92,6 +108,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
+  const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
+  const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   const sizes = new Map<string, TerminalSize>();
   const unread = new Set<string>();
@@ -106,7 +124,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const error = errors.get(session.id);
     return {
       ...session,
-      ...(runtime !== undefined ? { running: true, generating: runtime.generating } : {}),
+      ...(runtime !== undefined
+        ? { running: true, generating: runtime.generating, queue: runtime.queue }
+        : {}),
       ...(unread.has(session.id) ? { unread: true } : {}),
       ...(error !== undefined ? { error } : {}),
     };
@@ -207,6 +227,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         const wasGenerating = runtime.generating;
         runtime.generating = message.generating;
+        runtime.queue = {
+          steering: [...message.queue.steering],
+          followUp: [...message.queue.followUp],
+        };
         if (
           wasGenerating &&
           !message.generating &&
@@ -266,6 +290,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       rejectReady,
       readySettled: false,
       generating: false,
+      queue: EMPTY_SESSION_QUEUE,
       stopping: false,
       exited: false,
       killTimer: null,
@@ -358,6 +383,44 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const findSession = (sessionId: string): SessionSummary | undefined =>
+    store.snapshot().sessions.find((entry) => entry.id === sessionId);
+
+  const archiveSession = async (sessionId: string): Promise<boolean> => {
+    if (pendingArchives.has(sessionId)) {
+      return false;
+    }
+    const session = findSession(sessionId);
+    if (session === undefined || session.archived) {
+      return false;
+    }
+    if (runtimes.get(sessionId)?.generating === true) {
+      pendingArchives.add(sessionId);
+      let confirmed: boolean;
+      try {
+        confirmed = await confirmArchive({ sessionId, title: session.title });
+      } finally {
+        pendingArchives.delete(sessionId);
+      }
+      if (!confirmed) {
+        return false;
+      }
+      const current = findSession(sessionId);
+      if (current === undefined || current.archived) {
+        return false;
+      }
+    }
+    const runtime = runtimes.get(sessionId);
+    if (runtime !== undefined) {
+      void stopRuntime(sessionId, runtime);
+    }
+    unread.delete(sessionId);
+    errors.delete(sessionId);
+    store.setArchived(sessionId, true);
+    notifyCatalog();
+    return true;
+  };
+
   return {
     snapshot,
     focusSession,
@@ -410,16 +473,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
       }
     },
-    archiveSession(sessionId: string): void {
-      const runtime = runtimes.get(sessionId);
-      if (runtime !== undefined) {
-        void stopRuntime(sessionId, runtime);
-      }
-      unread.delete(sessionId);
-      errors.delete(sessionId);
-      store.setArchived(sessionId, true);
-      notifyCatalog();
-    },
+    archiveSession,
     unarchiveSession(sessionId: string): void {
       store.setArchived(sessionId, false);
       notifyCatalog();
@@ -443,8 +497,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     handleTerminalInput(sessionId: string, data: string): void {
       const runtime = runtimes.get(sessionId);
       if (runtime !== undefined) {
-        runtime.worker.postMessage({ type: 'input', data });
+        runtime.worker.postMessage({
+          type: 'input',
+          data: translateSessionInput(data, runtime.generating),
+        });
       }
+    },
+    removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean {
+      const runtime = runtimes.get(sessionId);
+      if (runtime === undefined) {
+        return false;
+      }
+      if (removeQueuedMessageFromQueue(runtime.queue, target) === null) {
+        return false;
+      }
+      runtime.worker.postMessage({
+        type: 'remove-queued',
+        kind: target.kind,
+        index: target.index,
+        text: target.text,
+      });
+      return true;
     },
     notifyThemeChanged(mode: ThemeMode): void {
       // xterm.js does not report mode 2031 changes, so inject the CSI ?997 reply pi's TUI parses.

@@ -4,6 +4,7 @@ import {
   IPC_CHANNELS,
   isProjectPath,
   isSessionIdentifier,
+  parseRemoveQueuedMessage,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
 } from '../shared/bridge';
@@ -65,7 +66,7 @@ export function registerSessionBridge(
     if (!isFromWindow(event.sender, getWindow()) || !isSessionIdentifier(payload)) {
       return;
     }
-    manager.archiveSession(payload);
+    void manager.archiveSession(payload);
   });
 
   ipc.on(IPC_CHANNELS.catalogUnarchiveSession, (event, payload: unknown) => {
@@ -73,6 +74,21 @@ export function registerSessionBridge(
       return;
     }
     manager.unarchiveSession(payload);
+  });
+
+  ipc.on(IPC_CHANNELS.catalogRemoveQueuedMessage, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return;
+    }
+    const parsed = parseRemoveQueuedMessage(payload);
+    if (parsed === null) {
+      return;
+    }
+    manager.removeQueuedMessage(parsed.sessionId, {
+      kind: parsed.kind,
+      index: parsed.index,
+      text: parsed.text,
+    });
   });
 
   ipc.on(IPC_CHANNELS.terminalReady, (event, payload: unknown) => {

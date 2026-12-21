@@ -220,6 +220,29 @@ describe('createSessionStore', () => {
     expect(restored.sessions.find((session) => session.id === 'a1')?.archived).toBe(false);
   });
 
+  it('archives without deleting the pi transcript and unarchives back under its Project', async () => {
+    const directory = tempDirectory();
+    const transcript = path.join(directory, 'a1.jsonl');
+    writeFileSync(transcript, '{"type":"session"}\n', 'utf8');
+    const sessions = [
+      discovered({ id: 'a1', path: transcript, project: '/work/alpha' }),
+      discovered({ id: 'b1', project: '/work/beta' }),
+    ];
+    const { store } = createStore(directory, sessions);
+    await store.refresh();
+    store.selectProject('/work/beta');
+
+    store.setArchived('a1', true);
+    expect(existsSync(transcript)).toBe(true);
+    expect(readFileSync(transcript, 'utf8')).toBe('{"type":"session"}\n');
+    expect(store.snapshot().selectedProject).toBe('/work/beta');
+
+    store.setArchived('a1', false);
+    expect(store.snapshot().sessions.find((session) => session.id === 'a1')?.archived).toBe(false);
+    expect(store.snapshot().selectedProject).toBe('/work/alpha');
+    expect(existsSync(transcript)).toBe(true);
+  });
+
   it('ignores focus for unknown or archived Sessions and selection of empty Projects', async () => {
     const directory = tempDirectory();
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'archived' })];

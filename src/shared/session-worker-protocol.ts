@@ -1,3 +1,5 @@
+import type { QueueKind } from './queue';
+
 export interface WorkerTerminalSize {
   readonly cols: number;
   readonly rows: number;
@@ -22,6 +24,12 @@ export type MainToWorkerMessage =
     }
   | { readonly type: 'input'; readonly data: string }
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
+  | {
+      readonly type: 'remove-queued';
+      readonly kind: QueueKind;
+      readonly index: number;
+      readonly text: string;
+    }
   | { readonly type: 'stop' };
 
 export type WorkerToMainMessage =
@@ -92,6 +100,21 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   if (type === 'resize') {
     const size = parseSizeFields(value);
     return size === null ? null : { type: 'resize', cols: size.cols, rows: size.rows };
+  }
+  if (type === 'remove-queued') {
+    const kind = value['kind'];
+    const index = value['index'];
+    const text = value['text'];
+    if (
+      (kind !== 'steering' && kind !== 'followUp') ||
+      typeof index !== 'number' ||
+      !Number.isInteger(index) ||
+      index < 0 ||
+      !isNonEmptyString(text)
+    ) {
+      return null;
+    }
+    return { type: 'remove-queued', kind, index, text };
   }
   if (type === 'stop') {
     return { type: 'stop' };

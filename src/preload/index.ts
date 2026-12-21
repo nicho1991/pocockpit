@@ -11,12 +11,14 @@ import {
   parseDraftSendRequest,
   parseDraftSendResult,
   parseFolderPickPath,
+  parseRemoveQueuedMessage,
   parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
+import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
   DraftSendRequest,
@@ -180,6 +182,13 @@ const bridge: PocockpitBridge = {
         error: 'The Session could not be started.',
       }
     );
+  },
+  removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
+    const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid queued message target');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogRemoveQueuedMessage, parsed);
   },
 };
 

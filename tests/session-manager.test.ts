@@ -13,6 +13,7 @@ import type {
 } from '../src/main/session-manager';
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
+import { projectSidebar } from '../src/shared/sidebar';
 import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
@@ -83,6 +84,11 @@ class FakeWorkers {
   }
 }
 
+interface ArchiveConfirmation {
+  readonly sessionId: string;
+  readonly title: string;
+}
+
 interface Harness {
   readonly manager: SessionManager;
   readonly workers: FakeWorkers;
@@ -91,6 +97,10 @@ interface Harness {
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
   readonly directories: Set<string>;
+  readonly confirmations: ArchiveConfirmation[];
+  confirmArchiveResult: boolean;
+  deferConfirmations: boolean;
+  resolveConfirmation(value: boolean): void;
   notifyCount(): number;
 }
 
@@ -135,6 +145,26 @@ function createHarness(): Harness {
   const directories = new Set(['/work/alpha', '/work/beta']);
   const statePath = path.join(directory, APP_STATE_FILENAME);
   let nextSession = 1;
+  const confirmations: ArchiveConfirmation[] = [];
+  const pendingConfirmations: ((value: boolean) => void)[] = [];
+  const harness: Harness = {
+    manager: undefined as unknown as SessionManager,
+    workers,
+    store,
+    statePath,
+    catalogs: 0,
+    outputs,
+    directories,
+    confirmations,
+    confirmArchiveResult: true,
+    deferConfirmations: false,
+    resolveConfirmation(value) {
+      const resolve = pendingConfirmations.shift();
+      resolve?.(value);
+    },
+    notifyCount: () => catalogNotifications,
+  };
+  let catalogNotifications = 0;
   const manager = createSessionManager({
     store,
     spawnWorker: workers.factory,
@@ -143,24 +173,23 @@ function createHarness(): Harness {
     readyTimeoutMs: 100,
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date('2025-02-01T00:00:00.000Z'),
+    confirmArchive: (request) => {
+      confirmations.push({ sessionId: request.sessionId, title: request.title });
+      if (!harness.deferConfirmations) {
+        return Promise.resolve(harness.confirmArchiveResult);
+      }
+      return new Promise<boolean>((resolve) => {
+        pendingConfirmations.push(resolve);
+      });
+    },
   });
-  let catalogNotifications = 0;
   manager.onCatalogChanged(() => {
     catalogNotifications += 1;
   });
   manager.onTerminalOutput((event) => {
     outputs.push(event);
   });
-  return {
-    manager,
-    workers,
-    store,
-    statePath,
-    catalogs: 0,
-    outputs,
-    directories,
-    notifyCount: () => catalogNotifications,
-  };
+  return Object.assign(harness, { manager });
 }
 
 async function refreshHarness(harness: Harness): Promise<void> {
@@ -295,6 +324,117 @@ describe('Session Manager lifecycle', () => {
   });
 });
 
+describe('Session Manager archiving', () => {
+  it('archives a non-generating Session directly without asking for confirmation', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    const archived = await harness.manager.archiveSession('a1');
+
+    expect(archived).toBe(true);
+    expect(harness.confirmations).toEqual([]);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+  });
+
+  it('asks for confirmation before archiving a generating Session and stops it once confirmed', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+
+    const archived = await harness.manager.archiveSession('a1');
+
+    expect(archived).toBe(true);
+    expect(harness.confirmations).toEqual([{ sessionId: 'a1', title: 'Alpha work' }]);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.generating).toBeUndefined();
+  });
+
+  it('keeps a generating Session Running when archiving is declined', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.confirmArchiveResult = false;
+
+    const archived = await harness.manager.archiveSession('a1');
+
+    expect(archived).toBe(false);
+    expect(harness.confirmations).toHaveLength(1);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
+    expect(alpha?.killed).toBe(false);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'a1')?.running).toBe(true);
+    expect(sessionOf(harness, 'a1')?.generating).toBe(true);
+    expect(harness.manager.snapshot().focusedSessionId).toBe('a1');
+  });
+
+  it('ignores a repeated archive request while confirmation is pending', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.deferConfirmations = true;
+    const first = harness.manager.archiveSession('a1');
+    const repeated = await harness.manager.archiveSession('a1');
+
+    expect(repeated).toBe(false);
+    expect(harness.confirmations).toHaveLength(1);
+    harness.resolveConfirmation(true);
+    expect(await first).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+  });
+
+  it('hides a Project from the rail and list when its last non-archived Session is archived', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+
+    await harness.manager.archiveSession('a1');
+    const projection = projectSidebar(harness.manager.snapshot().sessions, {
+      selectedProject: null,
+      focusedSessionId: null,
+      collapsed: false,
+      archivedExpanded: true,
+    });
+
+    expect(projection.projects.map((project) => project.path)).toEqual(['/work/beta']);
+    expect(projection.sessionList?.project?.path).toBe('/work/beta');
+    expect(projection.archived.rows.map((row) => row.id)).toEqual(['a1']);
+
+    harness.manager.unarchiveSession('a1');
+    const restored = projectSidebar(harness.manager.snapshot().sessions, {
+      selectedProject: harness.manager.snapshot().selectedProject,
+      focusedSessionId: null,
+      collapsed: false,
+      archivedExpanded: true,
+    });
+    expect(restored.projects.map((project) => project.path).sort()).toEqual([
+      '/work/alpha',
+      '/work/beta',
+    ]);
+    expect(restored.archived.count).toBe(0);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+  });
+
+  it('stops all archiving behaviour for an unknown Session', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+
+    expect(await harness.manager.archiveSession('missing')).toBe(false);
+    expect(harness.confirmations).toEqual([]);
+  });
+});
+
 describe('Session Manager isolation', () => {
   it('isolates a worker crash to its Session while others keep Running', async () => {
     const harness = createHarness();
@@ -347,13 +487,179 @@ describe('Session Manager isolation', () => {
     expect(harness.workers.spawned).toHaveLength(2);
   });
 
+  it('projects pi queue state onto the Session catalog', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: ['now'], followUp: ['first', 'second'] },
+    });
+
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: ['now'],
+      followUp: ['first', 'second'],
+    });
+    expect(sessionOf(harness, 'b1')?.queue).toBeUndefined();
+  });
+
+  it('translates Enter to follow-up and Alt+Enter to steer only while generating', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const inputs = (): string[] =>
+      alpha?.sent.flatMap((message) => (message.type === 'input' ? [message.data] : [])) ?? [];
+
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\x1b\r');
+    harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
+    expect(inputs()).toEqual(['\r', '\x1b\r', '\x1b[27;2;13~']);
+
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\x1b\r');
+    harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
+    harness.manager.handleTerminalInput('a1', 'pasted\rtext');
+    expect(inputs().slice(3)).toEqual(['\x1b\r', '\x1b\r', '\r', '\x1b[27;2;13~', 'pasted\rtext']);
+
+    alpha?.emit({ type: 'state', generating: false, queue: { steering: [], followUp: [] } });
+    harness.manager.handleTerminalInput('a1', '\r');
+    expect(inputs().at(-1)).toBe('\r');
+  });
+
+  it('keeps queued messages attached to their Session across focus switches', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'second'] },
+    });
+
+    harness.manager.focusSession('b1');
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: [],
+      followUp: ['first', 'second'],
+    });
+    expect(sessionOf(harness, 'b1')?.queue).toEqual({ steering: [], followUp: [] });
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: [],
+      followUp: ['first', 'second'],
+    });
+  });
+
+  it('removes only the targeted queued message and rejects invalid removals', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'middle', 'last'] },
+    });
+    const removeMessages = (): unknown[] =>
+      alpha?.sent.filter((message) => message.type === 'remove-queued') ?? [];
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'wrong',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 3,
+        text: 'missing',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'steering',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('unknown', {
+        kind: 'followUp',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(removeMessages()).toEqual([]);
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toBe(true);
+    expect(removeMessages()).toEqual([
+      { type: 'remove-queued', kind: 'followUp', index: 1, text: 'middle' },
+    ]);
+
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'last'] },
+    });
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({ steering: [], followUp: ['first', 'last'] });
+  });
+
+  it('does not remove an already-sent message when the queue has advanced', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'middle'] },
+    });
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['middle'] },
+    });
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'remove-queued')).toBe(false);
+  });
+
   it('stops a worker and hides the Session when archived, without starting on unarchive', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.manager.focusSession('a1');
     const alpha = harness.workers.spawned[0]?.worker;
 
-    harness.manager.archiveSession('a1');
+    await harness.manager.archiveSession('a1');
     expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
     expect(sessionOf(harness, 'a1')?.archived).toBe(true);
     expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
@@ -469,6 +775,7 @@ describe('Session Manager Draft sends', () => {
       archived: false,
       running: true,
       generating: false,
+      queue: { steering: [], followUp: [] },
     });
     expect(snapshot.focusedSessionId).toBe('new-1');
     expect(snapshot.selectedProject).toBe('/work/brand-new');
