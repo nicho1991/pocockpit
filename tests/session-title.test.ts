@@ -1,6 +1,34 @@
 import { describe, expect, it } from 'vitest';
 
-import { SESSION_TITLE_MAX_LENGTH, deriveSessionTitle } from '../src/shared/session';
+import {
+  SESSION_TITLE_MAX_LENGTH,
+  deriveSessionTitle,
+  normalizeSessionName,
+} from '../src/shared/session';
+
+describe('normalizeSessionName', () => {
+  it('trims and collapses internal whitespace', () => {
+    expect(normalizeSessionName('  Fix\n  the   sidebar  ')).toBe('Fix the sidebar');
+  });
+
+  it('rejects an empty name', () => {
+    expect(normalizeSessionName('')).toBeNull();
+  });
+
+  it('rejects a whitespace-only name', () => {
+    expect(normalizeSessionName('  \t\n ')).toBeNull();
+  });
+
+  it('rejects a name longer than the title limit', () => {
+    expect(normalizeSessionName('a'.repeat(SESSION_TITLE_MAX_LENGTH + 1))).toBeNull();
+  });
+
+  it('accepts a name exactly at the title limit', () => {
+    const name = 'c'.repeat(SESSION_TITLE_MAX_LENGTH);
+
+    expect(normalizeSessionName(`  ${name}  `)).toBe(name);
+  });
+});
 
 describe('deriveSessionTitle', () => {
   it('uses the pi session name when present', () => {
@@ -13,6 +41,15 @@ describe('deriveSessionTitle', () => {
     expect(deriveSessionTitle({ name: '  Fix\n  the   sidebar  ', firstMessage: 'hello' })).toBe(
       'Fix the sidebar',
     );
+  });
+
+  it('truncates a long pi session name with an ellipsis', () => {
+    const longName = 'd'.repeat(120);
+    const title = deriveSessionTitle({ name: longName, firstMessage: 'short' });
+
+    expect(title).toHaveLength(SESSION_TITLE_MAX_LENGTH);
+    expect(title.endsWith('…')).toBe(true);
+    expect(title.slice(0, -1)).toBe('d'.repeat(SESSION_TITLE_MAX_LENGTH - 1));
   });
 
   it('falls back to the first message when the name is blank', () => {
