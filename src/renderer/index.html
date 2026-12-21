@@ -59,16 +59,16 @@
           <span class="session-error-hint">Select the Session again to retry.</span>
         </div>
         <div id="terminal-views" class="terminal-views"></div>
+        <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>
         <div id="idle-pane" class="empty-state">
           <div class="empty-mark" aria-hidden="true">pi</div>
-          <h2>No terminal yet</h2>
-          <p>
-            Find a Session in the Sidebar to get started. No pi runtime is running while pocockpit
-            is idle.
-          </p>
+          <h2>No sessions yet</h2>
+          <p>Choose a Project folder and write the first prompt to start a pi Session.</p>
+          <button id="empty-new-session" class="btn btn-primary" type="button">New session</button>
         </div>
       </main>
     </div>
+    <div id="confirm-root"></div>
     <script type="module" src="./renderer.ts"></script>
   </body>
 </html>

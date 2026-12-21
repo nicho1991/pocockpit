@@ -1,5 +1,6 @@
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
+import { normalizeDraftDirectory } from './draft';
 
 export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
@@ -23,6 +24,8 @@ export const IPC_CHANNELS = {
   catalogSelectProject: 'catalog:select-project',
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
+  draftChooseFolder: 'draft:choose-folder',
+  draftSend: 'draft:send',
 } as const;
 
 export interface TerminalSize {
@@ -59,6 +62,19 @@ export interface CatalogSnapshot {
   readonly selectedProject: string | null;
 }
 
+export interface ChooseFolderRequest {
+  readonly defaultPath?: string;
+}
+
+export interface DraftSendRequest {
+  readonly directory: string;
+  readonly prompt: string;
+}
+
+export type DraftSendResult =
+  | { readonly ok: true; readonly sessionId: string }
+  | { readonly ok: false; readonly error: string };
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   sessions: [],
   focusedSessionId: null,
@@ -87,6 +103,8 @@ export interface PocockpitBridge {
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
+  chooseFolder(defaultPath?: string | null): Promise<string | null>;
+  sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -264,6 +282,60 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
     return null;
   }
   return { sessions, focusedSessionId, selectedProject };
+}
+
+export function parseChooseFolderRequest(value: unknown): ChooseFolderRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (!('defaultPath' in record)) {
+    return {};
+  }
+  const defaultPath = record['defaultPath'];
+  if (typeof defaultPath !== 'string' || defaultPath.trim().length === 0) {
+    return null;
+  }
+  return { defaultPath: defaultPath.trim() };
+}
+
+export function parseFolderPickPath(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const rawDirectory = record['directory'];
+  const rawPrompt = record['prompt'];
+  if (typeof rawDirectory !== 'string' || typeof rawPrompt !== 'string') {
+    return null;
+  }
+  const directory = normalizeDraftDirectory(rawDirectory);
+  const prompt = rawPrompt.trim();
+  if (directory === null || prompt.length === 0) {
+    return null;
+  }
+  return { directory, prompt };
+}
+
+export function parseDraftSendResult(value: unknown): DraftSendResult | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const ok = record['ok'];
+  if (ok === true) {
+    const sessionId = record['sessionId'];
+    return isNonEmptyString(sessionId) ? { ok: true, sessionId } : null;
+  }
+  if (ok === false) {
+    const error = record['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
 }
 
 export function parseRuntimeState(value: unknown): RuntimeState | null {

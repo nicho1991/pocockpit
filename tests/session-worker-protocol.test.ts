@@ -30,6 +30,23 @@ describe('parseMainToWorkerMessage', () => {
       cols: 80,
       rows: 24,
     });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'start',
+        cwd: '/work/new',
+        sessionId: 's-1',
+        initialPrompt: 'Fix it',
+        cols: 80,
+        rows: 24,
+      }),
+    ).toEqual({
+      type: 'start',
+      cwd: '/work/new',
+      sessionId: 's-1',
+      initialPrompt: 'Fix it',
+      cols: 80,
+      rows: 24,
+    });
     expect(parseMainToWorkerMessage({ type: 'input', data: 'ls\r' })).toEqual({
       type: 'input',
       data: 'ls\r',
@@ -53,6 +70,10 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'start', cwd: '', cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', cols: 0, rows: 24 },
       { type: 'start', cwd: '/work', resumeFile: 42, cols: 80, rows: 24 },
+      { type: 'start', cwd: '/work', sessionId: '', cols: 80, rows: 24 },
+      { type: 'start', cwd: '/work', sessionId: 7, cols: 80, rows: 24 },
+      { type: 'start', cwd: '/work', initialPrompt: '', cols: 80, rows: 24 },
+      { type: 'start', cwd: '/work', initialPrompt: 7, cols: 80, rows: 24 },
       { type: 'input', data: '' },
       { type: 'input', data: 7 },
       { type: 'resize', cols: 80, rows: -1 },

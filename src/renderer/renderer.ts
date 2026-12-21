@@ -7,10 +7,21 @@ import { Terminal } from '@xterm/xterm';
 import appIconUrl from '../../assets/pocockpit.svg';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
+import {
+  canSendDraft,
+  openDraft,
+  projectDraft,
+  setDraftDirectory,
+  setDraftPrompt,
+  shouldConfirmDiscard,
+} from '../shared/draft';
+import type { DraftProjection, DraftState } from '../shared/draft';
 import { projectSidebar, selectProjectInSidebar, toggleSidebar } from '../shared/sidebar';
 import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 function getElement(id: string): HTMLElement {
   const element = document.getElementById(id);
@@ -26,6 +37,28 @@ function getButton(id: string): HTMLButtonElement {
     throw new Error(`The ${id} element is not a button`);
   }
   return element;
+}
+
+function createElement<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = '',
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const element = document.createElement(tag);
+  if (className.length > 0) {
+    element.className = className;
+  }
+  if (text !== undefined) {
+    element.textContent = text;
+  }
+  return element;
+}
+
+function createButton(label: string, className: string): HTMLButtonElement {
+  const button = createElement('button', className);
+  button.type = 'button';
+  button.textContent = label;
+  return button;
 }
 
 const appIcon = getElement('app-icon');
@@ -73,9 +106,12 @@ const rail = getElement('project-rail');
 const sessionList = getElement('session-list');
 const mainPane = getElement('main-pane');
 const idlePane = getElement('idle-pane');
+const draftPane = getElement('draft-pane');
+const confirmRoot = getElement('confirm-root');
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
 const terminalViewsElement = getElement('terminal-views');
+const emptyNewSessionButton = getButton('empty-new-session');
 
 interface TerminalView {
   readonly sessionId: string;
@@ -94,6 +130,13 @@ let view: SidebarViewState = {
   focusedSessionId: null,
   collapsed: false,
 };
+let draft: DraftState | null = null;
+let draftError: string | null = null;
+let sendingDraft = false;
+let discardDialogOpen = false;
+let pendingDiscardAction: (() => void) | null = null;
+let draftSendButton: HTMLButtonElement | null = null;
+let draftHint: HTMLElement | null = null;
 
 function applyTheme(mode: ThemeMode): void {
   currentTheme = mode;
@@ -293,6 +336,17 @@ window.addEventListener(
 );
 
 function syncMainPane(): void {
+  if (draft !== null) {
+    for (const terminalView of terminalViews.values()) {
+      terminalView.visible = false;
+      terminalView.container.hidden = true;
+    }
+    idlePane.hidden = true;
+    errorBanner.hidden = true;
+    draftPane.hidden = false;
+    return;
+  }
+  draftPane.hidden = true;
   const focusedId = catalog.focusedSessionId;
   for (const terminalView of terminalViews.values()) {
     terminalView.visible = false;
@@ -333,12 +387,332 @@ function syncMainPane(): void {
 
 const resizeObserver = new ResizeObserver(() => {
   const terminalView = activeTerminalView();
-  if (terminalView?.visible !== true) {
+  if (terminalView?.visible !== true || draft !== null) {
     return;
   }
   fitView(terminalView);
 });
 resizeObserver.observe(mainPane);
+
+function clearDraft(): void {
+  draft = null;
+  draftError = null;
+  sendingDraft = false;
+  discardDialogOpen = false;
+  pendingDiscardAction = null;
+  draftSendButton = null;
+  draftHint = null;
+}
+
+function openNewSessionDraft(): void {
+  if (discardDialogOpen) {
+    return;
+  }
+  draft = openDraft(draft);
+  draftError = null;
+  discardDialogOpen = false;
+  pendingDiscardAction = null;
+  render();
+  focusDraftPrompt();
+}
+
+function focusDraftPrompt(): void {
+  const prompt = document.getElementById('draft-prompt');
+  if (prompt instanceof HTMLTextAreaElement) {
+    prompt.focus();
+  }
+}
+
+function leaveDraftThen(action: () => void): void {
+  if (draft === null) {
+    action();
+    return;
+  }
+  if (!shouldConfirmDiscard(draft)) {
+    clearDraft();
+    render();
+    action();
+    return;
+  }
+  pendingDiscardAction = action;
+  discardDialogOpen = true;
+  renderDiscardDialog();
+}
+
+function cancelDraft(): void {
+  if (draft === null) {
+    return;
+  }
+  if (!shouldConfirmDiscard(draft)) {
+    clearDraft();
+    render();
+    return;
+  }
+  pendingDiscardAction = null;
+  discardDialogOpen = true;
+  renderDiscardDialog();
+}
+
+function keepEditingDraft(): void {
+  discardDialogOpen = false;
+  pendingDiscardAction = null;
+  renderDiscardDialog();
+  focusDraftPrompt();
+}
+
+function confirmDiscardDraft(): void {
+  const action = pendingDiscardAction;
+  clearDraft();
+  render();
+  if (action !== null) {
+    action();
+  }
+}
+
+function renderDiscardDialog(): void {
+  if (!discardDialogOpen) {
+    confirmRoot.replaceChildren();
+    return;
+  }
+  const backdrop = createElement('div', 'modal-backdrop');
+  const dialog = createElement('div', 'confirm-dialog');
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', 'Discard Draft Session');
+  dialog.append(
+    createElement('h2', '', 'Discard Draft Session?'),
+    createElement('p', '', 'Your chosen folder and prompt will be lost.'),
+  );
+  const actions = createElement('div', 'confirm-actions');
+  const keep = createButton('Keep editing', 'btn');
+  keep.addEventListener('click', keepEditingDraft);
+  const discard = createButton('Discard', 'btn btn-primary');
+  discard.addEventListener('click', confirmDiscardDraft);
+  actions.append(keep, discard);
+  dialog.append(actions);
+  backdrop.append(dialog);
+  confirmRoot.replaceChildren(backdrop);
+}
+
+function currentDraft(): DraftState | null {
+  return draft;
+}
+
+async function chooseFolderForDraft(): Promise<void> {
+  if (draft === null) {
+    return;
+  }
+  let chosen: string | null;
+  try {
+    chosen = await window.pocockpit.chooseFolder(draft.directory);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to open the folder picker:', error);
+    return;
+  }
+  const latest = currentDraft();
+  if (chosen === null || latest === null) {
+    return;
+  }
+  draft = setDraftDirectory(latest, chosen);
+  draftError = null;
+  render();
+  focusDraftPrompt();
+}
+
+async function sendDraftFromUi(): Promise<void> {
+  if (draft === null || sendingDraft || !canSendDraft(draft)) {
+    return;
+  }
+  const request = { directory: draft.directory ?? '', prompt: draft.prompt };
+  sendingDraft = true;
+  draftError = null;
+  updateDraftSendState();
+  try {
+    const result = await window.pocockpit.sendDraft(request);
+    if (result.ok) {
+      clearDraft();
+      render();
+      return;
+    }
+    sendingDraft = false;
+    draftError = result.error;
+    updateDraftSendState();
+    renderDraftError();
+  } catch (error: unknown) {
+    sendingDraft = false;
+    draftError = error instanceof Error ? error.message : 'The Session could not be started.';
+    updateDraftSendState();
+    renderDraftError();
+  }
+}
+
+function renderDraftError(): void {
+  const error = draftPane.querySelector('.draft-error');
+  if (error === null) {
+    if (draftError === null) {
+      return;
+    }
+    const node = createElement('div', 'draft-error', draftError);
+    node.setAttribute('role', 'alert');
+    draftPane.querySelector('.draft-a-inner')?.append(node);
+    return;
+  }
+  if (draftError === null) {
+    error.remove();
+  } else {
+    error.textContent = draftError;
+  }
+}
+
+function updateDraftSendState(): void {
+  if (draftSendButton !== null) {
+    draftSendButton.disabled = draft === null || sendingDraft || !canSendDraft(draft);
+  }
+  if (draftHint !== null) {
+    draftHint.textContent = sendingDraft
+      ? 'Starting the Session…'
+      : 'Choose a folder and write a prompt to send.';
+  }
+}
+
+function renderDraftPane(projection: SidebarProjection): void {
+  if (draft === null) {
+    draftPane.hidden = true;
+    draftPane.replaceChildren();
+    draftSendButton = null;
+    draftHint = null;
+    return;
+  }
+  draftPane.hidden = false;
+  const draftProjection: DraftProjection = projectDraft(draft, projection.projects);
+  const inner = createElement('div', 'draft-a-inner');
+
+  const head = createElement('div', 'draft-head');
+  const headText = createElement('div');
+  headText.append(
+    createElement('h2', '', 'Draft Session'),
+    createElement(
+      'p',
+      'draft-sub',
+      'Choose the folder pi should start in, then write the first prompt.',
+    ),
+  );
+  const cancel = createButton('Cancel', 'btn');
+  cancel.addEventListener('click', cancelDraft);
+  head.append(headText, cancel);
+
+  const dirSelect = createElement('div', 'dir-select');
+  dirSelect.append(createElement('div', 'dir-select-label', 'Project directory'));
+  const chipRow = createElement('div', 'dir-chip-row');
+  const chip = createElement('button', `dir-chip${draftProjection.chosen ? ' chosen' : ''}`);
+  chip.type = 'button';
+  chip.setAttribute('aria-haspopup', 'dialog');
+  chip.title = 'Choose a folder';
+  const folderIcon = document.createElementNS(SVG_NS, 'svg');
+  folderIcon.setAttribute('class', 'folder');
+  folderIcon.setAttribute('viewBox', '0 0 16 16');
+  folderIcon.setAttribute('width', '14');
+  folderIcon.setAttribute('height', '14');
+  folderIcon.setAttribute('aria-hidden', 'true');
+  folderIcon.setAttribute('focusable', 'false');
+  const folderPath = document.createElementNS(SVG_NS, 'path');
+  folderPath.setAttribute(
+    'd',
+    'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z',
+  );
+  folderPath.setAttribute('fill', 'none');
+  folderPath.setAttribute('stroke', 'currentColor');
+  folderPath.setAttribute('stroke-width', '1.3');
+  folderIcon.append(folderPath);
+  chip.append(folderIcon);
+  if (draftProjection.chosen) {
+    chip.append(createElement('span', 'chip-path', draftProjection.directoryLabel));
+  } else {
+    chip.append(createElement('span', 'chip-placeholder', draftProjection.directoryLabel));
+  }
+  chip.append(
+    createElement('span', 'dir-chip-action', draftProjection.chosen ? 'Change…' : 'Choose folder…'),
+  );
+  chip.addEventListener('click', () => {
+    void chooseFolderForDraft();
+  });
+  chipRow.append(chip);
+  dirSelect.append(chipRow);
+
+  const quickWrap = createElement('div', 'quick-picks-wrap');
+  quickWrap.append(createElement('span', 'quick-picks-label', 'Existing projects'));
+  const quickPicks = createElement('div', 'quick-picks');
+  quickPicks.setAttribute('role', 'group');
+  quickPicks.setAttribute('aria-label', 'Existing projects');
+  for (const pick of draftProjection.quickPicks) {
+    const button = createElement('button', `quick-pick${pick.selected ? ' selected' : ''}`);
+    button.type = 'button';
+    button.dataset['project'] = pick.path;
+    button.title = pick.path;
+    button.append(
+      createElement('span', 'quick-pick-initial', pick.initial),
+      createElement('span', 'quick-pick-name', pick.name),
+    );
+    if (pick.selected) {
+      button.append(createElement('span', 'choice-check', '✓'));
+    }
+    button.addEventListener('click', () => {
+      if (draft === null) {
+        return;
+      }
+      draft = setDraftDirectory(draft, pick.path);
+      draftError = null;
+      render();
+      focusDraftPrompt();
+    });
+    quickPicks.append(button);
+  }
+  quickWrap.append(quickPicks);
+  dirSelect.append(quickWrap);
+  dirSelect.append(
+    createElement(
+      'div',
+      'dir-note',
+      'Choosing a folder opens the native OS folder picker. The Project is added to the Sidebar when you send.',
+    ),
+  );
+
+  const prompt = createElement('textarea', 'draft-prompt');
+  prompt.id = 'draft-prompt';
+  prompt.placeholder = 'Describe what pi should do…';
+  prompt.setAttribute('aria-label', 'Prompt');
+  prompt.value = draftProjection.prompt;
+  prompt.addEventListener('input', () => {
+    if (draft === null) {
+      return;
+    }
+    draft = setDraftPrompt(draft, prompt.value);
+    updateDraftSendState();
+  });
+  prompt.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      void sendDraftFromUi();
+    }
+  });
+
+  const actions = createElement('div', 'composer-actions');
+  draftHint = createElement('span', 'composer-hint', 'Choose a folder and write a prompt to send.');
+  draftSendButton = createButton('Send', 'btn btn-primary');
+  draftSendButton.disabled = sendingDraft || !draftProjection.canSend;
+  draftSendButton.addEventListener('click', () => {
+    void sendDraftFromUi();
+  });
+  actions.append(draftHint, draftSendButton);
+
+  inner.append(head, dirSelect, prompt, actions);
+  if (draftError !== null) {
+    const error = createElement('div', 'draft-error', draftError);
+    error.setAttribute('role', 'alert');
+    inner.append(error);
+  }
+  draftPane.replaceChildren(inner);
+}
 
 function createToggleButton(label: string, className: string): HTMLButtonElement {
   const button = document.createElement('button');
@@ -389,17 +763,21 @@ function renderRail(projection: SidebarProjection): void {
   const foot = document.createElement('div');
   foot.className = 'rail-foot';
   const toggle = createToggleButton(projection.toggleLabel, 'rail-btn rail-toggle');
-  const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const chevron = document.createElementNS(SVG_NS, 'svg');
   chevron.setAttribute('viewBox', '0 0 16 16');
   chevron.setAttribute('width', '16');
   chevron.setAttribute('height', '16');
   chevron.setAttribute('aria-hidden', 'true');
   chevron.setAttribute('focusable', 'false');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const path = document.createElementNS(SVG_NS, 'path');
   path.setAttribute('d', projection.collapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5');
   chevron.append(path);
   toggle.append(chevron);
-  foot.append(toggle);
+  const add = createButton('+', 'rail-btn rail-add');
+  add.title = 'New session';
+  add.setAttribute('aria-label', 'New session');
+  add.addEventListener('click', openNewSessionDraft);
+  foot.append(toggle, add);
   nodes.push(foot);
 
   rail.replaceChildren(...nodes);
@@ -432,7 +810,11 @@ function renderSessionList(projection: SidebarProjection): void {
   const collapse = createToggleButton(projection.toggleLabel, 'mini-icon-btn');
   collapse.textContent = '‹';
   headTop.append(headText, collapse);
-  head.append(headTop);
+  const newSession = createElement('button', 'new-session-btn');
+  newSession.type = 'button';
+  newSession.append(createElement('span', 'plus', '+'), document.createTextNode(' New session'));
+  newSession.addEventListener('click', openNewSessionDraft);
+  head.append(headTop, newSession);
 
   const scroll = document.createElement('div');
   scroll.className = 'session-list-scroll';
@@ -478,11 +860,12 @@ function renderSessionList(projection: SidebarProjection): void {
     main.append(rowTitle);
     button.append(glyph, main);
     button.addEventListener('click', () => {
-      const projectPath = model.project?.path ?? null;
-      view = { ...view, focusedSessionId: row.id, selectedProject: projectPath };
-      window.pocockpit.focusSession(row.id);
-      render();
-      syncMainPane();
+      leaveDraftThen(() => {
+        const projectPath = model.project?.path ?? null;
+        view = { ...view, focusedSessionId: row.id, selectedProject: projectPath };
+        window.pocockpit.focusSession(row.id);
+        render();
+      });
     });
     scroll.append(button);
   }
@@ -494,6 +877,9 @@ function render(): void {
   const projection = projectSidebar(catalog.sessions, view);
   renderRail(projection);
   renderSessionList(projection);
+  renderDraftPane(projection);
+  renderDiscardDialog();
+  syncMainPane();
 }
 
 function applyCatalog(snapshot: CatalogSnapshot): void {
@@ -504,8 +890,9 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
     focusedSessionId: snapshot.focusedSessionId,
   };
   render();
-  syncMainPane();
 }
+
+emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
 
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);

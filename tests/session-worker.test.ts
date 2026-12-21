@@ -35,7 +35,12 @@ function createFakePort(): FakePort {
 
 interface FakeSession {
   readonly terminal: Terminal;
-  readonly options: { readonly cwd: string; readonly resumeFile?: string };
+  readonly options: {
+    readonly cwd: string;
+    readonly resumeFile?: string;
+    readonly sessionId?: string;
+    readonly initialPrompt?: string;
+  };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
   stopped: boolean;
@@ -130,6 +135,28 @@ describe('Session Worker wrapper', () => {
     expect(sessions[0]?.terminal.rows).toBe(30);
     expect(port.sent[0]).toEqual({ type: 'output', data: '\x1b[?2004h' });
     expect(exits).toEqual([]);
+  });
+
+  it('starts a brand-new pi Session with the first prompt and requested id', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+
+    port.emit({
+      type: 'start',
+      cwd: '/work/new',
+      sessionId: 's-1',
+      initialPrompt: 'Fix the failing test',
+      cols: 90,
+      rows: 30,
+    });
+    await tick();
+
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.options.cwd).toBe('/work/new');
+    expect(sessions[0]?.options.resumeFile).toBeUndefined();
+    expect(sessions[0]?.options.sessionId).toBe('s-1');
+    expect(sessions[0]?.options.initialPrompt).toBe('Fix the failing test');
   });
 
   it('forwards session identity, generating, queue and name events', async () => {

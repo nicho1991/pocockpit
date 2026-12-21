@@ -115,6 +115,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   const start = (message: {
     readonly cwd: string;
     readonly resumeFile?: string;
+    readonly sessionId?: string;
+    readonly initialPrompt?: string;
     readonly cols: number;
     readonly rows: number;
   }): void => {
@@ -129,6 +131,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           cwd: message.cwd,
           terminal: activeTerminal,
           ...(message.resumeFile !== undefined ? { resumeFile: message.resumeFile } : {}),
+          ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
+          ...(message.initialPrompt !== undefined ? { initialPrompt: message.initialPrompt } : {}),
           onEvent: onSessionEvent,
         });
         handle = sessionHandle;

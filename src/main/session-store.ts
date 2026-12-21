@@ -21,12 +21,21 @@ export interface SessionCatalog {
   readonly selectedProject: string | null;
 }
 
+export interface NewSessionRecord {
+  readonly id: string;
+  readonly path: string;
+  readonly project: string;
+  readonly title: string;
+  readonly modifiedAt: string;
+}
+
 export interface SessionStore {
   refresh(): Promise<SessionCatalog>;
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): SessionCatalog;
   selectProject(projectPath: string): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
+  addSession(session: NewSessionRecord): SessionCatalog;
 }
 
 export interface SessionStoreOptions {
@@ -223,6 +232,26 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         return catalog;
       }
       return apply({ ...catalog, selectedProject: normalized }, true);
+    },
+    addSession(record: NewSessionRecord): SessionCatalog {
+      const project = normalizeProject(record.project);
+      if (record.id.trim().length === 0 || project.length === 0) {
+        return catalog;
+      }
+      const title = record.title.trim().length > 0 ? record.title : 'Untitled session';
+      const session: SessionSummary = {
+        id: record.id,
+        path: record.path,
+        project,
+        title,
+        modifiedAt: record.modifiedAt,
+        archived: false,
+      };
+      const exists = catalog.sessions.some((entry) => entry.id === record.id);
+      const sessions = exists
+        ? catalog.sessions.map((entry) => (entry.id === record.id ? session : entry))
+        : [...catalog.sessions, session];
+      return apply({ sessions, focusedSessionId: session.id, selectedProject: project }, true);
     },
     setArchived(sessionId: string, archived: boolean): SessionCatalog {
       const target = catalog.sessions.find((session) => session.id === sessionId);

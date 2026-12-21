@@ -9,6 +9,10 @@ import {
   isTerminalInput,
   isTerminalOutput,
   parseCatalogSnapshot,
+  parseChooseFolderRequest,
+  parseDraftSendRequest,
+  parseDraftSendResult,
+  parseFolderPickPath,
   parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -276,5 +280,81 @@ describe('session terminal payload validators', () => {
         selectedProject: null,
       }),
     ).toBeNull();
+  });
+});
+
+describe('Draft Session payload validators', () => {
+  it('validates folder picker requests and chosen paths', () => {
+    expect(parseChooseFolderRequest({})).toEqual({});
+    expect(parseChooseFolderRequest({ defaultPath: '/work/alpha' })).toEqual({
+      defaultPath: '/work/alpha',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'path',
+      [],
+      { defaultPath: '' },
+      { defaultPath: 7 },
+      { defaultPath: null },
+    ]) {
+      expect(parseChooseFolderRequest(value)).toBeNull();
+    }
+
+    expect(parseFolderPickPath('/work/alpha')).toBe('/work/alpha');
+    expect(parseFolderPickPath(null)).toBeNull();
+    for (const value of [undefined, '', 7, {}, ['/work']]) {
+      expect(parseFolderPickPath(value)).toBeNull();
+    }
+  });
+
+  it('rejects Draft sends without a directory or with a whitespace-only prompt', () => {
+    expect(
+      parseDraftSendRequest({ directory: ' /work/new ', prompt: '  Fix the tests  ' }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix the tests' });
+    expect(parseDraftSendRequest({ directory: '/work/new', prompt: 'line one\nline two' })).toEqual(
+      { directory: '/work/new', prompt: 'line one\nline two' },
+    );
+
+    for (const value of [
+      null,
+      undefined,
+      'draft',
+      [],
+      {},
+      { directory: '', prompt: 'Fix it' },
+      { directory: '   ', prompt: 'Fix it' },
+      { directory: '/work/new', prompt: '' },
+      { directory: '/work/new', prompt: '   \n\t ' },
+      { directory: '/work/new', prompt: 7 },
+      { directory: 7, prompt: 'Fix it' },
+    ]) {
+      expect(parseDraftSendRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses Draft send results', () => {
+    expect(parseDraftSendResult({ ok: true, sessionId: 'a1' })).toEqual({
+      ok: true,
+      sessionId: 'a1',
+    });
+    expect(parseDraftSendResult({ ok: false, error: 'missing' })).toEqual({
+      ok: false,
+      error: 'missing',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'ok',
+      [],
+      { ok: true },
+      { ok: true, sessionId: '' },
+      { ok: false },
+      { ok: false, error: '' },
+      { ok: false, error: 7 },
+      { ok: 'yes', sessionId: 'a1' },
+    ]) {
+      expect(parseDraftSendResult(value)).toBeNull();
+    }
   });
 });

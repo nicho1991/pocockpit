@@ -35,6 +35,8 @@ export interface StartPiSessionOptions {
   readonly cwd: string;
   readonly terminal: Terminal;
   readonly resumeFile?: string;
+  readonly sessionId?: string;
+  readonly initialPrompt?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
@@ -98,7 +100,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     sessionManager:
       options.resumeFile !== undefined
         ? pi.SessionManager.open(options.resumeFile)
-        : pi.SessionManager.create(options.cwd),
+        : pi.SessionManager.create(
+            options.cwd,
+            undefined,
+            options.sessionId !== undefined ? { id: options.sessionId } : undefined,
+          ),
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
@@ -118,6 +124,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       terminal: options.terminal,
       startupDiagnostics: diagnostics,
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+      ...(options.initialPrompt !== undefined ? { initialMessage: options.initialPrompt } : {}),
     });
   } catch (error) {
     unsubscribeSessionEvents();
