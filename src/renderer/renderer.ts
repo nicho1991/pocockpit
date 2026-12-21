@@ -72,7 +72,6 @@ void window.pocockpit.getWindowState().then(applyWindowState);
 
 const rail = getElement('project-rail');
 const sessionList = getElement('session-list');
-const mainPane = getElement('main-pane');
 const idlePane = getElement('idle-pane');
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
@@ -340,7 +339,7 @@ const resizeObserver = new ResizeObserver(() => {
   }
   fitView(terminalView);
 });
-resizeObserver.observe(mainPane);
+resizeObserver.observe(terminalViewsElement);
 
 function createToggleButton(label: string, className: string): HTMLButtonElement {
   const button = document.createElement('button');
