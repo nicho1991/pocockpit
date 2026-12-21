@@ -12,6 +12,10 @@ _Avoid_: workspace, repo, folder
 One pi conversation bound to a **Project**. Comes into existence when its first message is sent, not when the user begins composing it.
 _Avoid_: chat, thread, agent
 
+**Artifact**:
+A link, image, or file that the agent of a **Session** explicitly published into that **Session** for the human to open. Belongs to one **Session** only.
+_Avoid_: attachment, output, deliverable, asset
+
 **Draft Session**:
 An unsent new-session composer bound to a chosen **Project** and prompt. Lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
