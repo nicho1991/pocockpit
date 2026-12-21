@@ -61,7 +61,7 @@ export interface SessionManager {
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
 const DEFAULT_STOP_TIMEOUT_MS = 1500;
-const DEFAULT_READY_TIMEOUT_MS = 5000;
+const DEFAULT_READY_TIMEOUT_MS = 20000;
 
 interface SessionRuntime {
   readonly worker: SessionWorker;

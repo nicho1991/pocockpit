@@ -336,6 +336,38 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
+  it('reports Session identity through AgentSession.sessionManager', async () => {
+    const listeners: ((event: { readonly type: string }) => void)[] = [];
+    const sdkSession = {
+      isStreaming: false,
+      sessionManager: {
+        getSessionFile: () => '/pi/sdk-session.jsonl',
+        getSessionId: () => 'sdk-1',
+      },
+      getSteeringMessages: () => [],
+      getFollowUpMessages: () => [],
+      subscribe: (listener: (event: { readonly type: string }) => void) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+    };
+    piState.runtime = createFakeRuntime({ session: sdkSession as unknown as FakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    expect(events).toContainEqual({
+      type: 'session',
+      sessionId: 'sdk-1',
+      sessionFile: '/pi/sdk-session.jsonl',
+    });
+    await session.stop();
+  });
+
   it('opens a resumed transcript file instead of creating one', async () => {
     const session = await startPiSession({
       cwd: projectDirectory,

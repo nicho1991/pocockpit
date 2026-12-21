@@ -213,13 +213,27 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   };
 }
 
+interface SessionManagerSource {
+  getSessionFile?: () => string | undefined;
+  getSessionId?: () => string;
+}
+
 interface SessionEventSource {
   readonly isStreaming?: boolean;
+  readonly sessionManager?: SessionManagerSource;
   getSessionFile?: () => string | undefined;
   getSessionId?: () => string;
   getSteeringMessages?: () => readonly string[];
   getFollowUpMessages?: () => readonly string[];
   subscribe?: (listener: (event: { readonly type: string }) => void) => () => void;
+}
+
+function sessionFileOf(session: SessionEventSource): string | undefined {
+  return session.getSessionFile?.() ?? session.sessionManager?.getSessionFile?.();
+}
+
+function sessionIdOf(session: SessionEventSource): string {
+  return session.getSessionId?.() ?? session.sessionManager?.getSessionId?.() ?? '';
 }
 
 function subscribePiSessionEvents(
@@ -233,16 +247,16 @@ function subscribePiSessionEvents(
   if (session === undefined) {
     return () => undefined;
   }
-  let lastFile = session.getSessionFile?.();
+  let lastFile = sessionFileOf(session);
   const reportSession = (): void => {
-    const sessionFile = session.getSessionFile?.();
+    const sessionFile = sessionFileOf(session);
     if (sessionFile === lastFile && sessionFile === undefined) {
       return;
     }
     lastFile = sessionFile;
     onEvent({
       type: 'session',
-      sessionId: session.getSessionId?.() ?? '',
+      sessionId: sessionIdOf(session),
       sessionFile,
     });
   };
