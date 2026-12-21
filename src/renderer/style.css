@@ -218,6 +218,17 @@ button:focus-visible {
   color: var(--accent);
 }
 
+.rail-running {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 .rail-foot {
   display: flex;
   flex-direction: column;
@@ -377,6 +388,29 @@ button:focus-visible {
   background: var(--accent);
 }
 
+.running-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.running-dot.generating {
+  animation: running-pulse 1s ease-in-out infinite;
+}
+
+@keyframes running-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
 .row-main {
   display: flex;
   flex-direction: column;
@@ -404,6 +438,44 @@ button:focus-visible {
   min-width: 0;
   min-height: 0;
   background: var(--app-bg);
+}
+
+.session-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  flex: 0 0 auto;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--red);
+  background: var(--surface-2);
+  color: var(--red);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.session-error-hint {
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.terminal-views {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.terminal-view {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 8px;
+  overflow: hidden;
+}
+
+.terminal-view .xterm {
+  height: 100%;
 }
 
 .empty-state {

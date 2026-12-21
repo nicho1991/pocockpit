@@ -21,11 +21,28 @@ export const IPC_CHANNELS = {
   catalogChanged: 'catalog:changed',
   catalogFocusSession: 'catalog:focus-session',
   catalogSelectProject: 'catalog:select-project',
+  catalogArchiveSession: 'catalog:archive-session',
+  catalogUnarchiveSession: 'catalog:unarchive-session',
 } as const;
 
 export interface TerminalSize {
   readonly cols: number;
   readonly rows: number;
+}
+
+export interface SessionTerminalInput {
+  readonly sessionId: string;
+  readonly data: string;
+}
+
+export interface SessionTerminalOutput {
+  readonly sessionId: string;
+  readonly data: string;
+}
+
+export interface SessionTerminalSize {
+  readonly sessionId: string;
+  readonly size: TerminalSize;
 }
 
 export interface WindowState {
@@ -49,10 +66,10 @@ export const EMPTY_CATALOG: CatalogSnapshot = {
 };
 
 export interface PocockpitBridge {
-  sendTerminalInput(data: string): void;
-  onTerminalOutput(listener: (data: string) => void): void;
-  notifyTerminalReady(size: TerminalSize): void;
-  notifyTerminalResize(size: TerminalSize): void;
+  sendTerminalInput(sessionId: string, data: string): void;
+  onTerminalOutput(listener: (event: SessionTerminalOutput) => void): void;
+  notifyTerminalReady(sessionId: string, size: TerminalSize): void;
+  notifyTerminalResize(sessionId: string, size: TerminalSize): void;
   readClipboardText(): Promise<string | null>;
   writeClipboardText(text: string): void;
   restartRuntime(): Promise<boolean>;
@@ -68,6 +85,8 @@ export interface PocockpitBridge {
   onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
   focusSession(sessionId: string): void;
   selectProject(projectPath: string): void;
+  archiveSession(sessionId: string): void;
+  unarchiveSession(sessionId: string): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -76,6 +95,45 @@ export function isTerminalInput(value: unknown): value is string {
 
 export function isTerminalOutput(value: unknown): value is string {
   return typeof value === 'string';
+}
+
+export function parseSessionTerminalInput(value: unknown): SessionTerminalInput | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const data = record['data'];
+  if (!isNonEmptyString(sessionId) || !isTerminalInput(data)) {
+    return null;
+  }
+  return { sessionId, data };
+}
+
+export function parseSessionTerminalOutput(value: unknown): SessionTerminalOutput | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const data = record['data'];
+  if (!isNonEmptyString(sessionId) || !isTerminalOutput(data)) {
+    return null;
+  }
+  return { sessionId, data };
+}
+
+export function parseSessionTerminalSize(value: unknown): SessionTerminalSize | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const size = parseTerminalSize(record['size']);
+  if (!isNonEmptyString(sessionId) || size === null) {
+    return null;
+  }
+  return { sessionId, size };
 }
 
 export function isClipboardText(value: unknown): value is string {
@@ -149,7 +207,35 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
   ) {
     return null;
   }
-  return { id, path: sessionPath, project, title, modifiedAt, archived };
+  const summary: {
+    id: string;
+    path: string;
+    project: string;
+    title: string;
+    modifiedAt: string;
+    archived: boolean;
+    running?: boolean;
+    generating?: boolean;
+    unread?: boolean;
+    error?: string;
+  } = { id, path: sessionPath, project, title, modifiedAt, archived };
+  for (const flag of ['running', 'generating', 'unread'] as const) {
+    const raw = record[flag];
+    if (raw !== undefined) {
+      if (typeof raw !== 'boolean') {
+        return null;
+      }
+      summary[flag] = raw;
+    }
+  }
+  const error = record['error'];
+  if (error !== undefined) {
+    if (typeof error !== 'string') {
+      return null;
+    }
+    summary.error = error;
+  }
+  return summary;
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {

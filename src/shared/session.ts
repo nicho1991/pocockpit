@@ -8,6 +8,10 @@ export interface SessionSummary {
   readonly title: string;
   readonly modifiedAt: string;
   readonly archived: boolean;
+  readonly running?: boolean;
+  readonly generating?: boolean;
+  readonly unread?: boolean;
+  readonly error?: string;
 }
 
 export interface SessionTitleSource {

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,8 +6,11 @@ import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerClipboardBridge } from './clipboard';
 import { discoverPiSessions } from './session-discovery';
+import { createSessionManager } from './session-manager';
+import type { SessionManager } from './session-manager';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
+import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
@@ -27,8 +30,10 @@ mkdirSync(userDataDir, { recursive: true });
 app.setPath('userData', userDataDir);
 
 let mainWindow: BrowserWindow | null = null;
+let sessionManager: SessionManager | null = null;
 let shuttingDown = false;
 let readyToQuit = false;
+let quitConfirmed = false;
 
 async function shutdownAndQuit(): Promise<void> {
   if (shuttingDown) {
@@ -38,6 +43,33 @@ async function shutdownAndQuit(): Promise<void> {
   await runShutdownHooksBounded();
   readyToQuit = true;
   app.quit();
+}
+
+async function requestShutdown(): Promise<void> {
+  if (shuttingDown) {
+    return;
+  }
+  const manager = sessionManager;
+  if (!quitConfirmed && manager?.hasGeneratingSessions() === true) {
+    const options = {
+      type: 'question' as const,
+      buttons: ['Cancel', 'Quit'],
+      defaultId: 0,
+      cancelId: 0,
+      message: 'A Session is still generating a reply.',
+      detail: 'Quitting will stop all Running Sessions.',
+    };
+    const window = mainWindow;
+    const result =
+      window?.isDestroyed() === false
+        ? await dialog.showMessageBox(window, options)
+        : await dialog.showMessageBox(options);
+    if (result.response !== 1) {
+      return;
+    }
+    quitConfirmed = true;
+  }
+  await shutdownAndQuit();
 }
 
 function focusMainWindow(): void {
@@ -67,8 +99,20 @@ if (!hasSingleInstanceLock) {
       appState: stateStore,
       discover: discoverPiSessions,
     });
-    const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, sessionStore);
-    const themeBridge = registerThemeBridge(ipcMain, () => mainWindow);
+    const manager = createSessionManager({
+      store: sessionStore,
+      spawnWorker: createUtilityProcessWorkerFactory(),
+    });
+    sessionManager = manager;
+    const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
+    const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
+      onThemeChanged: (mode) => {
+        manager.notifyThemeChanged(mode);
+      },
+    });
+    registerShutdownHook(async () => {
+      await manager.shutdown();
+    });
     registerShutdownHook(() => {
       themeBridge.dispose();
     });
@@ -82,7 +126,7 @@ if (!hasSingleInstanceLock) {
         return;
       }
       event.preventDefault();
-      void shutdownAndQuit();
+      void requestShutdown();
     });
     window.on('closed', () => {
       mainWindow = null;
@@ -103,7 +147,7 @@ if (!hasSingleInstanceLock) {
       return;
     }
     event.preventDefault();
-    void shutdownAndQuit();
+    void requestShutdown();
   });
 
   app.on('window-all-closed', () => {

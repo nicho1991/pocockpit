@@ -54,6 +54,11 @@
       <nav id="project-rail" class="project-rail" aria-label="Projects"></nav>
       <aside id="session-list" class="session-list" aria-label="Sessions"></aside>
       <main id="main-pane" class="main-pane">
+        <div id="session-error" class="session-error" role="alert" hidden>
+          <span id="session-error-message"></span>
+          <span class="session-error-hint">Select the Session again to retry.</span>
+        </div>
+        <div id="terminal-views" class="terminal-views"></div>
         <div id="idle-pane" class="empty-state">
           <div class="empty-mark" aria-hidden="true">pi</div>
           <h2>No terminal yet</h2>

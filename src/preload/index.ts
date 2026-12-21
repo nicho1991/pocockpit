@@ -6,11 +6,11 @@ import {
   isClipboardText,
   isProjectPath,
   isSessionIdentifier,
-  isTerminalInput,
-  isTerminalOutput,
   parseCatalogSnapshot,
   parseRuntimeState,
-  parseTerminalSize,
+  parseSessionTerminalInput,
+  parseSessionTerminalOutput,
+  parseSessionTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
 import type {
@@ -24,28 +24,30 @@ import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
 const bridge: PocockpitBridge = {
-  sendTerminalInput(data: string): void {
-    if (!isTerminalInput(data)) {
+  sendTerminalInput(sessionId: string, data: string): void {
+    const parsed = parseSessionTerminalInput({ sessionId, data });
+    if (parsed === null) {
       throw new Error('Refused to send an invalid terminal input payload');
     }
-    ipcRenderer.send(IPC_CHANNELS.terminalInput, data);
+    ipcRenderer.send(IPC_CHANNELS.terminalInput, parsed);
   },
-  onTerminalOutput(listener: (data: string) => void): void {
+  onTerminalOutput(listener): void {
     ipcRenderer.on(IPC_CHANNELS.terminalOutput, (_event, payload: unknown) => {
-      if (isTerminalOutput(payload)) {
-        listener(payload);
+      const parsed = parseSessionTerminalOutput(payload);
+      if (parsed !== null) {
+        listener(parsed);
       }
     });
   },
-  notifyTerminalReady(size: TerminalSize): void {
-    const parsed = parseTerminalSize(size);
+  notifyTerminalReady(sessionId: string, size: TerminalSize): void {
+    const parsed = parseSessionTerminalSize({ sessionId, size });
     if (parsed === null) {
       throw new Error('Refused to send an invalid terminal size payload');
     }
     ipcRenderer.send(IPC_CHANNELS.terminalReady, parsed);
   },
-  notifyTerminalResize(size: TerminalSize): void {
-    const parsed = parseTerminalSize(size);
+  notifyTerminalResize(sessionId: string, size: TerminalSize): void {
+    const parsed = parseSessionTerminalSize({ sessionId, size });
     if (parsed === null) {
       throw new Error('Refused to send an invalid terminal size payload');
     }
@@ -137,6 +139,18 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid project path');
     }
     ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectPath);
+  },
+  archiveSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogArchiveSession, sessionId);
+  },
+  unarchiveSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
   },
 };
 

@@ -12,6 +12,7 @@ export interface SidebarProject {
   readonly initial: string;
   readonly selected: boolean;
   readonly sessionCount: number;
+  readonly running?: boolean;
 }
 
 export interface SidebarSessionRow {
@@ -19,6 +20,10 @@ export interface SidebarSessionRow {
   readonly title: string;
   readonly focused: boolean;
   readonly modifiedAt: string;
+  readonly running?: boolean;
+  readonly generating?: boolean;
+  readonly unread?: boolean;
+  readonly error?: string;
 }
 
 export interface SidebarSessionList {
@@ -159,6 +164,7 @@ export function projectSidebar(
     initial: uniqueInitial(group.name, takenInitials),
     selected: group === selectedGroup,
     sessionCount: group.sessions.length,
+    ...(group.sessions.some((session) => session.running === true) ? { running: true } : {}),
   }));
 
   const sessionList: SidebarSessionList | null = view.collapsed
@@ -166,12 +172,19 @@ export function projectSidebar(
     : {
         project: selectedGroup ? { path: selectedGroup.path, name: selectedGroup.name } : null,
         rows:
-          selectedGroup?.sessions.map((session) => ({
-            id: session.id,
-            title: session.title,
-            focused: session.id === view.focusedSessionId,
-            modifiedAt: session.modifiedAt,
-          })) ?? [],
+          selectedGroup?.sessions.map((session) => {
+            const focused = session.id === view.focusedSessionId;
+            return {
+              id: session.id,
+              title: session.title,
+              focused,
+              modifiedAt: session.modifiedAt,
+              ...(session.running === true ? { running: true } : {}),
+              ...(session.generating === true ? { generating: true } : {}),
+              ...(session.unread === true && !focused ? { unread: true } : {}),
+              ...(session.error !== undefined ? { error: session.error } : {}),
+            };
+          }) ?? [],
         emptyMessage: 'No sessions yet.',
       };
 

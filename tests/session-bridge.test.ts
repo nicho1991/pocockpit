@@ -5,10 +5,17 @@ import type { BrowserWindow, IpcMain } from 'electron';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
+import { createSessionManager } from '../src/main/session-manager';
+import type { SessionWorker } from '../src/main/session-manager';
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession } from '../src/main/session-store';
 import { registerSessionBridge } from '../src/main/session-bridge';
-import { IPC_CHANNELS, parseCatalogSnapshot } from '../src/shared/bridge';
+import {
+  IPC_CHANNELS,
+  parseCatalogSnapshot,
+  parseSessionTerminalOutput,
+} from '../src/shared/bridge';
+import type { MainToWorkerMessage } from '../src/shared/session-worker-protocol';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -25,12 +32,18 @@ interface FakeIpc {
   handle(channel: string, listener: EventListener): void;
 }
 
+interface FakeWorker extends SessionWorker {
+  readonly sent: MainToWorkerMessage[];
+  emit(message: unknown): void;
+}
+
 interface Harness {
   readonly directory: string;
   readonly statePath: string;
   readonly fakeIpc: FakeIpc;
   readonly sender: FakeWebContents;
   readonly foreignSender: FakeWebContents;
+  readonly workers: FakeWorker[];
   refresh(): Promise<void>;
 }
 
@@ -70,6 +83,32 @@ function createFakeWebContents(): FakeWebContents {
   };
 }
 
+function createFakeWorker(workers: FakeWorker[]): SessionWorker {
+  const listeners: ((message: unknown) => void)[] = [];
+  const worker: FakeWorker = {
+    sent: [],
+    postMessage(message) {
+      worker.sent.push(message);
+    },
+    onMessage(listener) {
+      listeners.push(listener);
+    },
+    onExit() {
+      // exits are driven by tests only when needed
+    },
+    kill() {
+      // no-op for the bridge tests
+    },
+    emit(message) {
+      for (const listener of listeners) {
+        listener(message);
+      }
+    },
+  };
+  workers.push(worker);
+  return worker;
+}
+
 function createHarness(): Harness {
   const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-bridge-'));
   cleanups.push(() => {
@@ -81,6 +120,13 @@ function createHarness(): Harness {
     appState,
     discover: () => Promise.resolve(discoveredSessions),
     logError: () => undefined,
+  });
+  const workers: FakeWorker[] = [];
+  const manager = createSessionManager({
+    store: sessionStore,
+    spawnWorker: () => createFakeWorker(workers),
+    directoryExists: () => true,
+    stopTimeoutMs: 10,
   });
   const onHandlers = new Map<string, EventListener>();
   const handleHandlers = new Map<string, EventListener>();
@@ -100,13 +146,14 @@ function createHarness(): Harness {
     webContents: sender,
     isDestroyed: () => false,
   } as unknown as BrowserWindow;
-  registerSessionBridge(fakeIpc as unknown as IpcMain, () => window, sessionStore);
+  registerSessionBridge(fakeIpc as unknown as IpcMain, () => window, manager);
   return {
     directory,
     statePath,
     fakeIpc,
     sender,
     foreignSender,
+    workers,
     async refresh() {
       await sessionStore.refresh();
     },
@@ -145,7 +192,7 @@ describe('session bridge', () => {
     expect(await handler({ sender: harness.foreignSender })).toBeNull();
   });
 
-  it('persists focus and broadcasts the catalog to the window', async () => {
+  it('persists focus, starts a worker and broadcasts the catalog to the window', async () => {
     const harness = createHarness();
     await harness.refresh();
     const listener = requireOn(harness.fakeIpc, IPC_CHANNELS.catalogFocusSession);
@@ -165,6 +212,8 @@ describe('session bridge', () => {
     const broadcast = harness.sender.sent.at(-1);
     expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
     expect(parseCatalogSnapshot(broadcast?.payload)?.focusedSessionId).toBe('b1');
+    expect(parseCatalogSnapshot(broadcast?.payload)?.sessions[1]?.running).toBe(true);
+    expect(harness.workers).toHaveLength(1);
   });
 
   it('persists the selected Project and ignores invalid or foreign selections', async () => {
@@ -187,5 +236,90 @@ describe('session bridge', () => {
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.selectedProject).toBe(
       '/work/alpha',
     );
+  });
+
+  it('routes terminal input, resize and output by Session identity over IPC', async () => {
+    const harness = createHarness();
+    await harness.refresh();
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogFocusSession)({ sender: harness.sender }, 'a1');
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogFocusSession)({ sender: harness.sender }, 'b1');
+    const [alpha, beta] = harness.workers;
+
+    requireOn(harness.fakeIpc, IPC_CHANNELS.terminalReady)(
+      { sender: harness.sender },
+      { sessionId: 'a1', size: { cols: 120, rows: 30 } },
+    );
+    requireOn(harness.fakeIpc, IPC_CHANNELS.terminalInput)(
+      { sender: harness.sender },
+      { sessionId: 'a1', data: 'alpha-key' },
+    );
+    requireOn(harness.fakeIpc, IPC_CHANNELS.terminalResize)(
+      { sender: harness.sender },
+      { sessionId: 'b1', size: { cols: 90, rows: 25 } },
+    );
+    requireOn(harness.fakeIpc, IPC_CHANNELS.terminalInput)(
+      { sender: harness.sender },
+      { sessionId: 'a1', data: '' },
+    );
+    requireOn(harness.fakeIpc, IPC_CHANNELS.terminalInput)(
+      { sender: harness.foreignSender },
+      { sessionId: 'a1', data: 'foreign' },
+    );
+
+    expect(alpha?.sent.some((m) => m.type === 'resize' && m.cols === 120)).toBe(true);
+    expect(alpha?.sent).toContainEqual({ type: 'input', data: 'alpha-key' });
+    expect(alpha?.sent.some((m) => m.type === 'input' && m.data === 'foreign')).toBe(false);
+    expect(beta?.sent).toContainEqual({ type: 'resize', cols: 90, rows: 25 });
+    expect(beta?.sent.some((m) => m.type === 'input')).toBe(false);
+
+    const before = harness.sender.sent.length;
+    alpha?.emit({ type: 'output', data: 'alpha-stream' });
+    beta?.emit({ type: 'output', data: 'beta-stream' });
+    const outputs = harness.sender.sent
+      .slice(before)
+      .filter((entry) => entry.channel === IPC_CHANNELS.terminalOutput)
+      .map((entry) => parseSessionTerminalOutput(entry.payload));
+    expect(outputs).toEqual([
+      { sessionId: 'a1', data: 'alpha-stream' },
+      { sessionId: 'b1', data: 'beta-stream' },
+    ]);
+  });
+
+  it('archives and unarchives Sessions through IPC', async () => {
+    const harness = createHarness();
+    await harness.refresh();
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogFocusSession)({ sender: harness.sender }, 'a1');
+
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogArchiveSession)(
+      { sender: harness.sender },
+      'a1',
+    );
+    const snapshot = parseCatalogSnapshot(
+      requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(snapshot?.sessions.find((session) => session.id === 'a1')?.archived).toBe(true);
+    expect(harness.workers[0]?.sent.some((m) => m.type === 'stop')).toBe(true);
+
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogUnarchiveSession)(
+      { sender: harness.sender },
+      'a1',
+    );
+    const restored = parseCatalogSnapshot(
+      requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(restored?.sessions.find((session) => session.id === 'a1')?.archived).toBe(false);
+
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogArchiveSession)(
+      { sender: harness.foreignSender },
+      'b1',
+    );
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogUnarchiveSession)(
+      { sender: harness.sender },
+      '',
+    );
+    const after = parseCatalogSnapshot(
+      requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(after?.sessions.find((session) => session.id === 'b1')?.archived).toBe(false);
   });
 });

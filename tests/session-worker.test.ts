@@ -1,0 +1,295 @@
+import { describe, expect, it } from 'vitest';
+import type { Terminal } from '@earendil-works/pi-tui';
+
+import { runSessionWorker } from '../src/main/session-worker';
+import type { WorkerMessagePort, SessionStarter } from '../src/main/session-worker';
+import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+import type {
+  MainToWorkerMessage,
+  WorkerToMainMessage,
+} from '../src/shared/session-worker-protocol';
+
+interface FakePort extends WorkerMessagePort {
+  readonly sent: WorkerToMainMessage[];
+  emit(message: MainToWorkerMessage): void;
+}
+
+function createFakePort(): FakePort {
+  const sent: WorkerToMainMessage[] = [];
+  const listeners: ((message: unknown) => void)[] = [];
+  return {
+    sent,
+    postMessage(message) {
+      sent.push(message);
+    },
+    subscribe(listener) {
+      listeners.push(listener);
+    },
+    emit(message) {
+      for (const listener of listeners) {
+        listener(message);
+      }
+    },
+  };
+}
+
+interface FakeSession {
+  readonly terminal: Terminal;
+  readonly options: { readonly cwd: string; readonly resumeFile?: string };
+  readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
+  readonly handle: PiSessionHandle;
+  stopped: boolean;
+  resolveDone(): void;
+  rejectDone(error: Error): void;
+}
+
+function createStarter(
+  options: {
+    readonly failWith?: Error;
+    readonly autoStart?: boolean;
+  } = {},
+): { readonly startSession: SessionStarter; readonly sessions: FakeSession[] } {
+  const sessions: FakeSession[] = [];
+  const startSession: SessionStarter = (startOptions) => {
+    if (options.failWith !== undefined) {
+      return Promise.reject(options.failWith);
+    }
+    let resolveDone = (): void => undefined;
+    let rejectDone: (error: Error) => void = () => undefined;
+    const done = new Promise<void>((resolve, reject) => {
+      resolveDone = resolve;
+      rejectDone = reject;
+    });
+    void done.catch(() => undefined);
+    const session: FakeSession = {
+      terminal: startOptions.terminal,
+      options: startOptions,
+      onEvent: startOptions.onEvent,
+      handle: {
+        done,
+        stop: () => {
+          session.stopped = true;
+          return Promise.resolve();
+        },
+      },
+      stopped: false,
+      resolveDone: () => {
+        resolveDone();
+      },
+      rejectDone: (error) => {
+        rejectDone(error);
+      },
+    };
+    sessions.push(session);
+    if (options.autoStart !== false) {
+      // pi's InteractiveMode calls terminal.start during init.
+      startOptions.terminal.start(
+        () => undefined,
+        () => undefined,
+      );
+    }
+    return Promise.resolve(session.handle);
+  };
+  return { startSession, sessions };
+}
+
+type StartMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
+
+function startMessage(overrides: Partial<StartMessage> = {}): MainToWorkerMessage {
+  return {
+    type: 'start',
+    cwd: '/work/alpha',
+    resumeFile: '/pi/a1.jsonl',
+    cols: 100,
+    rows: 30,
+    ...overrides,
+  };
+}
+
+async function tick(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
+describe('Session Worker wrapper', () => {
+  it('starts pi in the requested cwd and transcript on the start message', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+
+    expect(sessions).toHaveLength(0);
+    port.emit(startMessage());
+    await tick();
+
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.options.cwd).toBe('/work/alpha');
+    expect(sessions[0]?.options.resumeFile).toBe('/pi/a1.jsonl');
+    expect(sessions[0]?.terminal.columns).toBe(100);
+    expect(sessions[0]?.terminal.rows).toBe(30);
+    expect(port.sent[0]).toEqual({ type: 'output', data: '\x1b[?2004h' });
+    expect(exits).toEqual([]);
+  });
+
+  it('forwards session identity, generating, queue and name events', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({ type: 'session', sessionId: 'a1', sessionFile: '/pi/a1.jsonl' });
+    expect(port.sent).toContainEqual({
+      type: 'ready',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+    });
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    expect(port.sent.at(-1)).toEqual({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: [] },
+    });
+
+    session.onEvent?.({ type: 'queue', steering: ['now'], followUp: ['later'] });
+    expect(port.sent.at(-1)).toEqual({
+      type: 'state',
+      generating: true,
+      queue: { steering: ['now'], followUp: ['later'] },
+    });
+
+    session.onEvent?.({ type: 'name', name: 'Renamed' });
+    expect(port.sent.at(-1)).toEqual({ type: 'name', name: 'Renamed' });
+
+    session.onEvent?.({ type: 'generating', generating: false });
+    expect(port.sent.at(-1)).toEqual({
+      type: 'state',
+      generating: false,
+      queue: { steering: ['now'], followUp: ['later'] },
+    });
+  });
+
+  it('routes terminal input and resize to the running pi terminal', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let resizes = 0;
+    let enteredOnInput: ((data: string) => void) | null = null;
+    let enteredOnResize: (() => void) | null = null;
+    const startSession: SessionStarter = (startOptions) => {
+      enteredOnInput = (data) => inputs.push(data);
+      enteredOnResize = () => {
+        resizes += 1;
+      };
+      startOptions.terminal.start(enteredOnInput, enteredOnResize);
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        stop: () => Promise.resolve(),
+      });
+    };
+    const worker = runSessionWorker({
+      port,
+      startSession,
+      exitProcess: () => undefined,
+    });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'input', data: 'typed' });
+    await tick();
+    expect(inputs).toEqual(['typed']);
+    expect(enteredOnInput).not.toBeNull();
+
+    port.emit({ type: 'resize', cols: 132, rows: 40 });
+    await tick();
+    expect(resizes).toBe(1);
+    expect(worker.terminalSize()).toEqual({ cols: 132, rows: 40 });
+
+    port.emit({ type: 'stop' });
+    await tick();
+  });
+
+  it('writes terminal output back to the main process in order', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    sessions[0]?.terminal.write('row one\r\n');
+    sessions[0]?.terminal.write('row two\r\n');
+    await tick();
+
+    expect(port.sent.filter((message) => message.type === 'output')).toEqual([
+      { type: 'output', data: 'row one\r\nrow two\r\n' },
+    ]);
+  });
+
+  it('stops pi and reports a clean exit when told to stop', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'stop' });
+    await tick();
+
+    expect(sessions[0]?.stopped).toBe(true);
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+    expect(exits).toEqual([0]);
+  });
+
+  it('reports a clean exit when pi runs to completion', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+
+    sessions[0]?.resolveDone();
+    await tick();
+
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+    expect(exits).toEqual([0]);
+  });
+
+  it('reports start failures and pi crashes as errors with a non-zero exit', async () => {
+    const failingPort = createFakePort();
+    const failingExits: number[] = [];
+    runSessionWorker({
+      port: failingPort,
+      startSession: createStarter({ failWith: new Error('missing cwd') }).startSession,
+      exitProcess: (code) => failingExits.push(code),
+    });
+    failingPort.emit(startMessage());
+    await tick();
+    expect(failingPort.sent).toContainEqual({ type: 'error', message: 'missing cwd' });
+    expect(failingPort.sent).toContainEqual({ type: 'exited', code: 1 });
+    expect(failingExits).toEqual([1]);
+
+    const crashPort = createFakePort();
+    const crashExits: number[] = [];
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({
+      port: crashPort,
+      startSession,
+      exitProcess: (code) => crashExits.push(code),
+    });
+    crashPort.emit(startMessage());
+    await tick();
+    sessions[0]?.rejectDone(new Error('pi exploded'));
+    await tick();
+    expect(crashPort.sent).toContainEqual({ type: 'error', message: 'pi exploded' });
+    expect(crashPort.sent).toContainEqual({ type: 'exited', code: 1 });
+    expect(crashExits).toEqual([1]);
+  });
+});

@@ -1,0 +1,393 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { APP_STATE_FILENAME, createStateStore } from '../src/main/app-state';
+import { createSessionManager } from '../src/main/session-manager';
+import type {
+  SessionManager,
+  SessionWorker,
+  SessionWorkerStart,
+  TerminalOutputEvent,
+} from '../src/main/session-manager';
+import { createSessionStore } from '../src/main/session-store';
+import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
+import type {
+  MainToWorkerMessage,
+  WorkerToMainMessage,
+} from '../src/shared/session-worker-protocol';
+
+interface FakeWorker extends SessionWorker {
+  readonly sent: MainToWorkerMessage[];
+  killed: boolean;
+  autoExitOnStop: boolean;
+  emit(message: WorkerToMainMessage): void;
+  emitExit(code: number): void;
+}
+
+class FakeWorkers {
+  readonly spawned: { readonly start: SessionWorkerStart; readonly worker: FakeWorker }[] = [];
+  autoExitOnStop = true;
+
+  readonly factory = (start: SessionWorkerStart): SessionWorker => {
+    const worker = this.createWorker();
+    this.spawned.push({ start, worker });
+    return worker;
+  };
+
+  createWorker(): FakeWorker {
+    const sent: MainToWorkerMessage[] = [];
+    const messageListeners: ((message: unknown) => void)[] = [];
+    const exitListeners: ((code: number) => void)[] = [];
+    let exited = false;
+    const emitExit = (code: number): void => {
+      if (exited) {
+        return;
+      }
+      exited = true;
+      for (const listener of exitListeners) {
+        listener(code);
+      }
+    };
+    const worker: FakeWorker = {
+      sent,
+      killed: false,
+      autoExitOnStop: this.autoExitOnStop,
+      postMessage(message) {
+        sent.push(message);
+        if (message.type === 'stop' && worker.autoExitOnStop) {
+          queueMicrotask(() => {
+            emitExit(0);
+          });
+        }
+      },
+      onMessage(listener) {
+        messageListeners.push(listener);
+      },
+      onExit(listener) {
+        exitListeners.push(listener);
+      },
+      kill() {
+        worker.killed = true;
+        emitExit(0);
+      },
+      emit(message) {
+        for (const listener of messageListeners) {
+          listener(message);
+        }
+      },
+      emitExit,
+    };
+    return worker;
+  }
+}
+
+interface Harness {
+  readonly manager: SessionManager;
+  readonly workers: FakeWorkers;
+  readonly store: SessionStore;
+  readonly catalogs: number;
+  readonly outputs: TerminalOutputEvent[];
+  readonly directories: Set<string>;
+  notifyCount(): number;
+}
+
+const cleanups: (() => void)[] = [];
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) {
+    cleanup();
+  }
+});
+
+const discoveredSessions: readonly DiscoveredSession[] = [
+  {
+    id: 'a1',
+    path: '/pi/a1.jsonl',
+    project: '/work/alpha',
+    name: 'Alpha work',
+    modifiedAt: '2025-01-02T00:00:00.000Z',
+  },
+  {
+    id: 'b1',
+    path: '/pi/b1.jsonl',
+    project: '/work/beta',
+    firstMessage: 'Beta work',
+    modifiedAt: '2025-01-01T00:00:00.000Z',
+  },
+];
+
+function createHarness(): Harness {
+  const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-manager-'));
+  cleanups.push(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const appState = createStateStore(path.join(directory, APP_STATE_FILENAME), () => undefined);
+  const store = createSessionStore({
+    appState,
+    discover: () => Promise.resolve(discoveredSessions),
+    logError: () => undefined,
+  });
+  const workers = new FakeWorkers();
+  const outputs: TerminalOutputEvent[] = [];
+  const directories = new Set(['/work/alpha', '/work/beta']);
+  const manager = createSessionManager({
+    store,
+    spawnWorker: workers.factory,
+    directoryExists: (projectPath) => directories.has(projectPath),
+    stopTimeoutMs: 50,
+  });
+  let catalogNotifications = 0;
+  manager.onCatalogChanged(() => {
+    catalogNotifications += 1;
+  });
+  manager.onTerminalOutput((event) => {
+    outputs.push(event);
+  });
+  return {
+    manager,
+    workers,
+    store,
+    catalogs: 0,
+    outputs,
+    directories,
+    notifyCount: () => catalogNotifications,
+  };
+}
+
+async function refreshHarness(harness: Harness): Promise<void> {
+  await harness.store.refresh();
+}
+
+function sessionOf(harness: Harness, sessionId: string) {
+  return harness.manager.snapshot().sessions.find((session) => session.id === sessionId);
+}
+
+describe('Session Manager lifecycle', () => {
+  it('starts idle with no worker processes', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+
+    expect(harness.workers.spawned).toHaveLength(0);
+    expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+  });
+
+  it('spawns exactly one worker when focusing a dormant Session', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    expect(harness.workers.spawned).toHaveLength(1);
+    const start = harness.workers.spawned[0]?.start;
+    expect(start).toEqual({
+      sessionId: 'a1',
+      cwd: '/work/alpha',
+      resumeFile: '/pi/a1.jsonl',
+      cols: 80,
+      rows: 24,
+    });
+    expect(harness.workers.spawned[0]?.worker.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/alpha',
+      resumeFile: '/pi/a1.jsonl',
+      cols: 80,
+      rows: 24,
+    });
+    expect(sessionOf(harness, 'a1')?.running).toBe(true);
+    expect(sessionOf(harness, 'a1')?.generating).toBe(false);
+    expect(harness.manager.snapshot().focusedSessionId).toBe('a1');
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(1);
+  });
+
+  it('routes terminal input, resize and output by Session identity', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+
+    harness.manager.handleTerminalInput('a1', 'alpha-key');
+    harness.manager.handleTerminalInput('b1', 'beta-key');
+    harness.manager.handleTerminalResize('a1', { cols: 120, rows: 30 });
+    harness.manager.handleTerminalInput('unknown', 'dropped');
+
+    expect(alpha?.sent).toContainEqual({ type: 'input', data: 'alpha-key' });
+    expect(alpha?.sent).toContainEqual({ type: 'resize', cols: 120, rows: 30 });
+    expect(beta?.sent).toContainEqual({ type: 'input', data: 'beta-key' });
+    expect(
+      beta?.sent.some((message) => message.type === 'input' && message.data === 'alpha-key'),
+    ).toBe(false);
+    expect(beta?.sent.some((message) => message.type === 'resize')).toBe(false);
+    expect(
+      alpha?.sent.some((message) => message.type === 'input' && message.data === 'beta-key'),
+    ).toBe(false);
+
+    alpha?.emit({ type: 'output', data: 'alpha-out' });
+    beta?.emit({ type: 'output', data: 'beta-out' });
+    expect(harness.outputs).toEqual([
+      { sessionId: 'a1', data: 'alpha-out' },
+      { sessionId: 'b1', data: 'beta-out' },
+    ]);
+  });
+
+  it('keeps earlier Sessions Running and streaming when focus switches', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+
+    harness.manager.focusSession('b1');
+    const beta = harness.workers.spawned[1]?.worker;
+
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(sessionOf(harness, 'a1')?.running).toBe(true);
+    expect(sessionOf(harness, 'a1')?.generating).toBe(true);
+    expect(sessionOf(harness, 'b1')?.running).toBe(true);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
+    expect(alpha?.killed).toBe(false);
+
+    alpha?.emit({ type: 'output', data: 'background-stream' });
+    expect(harness.outputs).toEqual([{ sessionId: 'a1', data: 'background-stream' }]);
+    expect(beta?.sent.some((message) => message.type === 'stop')).toBe(false);
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(2);
+  });
+
+  it('sets an unread dot when a background Session finishes a reply and clears it on focus', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+
+    harness.manager.focusSession('b1');
+    alpha?.emit({ type: 'state', generating: false, queue: { steering: [], followUp: [] } });
+    expect(sessionOf(harness, 'a1')?.unread).toBe(true);
+    expect(sessionOf(harness, 'b1')?.unread).toBeUndefined();
+
+    harness.manager.focusSession('a1');
+    expect(sessionOf(harness, 'a1')?.unread).toBeUndefined();
+  });
+
+  it('does not set an unread dot when the Focused Session finishes a reply', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    alpha?.emit({ type: 'state', generating: false, queue: { steering: [], followUp: [] } });
+
+    expect(sessionOf(harness, 'a1')?.unread).toBeUndefined();
+  });
+});
+
+describe('Session Manager isolation', () => {
+  it('isolates a worker crash to its Session while others keep Running', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+
+    alpha?.emitExit(1);
+
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.error).toContain('exited unexpectedly');
+    expect(sessionOf(harness, 'b1')?.running).toBe(true);
+    expect(sessionOf(harness, 'b1')?.error).toBeUndefined();
+    expect(beta?.killed).toBe(false);
+
+    beta?.emit({ type: 'output', data: 'still-alive' });
+    expect(harness.outputs.at(-1)).toEqual({ sessionId: 'b1', data: 'still-alive' });
+  });
+
+  it('reports a worker error message on that Session only', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    alpha?.emit({ type: 'error', message: 'missing session transcript' });
+
+    expect(sessionOf(harness, 'a1')?.error).toBe('missing session transcript');
+  });
+
+  it('reports a missing Project directory and recovers when it returns', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.delete('/work/alpha');
+
+    expect(harness.manager.focusSession('a1')).toBe(false);
+    expect(harness.workers.spawned).toHaveLength(0);
+    expect(sessionOf(harness, 'a1')?.error).toContain('/work/alpha');
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+
+    harness.manager.focusSession('b1');
+    expect(sessionOf(harness, 'b1')?.running).toBe(true);
+
+    harness.directories.add('/work/alpha');
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.error).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.running).toBe(true);
+    expect(harness.workers.spawned).toHaveLength(2);
+  });
+
+  it('stops a worker and hides the Session when archived, without starting on unarchive', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    harness.manager.archiveSession('a1');
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+    expect(harness.manager.snapshot().focusedSessionId).toBeNull();
+
+    harness.manager.unarchiveSession('a1');
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(harness.workers.spawned).toHaveLength(1);
+  });
+
+  it('stops all workers on shutdown and reports when any Session is generating', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    expect(harness.manager.hasGeneratingSessions()).toBe(false);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    expect(harness.manager.hasGeneratingSessions()).toBe(true);
+
+    await harness.manager.shutdown();
+
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(beta?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.manager.snapshot().sessions.every((session) => session.running !== true)).toBe(
+      true,
+    );
+    expect(harness.manager.hasGeneratingSessions()).toBe(false);
+  });
+
+  it('kills a worker that does not exit after stop', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.workers.autoExitOnStop = false;
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    await harness.manager.shutdown();
+
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(alpha?.killed).toBe(true);
+  });
+});

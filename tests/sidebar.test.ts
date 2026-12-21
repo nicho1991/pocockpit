@@ -198,3 +198,50 @@ describe('projectSidebar collapse', () => {
     });
   });
 });
+
+describe('projectSidebar Running and unread indicators', () => {
+  it('marks Project rail icons and Session rows as running independently of focus', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'a1', project: '/work/alpha', running: true, generating: true }),
+      session({ id: 'b1', project: '/work/beta' }),
+    ];
+    const projection = projectSidebar(sessions, {
+      ...expanded,
+      selectedProject: '/work/alpha',
+      focusedSessionId: 'b1',
+    });
+
+    const alpha = projection.projects.find((project) => project.path === '/work/alpha');
+    const beta = projection.projects.find((project) => project.path === '/work/beta');
+    expect(alpha?.running).toBe(true);
+    expect(beta?.running).toBeUndefined();
+    expect(projection.sessionList?.rows).toEqual([
+      expect.objectContaining({ id: 'a1', focused: false, running: true, generating: true }),
+    ]);
+    expect(projection.sessionList?.rows[0]?.unread).toBeUndefined();
+  });
+
+  it('shows the unread dot only for non-focused Sessions', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'a1', project: '/work/alpha', running: true, unread: true }),
+      session({ id: 'a2', project: '/work/alpha', running: true, unread: true }),
+    ];
+    const projection = projectSidebar(sessions, {
+      ...expanded,
+      selectedProject: '/work/alpha',
+      focusedSessionId: 'a2',
+    });
+
+    const rows = projection.sessionList?.rows ?? [];
+    expect(rows.find((row) => row.id === 'a1')?.unread).toBe(true);
+    expect(rows.find((row) => row.id === 'a2')?.unread).toBeUndefined();
+    expect(rows.find((row) => row.id === 'a1')?.focused).toBe(false);
+    expect(rows.find((row) => row.id === 'a2')?.running).toBe(true);
+  });
+
+  it('carries a Session error for recoverable failures', () => {
+    const sessions = [session({ id: 'a1', project: '/work/alpha', error: 'Project missing' })];
+    const projection = projectSidebar(sessions, { ...expanded, selectedProject: '/work/alpha' });
+    expect(projection.sessionList?.rows[0]?.error).toBe('Project missing');
+  });
+});

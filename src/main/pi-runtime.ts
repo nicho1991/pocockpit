@@ -17,9 +17,25 @@ const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
 // pi-subagents resolves the host pi package for background runners and spawns through this variable.
 const PI_SUBAGENTS_PACKAGE_ROOT_ENV = 'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT';
 
+export type PiSessionEvent =
+  | {
+      readonly type: 'session';
+      readonly sessionId: string;
+      readonly sessionFile: string | undefined;
+    }
+  | { readonly type: 'generating'; readonly generating: boolean }
+  | {
+      readonly type: 'queue';
+      readonly steering: readonly string[];
+      readonly followUp: readonly string[];
+    }
+  | { readonly type: 'name'; readonly name: string | undefined };
+
 export interface StartPiSessionOptions {
   readonly cwd: string;
   readonly terminal: Terminal;
+  readonly resumeFile?: string;
+  readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
 export interface PiSessionHandle {
@@ -79,7 +95,10 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const runtime = await pi.createAgentSessionRuntime(createRuntime, {
     cwd: options.cwd,
     agentDir,
-    sessionManager: pi.SessionManager.create(options.cwd),
+    sessionManager:
+      options.resumeFile !== undefined
+        ? pi.SessionManager.open(options.resumeFile)
+        : pi.SessionManager.create(options.cwd),
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
@@ -92,6 +111,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       console.error('[pocockpit] failed to dispose pi runtime:', error);
     }
   };
+  const unsubscribeSessionEvents = subscribePiSessionEvents(runtime, options.onEvent);
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
@@ -100,6 +120,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
     });
   } catch (error) {
+    unsubscribeSessionEvents();
     await runtime.dispose();
     throw error;
   }
@@ -175,6 +196,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             runtimeDisposed = true;
           }
         } finally {
+          unsubscribeSessionEvents();
           exitInterception.restore();
           clearUncaughtMonitor();
         }
@@ -182,6 +204,80 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return stoppingPromise;
     },
   };
+}
+
+interface SessionEventSource {
+  readonly isStreaming?: boolean;
+  getSessionFile?: () => string | undefined;
+  getSessionId?: () => string;
+  getSteeringMessages?: () => readonly string[];
+  getFollowUpMessages?: () => readonly string[];
+  subscribe?: (listener: (event: { readonly type: string }) => void) => () => void;
+}
+
+function subscribePiSessionEvents(
+  runtime: unknown,
+  onEvent: ((event: PiSessionEvent) => void) | undefined,
+): () => void {
+  if (onEvent === undefined) {
+    return () => undefined;
+  }
+  const session = (runtime as { readonly session?: SessionEventSource }).session;
+  if (session === undefined) {
+    return () => undefined;
+  }
+  let lastFile = session.getSessionFile?.();
+  const reportSession = (): void => {
+    const sessionFile = session.getSessionFile?.();
+    if (sessionFile === lastFile && sessionFile === undefined) {
+      return;
+    }
+    lastFile = sessionFile;
+    onEvent({
+      type: 'session',
+      sessionId: session.getSessionId?.() ?? '',
+      sessionFile,
+    });
+  };
+  reportSession();
+  onEvent({
+    type: 'queue',
+    steering: [...(session.getSteeringMessages?.() ?? [])],
+    followUp: [...(session.getFollowUpMessages?.() ?? [])],
+  });
+  onEvent({ type: 'generating', generating: session.isStreaming === true });
+
+  return (
+    session.subscribe?.((event) => {
+      if (event.type === 'agent_start') {
+        onEvent({ type: 'generating', generating: true });
+        return;
+      }
+      if (event.type === 'agent_end' || event.type === 'agent_settled') {
+        onEvent({ type: 'generating', generating: session.isStreaming === true });
+        return;
+      }
+      if (event.type === 'queue_update') {
+        const queue = event as {
+          readonly steering?: readonly string[];
+          readonly followUp?: readonly string[];
+        };
+        onEvent({
+          type: 'queue',
+          steering: [...(queue.steering ?? [])],
+          followUp: [...(queue.followUp ?? [])],
+        });
+        return;
+      }
+      if (event.type === 'session_info_changed') {
+        onEvent({ type: 'name', name: (event as { readonly name?: string }).name });
+        return;
+      }
+      if (event.type === 'entry_appended' || event.type === 'message_end') {
+        reportSession();
+      }
+    }) ?? (() => undefined)
+  );
 }
 
 function resolveBundledExtensionPaths(settingsManager: SettingsManager): string[] {

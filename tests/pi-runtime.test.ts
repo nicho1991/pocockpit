@@ -5,11 +5,18 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startPiSession } from '../src/main/pi-runtime';
-import type { PiSessionHandle } from '../src/main/pi-runtime';
+import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+
+interface FakeSession {
+  file: string | undefined;
+  streaming: boolean;
+  emit(event: { readonly type: string; [key: string]: unknown }): void;
+}
 
 interface FakeRuntime {
   readonly diagnostics: string[];
   readonly modelFallbackMessage: string | undefined;
+  readonly session?: FakeSession;
   takeUnreportedDiagnostics(): string[];
   dispose(): Promise<void>;
 }
@@ -20,6 +27,8 @@ interface PiMockState {
   interactiveRuntime: FakeRuntime | null;
   interactiveOptions: Record<string, unknown> | null;
   runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
+  createdCwd: string | null;
+  openedPath: string | null;
   stopCalls: number;
   disposeCalls: number;
   throwOnConstruct: Error | null;
@@ -33,6 +42,8 @@ const piState = vi.hoisted((): PiMockState => ({
   interactiveRuntime: null,
   interactiveOptions: null,
   runtimeOptions: null,
+  createdCwd: null,
+  openedPath: null,
   stopCalls: 0,
   disposeCalls: 0,
   throwOnConstruct: null,
@@ -73,7 +84,14 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       }),
     },
     SessionManager: {
-      create: (cwd: string) => ({ cwd }),
+      create: (cwd: string) => {
+        piState.createdCwd = cwd;
+        return { cwd };
+      },
+      open: (sessionPath: string) => {
+        piState.openedPath = sessionPath;
+        return { path: sessionPath };
+      },
     },
     createCodemodeExtension: () => ({}),
     createToolSearchExtension: () => ({}),
@@ -117,17 +135,45 @@ function expectExitRestored(): void {
   expect(sentinelExitCalls).toEqual([0]);
 }
 
+function createFakeSession(file = '/pi/a1.jsonl'): FakeSession {
+  const listeners: ((event: { readonly type: string }) => void)[] = [];
+  const session: FakeSession = {
+    file,
+    streaming: false,
+    emit(event) {
+      for (const listener of listeners) {
+        listener(event);
+      }
+    },
+  };
+  return Object.assign(session, {
+    getSessionFile: () => session.file,
+    getSessionId: () => 'a1',
+    get isStreaming() {
+      return session.streaming;
+    },
+    getSteeringMessages: () => ['steer-1'],
+    getFollowUpMessages: () => ['follow-1'],
+    subscribe: (listener: (event: { readonly type: string }) => void) => {
+      listeners.push(listener);
+      return () => undefined;
+    },
+  });
+}
+
 function createFakeRuntime(
   options: {
     readonly diagnostics?: string[];
     readonly modelFallbackMessage?: string;
     readonly disposeError?: Error;
+    readonly session?: FakeSession;
   } = {},
 ): FakeRuntime {
   const diagnostics = options.diagnostics ?? [];
   return {
     diagnostics,
     modelFallbackMessage: options.modelFallbackMessage,
+    ...(options.session !== undefined ? { session: options.session } : {}),
     takeUnreportedDiagnostics: () => diagnostics,
     dispose: (): Promise<void> => {
       piState.disposeCalls += 1;
@@ -173,6 +219,8 @@ beforeEach(() => {
   piState.interactiveRuntime = null;
   piState.interactiveOptions = null;
   piState.runtimeOptions = null;
+  piState.createdCwd = null;
+  piState.openedPath = null;
   piState.stopCalls = 0;
   piState.disposeCalls = 0;
   piState.throwOnConstruct = null;
@@ -252,6 +300,59 @@ describe('startPiSession', () => {
     expect(options['terminal']).toBe(terminalStub);
     expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
     expect(options['modelFallbackMessage']).toBe('fallback model');
+
+    await session.stop();
+  });
+
+  it('opens a resumed transcript file instead of creating one', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      resumeFile: '/pi/a1.jsonl',
+    });
+    activeSessions.push(session);
+
+    expect(piState.openedPath).toBe('/pi/a1.jsonl');
+    expect(piState.createdCwd).toBeNull();
+    await session.stop();
+  });
+
+  it('forwards session identity, generating, queue and name events', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    expect(events).toContainEqual({
+      type: 'session',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+    });
+    expect(events).toContainEqual({ type: 'generating', generating: false });
+    expect(events).toContainEqual({
+      type: 'queue',
+      steering: ['steer-1'],
+      followUp: ['follow-1'],
+    });
+
+    fakeSession.streaming = true;
+    fakeSession.emit({ type: 'agent_start' });
+    expect(events).toContainEqual({ type: 'generating', generating: true });
+
+    fakeSession.streaming = false;
+    fakeSession.emit({ type: 'agent_settled' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+
+    fakeSession.emit({ type: 'queue_update', steering: ['s'], followUp: ['f'] });
+    expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
+
+    fakeSession.emit({ type: 'session_info_changed', name: 'Renamed' });
+    expect(events.at(-1)).toEqual({ type: 'name', name: 'Renamed' });
 
     await session.stop();
   });

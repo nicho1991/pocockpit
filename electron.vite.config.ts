@@ -1,5 +1,6 @@
 import { defineConfig } from 'electron-vite';
 import type { Plugin } from 'vite';
+import { fileURLToPath } from 'node:url';
 
 // Vite HMR needs a websocket connection, which the shipped production CSP must not allow.
 function devCspPlugin(): Plugin {
@@ -21,6 +22,12 @@ export default defineConfig({
       outDir: 'dist/main',
       // Bundling pi breaks its jiti extension loading and worker/wasm lookups; keep it external.
       externalizeDeps: true,
+      rollupOptions: {
+        input: {
+          index: fileURLToPath(new URL('src/main/index.ts', import.meta.url)),
+          'session-worker': fileURLToPath(new URL('src/main/session-worker.ts', import.meta.url)),
+        },
+      },
     },
   },
   preload: {

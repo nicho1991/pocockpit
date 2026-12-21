@@ -10,6 +10,9 @@ import {
   isTerminalOutput,
   parseCatalogSnapshot,
   parseRuntimeState,
+  parseSessionTerminalInput,
+  parseSessionTerminalOutput,
+  parseSessionTerminalSize,
   parseTerminalSize,
   parseWindowState,
 } from '../src/shared/bridge';
@@ -187,5 +190,91 @@ describe('parseCatalogSnapshot', () => {
     expect(isProjectPath('/work')).toBe(true);
     expect(isProjectPath('')).toBe(false);
     expect(isProjectPath(null)).toBe(false);
+  });
+});
+
+describe('session terminal payload validators', () => {
+  it('parses session-tagged terminal input and output payloads', () => {
+    expect(parseSessionTerminalInput({ sessionId: 'a1', data: 'ls\r' })).toEqual({
+      sessionId: 'a1',
+      data: 'ls\r',
+    });
+    expect(parseSessionTerminalOutput({ sessionId: 'a1', data: '' })).toEqual({
+      sessionId: 'a1',
+      data: '',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'a1',
+      [],
+      {},
+      { sessionId: '', data: 'x' },
+      { sessionId: 'a1', data: '' },
+      { sessionId: 'a1', data: 7 },
+      { sessionId: 7, data: 'x' },
+    ]) {
+      expect(parseSessionTerminalInput(value)).toBeNull();
+    }
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { sessionId: '', data: 'x' },
+      { sessionId: 'a1' },
+      { sessionId: 'a1', data: null },
+    ]) {
+      expect(parseSessionTerminalOutput(value)).toBeNull();
+    }
+  });
+
+  it('parses session-tagged terminal sizes', () => {
+    expect(parseSessionTerminalSize({ sessionId: 'a1', size: { cols: 80, rows: 24 } })).toEqual({
+      sessionId: 'a1',
+      size: { cols: 80, rows: 24 },
+    });
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { sessionId: '', size: { cols: 80, rows: 24 } },
+      { sessionId: 'a1', size: { cols: 0, rows: 24 } },
+      { sessionId: 'a1', size: null },
+      { sessionId: 'a1' },
+    ]) {
+      expect(parseSessionTerminalSize(value)).toBeNull();
+    }
+  });
+
+  it('accepts runtime indicator flags on Session summaries and keeps legacy snapshots valid', () => {
+    const base = {
+      id: 'a1',
+      path: '/pi/a1.jsonl',
+      project: '/work/alpha',
+      title: 'Alpha work',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+    };
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, running: true, generating: true, unread: true, error: 'boom' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      })?.sessions[0],
+    ).toEqual({ ...base, running: true, generating: true, unread: true, error: 'boom' });
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, running: 'yes' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, error: 42 }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
   });
 });
