@@ -1,0 +1,2544 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit · Sidebar UI Prototype</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --app-bg: #12141a;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --titlebar-active: rgba(255, 255, 255, 0.16);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --shadow: rgba(0, 0, 0, 0.45);
+        --term-bg: #12141a;
+        --term-fg: #e6e9ef;
+        --term-red: #e06c75;
+        --term-green: #98c379;
+        --term-yellow: #e5c07b;
+        --term-blue: #61afef;
+        --term-magenta: #c678dd;
+        --term-cyan: #56b6c2;
+        --term-bright-black: #5c6370;
+        --term-bright-green: #b4e08f;
+        --term-bright-yellow: #f2d28d;
+        --term-bright-blue: #82c7ff;
+        --term-bright-cyan: #7adbe6;
+        --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+      }
+
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --app-bg: #f6f7f9;
+        --titlebar-bg: #e9ecf1;
+        --titlebar-border: #c7ccd6;
+        --titlebar-fg: #1d232c;
+        --titlebar-muted: #454d5a;
+        --titlebar-hover: rgba(0, 0, 0, 0.07);
+        --titlebar-active: rgba(0, 0, 0, 0.13);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #1d74b8;
+        --surface: #ffffff;
+        --surface-2: #eef1f5;
+        --border: #c7ccd6;
+        --border-strong: #aeb5c2;
+        --text: #1d232c;
+        --text-muted: #5c6573;
+        --hover: rgba(0, 0, 0, 0.05);
+        --selected: rgba(29, 116, 184, 0.12);
+        --accent: #1d74b8;
+        --accent-hover: #175f96;
+        --accent-fg: #ffffff;
+        --green: #2e7d32;
+        --amber: #8a6100;
+        --red: #b3261e;
+        --shadow: rgba(0, 0, 0, 0.16);
+        --term-bg: #f6f7f9;
+        --term-fg: #1d232c;
+        --term-red: #b3261e;
+        --term-green: #2e7d32;
+        --term-yellow: #8a6100;
+        --term-blue: #1d5fa8;
+        --term-magenta: #8e3fa8;
+        --term-cyan: #0e7490;
+        --term-bright-black: #6b7380;
+        --term-bright-green: #3c9140;
+        --term-bright-yellow: #a47600;
+        --term-bright-blue: #2f78c4;
+        --term-bright-cyan: #1490ad;
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--border-strong) transparent;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible,
+      textarea:focus-visible,
+      .terminal:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      #app {
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        min-height: 0;
+      }
+
+      /* Real Pocockpit titlebar (matches src/renderer/index.html + style.css). */
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+        -webkit-app-region: drag;
+      }
+
+      .titlebar-left {
+        justify-self: start;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 100%;
+      }
+
+      .app-icon {
+        width: 20px;
+        height: 20px;
+        margin-left: 10px;
+        flex: 0 0 auto;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      .titlebar-btn {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 26px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--titlebar-muted);
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+      }
+
+      .titlebar-btn svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .titlebar-btn:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .titlebar-btn:active {
+        background: var(--titlebar-active);
+      }
+
+      .titlebar-btn:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+        -webkit-app-region: no-drag;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--titlebar-muted);
+        cursor: pointer;
+        -webkit-app-region: no-drag;
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .window-control:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .window-control:active {
+        background: var(--titlebar-active);
+      }
+
+      .window-control:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      .window-control-close:hover {
+        background: var(--close-hover);
+        color: #ffffff;
+      }
+
+      .window-control-close:active {
+        background: var(--close-active);
+      }
+
+      /* Shell scaffolding */
+      .app-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .main-pane {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--term-bg);
+      }
+
+      .sidebar-a,
+      .session-list-b,
+      .sidebar-c {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        padding-bottom: 48px;
+      }
+
+      .sidebar-a {
+        width: 260px;
+        flex: 0 0 260px;
+      }
+
+      .sidebar-c {
+        width: 280px;
+        flex: 0 0 280px;
+      }
+
+      .sidebar-head {
+        flex: 0 0 auto;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 30px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      /* Shared session rows */
+      .session-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .row-glyph {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 12px;
+        height: 16px;
+        flex: 0 0 12px;
+      }
+
+      .row-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .row-title {
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title,
+      .session-row.unread .row-title {
+        font-weight: 600;
+      }
+
+      .row-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        overflow: hidden;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .meta-sep {
+        color: var(--border-strong);
+      }
+
+      .running-label {
+        color: var(--green);
+        font-weight: 600;
+      }
+
+      .unread-label {
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .project-badge {
+        flex: 0 0 auto;
+        max-width: 132px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        padding: 1px 5px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+
+      .running-indicator {
+        display: inline-flex;
+        align-items: flex-end;
+        gap: 2px;
+        height: 10px;
+      }
+
+      .running-indicator i {
+        display: block;
+        width: 2px;
+        height: 5px;
+        border-radius: 1px;
+        background: var(--green);
+        transform-origin: bottom;
+        animation: runningPulse 0.9s ease-in-out infinite;
+      }
+
+      .running-indicator i:nth-child(2) {
+        height: 8px;
+        animation-delay: 0.15s;
+      }
+
+      .running-indicator i:nth-child(3) {
+        height: 6px;
+        animation-delay: 0.3s;
+      }
+
+      @keyframes runningPulse {
+        0%,
+        100% {
+          transform: scaleY(0.4);
+          opacity: 0.55;
+        }
+        50% {
+          transform: scaleY(1);
+          opacity: 1;
+        }
+      }
+
+      .unread-dot {
+        display: block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      .plain-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .mini-btn {
+        flex: 0 0 auto;
+        padding: 2px 7px;
+        border: 1px solid var(--border-strong);
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10.5px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .mini-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+        color: var(--text);
+      }
+
+      .btn {
+        height: 32px;
+        padding: 0 14px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--hover);
+      }
+
+      .btn-primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .btn-primary:hover {
+        border-color: var(--accent-hover);
+        background: var(--accent-hover);
+      }
+
+      .btn-primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        background: var(--accent);
+        border-color: var(--accent);
+      }
+
+      /* Archived section (A foot, B list foot, C sidebar foot) */
+      .sidebar-foot {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 auto;
+        min-height: 0;
+        max-height: 50%;
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .archived-toggle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .archived-toggle:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+
+      .archived-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        overflow: auto;
+        padding: 0 6px 6px;
+      }
+
+      .archived-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 6px;
+        border-radius: 5px;
+      }
+
+      .archived-row:hover {
+        background: var(--hover);
+      }
+
+      .archived-info {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .archived-title {
+        font-size: 11.5px;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .archived-meta {
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      /* Variant A: Project Tree */
+      .sidebar-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px 10px;
+      }
+
+      .section-label {
+        padding: 8px 8px 4px;
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .chev {
+        width: 12px;
+        flex: 0 0 12px;
+        color: var(--text-muted);
+        font-size: 10px;
+        line-height: 1;
+        text-align: center;
+      }
+
+      .tree-project {
+        margin-bottom: 2px;
+      }
+
+      .tree-project-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 5px 6px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .tree-project-head:hover {
+        background: var(--hover);
+      }
+
+      .tree-count {
+        margin-left: auto;
+        font-size: 11px;
+        font-weight: 500;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .tree-sessions {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin: 1px 0 4px 14px;
+        padding-left: 6px;
+        border-left: 1px solid var(--border);
+      }
+
+      .tree-empty {
+        margin: 2px 0 5px 26px;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* Variant B: Project Rail + Session List */
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 56px;
+        width: 56px;
+        padding: 8px 0 48px;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-running {
+        position: absolute;
+        top: 3px;
+        right: 3px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 2px var(--surface);
+        animation: pulseDot 1.4s ease-in-out infinite;
+      }
+
+      @keyframes pulseDot {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.45;
+          transform: scale(0.8);
+        }
+      }
+
+      .rail-add {
+        margin-top: auto;
+        border: 1px dashed var(--border-strong);
+        background: transparent;
+        color: var(--accent);
+        font-size: 18px;
+        font-weight: 400;
+      }
+
+      .rail-add:hover {
+        border-color: var(--accent);
+      }
+
+      .session-list-b {
+        width: 220px;
+        flex: 0 0 220px;
+      }
+
+      .session-list-head {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .session-list-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      .list-empty {
+        padding: 14px 8px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      /* Variant C: Sessions Feed */
+      .filter-chips {
+        flex: 0 0 auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 7px 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .chip {
+        padding: 2px 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .chip:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+
+      .chip.active {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .feed-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 5px 6px;
+      }
+
+      .feed-list .session-row {
+        padding: 7px;
+      }
+
+      /* Terminal view */
+      .terminal-view {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        background: var(--term-bg);
+      }
+
+      .terminal-head {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 7px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .terminal-head-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .terminal-title {
+        margin: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .terminal-sub {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .terminal-sub .mono {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 1px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .status-pill.running {
+        border-color: var(--green);
+        color: var(--green);
+      }
+
+      .status-pill.idle {
+        color: var(--text-muted);
+      }
+
+      .terminal {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 12px 16px 76px;
+        background: var(--term-bg);
+        color: var(--term-fg);
+        font-family: var(--mono);
+        font-size: 12.5px;
+        line-height: 1.5;
+      }
+
+      .term-inner {
+        max-width: 980px;
+      }
+
+      .t-line {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .t-user {
+        margin: 6px 0 4px;
+        color: var(--term-fg);
+        font-weight: 600;
+      }
+
+      .t-dim,
+      .t-brightblack {
+        color: var(--term-bright-black);
+      }
+
+      .t-green {
+        color: var(--term-green);
+      }
+
+      .t-blue {
+        color: var(--term-blue);
+      }
+
+      .t-cyan {
+        color: var(--term-cyan);
+      }
+
+      .t-yellow {
+        color: var(--term-yellow);
+      }
+
+      .t-magenta {
+        color: var(--term-magenta);
+      }
+
+      .t-red {
+        color: var(--term-red);
+      }
+
+      .t-accent {
+        color: var(--accent);
+      }
+
+      .t-add {
+        color: var(--term-green);
+      }
+
+      .t-del {
+        color: var(--term-red);
+      }
+
+      .stream-line {
+        margin-top: 8px;
+      }
+
+      .spinner {
+        display: inline-block;
+        color: var(--green);
+        animation: spin 1s linear infinite;
+      }
+
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .term-cursor {
+        display: inline-block;
+        width: 7px;
+        height: 13px;
+        margin-left: 4px;
+        vertical-align: -2px;
+        background: var(--term-fg);
+        animation: blink 1.1s steps(1) infinite;
+      }
+
+      @keyframes blink {
+        50% {
+          opacity: 0;
+        }
+      }
+
+      /* Draft composers */
+      .draft-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 26px 28px 80px;
+        background: var(--app-bg);
+      }
+
+      .draft-a-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      .draft-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .draft-head h2,
+      .draft-card h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .draft-sub {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .dir-chip-row {
+        position: relative;
+      }
+
+      .dir-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        height: 34px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+
+      .dir-chip:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .dir-chip.chosen {
+        border-color: var(--accent);
+      }
+
+      .dir-chip .folder {
+        flex: 0 0 auto;
+        color: var(--accent);
+      }
+
+      .dir-chip .chip-path {
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .dir-chip .chip-placeholder {
+        color: var(--text-muted);
+      }
+
+      .dir-picker {
+        position: absolute;
+        top: calc(100% + 6px);
+        left: 0;
+        z-index: 20;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: min(440px, 100%);
+        padding: 4px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        box-shadow: 0 12px 32px var(--shadow);
+      }
+
+      .dir-option {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .dir-option:hover {
+        background: var(--hover);
+      }
+
+      .dir-option.selected {
+        background: var(--selected);
+      }
+
+      .dir-option-name {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .dir-option-path {
+        margin-left: auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .draft-prompt {
+        width: 100%;
+        min-height: 120px;
+        padding: 10px 12px;
+        resize: vertical;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .draft-prompt::placeholder {
+        color: var(--text-muted);
+        opacity: 1;
+      }
+
+      .draft-prompt:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+        border-color: var(--accent);
+      }
+
+      .draft-prompt-hero {
+        min-height: 110px;
+      }
+
+      .composer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .composer-hint {
+        margin-right: auto;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* Variant B draft card */
+      .draft-card-wrap {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 34px 24px 84px;
+        background: var(--app-bg);
+      }
+
+      .draft-card {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        width: min(620px, 100%);
+        padding: 18px;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        background: var(--surface);
+        box-shadow: 0 18px 48px var(--shadow);
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .field-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .project-choice-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .project-choice {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        width: 100%;
+        padding: 7px 9px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .project-choice:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .project-choice.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+      }
+
+      .choice-initial {
+        display: grid;
+        place-items: center;
+        flex: 0 0 22px;
+        width: 22px;
+        height: 22px;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: var(--surface);
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .choice-name {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .choice-path {
+        margin-left: auto;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .choice-check {
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      /* Variant C draft hero */
+      .draft-hero {
+        display: flex;
+        justify-content: center;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 40px 32px 86px;
+        background: var(--app-bg);
+      }
+
+      .hero-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        width: min(680px, 100%);
+      }
+
+      .hero-eyebrow {
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+
+      .draft-hero h2 {
+        margin: 0;
+        font-size: 24px;
+        font-weight: 650;
+        line-height: 1.2;
+        letter-spacing: -0.01em;
+      }
+
+      .hero-sub {
+        margin: -8px 0 2px;
+        font-size: 12.5px;
+        color: var(--text-muted);
+      }
+
+      .dir-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
+      .dir-card {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 3px;
+        padding: 11px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .dir-card:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .dir-card.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+
+      .dir-card-name {
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .dir-card-path {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .dir-card-check {
+        position: absolute;
+        top: 8px;
+        right: 9px;
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      /* Empty states */
+      .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex: 1 1 auto;
+        padding: 32px 24px 84px;
+        text-align: center;
+        background: var(--app-bg);
+      }
+
+      .empty-mark {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 4px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 12px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 15px;
+      }
+
+      .empty-state h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+      }
+
+      .empty-state p {
+        max-width: 360px;
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--text-muted);
+      }
+
+      /* Prototype switcher bar (outside the mocked app chrome). */
+      .proto-bar {
+        position: fixed;
+        left: 50%;
+        bottom: 12px;
+        z-index: 100;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: calc(100vw - 20px);
+        padding: 6px 10px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 10px 30px var(--shadow);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      .proto-badge {
+        padding: 2px 6px;
+        border: 1px solid var(--amber);
+        border-radius: 4px;
+        color: var(--amber);
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+      }
+
+      .proto-arrow {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 50%;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 15px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .proto-arrow:hover {
+        border-color: var(--accent);
+        background: var(--hover);
+      }
+
+      .proto-label {
+        min-width: 190px;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .proto-divider {
+        width: 1px;
+        height: 18px;
+        background: var(--border);
+      }
+
+      .proto-toggle {
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11px;
+        cursor: pointer;
+      }
+
+      .proto-toggle:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+        color: var(--text);
+      }
+
+      .proto-toggle.active {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app">
+      <header id="titlebar" class="titlebar">
+        <div class="titlebar-left">
+          <svg
+            class="app-icon"
+            viewBox="0 0 64 64"
+            width="20"
+            height="20"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <rect x="4" y="8" width="56" height="48" rx="9" fill="#12141a" stroke="#3daee9" stroke-width="3" />
+            <polyline
+              points="15,25 23,32 15,39"
+              fill="none"
+              stroke="#3daee9"
+              stroke-width="3.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <line x1="28" y1="39" x2="47" y2="39" stroke="#fcfcfc" stroke-width="3.5" stroke-linecap="round" />
+          </svg>
+          <button
+            id="sidebar-toggle"
+            class="titlebar-btn"
+            type="button"
+            aria-label="Hide sidebar"
+            title="Hide sidebar"
+            aria-pressed="true"
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+              <path d="M6 2.5v11" />
+            </svg>
+          </button>
+        </div>
+        <h1 class="app-title">Pocockpit</h1>
+        <div class="window-controls">
+          <button id="window-minimize" class="window-control" type="button" aria-label="Minimise" title="Minimise">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+            </svg>
+          </button>
+          <button id="window-maximize" class="window-control" type="button" aria-label="Maximise" title="Maximise">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+            </svg>
+          </button>
+          <button id="window-close" class="window-control window-control-close" type="button" aria-label="Close" title="Close">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
+      </header>
+      <div id="app-body" class="app-body"></div>
+    </div>
+
+    <div id="proto-bar" class="proto-bar" role="region" aria-label="Prototype variant switcher">
+      <span class="proto-badge">PROTOTYPE</span>
+      <button type="button" class="proto-arrow" data-action="prev-variant" aria-label="Previous variant" title="Previous variant (←)">
+        ‹
+      </button>
+      <span id="proto-label" class="proto-label">A · Project Tree</span>
+      <button type="button" class="proto-arrow" data-action="next-variant" aria-label="Next variant" title="Next variant (→)">
+        ›
+      </button>
+      <span class="proto-divider" aria-hidden="true"></span>
+      <button id="proto-theme" type="button" class="proto-toggle" data-action="toggle-theme" title="Toggle light/dark theme (prototype)">
+        Theme: Dark
+      </button>
+      <button id="proto-empty" type="button" class="proto-toggle" data-action="toggle-empty" title="Toggle empty-startup state (prototype)">
+        Empty start: Off
+      </button>
+    </div>
+
+    <script>
+      (() => {
+        const VARIANT_ORDER = ['A', 'B', 'C'];
+        const VARIANTS = {
+          A: { name: 'Project Tree' },
+          B: { name: 'Project Rail + Session List' },
+          C: { name: 'Sessions Feed' },
+        };
+        const PROJECTS = [
+          { name: 'pocockpit', path: '/home/nicholas/workspace/pocockpit', initial: 'P' },
+          { name: 'deepco', path: '/home/nicholas/workspace/deepco', initial: 'D' },
+          { name: 'stripe_tax', path: '/home/nicholas/workspace/stripe_tax', initial: 'S' },
+          { name: 'desktop_timer', path: '/home/nicholas/workspace/desktop_timer', initial: 'T' },
+        ];
+        const PROJECT_BY_PATH = Object.fromEntries(PROJECTS.map((project) => [project.path, project]));
+
+        function escapeHtml(value) {
+          return String(value).replace(/[&<>"']/g, (char) => {
+            switch (char) {
+              case '&':
+                return '&amp;';
+              case '<':
+                return '&lt;';
+              case '>':
+                return '&gt;';
+              case '"':
+                return '&quot;';
+              default:
+                return '&#39;';
+            }
+          });
+        }
+
+        function termHeader(projectPath) {
+          return (
+            '<div class="t-line"><span class="t-dim">pi 0.12.0</span><span class="t-dim"> · </span>' +
+            '<span class="t-cyan">deepseek-v4.1-flash</span><span class="t-dim"> · </span>' +
+            `<span class="t-dim">${escapeHtml(projectPath)}</span></div>`
+          );
+        }
+
+        function userLine(text) {
+          return `<div class="t-line t-user"><span class="t-accent">›</span> ${escapeHtml(text)}</div>`;
+        }
+
+        function toolLine(html) {
+          return `<div class="t-line"><span class="t-green">●</span> ${html}</div>`;
+        }
+
+        function outLine(html) {
+          return `<div class="t-line">${html}</div>`;
+        }
+
+        const PATH = {
+          pocockpit: '/home/nicholas/workspace/pocockpit',
+          deepco: '/home/nicholas/workspace/deepco',
+          stripe_tax: '/home/nicholas/workspace/stripe_tax',
+          desktop_timer: '/home/nicholas/workspace/desktop_timer',
+        };
+
+        function initialSessions() {
+          return [
+            {
+              id: 's1',
+              project: PATH.pocockpit,
+              title: 'Fix sidebar scroll jitter in Electron renderer',
+              age: '2m',
+              running: true,
+              unread: false,
+              archived: false,
+              terminal: [
+                termHeader(PATH.pocockpit),
+                userLine('Fix the sidebar scroll jitter when switching sessions in the renderer'),
+                toolLine('<span class="t-blue">Read</span> src/renderer/renderer.ts <span class="t-dim">(214 lines)</span>'),
+                toolLine('<span class="t-blue">Read</span> src/renderer/style.css <span class="t-dim">(188 lines)</span>'),
+                toolLine('<span class="t-blue">Grep</span> "scrollTop" <span class="t-dim">— 2 matches in src/</span>'),
+                outLine('<span class="t-dim">The jitter comes from</span> <span class="t-cyan">fitAddon.fit()</span> <span class="t-dim">running on every ResizeObserver tick</span>'),
+                outLine('<span class="t-dim">while the session pane width transitions. Debouncing the fit and pinning the</span>'),
+                outLine('<span class="t-dim">scroll offset across the reflow should stop it.</span>'),
+                toolLine('<span class="t-blue">Edit</span> src/renderer/renderer.ts <span class="t-green">(+14 −3)</span>'),
+                outLine('<span class="t-del">  - fitAddon.fit();</span>'),
+                outLine('<span class="t-add">  + scheduleFit(() =&gt; fitAddon.fit());</span>'),
+                outLine('<span class="t-add">  + pinScroll(() =&gt; terminal.scrollToBottom());</span>'),
+                toolLine('<span class="t-blue">Run</span> npm run check'),
+                outLine('<span class="t-green">  lint ok</span><span class="t-dim"> · </span><span class="t-green">typecheck ok</span><span class="t-dim"> · </span><span class="t-green">41 tests passed</span>'),
+                outLine('<span class="t-dim">Sidebar switches now keep the terminal scroll position steady.</span>'),
+              ].join(''),
+            },
+            {
+              id: 's2',
+              project: PATH.stripe_tax,
+              title: 'Add Stripe payout CSV export',
+              age: '18m',
+              running: false,
+              unread: true,
+              archived: false,
+              terminal: [
+                termHeader(PATH.stripe_tax),
+                userLine('Add a CSV export for the payout reconciliation table'),
+                toolLine('<span class="t-blue">Read</span> app/controllers/payouts_controller.rb'),
+                toolLine('<span class="t-blue">Read</span> app/models/payout.rb'),
+                toolLine('<span class="t-blue">Read</span> app/views/payouts/index.html.erb'),
+                toolLine('<span class="t-blue">Edit</span> app/models/payout.rb <span class="t-green">(+18 −0)</span>'),
+                toolLine('<span class="t-blue">Edit</span> app/controllers/payouts_controller.rb <span class="t-green">(+12 −1)</span>'),
+                toolLine('<span class="t-blue">Run</span> bin/rails test test/models/payout_test.rb'),
+                outLine('<span class="t-green">  7 runs, 21 assertions, 0 failures</span>'),
+                outLine('<span class="t-dim">CSV export is wired to GET /payouts.csv with the current filter scope. The</span>'),
+                outLine('<span class="t-dim">download link sits in the reconciliation header next to the date range.</span>'),
+              ].join(''),
+            },
+            {
+              id: 's3',
+              project: PATH.stripe_tax,
+              title: 'Investigate Flutterwave webhook retries',
+              age: '1h',
+              running: false,
+              unread: false,
+              archived: false,
+              terminal: [
+                termHeader(PATH.stripe_tax),
+                userLine('Why is the Flutterwave webhook retrying three times in the sandbox?'),
+                toolLine('<span class="t-blue">Read</span> app/jobs/flutterwave_webhook_job.rb'),
+                toolLine('<span class="t-blue">Grep</span> "retry_on" <span class="t-dim">— 3 matches in app/ config/</span>'),
+                toolLine('<span class="t-blue">Read</span> config/initializers/sidekiq.rb'),
+                outLine('<span class="t-dim">The job retries on</span> <span class="t-yellow">StandardError</span><span class="t-dim">, and the sandbox secret mismatch raises</span>'),
+                outLine('<span class="t-dim">before the signature check finishes, so every retry fails the same way.</span>'),
+                toolLine('<span class="t-blue">Edit</span> app/jobs/flutterwave_webhook_job.rb <span class="t-green">(+6 −2)</span>'),
+                toolLine('<span class="t-blue">Run</span> bin/rails test test/jobs/flutterwave_webhook_job_test.rb'),
+                outLine('<span class="t-green">  5 runs, 14 assertions, 0 failures</span>'),
+              ].join(''),
+            },
+            {
+              id: 's4',
+              project: PATH.desktop_timer,
+              title: 'Refactor tray icon update loop',
+              age: '3h',
+              running: false,
+              unread: false,
+              archived: false,
+              terminal: [
+                termHeader(PATH.desktop_timer),
+                userLine('Refactor the tray icon update loop so it stops rebuilding the image every tick'),
+                toolLine('<span class="t-blue">Read</span> src/main/tray.ts'),
+                toolLine('<span class="t-blue">Read</span> src/main/timer.ts'),
+                toolLine('<span class="t-blue">Grep</span> "nativeImage.createFromDataURL" <span class="t-dim">— 1 match in src/main/tray.ts</span>'),
+                outLine('<span class="t-dim">createFromDataURL is called every second even when the rendered digits</span>'),
+                outLine('<span class="t-dim">have not changed. Cache the last icon key and only rebuild on change.</span>'),
+                toolLine('<span class="t-blue">Edit</span> src/main/tray.ts <span class="t-green">(+22 −9)</span>'),
+                toolLine('<span class="t-blue">Run</span> npm run check'),
+                outLine('<span class="t-green">  lint ok</span><span class="t-dim"> · </span><span class="t-green">typecheck ok</span><span class="t-dim"> · </span><span class="t-green">18 tests passed</span>'),
+              ].join(''),
+            },
+            {
+              id: 's5',
+              project: PATH.deepco,
+              title: 'Why does idle tick drift under load?',
+              age: 'yesterday',
+              running: false,
+              unread: false,
+              archived: false,
+              terminal: [
+                termHeader(PATH.deepco),
+                userLine('The idle tick drifts when puma workers are saturated. What is the source?'),
+                toolLine('<span class="t-blue">Read</span> app/services/idle_tick.rb'),
+                toolLine('<span class="t-blue">Read</span> config/puma.rb'),
+                toolLine('<span class="t-blue">Grep</span> "sleep" <span class="t-dim">— 5 matches in app/ lib/</span>'),
+                outLine('<span class="t-dim">The scheduler polls every 5s from a sleep-based loop on the Puma thread pool.</span>'),
+                outLine('<span class="t-dim">Under saturation the timer thread starves; a fixed-rate scheduler keeps drift</span>'),
+                outLine('<span class="t-dim">within one tick interval.</span>'),
+                toolLine('<span class="t-blue">Read</span> spec/services/idle_tick_spec.rb'),
+                outLine('<span class="t-dim">I can add a fake-clock regression test before changing the scheduler.</span>'),
+              ].join(''),
+            },
+            {
+              id: 's6',
+              project: PATH.desktop_timer,
+              title: 'Add global shortcut to toggle timer window',
+              age: '3d',
+              running: false,
+              unread: false,
+              archived: true,
+              terminal: [
+                termHeader(PATH.desktop_timer),
+                userLine('Add a global shortcut to toggle the timer window'),
+                toolLine('<span class="t-blue">Read</span> src/main/shortcuts.ts'),
+                toolLine('<span class="t-blue">Edit</span> src/main/shortcuts.ts <span class="t-green">(+15 −0)</span>'),
+                toolLine('<span class="t-blue">Run</span> npm run check'),
+                outLine('<span class="t-green">  lint ok</span><span class="t-dim"> · </span><span class="t-green">typecheck ok</span><span class="t-dim"> · </span><span class="t-green">18 tests passed</span>'),
+              ].join(''),
+            },
+            {
+              id: 's7',
+              project: PATH.pocockpit,
+              title: 'Document KDE sandbox live-testing workflow',
+              age: '5d',
+              running: false,
+              unread: false,
+              archived: true,
+              terminal: [
+                termHeader(PATH.pocockpit),
+                userLine('Document the KDE sandbox live-testing workflow for contributors'),
+                toolLine('<span class="t-blue">Read</span> docs/agents/live-desktop-testing.md'),
+                toolLine('<span class="t-blue">Read</span> tools/kde-sandbox/kde-harness'),
+                toolLine('<span class="t-blue">Edit</span> AGENTS.md <span class="t-green">(+8 −2)</span>'),
+                toolLine('<span class="t-blue">Edit</span> docs/agents/kde-sandbox.md <span class="t-green">(+24 −4)</span>'),
+                outLine('<span class="t-dim">The new section covers sandbox startup, input injection, and required proof.</span>'),
+              ].join(''),
+            },
+          ];
+        }
+
+        function variantFromUrl() {
+          const raw = new URLSearchParams(location.search).get('variant');
+          if (!raw) return 'A';
+          const key = raw.trim().toUpperCase();
+          return VARIANTS[key] ? key : 'A';
+        }
+
+        const state = {
+          variant: variantFromUrl(),
+          theme: 'dark',
+          sidebarVisible: true,
+          emptyStartup: false,
+          selectedProject: PROJECTS[0].path,
+          focusedSessionId: 's1',
+          draftOpen: false,
+          draftProject: null,
+          draftPrompt: '',
+          pickerOpen: false,
+          archivedOpen: false,
+          filterProject: 'all',
+          projectCollapsed: {},
+          focusPrompt: false,
+          sessions: initialSessions(),
+          nextId: 8,
+        };
+
+        function projectForPath(path) {
+          return PROJECT_BY_PATH[path] ?? PROJECTS[0];
+        }
+
+        function projectFor(session) {
+          return projectForPath(session.project);
+        }
+
+        function activeSessions() {
+          return state.sessions.filter((session) => !session.archived);
+        }
+
+        function archivedSessions() {
+          return state.sessions.filter((session) => session.archived);
+        }
+
+        function focusedSession() {
+          if (state.emptyStartup) return null;
+          return state.sessions.find((session) => session.id === state.focusedSessionId && !session.archived) ?? null;
+        }
+
+        function canSendDraft() {
+          return Boolean(state.draftProject && state.draftPrompt.trim().length > 0);
+        }
+
+        function runningIndicator() {
+          return '<span class="running-indicator" aria-hidden="true"><i></i><i></i><i></i></span>';
+        }
+
+        function renderSessionRow(session, options = {}) {
+          const focused = session.id === state.focusedSessionId;
+          const project = projectFor(session);
+          let glyph;
+          if (session.running) {
+            glyph = runningIndicator();
+          } else if (session.unread) {
+            glyph = '<span class="unread-dot" title="Unread"></span>';
+          } else {
+            glyph = '<span class="plain-dot"></span>';
+          }
+          const meta = [];
+          if (options.showBadge) {
+            meta.push(`<span class="project-badge" title="${escapeHtml(project.path)}">~/workspace/${escapeHtml(project.name)}</span>`);
+          }
+          if (session.running) meta.push('<span class="running-label">Running</span>');
+          if (session.unread) meta.push('<span class="unread-label">Unread</span>');
+          meta.push(`<span>${escapeHtml(session.age)}</span>`);
+          const metaHtml = meta.join('<span class="meta-sep">·</span>');
+          return `<button type="button" class="session-row ${focused ? 'focused' : ''} ${session.unread ? 'unread' : ''}" data-action="focus-session" data-id="${session.id}" ${focused ? 'aria-current="true"' : ''} title="${escapeHtml(session.title)}">
+            <span class="row-glyph">${glyph}</span>
+            <span class="row-main">
+              <span class="row-title">${escapeHtml(session.title)}</span>
+              <span class="row-meta">${metaHtml}</span>
+            </span>
+          </button>`;
+        }
+
+        function renderArchivedRow(session) {
+          const project = projectFor(session);
+          return `<div class="archived-row">
+            <div class="archived-info">
+              <span class="archived-title" title="${escapeHtml(session.title)}">${escapeHtml(session.title)}</span>
+              <span class="archived-meta">${escapeHtml(project.name)} · archived</span>
+            </div>
+            <button type="button" class="mini-btn" data-action="unarchive-session" data-id="${session.id}">Unarchive</button>
+          </div>`;
+        }
+
+        function renderArchivedSection() {
+          if (state.emptyStartup) return '';
+          const archived = archivedSessions();
+          if (archived.length === 0) return '';
+          const open = state.archivedOpen;
+          return `<div class="sidebar-foot">
+            <button type="button" class="archived-toggle" data-action="toggle-archived" aria-expanded="${open}">
+              <span class="chev">${open ? '▾' : '▸'}</span> Archived (${archived.length})
+            </button>
+            ${open ? `<div class="archived-list">${archived.map(renderArchivedRow).join('')}</div>` : ''}
+          </div>`;
+        }
+
+        function renderTerminalView(session) {
+          const project = projectFor(session);
+          const running = session.running;
+          const status = running
+            ? `<span class="status-pill running">${runningIndicator()}Running</span>`
+            : '<span class="status-pill idle">Idle</span>';
+          const stream = running
+            ? '<div class="t-line stream-line"><span class="spinner">◐</span> <span class="t-dim">streaming response</span> <span class="t-dim">·</span> <span class="t-dim">3 tools · 412 tokens · esc to interrupt</span><span class="term-cursor"></span></div>'
+            : '';
+          return `<div class="terminal-view">
+            <div class="terminal-head">
+              <div class="terminal-head-main">
+                <h2 class="terminal-title">${escapeHtml(session.title)}</h2>
+                <div class="terminal-sub">
+                  <span class="mono">${escapeHtml(project.path)}</span>
+                  <span class="meta-sep">·</span>
+                  ${status}
+                </div>
+              </div>
+              <button type="button" class="mini-btn" data-action="archive-session" data-id="${session.id}" title="Archive session">Archive</button>
+            </div>
+            <div class="terminal" tabindex="0" aria-label="Terminal output for ${escapeHtml(session.title)}">
+              <div class="term-inner">${session.terminal}${stream}</div>
+            </div>
+          </div>`;
+        }
+
+        function renderEmptyMain(title, message) {
+          return `<div class="empty-state">
+            <div class="empty-mark" aria-hidden="true">pi</div>
+            <h2>${escapeHtml(title)}</h2>
+            <p>${escapeHtml(message)}</p>
+            <button type="button" class="btn btn-primary" data-action="new-session">New session</button>
+          </div>`;
+        }
+
+        function renderComposerActions(includeCancel = false) {
+          const cancel = includeCancel
+            ? '<button type="button" class="btn" data-action="cancel-draft">Cancel</button>'
+            : '';
+          return `<div class="composer-actions">
+            <span class="composer-hint">Choose a directory and write a prompt to send.</span>
+            ${cancel}
+            <button type="button" class="btn btn-primary" data-action="send-draft" ${canSendDraft() ? '' : 'disabled'}>Send</button>
+          </div>`;
+        }
+
+        /* ---------- Variant A: Project Tree ---------- */
+
+        function renderSidebarA() {
+          const projectsHtml = PROJECTS.map((project) => {
+            const sessions = state.emptyStartup
+              ? []
+              : activeSessions().filter((session) => session.project === project.path);
+            const collapsed = Boolean(state.projectCollapsed[project.path]);
+            const inner = collapsed
+              ? ''
+              : sessions.length > 0
+                ? `<div class="tree-sessions">${sessions.map((session) => renderSessionRow(session)).join('')}</div>`
+                : '<div class="tree-empty">No sessions</div>';
+            return `<section class="tree-project">
+              <button type="button" class="tree-project-head" data-action="toggle-project" data-project="${escapeHtml(project.path)}" aria-expanded="${!collapsed}">
+                <span class="chev">${collapsed ? '▸' : '▾'}</span>
+                <span>${escapeHtml(project.name)}</span>
+                <span class="tree-count">${sessions.length}</span>
+              </button>
+              ${inner}
+            </section>`;
+          }).join('');
+          return `<aside class="sidebar-a" aria-label="Projects and sessions">
+            <div class="sidebar-head">
+              <button type="button" class="new-session-btn" data-action="new-session"><span class="plus">+</span> New session</button>
+            </div>
+            <div class="sidebar-scroll">
+              <div class="section-label">Projects</div>
+              ${projectsHtml}
+            </div>
+            ${renderArchivedSection()}
+          </aside>`;
+        }
+
+        function renderPickerA() {
+          if (!state.pickerOpen) return '';
+          const options = PROJECTS.map((project) => {
+            const selected = state.draftProject === project.path;
+            return `<button type="button" class="dir-option ${selected ? 'selected' : ''}" role="option" aria-selected="${selected}" data-action="choose-draft-project" data-project="${escapeHtml(project.path)}">
+              <span class="dir-option-name">${escapeHtml(project.name)}</span>
+              <span class="dir-option-path">${escapeHtml(project.path)}</span>
+              ${selected ? '<span class="choice-check">✓</span>' : ''}
+            </button>`;
+          }).join('');
+          return `<div class="dir-picker" role="listbox" aria-label="Choose directory">${options}</div>`;
+        }
+
+        function renderDraftA() {
+          const chosen = state.draftProject ? projectForPath(state.draftProject) : null;
+          const chipContent = chosen
+            ? `<span class="chip-path">${escapeHtml(chosen.path)}</span>`
+            : '<span class="chip-placeholder">Choose directory…</span>';
+          return `<div class="draft-pane">
+            <div class="draft-a-inner">
+              <div class="draft-head">
+                <div>
+                  <h2>Draft Session</h2>
+                  <p class="draft-sub">Pick the directory pi should start in, then write the first prompt.</p>
+                </div>
+                <button type="button" class="btn" data-action="cancel-draft">Cancel</button>
+              </div>
+              <div class="dir-chip-row">
+                <button type="button" class="dir-chip ${chosen ? 'chosen' : ''}" data-action="toggle-picker" aria-expanded="${state.pickerOpen}">
+                  <svg class="folder" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+                    <path d="M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.3" />
+                  </svg>
+                  ${chipContent}
+                  <span class="chev">▾</span>
+                </button>
+                ${renderPickerA()}
+              </div>
+              <textarea id="draft-prompt" class="draft-prompt" placeholder="Describe what pi should do…" aria-label="Prompt">${escapeHtml(state.draftPrompt)}</textarea>
+              ${renderComposerActions(false)}
+            </div>
+          </div>`;
+        }
+
+        function renderMainA() {
+          if (state.draftOpen) return renderDraftA();
+          const session = focusedSession();
+          if (!session) {
+            return state.emptyStartup
+              ? renderEmptyMain('No sessions yet', 'Pick a project directory and start a pi session.')
+              : renderEmptyMain('No active sessions', 'All sessions are archived. Start a new one or unarchive from the sidebar.');
+          }
+          return renderTerminalView(session);
+        }
+
+        /* ---------- Variant B: Project Rail + Session List ---------- */
+
+        function renderRailB() {
+          const items = PROJECTS.map((project) => {
+            const selected = project.path === state.selectedProject;
+            const running =
+              !state.emptyStartup &&
+              activeSessions().some((session) => session.project === project.path && session.running);
+            return `<button type="button" class="rail-btn ${selected ? 'selected' : ''}" data-action="select-project" data-project="${escapeHtml(project.path)}" title="${escapeHtml(project.path)}" aria-label="${escapeHtml(project.name)}">
+              <span class="rail-initial">${project.initial}</span>
+              ${running ? '<span class="rail-running" title="Running session"></span>' : ''}
+            </button>`;
+          }).join('');
+          return `<nav class="project-rail" aria-label="Projects">
+            ${items}
+            <button type="button" class="rail-btn rail-add" data-action="new-session" title="+ New session" aria-label="+ New session">+</button>
+          </nav>`;
+        }
+
+        function renderSessionListB() {
+          const project = projectForPath(state.selectedProject);
+          const sessions = state.emptyStartup
+            ? []
+            : activeSessions().filter((session) => session.project === project.path);
+          const rows =
+            sessions.length > 0
+              ? sessions.map((session) => renderSessionRow(session)).join('')
+              : `<div class="list-empty">${state.emptyStartup ? 'No sessions yet.' : 'No sessions in this project yet.'}</div>`;
+          return `<aside class="session-list-b" aria-label="Sessions in ${escapeHtml(project.name)}">
+            <div class="session-list-head">
+              <div class="session-list-head-top">
+                <div>
+                  <div class="project-title">${escapeHtml(project.name)}</div>
+                  <div class="project-path">${escapeHtml(project.path)}</div>
+                </div>
+                <button type="button" class="mini-btn" data-action="new-session">+ New session</button>
+              </div>
+            </div>
+            <div class="session-list-scroll">${rows}</div>
+            ${renderArchivedSection()}
+          </aside>`;
+        }
+
+        function renderDraftB() {
+          const choices = PROJECTS.map((project) => {
+            const selected = state.draftProject === project.path;
+            return `<button type="button" class="project-choice ${selected ? 'selected' : ''}" role="option" aria-selected="${selected}" data-action="choose-draft-project" data-project="${escapeHtml(project.path)}">
+              <span class="choice-initial">${project.initial}</span>
+              <span class="choice-name">${escapeHtml(project.name)}</span>
+              <span class="choice-path">${escapeHtml(project.path)}</span>
+              ${selected ? '<span class="choice-check">✓</span>' : ''}
+            </button>`;
+          }).join('');
+          return `<div class="draft-card-wrap">
+            <div class="draft-card" role="dialog" aria-label="Draft Session">
+              <div class="draft-head">
+                <div>
+                  <h2>Draft Session</h2>
+                  <p class="draft-sub">Choose the project directory pi should start in.</p>
+                </div>
+                <button type="button" class="btn" data-action="cancel-draft">Cancel</button>
+              </div>
+              <div class="field">
+                <div class="field-label">Project directory</div>
+                <div class="project-choice-list" role="listbox" aria-label="Project directory">${choices}</div>
+              </div>
+              <div class="field">
+                <label class="field-label" for="draft-prompt">Prompt</label>
+                <textarea id="draft-prompt" class="draft-prompt" placeholder="Describe what pi should do…">${escapeHtml(state.draftPrompt)}</textarea>
+              </div>
+              ${renderComposerActions(false)}
+            </div>
+          </div>`;
+        }
+
+        function renderMainB() {
+          if (state.draftOpen) return renderDraftB();
+          if (state.emptyStartup) {
+            return renderEmptyMain('No sessions yet', 'Pick a project directory and start a pi session.');
+          }
+          const project = projectForPath(state.selectedProject);
+          const session =
+            state.sessions.find(
+              (candidate) =>
+                candidate.id === state.focusedSessionId &&
+                !candidate.archived &&
+                candidate.project === project.path,
+            ) ?? null;
+          if (!session) {
+            return renderEmptyMain(`No sessions in ${project.name}`, `Start a pi session in ${project.path}.`);
+          }
+          return renderTerminalView(session);
+        }
+
+        /* ---------- Variant C: Sessions Feed ---------- */
+
+        function renderSidebarC() {
+          const active = state.emptyStartup ? [] : activeSessions();
+          const filtered =
+            state.filterProject === 'all'
+              ? active
+              : active.filter((session) => session.project === state.filterProject);
+          const chips = [
+            `<button type="button" class="chip ${state.filterProject === 'all' ? 'active' : ''}" data-action="set-filter" data-project="all">All</button>`,
+            ...PROJECTS.map(
+              (project) =>
+                `<button type="button" class="chip ${state.filterProject === project.path ? 'active' : ''}" data-action="set-filter" data-project="${escapeHtml(project.path)}">${escapeHtml(project.name)}</button>`,
+            ),
+          ].join('');
+          let listHtml;
+          if (filtered.length > 0) {
+            listHtml = filtered.map((session) => renderSessionRow(session, { showBadge: true })).join('');
+          } else if (state.emptyStartup) {
+            listHtml = '<div class="list-empty">No sessions yet.</div>';
+          } else {
+            listHtml = '<div class="list-empty">No sessions match this project filter.</div>';
+          }
+          return `<aside class="sidebar-c" aria-label="All sessions">
+            <div class="sidebar-head">
+              <button type="button" class="new-session-btn" data-action="new-session"><span class="plus">+</span> New session</button>
+            </div>
+            <div class="filter-chips" role="group" aria-label="Filter by project">${chips}</div>
+            <div class="feed-list">${listHtml}</div>
+            ${renderArchivedSection()}
+          </aside>`;
+        }
+
+        function renderDraftC() {
+          const cards = PROJECTS.map((project) => {
+            const selected = state.draftProject === project.path;
+            return `<button type="button" class="dir-card ${selected ? 'selected' : ''}" role="option" aria-selected="${selected}" data-action="choose-draft-project" data-project="${escapeHtml(project.path)}">
+              <span class="dir-card-name">${escapeHtml(project.name)}</span>
+              <span class="dir-card-path">${escapeHtml(project.path)}</span>
+              ${selected ? '<span class="dir-card-check">✓</span>' : ''}
+            </button>`;
+          }).join('');
+          return `<div class="draft-hero">
+            <div class="hero-inner">
+              <div class="hero-eyebrow">Draft Session</div>
+              <h2>Where are you working?</h2>
+              <p class="hero-sub">Pick the directory pi should open in, then describe the task.</p>
+              <div class="dir-grid" role="listbox" aria-label="Where are you working?">${cards}</div>
+              <label class="field-label" for="draft-prompt">What should pi do?</label>
+              <textarea id="draft-prompt" class="draft-prompt draft-prompt-hero" placeholder="e.g. Fix the flaky payout reconciliation test…">${escapeHtml(state.draftPrompt)}</textarea>
+              ${renderComposerActions(true)}
+            </div>
+          </div>`;
+        }
+
+        function renderMainC() {
+          if (state.draftOpen) return renderDraftC();
+          const session = focusedSession();
+          if (!session) {
+            return state.emptyStartup
+              ? renderEmptyMain('No sessions yet', 'Pick a project directory and start a pi session.')
+              : renderEmptyMain('No active sessions', 'All sessions are archived. Start a new one or unarchive from the sidebar.');
+          }
+          return renderTerminalView(session);
+        }
+
+        /* ---------- Shell rendering ---------- */
+
+        function renderApp() {
+          const body = document.getElementById('app-body');
+          let html = '';
+          if (state.variant === 'A') {
+            if (state.sidebarVisible) html += renderSidebarA();
+            html += `<main class="main-pane">${renderMainA()}</main>`;
+          } else if (state.variant === 'B') {
+            if (state.sidebarVisible) {
+              html += renderRailB();
+              html += renderSessionListB();
+            }
+            html += `<main class="main-pane">${renderMainB()}</main>`;
+          } else {
+            if (state.sidebarVisible) html += renderSidebarC();
+            html += `<main class="main-pane">${renderMainC()}</main>`;
+          }
+          body.innerHTML = html;
+        }
+
+        function renderTitlebarState() {
+          document.documentElement.dataset.theme = state.theme;
+          const toggle = document.getElementById('sidebar-toggle');
+          const label = state.sidebarVisible ? 'Hide sidebar' : 'Show sidebar';
+          toggle.title = label;
+          toggle.setAttribute('aria-label', label);
+          toggle.setAttribute('aria-pressed', String(state.sidebarVisible));
+        }
+
+        function renderProtoBar() {
+          document.getElementById('proto-label').textContent = `${state.variant} · ${VARIANTS[state.variant].name}`;
+          const themeButton = document.getElementById('proto-theme');
+          themeButton.textContent = `Theme: ${state.theme === 'dark' ? 'Dark' : 'Light'}`;
+          const emptyButton = document.getElementById('proto-empty');
+          emptyButton.textContent = `Empty start: ${state.emptyStartup ? 'On' : 'Off'}`;
+          emptyButton.classList.toggle('active', state.emptyStartup);
+        }
+
+        function render() {
+          renderTitlebarState();
+          renderProtoBar();
+          renderApp();
+          if (state.focusPrompt) {
+            state.focusPrompt = false;
+            const prompt = document.querySelector('.draft-prompt');
+            if (prompt instanceof HTMLTextAreaElement) {
+              prompt.focus();
+              prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+            }
+          }
+        }
+
+        /* ---------- State changes ---------- */
+
+        function updateVariantUrl() {
+          const url = new URL(location.href);
+          url.searchParams.set('variant', state.variant);
+          try {
+            history.replaceState(null, '', url.toString());
+          } catch {
+            // Some browsers block history.replaceState on file:// URLs; state still cycles in memory.
+          }
+        }
+
+        function setVariant(key) {
+          if (!VARIANTS[key]) return;
+          state.variant = key;
+          state.pickerOpen = false;
+          if (key === 'B') {
+            const focused = focusedSession();
+            if (focused) state.selectedProject = focused.project;
+          }
+          updateVariantUrl();
+          render();
+        }
+
+        function switchVariant(delta) {
+          const index = VARIANT_ORDER.indexOf(state.variant);
+          const next = VARIANT_ORDER[(index + delta + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+          setVariant(next);
+        }
+
+        function openDraft() {
+          state.draftOpen = true;
+          state.draftProject = null;
+          state.draftPrompt = '';
+          state.pickerOpen = false;
+          state.focusPrompt = true;
+          render();
+        }
+
+        function cancelDraft() {
+          state.draftOpen = false;
+          state.draftProject = null;
+          state.draftPrompt = '';
+          state.pickerOpen = false;
+          render();
+        }
+
+        function sendDraft() {
+          if (!canSendDraft()) return;
+          const projectPath = state.draftProject;
+          const prompt = state.draftPrompt.trim();
+          const firstLine = prompt.split('\n').map((line) => line.trim()).find((line) => line.length > 0) ?? 'New session';
+          const title = firstLine.length > 64 ? `${firstLine.slice(0, 62)}…` : firstLine;
+          const session = {
+            id: `s${state.nextId++}`,
+            project: projectPath,
+            title,
+            age: 'now',
+            running: true,
+            unread: false,
+            archived: false,
+            terminal: [
+              termHeader(projectPath),
+              `<div class="t-line t-user"><span class="t-accent">›</span> ${escapeHtml(prompt).replace(/\n/g, '<br>')}</div>`,
+              toolLine(`<span class="t-blue">Session</span> started in <span class="t-cyan">${escapeHtml(projectPath)}</span>`),
+              outLine('<span class="t-dim">Loading project instructions and preparing the first turn…</span>'),
+            ].join(''),
+          };
+          state.sessions.unshift(session);
+          state.focusedSessionId = session.id;
+          state.selectedProject = projectPath;
+          state.draftOpen = false;
+          state.draftProject = null;
+          state.draftPrompt = '';
+          state.pickerOpen = false;
+          state.emptyStartup = false;
+          state.filterProject = 'all';
+          render();
+        }
+
+        function focusSession(id) {
+          const session = state.sessions.find((candidate) => candidate.id === id && !candidate.archived);
+          if (!session) return;
+          state.focusedSessionId = session.id;
+          state.selectedProject = session.project;
+          session.unread = false;
+          state.draftOpen = false;
+          state.draftPrompt = '';
+          state.draftProject = null;
+          state.pickerOpen = false;
+          render();
+        }
+
+        function selectProject(projectPath) {
+          if (!PROJECT_BY_PATH[projectPath]) return;
+          state.selectedProject = projectPath;
+          if (state.draftOpen && state.variant === 'B') {
+            state.draftProject = projectPath;
+          }
+          const newest = activeSessions().find((session) => session.project === projectPath);
+          state.focusedSessionId = newest ? newest.id : null;
+          render();
+        }
+
+        function archiveSession(id) {
+          const session = state.sessions.find((candidate) => candidate.id === id);
+          if (!session || session.archived) return;
+          session.archived = true;
+          session.running = false;
+          session.unread = false;
+          if (state.focusedSessionId === session.id) {
+            const remaining = activeSessions();
+            const next = remaining.find((candidate) => candidate.project === session.project) ?? remaining[0] ?? null;
+            state.focusedSessionId = next ? next.id : null;
+            if (next) state.selectedProject = next.project;
+          }
+          render();
+        }
+
+        function unarchiveSession(id) {
+          const session = state.sessions.find((candidate) => candidate.id === id && candidate.archived);
+          if (!session) return;
+          session.archived = false;
+          state.filterProject = 'all';
+          const hasFocused = state.sessions.some(
+            (candidate) => candidate.id === state.focusedSessionId && !candidate.archived,
+          );
+          if (!hasFocused) {
+            state.focusedSessionId = session.id;
+            state.selectedProject = session.project;
+          }
+          render();
+        }
+
+        function chooseDraftProject(projectPath) {
+          if (!PROJECT_BY_PATH[projectPath]) return;
+          state.draftProject = projectPath;
+          state.pickerOpen = false;
+          state.focusPrompt = true;
+          render();
+        }
+
+        function updateSendButtons() {
+          const disabled = !canSendDraft();
+          document.querySelectorAll('[data-action="send-draft"]').forEach((button) => {
+            button.disabled = disabled;
+          });
+        }
+
+        function toggleTheme() {
+          state.theme = state.theme === 'dark' ? 'light' : 'dark';
+          render();
+        }
+
+        function toggleEmptyStartup() {
+          state.emptyStartup = !state.emptyStartup;
+          state.draftOpen = false;
+          state.draftProject = null;
+          state.draftPrompt = '';
+          state.pickerOpen = false;
+          render();
+        }
+
+        function handleAppAction(action, target) {
+          switch (action) {
+            case 'new-session':
+              openDraft();
+              break;
+            case 'focus-session':
+              focusSession(target.dataset.id);
+              break;
+            case 'toggle-project': {
+              const projectPath = target.dataset.project;
+              state.projectCollapsed[projectPath] = !state.projectCollapsed[projectPath];
+              render();
+              break;
+            }
+            case 'toggle-archived':
+              state.archivedOpen = !state.archivedOpen;
+              render();
+              break;
+            case 'unarchive-session':
+              unarchiveSession(target.dataset.id);
+              break;
+            case 'archive-session':
+              archiveSession(target.dataset.id);
+              break;
+            case 'cancel-draft':
+              cancelDraft();
+              break;
+            case 'toggle-picker':
+              state.pickerOpen = !state.pickerOpen;
+              render();
+              break;
+            case 'choose-draft-project':
+              chooseDraftProject(target.dataset.project);
+              break;
+            case 'send-draft':
+              sendDraft();
+              break;
+            case 'select-project':
+              selectProject(target.dataset.project);
+              break;
+            case 'set-filter':
+              state.filterProject = target.dataset.project;
+              render();
+              break;
+            default:
+              break;
+          }
+        }
+
+        function isEditableTarget(target) {
+          if (!(target instanceof Element)) return false;
+          if (target.isContentEditable) return true;
+          return target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]') !== null;
+        }
+
+        document.getElementById('app-body').addEventListener('click', (event) => {
+          if (!(event.target instanceof Element)) return;
+          const target = event.target.closest('[data-action]');
+          if (!target) return;
+          handleAppAction(target.dataset.action, target);
+        });
+
+        document.getElementById('app-body').addEventListener('input', (event) => {
+          if (!(event.target instanceof Element)) return;
+          if (!event.target.classList.contains('draft-prompt')) return;
+          state.draftPrompt = event.target.value;
+          updateSendButtons();
+        });
+
+        document.getElementById('proto-bar').addEventListener('click', (event) => {
+          if (!(event.target instanceof Element)) return;
+          const target = event.target.closest('[data-action]');
+          if (!target) return;
+          switch (target.dataset.action) {
+            case 'prev-variant':
+              switchVariant(-1);
+              break;
+            case 'next-variant':
+              switchVariant(1);
+              break;
+            case 'toggle-theme':
+              toggleTheme();
+              break;
+            case 'toggle-empty':
+              toggleEmptyStartup();
+              break;
+            default:
+              break;
+          }
+        });
+
+        document.getElementById('sidebar-toggle').addEventListener('click', () => {
+          state.sidebarVisible = !state.sidebarVisible;
+          render();
+        });
+
+        window.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+          if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
+          event.preventDefault();
+          switchVariant(event.key === 'ArrowRight' ? 1 : -1);
+        });
+
+        render();
+      })();
+    </script>
+  </body>
+</html>
