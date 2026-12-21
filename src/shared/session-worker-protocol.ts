@@ -1,3 +1,5 @@
+import { parseDraftCommands } from './draft-command';
+import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 
@@ -12,11 +14,11 @@ export type MainToWorkerMessage =
       readonly cwd: string;
       readonly resumeFile?: string;
       readonly sessionId?: string;
-      readonly initialPrompt?: string;
       readonly cols: number;
       readonly rows: number;
     }
   | { readonly type: 'input'; readonly data: string }
+  | { readonly type: 'submit'; readonly text: string }
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
   | {
       readonly type: 'remove-queued';
@@ -31,6 +33,7 @@ export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: '
 export type WorkerToMainMessage =
   | { readonly type: 'output'; readonly data: string }
   | { readonly type: 'ready'; readonly sessionId?: string; readonly sessionFile?: string }
+  | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'exited'; readonly code: number };
@@ -64,7 +67,6 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     const cwd = value['cwd'];
     const resumeFile = value['resumeFile'];
     const sessionId = value['sessionId'];
-    const initialPrompt = value['initialPrompt'];
     const size = parseSizeFields(value);
     if (!isNonEmptyString(cwd) || size === null) {
       return null;
@@ -75,15 +77,11 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
       return null;
     }
-    if (initialPrompt !== undefined && !isNonEmptyString(initialPrompt)) {
-      return null;
-    }
     return {
       type: 'start',
       cwd,
       ...(resumeFile !== undefined ? { resumeFile } : {}),
       ...(sessionId !== undefined ? { sessionId } : {}),
-      ...(initialPrompt !== undefined ? { initialPrompt } : {}),
       cols: size.cols,
       rows: size.rows,
     };
@@ -91,6 +89,10 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   if (type === 'input') {
     const data = value['data'];
     return isNonEmptyString(data) ? { type: 'input', data } : null;
+  }
+  if (type === 'submit') {
+    const text = value['text'];
+    return isNonEmptyString(text) ? { type: 'submit', text } : null;
   }
   if (type === 'resize') {
     const size = parseSizeFields(value);
@@ -160,6 +162,10 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       ...(sessionId !== undefined ? { sessionId } : {}),
       ...(sessionFile !== undefined ? { sessionFile } : {}),
     };
+  }
+  if (type === 'commands') {
+    const commands = parseDraftCommands(value['commands']);
+    return commands === null ? null : { type: 'commands', commands };
   }
   if (type === 'state') {
     const generating = value['generating'];

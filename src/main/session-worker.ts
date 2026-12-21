@@ -43,6 +43,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let generating = false;
   let suppressQueueState = false;
   let queueOps: Promise<void> = Promise.resolve();
+  let submitOps: Promise<void> = Promise.resolve();
 
   const post = (message: WorkerToMainMessage): void => {
     if (finished && message.type !== 'exited') {
@@ -79,6 +80,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         ...(event.sessionId.length > 0 ? { sessionId: event.sessionId } : {}),
         ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
       });
+      return;
+    }
+    if (event.type === 'commands') {
+      post({ type: 'commands', commands: event.commands });
       return;
     }
     if (event.type === 'generating') {
@@ -121,6 +126,24 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     queueOps = queueOps.then(() => removeQueuedMessage(kind, index, text));
   };
 
+  const submitPrompt = async (text: string): Promise<void> => {
+    if (starting !== null) {
+      await starting;
+    }
+    if (handle === null || finished) {
+      return;
+    }
+    try {
+      await handle.submitPrompt(text);
+    } catch (error) {
+      reportError(errorMessage(error));
+    }
+  };
+
+  const scheduleSubmit = (text: string): void => {
+    submitOps = submitOps.then(() => submitPrompt(text));
+  };
+
   const stopHandle = async (): Promise<void> => {
     await queueOps;
     if (starting !== null) {
@@ -150,7 +173,6 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           terminal: activeTerminal,
           ...(message.resumeFile !== undefined ? { resumeFile: message.resumeFile } : {}),
           ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
-          ...(message.initialPrompt !== undefined ? { initialPrompt: message.initialPrompt } : {}),
           onEvent: onSessionEvent,
         });
         handle = sessionHandle;
@@ -181,6 +203,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'input':
         terminal?.pushInput(translateSessionInput(message.data, generating));
+        return;
+      case 'submit':
+        scheduleSubmit(message.text);
         return;
       case 'resize':
         terminal?.resize(message.cols, message.rows);

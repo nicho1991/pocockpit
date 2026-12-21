@@ -39,11 +39,11 @@ interface FakeSession {
     readonly cwd: string;
     readonly resumeFile?: string;
     readonly sessionId?: string;
-    readonly initialPrompt?: string;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
   readonly removed: { readonly kind: string; readonly index: number; readonly text: string }[];
+  readonly submitted: string[];
   stopped: boolean;
   resolveDone(): void;
   rejectDone(error: Error): void;
@@ -54,6 +54,7 @@ function createStarter(
     readonly failWith?: Error;
     readonly autoStart?: boolean;
     readonly onRemove?: (session: FakeSession) => Promise<boolean>;
+    readonly onSubmitPrompt?: (text: string) => Promise<void>;
   } = {},
 ): { readonly startSession: SessionStarter; readonly sessions: FakeSession[] } {
   const sessions: FakeSession[] = [];
@@ -69,6 +70,7 @@ function createStarter(
     });
     void done.catch(() => undefined);
     const removed: { readonly kind: string; readonly index: number; readonly text: string }[] = [];
+    const submitted: string[] = [];
     const session: FakeSession = {
       terminal: startOptions.terminal,
       options: startOptions,
@@ -79,12 +81,19 @@ function createStarter(
           session.stopped = true;
           return Promise.resolve();
         },
+        submitPrompt: (text) => {
+          submitted.push(text);
+          return options.onSubmitPrompt !== undefined
+            ? options.onSubmitPrompt(text)
+            : Promise.resolve();
+        },
         removeQueuedMessage: (kind, index, text) => {
           removed.push({ kind, index, text });
           return options.onRemove !== undefined ? options.onRemove(session) : Promise.resolve(true);
         },
       },
       removed,
+      submitted,
       stopped: false,
       resolveDone: () => {
         resolveDone();
@@ -145,7 +154,7 @@ describe('Session Worker wrapper', () => {
     expect(exits).toEqual([]);
   });
 
-  it('starts a brand-new pi Session with the first prompt and requested id', async () => {
+  it('starts a brand-new pi Session with the requested id and no prompt', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();
     runSessionWorker({ port, startSession, exitProcess: () => undefined });
@@ -154,7 +163,6 @@ describe('Session Worker wrapper', () => {
       type: 'start',
       cwd: '/work/new',
       sessionId: 's-1',
-      initialPrompt: 'Fix the failing test',
       cols: 90,
       rows: 30,
     });
@@ -164,7 +172,58 @@ describe('Session Worker wrapper', () => {
     expect(sessions[0]?.options.cwd).toBe('/work/new');
     expect(sessions[0]?.options.resumeFile).toBeUndefined();
     expect(sessions[0]?.options.sessionId).toBe('s-1');
-    expect(sessions[0]?.options.initialPrompt).toBe('Fix the failing test');
+  });
+
+  it('forwards a submit message to the pi editor handle once initialized', async () => {
+    const port = createFakePort();
+    let releaseStart: () => void = () => undefined;
+    const { startSession, sessions } = createStarter({ autoStart: false });
+    const deferredStart: SessionStarter = (options) => {
+      const handlePromise = startSession(options);
+      const gate = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      return gate.then(() => handlePromise);
+    };
+    runSessionWorker({ port, startSession: deferredStart, exitProcess: () => undefined });
+    port.emit({ type: 'start', cwd: '/work/new', sessionId: 's-1', cols: 80, rows: 24 });
+    port.emit({ type: 'submit', text: '/skill:grill-with-docs' });
+    await tick();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.submitted).toEqual([]);
+
+    releaseStart();
+    await tick();
+    expect(sessions[0]?.submitted).toEqual(['/skill:grill-with-docs']);
+    expect(port.sent.some((message) => message.type === 'error')).toBe(false);
+  });
+
+  it('reports submitPrompt failures as worker errors', async () => {
+    const port = createFakePort();
+    const { startSession } = createStarter({
+      onSubmitPrompt: () => Promise.reject(new Error('editor unavailable')),
+    });
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.emit({ type: 'submit', text: 'Fix it' });
+    await tick();
+
+    expect(port.sent).toContainEqual({ type: 'error', message: 'editor unavailable' });
+  });
+
+  it('ignores invalid submit payloads', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'submit', text: '' } as unknown as MainToWorkerMessage);
+    port.emit({ type: 'submit', text: 7 } as unknown as MainToWorkerMessage);
+    await tick();
+
+    expect(sessions[0]?.submitted).toEqual([]);
   });
 
   it('forwards session identity, generating and queue events', async () => {
@@ -221,6 +280,7 @@ describe('Session Worker wrapper', () => {
       startOptions.terminal.start(enteredOnInput, enteredOnResize);
       return Promise.resolve({
         done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -259,6 +319,7 @@ describe('Session Worker wrapper', () => {
       );
       return Promise.resolve({
         done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });

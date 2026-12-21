@@ -37,6 +37,9 @@ interface PiMockState {
   throwOnConstruct: Error | null;
   initImpl: () => Promise<void>;
   runImpl: () => Promise<void>;
+  editorTexts: string[];
+  editorSubmits: number;
+  providerCommands: unknown;
 }
 
 const piState = vi.hoisted((): PiMockState => ({
@@ -53,16 +56,32 @@ const piState = vi.hoisted((): PiMockState => ({
   throwOnConstruct: null,
   initImpl: () => Promise.resolve(),
   runImpl: () => Promise.resolve(),
+  editorTexts: [],
+  editorSubmits: 0,
+  providerCommands: [],
 }));
 
 vi.mock('@earendil-works/pi-coding-agent', () => {
   class InteractiveMode {
+    readonly defaultEditor: {
+      setText(value: string): void;
+      submitValue(): void;
+    };
+
     constructor(runtime: FakeRuntime, options: Record<string, unknown>) {
       piState.interactiveRuntime = runtime;
       piState.interactiveOptions = options;
       if (piState.throwOnConstruct !== null) {
         throw piState.throwOnConstruct;
       }
+      this.defaultEditor = {
+        setText: (value) => {
+          piState.editorTexts.push(value);
+        },
+        submitValue: () => {
+          piState.editorSubmits += 1;
+        },
+      };
     }
 
     async init(): Promise<void> {
@@ -71,6 +90,10 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
 
     async run(): Promise<void> {
       await piState.runImpl();
+    }
+
+    createBaseAutocompleteProvider(): { commands: unknown } {
+      return { commands: piState.providerCommands };
     }
 
     stop(): void {
@@ -266,6 +289,9 @@ beforeEach(() => {
   piState.throwOnConstruct = null;
   piState.initImpl = () => Promise.resolve();
   piState.runImpl = () => Promise.resolve();
+  piState.editorTexts = [];
+  piState.editorSubmits = 0;
+  piState.providerCommands = [];
 });
 
 afterEach(async () => {
@@ -344,20 +370,73 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
-  it('creates a new Session with the requested id and sends the first prompt', async () => {
+  it('creates a new Session with the requested id and submits through the pi editor', async () => {
     const session = await startPiSession({
       cwd: projectDirectory,
       terminal: terminalStub,
       sessionId: 'new-session-1',
-      initialPrompt: 'Fix the failing test',
     });
     activeSessions.push(session);
 
     expect(piState.createdCwd).toBe(projectDirectory);
     expect(piState.createdOptions).toEqual({ id: 'new-session-1' });
     expect(piState.openedPath).toBeNull();
-    expect(requireInteractiveOptions()['initialMessage']).toBe('Fix the failing test');
+    expect(requireInteractiveOptions()['initialMessage']).toBeUndefined();
+
+    await session.submitPrompt('  Fix the failing test  ');
+    expect(piState.editorTexts).toEqual(['Fix the failing test']);
+    expect(piState.editorSubmits).toBe(1);
     await session.stop();
+  });
+
+  it('waits for initialization before submitting and exposes commands after init', async () => {
+    let releaseInit: () => void = () => undefined;
+    piState.initImpl = () =>
+      new Promise<void>((resolve) => {
+        releaseInit = resolve;
+      });
+    piState.providerCommands = [
+      { name: 'model', description: 'Select a model', argumentHint: '<model>' },
+      { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
+      { value: 'extension-command', description: '[extension] Run it' },
+      { name: '' },
+      null,
+    ];
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    const pending = session.submitPrompt('Fix it');
+    await Promise.resolve();
+    expect(piState.editorTexts).toEqual([]);
+    expect(events.some((event) => event.type === 'commands')).toBe(false);
+
+    releaseInit();
+    await pending;
+    expect(piState.editorTexts).toEqual(['Fix it']);
+    expect(piState.editorSubmits).toBe(1);
+    expect(events).toContainEqual({
+      type: 'commands',
+      commands: [
+        { name: 'model', description: 'Select a model', argumentHint: '<model>' },
+        { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
+        { name: 'extension-command', description: '[extension] Run it' },
+      ],
+    });
+    await session.stop();
+  });
+
+  it('rejects submitPrompt once the session is stopping or disposed', async () => {
+    const session = await startSession();
+    await session.stop();
+
+    await expect(session.submitPrompt('Fix it')).rejects.toThrow('not accepting input');
+    expect(piState.editorTexts).toEqual([]);
+    expect(piState.editorSubmits).toBe(0);
   });
 
   it('does not send an initial prompt for resumed Sessions', async () => {

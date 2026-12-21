@@ -9,6 +9,7 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import type { DraftCommand } from '../shared/draft-command';
 import { removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
@@ -25,6 +26,7 @@ export type PiSessionEvent =
       readonly sessionId: string;
       readonly sessionFile: string | undefined;
     }
+  | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'generating'; readonly generating: boolean }
   | {
       readonly type: 'queue';
@@ -37,12 +39,12 @@ export interface StartPiSessionOptions {
   readonly terminal: Terminal;
   readonly resumeFile?: string;
   readonly sessionId?: string;
-  readonly initialPrompt?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
 export interface PiSessionHandle {
   readonly done: Promise<void>;
+  submitPrompt(text: string): Promise<void>;
   stop(): Promise<void>;
   removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
@@ -126,7 +128,6 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       terminal: options.terminal,
       startupDiagnostics: diagnostics,
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
-      ...(options.initialPrompt !== undefined ? { initialMessage: options.initialPrompt } : {}),
     });
   } catch (error) {
     unsubscribeSessionEvents();
@@ -145,6 +146,18 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void done.catch(() => undefined);
 
   let runtimeDisposed = false;
+  let stopping = false;
+  let resolveInitialized: () => void = () => undefined;
+  let rejectInitialized: (reason: Error) => void = () => undefined;
+  const initialized = new Promise<void>((resolve, reject) => {
+    resolveInitialized = resolve;
+    rejectInitialized = reject;
+  });
+  void initialized.catch(() => undefined);
+  let signalUnavailable: () => void = () => undefined;
+  const unavailableSignal = new Promise<void>((resolve) => {
+    signalUnavailable = resolve;
+  });
   let lastUncaughtError: string | null = null;
   const recordUncaughtError = (error: unknown): void => {
     lastUncaughtError = errorMessage(error);
@@ -160,6 +173,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     }
     settled = true;
     clearUncaughtMonitor();
+    signalUnavailable();
     resolveDone();
   };
 
@@ -169,6 +183,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     }
     settled = true;
     clearUncaughtMonitor();
+    rejectInitialized(error instanceof Error ? error : new Error(errorMessage(error)));
+    signalUnavailable();
     rejectDone(error);
   };
 
@@ -185,6 +201,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void (async (): Promise<void> => {
     try {
       await interactiveMode.init();
+      resolveInitialized();
+      emitInteractiveCommands(interactiveMode, options.onEvent);
       await interactiveMode.run();
       settleClean();
     } catch (error) {
@@ -196,6 +214,33 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
 
   return {
     done,
+    async submitPrompt(text: string): Promise<void> {
+      const normalized = text.trim();
+      if (normalized.length === 0) {
+        return;
+      }
+      await Promise.race([initialized, unavailableSignal]);
+      if (stopping || runtimeDisposed || settled) {
+        throw new Error('Pi session is not accepting input');
+      }
+      const editor = (
+        interactiveMode as unknown as {
+          readonly defaultEditor?: {
+            readonly setText?: (value: string) => void;
+            readonly submitValue?: () => void;
+          };
+        }
+      ).defaultEditor;
+      if (
+        editor === undefined ||
+        typeof editor.setText !== 'function' ||
+        typeof editor.submitValue !== 'function'
+      ) {
+        throw new Error('Pi editor is unavailable');
+      }
+      editor.setText(normalized);
+      editor.submitValue();
+    },
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
       const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
       if (session === undefined) {
@@ -237,6 +282,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     },
     stop(): Promise<void> {
       stoppingPromise ??= (async (): Promise<void> => {
+        stopping = true;
+        signalUnavailable();
         try {
           if (!runtimeDisposed) {
             interactiveMode.stop();
@@ -252,6 +299,56 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return stoppingPromise;
     },
   };
+}
+
+function emitInteractiveCommands(
+  interactiveMode: InteractiveMode,
+  onEvent: ((event: PiSessionEvent) => void) | undefined,
+): void {
+  if (onEvent === undefined) {
+    return;
+  }
+  const source = interactiveMode as unknown as {
+    readonly createBaseAutocompleteProvider?: () => { readonly commands?: unknown };
+  };
+  if (typeof source.createBaseAutocompleteProvider !== 'function') {
+    onEvent({ type: 'commands', commands: [] });
+    return;
+  }
+  let rawCommands: unknown;
+  try {
+    rawCommands = source.createBaseAutocompleteProvider().commands;
+  } catch (error) {
+    console.error('[pocockpit] failed to read pi commands:', error);
+    onEvent({ type: 'commands', commands: [] });
+    return;
+  }
+  const commands: DraftCommand[] = [];
+  if (Array.isArray(rawCommands)) {
+    for (const raw of rawCommands) {
+      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+        continue;
+      }
+      const record = raw as Record<string, unknown>;
+      const name =
+        typeof record['name'] === 'string'
+          ? record['name']
+          : typeof record['value'] === 'string'
+            ? record['value']
+            : '';
+      if (name.length === 0) {
+        continue;
+      }
+      const description = record['description'];
+      const argumentHint = record['argumentHint'];
+      commands.push({
+        name,
+        ...(typeof description === 'string' && description.length > 0 ? { description } : {}),
+        ...(typeof argumentHint === 'string' && argumentHint.length > 0 ? { argumentHint } : {}),
+      });
+    }
+  }
+  onEvent({ type: 'commands', commands });
 }
 
 interface SessionManagerSource {

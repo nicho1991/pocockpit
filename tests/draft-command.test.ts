@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  EMPTY_DRAFT_COMMANDS,
+  completeDraftCommand,
+  detectSlashCommandQuery,
+  filterDraftCommands,
+  normalizeDraftCommandAlias,
+  parseDraftCommand,
+  parseDraftCommands,
+} from '../src/shared/draft-command';
+import type { DraftCommand } from '../src/shared/draft-command';
+
+const commands: readonly DraftCommand[] = [
+  { name: 'model', description: 'Select a model', argumentHint: '<model>' },
+  { name: 'settings', description: 'Open settings' },
+  { name: 'review', description: 'Review code' },
+  { name: 'skill:grill-with-docs', description: '[skill] Grill the docs' },
+  { name: 'skill:code-review', description: '[skill] Review code' },
+  { name: 'deploy', description: '[extension] Deploy' },
+];
+
+describe('DraftCommand validation', () => {
+  it('parses valid commands and preserves optional fields', () => {
+    expect(parseDraftCommand({ name: 'model' })).toEqual({ name: 'model' });
+    expect(
+      parseDraftCommand({
+        name: 'skill:grill-with-docs',
+        description: 'Grill the docs',
+        argumentHint: '<topic>',
+      }),
+    ).toEqual({
+      name: 'skill:grill-with-docs',
+      description: 'Grill the docs',
+      argumentHint: '<topic>',
+    });
+    expect(parseDraftCommands(EMPTY_DRAFT_COMMANDS)).toEqual([]);
+    expect(parseDraftCommands([{ name: 'model' }, { name: 'settings' }])).toEqual([
+      { name: 'model' },
+      { name: 'settings' },
+    ]);
+  });
+
+  it('rejects malformed commands and lists', () => {
+    for (const value of [
+      null,
+      undefined,
+      'model',
+      [],
+      {},
+      { name: '' },
+      { name: 7 },
+      { name: 'model', description: 7 },
+      { name: 'model', description: null },
+      { name: 'model', argumentHint: 7 },
+      { name: 'model', argumentHint: false },
+    ]) {
+      expect(parseDraftCommand(value)).toBeNull();
+    }
+    expect(parseDraftCommands(null)).toBeNull();
+    expect(parseDraftCommands('model')).toBeNull();
+    expect(parseDraftCommands([{ name: 'model' }, { name: '' }])).toBeNull();
+    expect(parseDraftCommands([{ name: 'model' }, null])).toBeNull();
+  });
+});
+
+describe('slash command query detection', () => {
+  it('detects a slash query at the prompt start', () => {
+    expect(detectSlashCommandQuery('/')).toEqual({ query: '', start: 0, end: 1 });
+    expect(detectSlashCommandQuery('/grill')).toEqual({ query: 'grill', start: 0, end: 6 });
+    expect(detectSlashCommandQuery('  /grill')).toEqual({ query: 'grill', start: 2, end: 8 });
+    expect(detectSlashCommandQuery('/skill:grill-with-docs')).toEqual({
+      query: 'skill:grill-with-docs',
+      start: 0,
+      end: 22,
+    });
+  });
+
+  it('ignores prompts without a leading slash or with whitespace in the query', () => {
+    for (const value of [
+      '',
+      'grill',
+      'please /grill',
+      '!ls',
+      '/grill with docs',
+      '/model ',
+      '/grill\nnext',
+    ]) {
+      expect(detectSlashCommandQuery(value)).toBeNull();
+    }
+  });
+});
+
+describe('slash command filtering and ranking', () => {
+  it('returns all commands in order for an empty query', () => {
+    expect(filterDraftCommands(commands, '')).toEqual(commands);
+    expect(filterDraftCommands(commands, '   ')).toEqual(commands);
+  });
+
+  it('finds skills by their bare name and exact bare matches rank first', () => {
+    const matches = filterDraftCommands(commands, 'grill');
+    expect(matches.map((command) => command.name)).toContain('skill:grill-with-docs');
+    expect(matches[0]?.name).toBe('skill:grill-with-docs');
+
+    const exact = filterDraftCommands(commands, 'grill-with-docs');
+    expect(exact[0]?.name).toBe('skill:grill-with-docs');
+    expect(exact[0]?.name).toBe('skill:grill-with-docs');
+  });
+
+  it('matches non-skill commands and full skill names fuzzily', () => {
+    expect(filterDraftCommands(commands, 'mod').map((command) => command.name)[0]).toBe('model');
+    expect(filterDraftCommands(commands, 'stg').map((command) => command.name)).toContain(
+      'settings',
+    );
+    expect(filterDraftCommands(commands, 'skill:code').map((command) => command.name)).toEqual([
+      'skill:code-review',
+    ]);
+    expect(filterDraftCommands(commands, 'dep').map((command) => command.name)).toContain('deploy');
+  });
+
+  it('returns no matches for unrelated queries', () => {
+    expect(filterDraftCommands(commands, 'zzzzz')).toEqual([]);
+  });
+});
+
+describe('slash command completion', () => {
+  it('replaces the slash query with the command and a trailing space', () => {
+    const skill = commands.find((command) => command.name === 'skill:grill-with-docs');
+    if (skill === undefined) {
+      throw new Error('missing skill fixture');
+    }
+    expect(completeDraftCommand('/grill', skill)).toBe('/skill:grill-with-docs ');
+    expect(completeDraftCommand('  /grill', skill)).toBe('  /skill:grill-with-docs ');
+    expect(completeDraftCommand('/grill-with-docs', skill)).toBe('/skill:grill-with-docs ');
+  });
+
+  it('leaves non-slash prompts unchanged', () => {
+    expect(completeDraftCommand('hello', { name: 'model' })).toBe('hello');
+    expect(completeDraftCommand('/grill arg', { name: 'model' })).toBe('/grill arg');
+  });
+});
+
+describe('exact bare skill alias normalization', () => {
+  it('rewrites a leading exact bare skill alias to its skill command', () => {
+    expect(normalizeDraftCommandAlias('/grill-with-docs', commands)).toBe('/skill:grill-with-docs');
+    expect(normalizeDraftCommandAlias('  /grill-with-docs\nDo it', commands)).toBe(
+      '  /skill:grill-with-docs\nDo it',
+    );
+    expect(normalizeDraftCommandAlias('/grill-with-docs do it', commands)).toBe(
+      '/skill:grill-with-docs do it',
+    );
+  });
+
+  it('keeps existing commands, non-exact input and unknown tokens unchanged', () => {
+    expect(normalizeDraftCommandAlias('/model gpt', commands)).toBe('/model gpt');
+    expect(normalizeDraftCommandAlias('/skill:grill-with-docs', commands)).toBe(
+      '/skill:grill-with-docs',
+    );
+    expect(normalizeDraftCommandAlias('/grill', commands)).toBe('/grill');
+    expect(normalizeDraftCommandAlias('grill-with-docs', commands)).toBe('grill-with-docs');
+    expect(normalizeDraftCommandAlias('/missing', commands)).toBe('/missing');
+    expect(normalizeDraftCommandAlias('/grill-with-docs', [])).toBe('/grill-with-docs');
+  });
+
+  it('prefers an exact non-skill command over a skill bare alias', () => {
+    expect(
+      normalizeDraftCommandAlias('/grill-with-docs', [
+        { name: 'grill-with-docs' },
+        { name: 'skill:grill-with-docs' },
+      ]),
+    ).toBe('/grill-with-docs');
+  });
+});
