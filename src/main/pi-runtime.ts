@@ -9,6 +9,8 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import { removeQueuedMessageFromQueue } from '../shared/queue';
+import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
 import { interceptProcessExit } from './process-exit';
 
@@ -41,6 +43,7 @@ export interface StartPiSessionOptions {
 export interface PiSessionHandle {
   readonly done: Promise<void>;
   stop(): Promise<void>;
+  removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
 
 export function preparePiEnvironment(): void {
@@ -187,6 +190,36 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
 
   return {
     done,
+    async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
+      const session = (runtime as { readonly session?: SessionQueueApi }).session;
+      if (session === undefined) {
+        return false;
+      }
+      const { clearQueue, steer, followUp } = session;
+      if (
+        typeof clearQueue !== 'function' ||
+        typeof steer !== 'function' ||
+        typeof followUp !== 'function'
+      ) {
+        return false;
+      }
+      const current: SessionQueueState = {
+        steering: [...(session.getSteeringMessages?.() ?? [])],
+        followUp: [...(session.getFollowUpMessages?.() ?? [])],
+      };
+      const remaining = removeQueuedMessageFromQueue(current, { kind, index, text });
+      if (remaining === null) {
+        return false;
+      }
+      clearQueue.call(session);
+      for (const message of remaining.steering) {
+        await steer.call(session, message);
+      }
+      for (const message of remaining.followUp) {
+        await followUp.call(session, message);
+      }
+      return true;
+    },
     stop(): Promise<void> {
       stoppingPromise ??= (async (): Promise<void> => {
         try {
@@ -213,6 +246,12 @@ interface SessionEventSource {
   getSteeringMessages?: () => readonly string[];
   getFollowUpMessages?: () => readonly string[];
   subscribe?: (listener: (event: { readonly type: string }) => void) => () => void;
+}
+
+interface SessionQueueApi extends SessionEventSource {
+  clearQueue?: () => { readonly steering: string[]; readonly followUp: string[] };
+  steer?: (text: string) => Promise<unknown>;
+  followUp?: (text: string) => Promise<unknown>;
 }
 
 function subscribePiSessionEvents(

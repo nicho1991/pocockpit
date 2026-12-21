@@ -1,3 +1,5 @@
+import type { SessionQueueState } from './queue';
+
 export const SESSION_TITLE_MAX_LENGTH = 60;
 export const SESSION_TITLE_FALLBACK = 'Untitled session';
 
@@ -11,6 +13,7 @@ export interface SessionSummary {
   readonly running?: boolean;
   readonly generating?: boolean;
   readonly unread?: boolean;
+  readonly queue?: SessionQueueState;
   readonly error?: string;
 }
 

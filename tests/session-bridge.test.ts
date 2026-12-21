@@ -285,6 +285,49 @@ describe('session bridge', () => {
     ]);
   });
 
+  it('routes queued message removal over IPC and ignores invalid targets', async () => {
+    const harness = createHarness();
+    await harness.refresh();
+    requireOn(harness.fakeIpc, IPC_CHANNELS.catalogFocusSession)({ sender: harness.sender }, 'a1');
+    const worker = harness.workers[0];
+    worker?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'middle', 'last'] },
+    });
+    const removeListener = requireOn(harness.fakeIpc, IPC_CHANNELS.catalogRemoveQueuedMessage);
+
+    removeListener(
+      { sender: harness.sender },
+      { sessionId: 'a1', kind: 'followUp', index: 1, text: 'middle' },
+    );
+    expect(worker?.sent).toContainEqual({
+      type: 'remove-queued',
+      kind: 'followUp',
+      index: 1,
+      text: 'middle',
+    });
+
+    const before = worker?.sent.filter((message) => message.type === 'remove-queued').length;
+    removeListener(
+      { sender: harness.foreignSender },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: 'first' },
+    );
+    removeListener(
+      { sender: harness.sender },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: 'stale' },
+    );
+    removeListener(
+      { sender: harness.sender },
+      { sessionId: 'a1', kind: 'followUp', index: 9, text: 'last' },
+    );
+    removeListener({ sender: harness.sender }, { sessionId: 'a1', kind: 'followUp', index: 0 });
+    removeListener({ sender: harness.sender }, 'not-a-target');
+    expect(worker?.sent.filter((message) => message.type === 'remove-queued')).toHaveLength(
+      before ?? 0,
+    );
+  });
+
   it('archives and unarchives Sessions through IPC', async () => {
     const harness = createHarness();
     await harness.refresh();

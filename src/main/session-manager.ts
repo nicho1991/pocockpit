@@ -1,6 +1,12 @@
 import { statSync } from 'node:fs';
 
 import type { TerminalSize } from '../shared/bridge';
+import {
+  EMPTY_SESSION_QUEUE,
+  removeQueuedMessageFromQueue,
+  translateSessionInput,
+} from '../shared/queue';
+import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
@@ -53,6 +59,7 @@ export interface SessionManager {
   handleTerminalReady(sessionId: string, size: TerminalSize): void;
   handleTerminalResize(sessionId: string, size: TerminalSize): void;
   handleTerminalInput(sessionId: string, data: string): void;
+  removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean;
   notifyThemeChanged(mode: ThemeMode): void;
   hasGeneratingSessions(): boolean;
   shutdown(): Promise<void>;
@@ -68,6 +75,7 @@ interface SessionRuntime {
   readonly exitPromise: Promise<void>;
   readonly resolveExit: () => void;
   generating: boolean;
+  queue: SessionQueueState;
   stopping: boolean;
   exited: boolean;
   killTimer: ReturnType<typeof setTimeout> | null;
@@ -101,7 +109,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const error = errors.get(session.id);
     return {
       ...session,
-      ...(runtime !== undefined ? { running: true, generating: runtime.generating } : {}),
+      ...(runtime !== undefined
+        ? { running: true, generating: runtime.generating, queue: runtime.queue }
+        : {}),
       ...(unread.has(session.id) ? { unread: true } : {}),
       ...(error !== undefined ? { error } : {}),
     };
@@ -187,6 +197,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         const wasGenerating = runtime.generating;
         runtime.generating = message.generating;
+        runtime.queue = {
+          steering: [...message.queue.steering],
+          followUp: [...message.queue.followUp],
+        };
         if (
           wasGenerating &&
           !message.generating &&
@@ -239,6 +253,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       exitPromise,
       resolveExit,
       generating: false,
+      queue: EMPTY_SESSION_QUEUE,
       stopping: false,
       exited: false,
       killTimer: null,
@@ -354,8 +369,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     handleTerminalInput(sessionId: string, data: string): void {
       const runtime = runtimes.get(sessionId);
       if (runtime !== undefined) {
-        runtime.worker.postMessage({ type: 'input', data });
+        runtime.worker.postMessage({
+          type: 'input',
+          data: translateSessionInput(data, runtime.generating),
+        });
       }
+    },
+    removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean {
+      const runtime = runtimes.get(sessionId);
+      if (runtime === undefined) {
+        return false;
+      }
+      if (removeQueuedMessageFromQueue(runtime.queue, target) === null) {
+        return false;
+      }
+      runtime.worker.postMessage({
+        type: 'remove-queued',
+        kind: target.kind,
+        index: target.index,
+        text: target.text,
+      });
+      return true;
     },
     notifyThemeChanged(mode: ThemeMode): void {
       // xterm.js does not report mode 2031 changes, so inject the CSI ?997 reply pi's TUI parses.

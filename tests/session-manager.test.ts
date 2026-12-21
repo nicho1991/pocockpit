@@ -480,6 +480,172 @@ describe('Session Manager isolation', () => {
     expect(harness.workers.spawned).toHaveLength(2);
   });
 
+  it('projects pi queue state onto the Session catalog', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: ['now'], followUp: ['first', 'second'] },
+    });
+
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: ['now'],
+      followUp: ['first', 'second'],
+    });
+    expect(sessionOf(harness, 'b1')?.queue).toBeUndefined();
+  });
+
+  it('translates Enter to follow-up and Alt+Enter to steer only while generating', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const inputs = (): string[] =>
+      alpha?.sent.flatMap((message) => (message.type === 'input' ? [message.data] : [])) ?? [];
+
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\x1b\r');
+    harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
+    expect(inputs()).toEqual(['\r', '\x1b\r', '\x1b[27;2;13~']);
+
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\r');
+    harness.manager.handleTerminalInput('a1', '\x1b\r');
+    harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
+    harness.manager.handleTerminalInput('a1', 'pasted\rtext');
+    expect(inputs().slice(3)).toEqual(['\x1b\r', '\x1b\r', '\r', '\x1b[27;2;13~', 'pasted\rtext']);
+
+    alpha?.emit({ type: 'state', generating: false, queue: { steering: [], followUp: [] } });
+    harness.manager.handleTerminalInput('a1', '\r');
+    expect(inputs().at(-1)).toBe('\r');
+  });
+
+  it('keeps queued messages attached to their Session across focus switches', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'second'] },
+    });
+
+    harness.manager.focusSession('b1');
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: [],
+      followUp: ['first', 'second'],
+    });
+    expect(sessionOf(harness, 'b1')?.queue).toEqual({ steering: [], followUp: [] });
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({
+      steering: [],
+      followUp: ['first', 'second'],
+    });
+  });
+
+  it('removes only the targeted queued message and rejects invalid removals', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'middle', 'last'] },
+    });
+    const removeMessages = (): unknown[] =>
+      alpha?.sent.filter((message) => message.type === 'remove-queued') ?? [];
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'wrong',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 3,
+        text: 'missing',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'steering',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('unknown', {
+        kind: 'followUp',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(removeMessages()).toEqual([]);
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toBe(true);
+    expect(removeMessages()).toEqual([
+      { type: 'remove-queued', kind: 'followUp', index: 1, text: 'middle' },
+    ]);
+
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'last'] },
+    });
+    expect(sessionOf(harness, 'a1')?.queue).toEqual({ steering: [], followUp: ['first', 'last'] });
+  });
+
+  it('does not remove an already-sent message when the queue has advanced', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['first', 'middle'] },
+    });
+    alpha?.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: ['middle'] },
+    });
+
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 0,
+        text: 'first',
+      }),
+    ).toBe(false);
+    expect(
+      harness.manager.removeQueuedMessage('a1', {
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'remove-queued')).toBe(false);
+  });
+
   it('stops a worker and hides the Session when archived, without starting on unarchive', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
