@@ -4,10 +4,11 @@ import { errorMessage } from './error-message';
 import { startPiSession } from './pi-runtime';
 import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './pi-runtime';
 import { WorkerTerminal } from './worker-terminal';
-import type { QueueKind } from '../shared/queue';
-import { EMPTY_WORKER_QUEUE, parseMainToWorkerMessage } from '../shared/session-worker-protocol';
+import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
+import type { QueueKind, SessionQueueState } from '../shared/queue';
+import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
-  WorkerQueueState,
+  StartWorkerMessage,
   WorkerTerminalSize,
   WorkerToMainMessage,
 } from '../shared/session-worker-protocol';
@@ -38,7 +39,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let handle: PiSessionHandle | null = null;
   let starting: Promise<void> | null = null;
   let finished = false;
-  let queue: WorkerQueueState = EMPTY_WORKER_QUEUE;
+  let queue: SessionQueueState = EMPTY_SESSION_QUEUE;
   let generating = false;
   let suppressQueueState = false;
   let queueOps: Promise<void> = Promise.resolve();
@@ -65,14 +66,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   };
 
   const reportError = (message: string): void => {
-    if (finished) {
-      return;
-    }
-    try {
-      port.postMessage({ type: 'error', message });
-    } catch {
-      // The parent may already be gone during shutdown.
-    }
+    post({ type: 'error', message });
   };
 
   const onSessionEvent = (event: PiSessionEvent): void => {
@@ -80,7 +74,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       return;
     }
     if (event.type === 'session') {
-      port.postMessage({
+      post({
         type: 'ready',
         ...(event.sessionId.length > 0 ? { sessionId: event.sessionId } : {}),
         ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
@@ -92,14 +86,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       post({ type: 'state', generating, queue });
       return;
     }
-    if (event.type === 'queue') {
-      queue = { steering: [...event.steering], followUp: [...event.followUp] };
-      if (!suppressQueueState) {
-        post({ type: 'state', generating, queue });
-      }
-      return;
+    queue = { steering: [...event.steering], followUp: [...event.followUp] };
+    if (!suppressQueueState) {
+      post({ type: 'state', generating, queue });
     }
-    post({ type: 'name', ...(event.name !== undefined ? { name: event.name } : {}) });
   };
 
   const removeQueuedMessage = async (
@@ -147,14 +137,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     finish(0);
   };
 
-  const start = (message: {
-    readonly cwd: string;
-    readonly resumeFile?: string;
-    readonly sessionId?: string;
-    readonly initialPrompt?: string;
-    readonly cols: number;
-    readonly rows: number;
-  }): void => {
+  const start = (message: StartWorkerMessage): void => {
     if (starting !== null) {
       return;
     }
@@ -192,23 +175,23 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     if (message === null) {
       return;
     }
-    if (message.type === 'start') {
-      start(message);
-      return;
+    switch (message.type) {
+      case 'start':
+        start(message);
+        return;
+      case 'input':
+        terminal?.pushInput(translateSessionInput(message.data, generating));
+        return;
+      case 'resize':
+        terminal?.resize(message.cols, message.rows);
+        return;
+      case 'remove-queued':
+        scheduleRemoveQueuedMessage(message.kind, message.index, message.text);
+        return;
+      case 'stop':
+        void stopHandle();
+        return;
     }
-    if (message.type === 'input') {
-      terminal?.pushInput(message.data);
-      return;
-    }
-    if (message.type === 'resize') {
-      terminal?.resize(message.cols, message.rows);
-      return;
-    }
-    if (message.type === 'remove-queued') {
-      scheduleRemoveQueuedMessage(message.kind, message.index, message.text);
-      return;
-    }
-    void stopHandle();
   });
 
   return {

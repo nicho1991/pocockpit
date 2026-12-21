@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { BrowserWindow, IpcMain, OpenDialogOptions } from 'electron';
 
 import { registerDraftBridge } from '../src/main/draft-bridge';
-import { createFolderPicker } from '../src/main/folder-picker';
-import type { FolderPicker } from '../src/main/folder-picker';
+import { createProjectPicker } from '../src/main/project-picker';
+import type { ProjectPicker } from '../src/main/project-picker';
 import type { DraftSendRequest, DraftSendResult } from '../src/shared/bridge';
 import { IPC_CHANNELS } from '../src/shared/bridge';
 
@@ -33,7 +33,7 @@ function createFakeWebContents(): FakeWebContents {
 
 function createHarness(
   options: {
-    readonly pickFolder?: FolderPicker;
+    readonly pickProject?: ProjectPicker;
     readonly sendDraft?: (request: DraftSendRequest) => Promise<DraftSendResult>;
   } = {},
 ) {
@@ -57,8 +57,8 @@ function createHarness(
     readonly window: BrowserWindow | null;
     readonly defaultPath: string | null;
   }[] = [];
-  const pickFolder: FolderPicker =
-    options.pickFolder ??
+  const pickProject: ProjectPicker =
+    options.pickProject ??
     ((pickerWindow, defaultPath) => {
       pickerCalls.push({ window: pickerWindow, defaultPath });
       return Promise.resolve('/work/picked');
@@ -72,7 +72,9 @@ function createHarness(
         return Promise.resolve({ ok: true, sessionId: 'new-1' });
       }),
   };
-  registerDraftBridge(fakeIpc as unknown as IpcMain, () => window, manager, { pickFolder });
+  registerDraftBridge(fakeIpc as unknown as IpcMain, () => window, manager, {
+    pickProject: pickProject,
+  });
   const handler = (channel: string): EventListener => {
     const found = handlers.get(channel);
     if (found === undefined) {
@@ -83,11 +85,11 @@ function createHarness(
   return { handler, sender, foreignSender, window, pickerCalls, draftRequests };
 }
 
-describe('Draft bridge folder picker', () => {
+describe('Draft bridge Project picker', () => {
   it('opens the picker for the main window and returns the chosen directory', async () => {
     const harness = createHarness();
 
-    const result = await harness.handler(IPC_CHANNELS.draftChooseFolder)(
+    const result = await harness.handler(IPC_CHANNELS.draftChooseProject)(
       { sender: harness.sender },
       { defaultPath: '/work/alpha' },
     );
@@ -97,13 +99,13 @@ describe('Draft bridge folder picker', () => {
   });
 
   it('guards cancel and reports no path', async () => {
-    const harness = createHarness({ pickFolder: () => Promise.resolve(null) });
+    const harness = createHarness({ pickProject: () => Promise.resolve(null) });
 
     expect(
-      await harness.handler(IPC_CHANNELS.draftChooseFolder)({ sender: harness.sender }, {}),
+      await harness.handler(IPC_CHANNELS.draftChooseProject)({ sender: harness.sender }, {}),
     ).toBeNull();
     expect(
-      await harness.handler(IPC_CHANNELS.draftChooseFolder)(
+      await harness.handler(IPC_CHANNELS.draftChooseProject)(
         { sender: harness.sender },
         // A fake picker may return malformed values; treat them as cancel.
         undefined,
@@ -123,22 +125,22 @@ describe('Draft bridge folder picker', () => {
       { defaultPath: null },
     ]) {
       expect(
-        await harness.handler(IPC_CHANNELS.draftChooseFolder)({ sender: harness.sender }, payload),
+        await harness.handler(IPC_CHANNELS.draftChooseProject)({ sender: harness.sender }, payload),
       ).toBeNull();
     }
     expect(
-      await harness.handler(IPC_CHANNELS.draftChooseFolder)({ sender: harness.foreignSender }, {}),
+      await harness.handler(IPC_CHANNELS.draftChooseProject)({ sender: harness.foreignSender }, {}),
     ).toBeNull();
     expect(harness.pickerCalls).toEqual([]);
   });
 
   it('returns null when the picker throws', async () => {
     const harness = createHarness({
-      pickFolder: () => Promise.reject(new Error('dialog crashed')),
+      pickProject: () => Promise.reject(new Error('dialog crashed')),
     });
 
     expect(
-      await harness.handler(IPC_CHANNELS.draftChooseFolder)({ sender: harness.sender }, {}),
+      await harness.handler(IPC_CHANNELS.draftChooseProject)({ sender: harness.sender }, {}),
     ).toBeNull();
   });
 });
@@ -206,11 +208,11 @@ describe('Draft bridge Send', () => {
   });
 });
 
-describe('native folder picker options', () => {
+describe('native Project picker options', () => {
   it('opens a directory dialog at the current Draft directory when set', async () => {
     const calls: { readonly window: BrowserWindow | null; readonly options: OpenDialogOptions }[] =
       [];
-    const picker = createFolderPicker((window, options) => {
+    const picker = createProjectPicker((window, options) => {
       calls.push({ window, options });
       return Promise.resolve({ canceled: false, filePaths: ['/work/new'] });
     });
@@ -221,7 +223,7 @@ describe('native folder picker options', () => {
       {
         window,
         options: {
-          title: 'Choose Project folder',
+          title: 'Choose Project directory',
           properties: ['openDirectory'],
           defaultPath: '/work/alpha',
         },
@@ -231,18 +233,18 @@ describe('native folder picker options', () => {
 
   it('returns null for cancel or an empty selection and omits an unset default path', async () => {
     const calls: OpenDialogOptions[] = [];
-    const picker = createFolderPicker((_window, options) => {
+    const picker = createProjectPicker((_window, options) => {
       calls.push(options);
       return Promise.resolve({ canceled: true, filePaths: ['/work/ignored'] });
     });
 
     await expect(picker(null, null)).resolves.toBeNull();
     expect(calls[0]).toEqual({
-      title: 'Choose Project folder',
+      title: 'Choose Project directory',
       properties: ['openDirectory'],
     });
 
-    const emptySelection = createFolderPicker(() =>
+    const emptySelection = createProjectPicker(() =>
       Promise.resolve({ canceled: false, filePaths: [] }),
     );
     await expect(emptySelection(null, null)).resolves.toBeNull();

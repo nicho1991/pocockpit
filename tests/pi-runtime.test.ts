@@ -417,7 +417,7 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
-  it('forwards session identity, generating, queue and name events', async () => {
+  it('forwards session identity, generating and queue events', async () => {
     const fakeSession = createFakeSession('/pi/a1.jsonl');
     piState.runtime = createFakeRuntime({ session: fakeSession });
     const events: PiSessionEvent[] = [];
@@ -451,8 +451,65 @@ describe('startPiSession', () => {
     fakeSession.emit({ type: 'queue_update', steering: ['s'], followUp: ['f'] });
     expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
 
-    fakeSession.emit({ type: 'session_info_changed', name: 'Renamed' });
-    expect(events.at(-1)).toEqual({ type: 'name', name: 'Renamed' });
+    await session.stop();
+  });
+
+  it('settles generating deterministically on agent_start and agent_settled regardless of isStreaming', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    fakeSession.streaming = true;
+    fakeSession.emit({ type: 'agent_start' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
+
+    fakeSession.emit({ type: 'agent_end' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
+
+    fakeSession.emit({ type: 'agent_settled' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+
+    await session.stop();
+  });
+
+  it('restores queued survivors verbatim without re-running public steer handlers', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: ['now'],
+      followUp: ['first', 'middle', 'last'],
+    });
+    const rawSession = Object.assign(fakeSession, {
+      _queueSteer: (text: string) => {
+        fakeSession.queue.steering.push(text);
+        fakeSession.queueCalls.push(`rawSteer:${text}`);
+        fakeSession.emit({ type: 'queue_update', ...fakeSession.queue });
+        return Promise.resolve();
+      },
+      _queueFollowUp: (text: string) => {
+        fakeSession.queue.followUp.push(text);
+        fakeSession.queueCalls.push(`rawFollowUp:${text}`);
+        fakeSession.emit({ type: 'queue_update', ...fakeSession.queue });
+        return Promise.resolve();
+      },
+    });
+    piState.runtime = createFakeRuntime({ session: rawSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 1, 'middle')).toBe(true);
+
+    expect(fakeSession.queueCalls).toEqual([
+      'clearQueue',
+      'rawSteer:now',
+      'rawFollowUp:first',
+      'rawFollowUp:last',
+    ]);
+    expect(fakeSession.queue).toEqual({ steering: ['now'], followUp: ['first', 'last'] });
 
     await session.stop();
   });

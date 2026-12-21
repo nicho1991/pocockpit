@@ -93,12 +93,8 @@ function createFakeWorker(workers: FakeWorker[]): SessionWorker {
     onMessage(listener) {
       listeners.push(listener);
     },
-    onExit() {
-      // exits are driven by tests only when needed
-    },
-    kill() {
-      // no-op for the bridge tests
-    },
+    onExit: () => undefined,
+    kill: () => undefined,
     emit(message) {
       for (const listener of listeners) {
         listener(message);

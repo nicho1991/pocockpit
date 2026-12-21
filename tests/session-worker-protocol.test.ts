@@ -119,10 +119,6 @@ describe('parseWorkerToMainMessage', () => {
       generating: true,
       queue: { steering: ['now'], followUp: ['later'] },
     });
-    expect(parseWorkerToMainMessage({ type: 'name', name: 'Renamed' })).toEqual({
-      type: 'name',
-      name: 'Renamed',
-    });
     expect(parseWorkerToMainMessage({ type: 'error', message: 'missing directory' })).toEqual({
       type: 'error',
       message: 'missing directory',
@@ -144,7 +140,6 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'ready', sessionId: '' },
       { type: 'state', generating: 'yes', queue: { steering: [], followUp: [] } },
       { type: 'state', generating: true, queue: { steering: 'nope', followUp: [] } },
-      { type: 'name', name: 42 },
       { type: 'error', message: '' },
       { type: 'exited', code: 'zero' },
     ]) {

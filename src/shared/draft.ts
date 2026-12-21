@@ -1,3 +1,6 @@
+import { normalizeOptionalProjectPath } from './project';
+import type { ProjectIdentity } from './project';
+
 export interface DraftState {
   readonly directory: string | null;
   readonly prompt: string;
@@ -5,16 +8,9 @@ export interface DraftState {
 
 export const EMPTY_DRAFT: DraftState = { directory: null, prompt: '' };
 
-export interface DraftProjectChoice {
-  readonly path: string;
-  readonly name: string;
-  readonly initial: string;
-}
+export type DraftProjectChoice = ProjectIdentity;
 
-export interface DraftQuickPick {
-  readonly path: string;
-  readonly name: string;
-  readonly initial: string;
+export interface DraftQuickPick extends ProjectIdentity {
   readonly selected: boolean;
 }
 
@@ -29,17 +25,7 @@ export interface DraftProjection {
 }
 
 export function normalizeDraftDirectory(value: string | null): string | null {
-  if (value === null) {
-    return null;
-  }
-  const collapsed = value.trim().replace(/\/+/gu, '/');
-  if (collapsed.length === 0) {
-    return null;
-  }
-  if (collapsed.length > 1 && collapsed.endsWith('/')) {
-    return collapsed.slice(0, -1);
-  }
-  return collapsed;
+  return normalizeOptionalProjectPath(value);
 }
 
 export function openDraft(current: DraftState | null): DraftState {
@@ -73,7 +59,7 @@ export function projectDraft(
   const directory = normalizeDraftDirectory(draft.directory);
   return {
     directory,
-    directoryLabel: directory ?? 'No folder selected',
+    directoryLabel: directory ?? 'No Project selected',
     chosen: directory !== null,
     prompt: draft.prompt,
     canSend: canSendDraft(draft),

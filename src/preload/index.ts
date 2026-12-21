@@ -7,12 +7,11 @@ import {
   isProjectPath,
   isSessionIdentifier,
   parseCatalogSnapshot,
-  parseChooseFolderRequest,
+  parseChooseProjectRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
-  parseFolderPickPath,
+  parseProjectPickPath,
   parseRemoveQueuedMessage,
-  parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
@@ -24,7 +23,6 @@ import type {
   DraftSendRequest,
   DraftSendResult,
   PocockpitBridge,
-  RuntimeState,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
@@ -70,18 +68,6 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid clipboard payload');
     }
     ipcRenderer.send(IPC_CHANNELS.clipboardWriteText, text);
-  },
-  async restartRuntime(): Promise<boolean> {
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.runtimeRestart);
-    return payload === true;
-  },
-  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void {
-    ipcRenderer.on(IPC_CHANNELS.runtimeStateChanged, (_event, payload: unknown) => {
-      const state = parseRuntimeState(payload);
-      if (state !== null) {
-        listener(state);
-      }
-    });
   },
   minimizeWindow(): void {
     ipcRenderer.send(IPC_CHANNELS.windowMinimize);
@@ -160,15 +146,15 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
   },
-  async chooseFolder(defaultPath?: string | null): Promise<string | null> {
-    const parsed = parseChooseFolderRequest(
+  async chooseProject(defaultPath?: string | null): Promise<string | null> {
+    const parsed = parseChooseProjectRequest(
       defaultPath === undefined || defaultPath === null ? {} : { defaultPath },
     );
     if (parsed === null) {
-      throw new Error('Refused to send an invalid folder picker request');
+      throw new Error('Refused to send an invalid Project picker request');
     }
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseFolder, parsed);
-    return parseFolderPickPath(payload);
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseProject, parsed);
+    return parseProjectPickPath(payload);
   },
   async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
     const parsed = parseDraftSendRequest(request);

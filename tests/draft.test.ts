@@ -78,7 +78,7 @@ describe('Draft Session state', () => {
     });
   });
 
-  it('projects a brand-new folder without adding it to quick picks', () => {
+  it('projects a brand-new Project without adding it to quick picks', () => {
     const draft = setDraftDirectory(EMPTY_DRAFT, '/work/brand-new');
     const projection = projectDraft(draft, projects);
 
@@ -92,7 +92,7 @@ describe('Draft Session state', () => {
   it('labels an unchosen directory chip', () => {
     const projection = projectDraft(EMPTY_DRAFT, projects);
     expect(projection.directory).toBeNull();
-    expect(projection.directoryLabel).toBe('No folder selected');
+    expect(projection.directoryLabel).toBe('No Project selected');
     expect(projection.chosen).toBe(false);
     expect(projection.confirmOnDiscard).toBe(false);
   });

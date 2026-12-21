@@ -15,3 +15,4 @@ Reference for UI/input work: the key bindings pi 1.10.0 and pi-tui actually impl
 - xterm.js 6 has **no** kitty keyboard protocol support; `src/main/terminal-bridge.ts` therefore declares `readonly kittyProtocolActive = false` so pi-tui uses legacy key encoding. Leave it `false` unless the terminal gains real kitty support.
 - pi-tui only matches `shift+enter` when it arrives as a CSI-u / modifyOtherKeys sequence, not the legacy `\r` xterm emits for Shift+Enter.
 - `src/renderer/renderer.ts` intercepts Shift+Enter and writes the modifyOtherKeys sequence `\x1b[27;2;13~` (`SHIFT_ENTER_SEQUENCE`) directly to the terminal. With `kittyProtocolActive = false`, this is why the renderer owns the chord rather than the bridge.
+- While a Session is generating, `src/main/session-worker.ts` translates Enter to Alt+Enter (followUp queue) and Alt+Enter to Enter (steer) against the worker's live generating state before pushing input to pi-tui's terminal.

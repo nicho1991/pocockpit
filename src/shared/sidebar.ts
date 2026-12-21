@@ -1,17 +1,15 @@
+import { normalizeProjectPath } from './project';
+import type { ProjectIdentity } from './project';
 import { queuedMessageCount } from './queue';
 import type { SessionSummary } from './session';
 
 export interface SidebarViewState {
   readonly selectedProject: string | null;
-  readonly focusedSessionId: string | null;
   readonly collapsed: boolean;
   readonly archivedExpanded?: boolean;
 }
 
-export interface SidebarProject {
-  readonly path: string;
-  readonly name: string;
-  readonly initial: string;
+export interface SidebarProject extends ProjectIdentity {
   readonly selected: boolean;
   readonly sessionCount: number;
   readonly running?: boolean;
@@ -69,14 +67,6 @@ interface ProjectGroup {
   readonly name: string;
 }
 
-function normalizeProjectPath(raw: string): string {
-  const trimmed = raw.trim().replace(/\/+/gu, '/');
-  if (trimmed.length > 1 && trimmed.endsWith('/')) {
-    return trimmed.slice(0, -1);
-  }
-  return trimmed;
-}
-
 function projectName(path: string): string {
   if (path === '/') {
     return 'root';
@@ -124,25 +114,40 @@ function visibleSessions(sessions: readonly SessionSummary[]): VisibleSession[] 
     .filter((session) => session.normalizedProject.length > 0);
 }
 
+interface ArchivedEntry {
+  readonly session: SessionSummary;
+  readonly normalizedProject: string;
+}
+
+function archivedEntries(sessions: readonly SessionSummary[]): ArchivedEntry[] {
+  const entries: ArchivedEntry[] = [];
+  for (const session of sessions) {
+    if (!session.archived) {
+      continue;
+    }
+    const normalizedProject = normalizeProjectPath(session.project);
+    if (normalizedProject.length > 0) {
+      entries.push({ session, normalizedProject });
+    }
+  }
+  return entries;
+}
+
 function archivedRows(
-  sessions: readonly SessionSummary[],
+  entries: readonly ArchivedEntry[],
   expanded: boolean,
 ): readonly SidebarArchivedRow[] {
   if (!expanded) {
     return [];
   }
-  return sessions
-    .filter((session) => session.archived && normalizeProjectPath(session.project).length > 0)
-    .map((session) => {
-      const normalizedProject = normalizeProjectPath(session.project);
-      return {
-        id: session.id,
-        title: session.title,
-        project: normalizedProject,
-        projectName: projectName(normalizedProject),
-        modifiedAt: session.modifiedAt,
-      };
-    })
+  return entries
+    .map(({ session, normalizedProject }) => ({
+      id: session.id,
+      title: session.title,
+      project: normalizedProject,
+      projectName: projectName(normalizedProject),
+      modifiedAt: session.modifiedAt,
+    }))
     .sort(compareRecency);
 }
 
@@ -184,13 +189,14 @@ function findVisibleProject(
 export function projectSidebar(
   sessions: readonly SessionSummary[],
   view: SidebarViewState,
+  focusedSessionId: string | null = null,
 ): SidebarProjection {
   const visible = visibleSessions(sessions);
   const groups = groupByProject(visible);
 
   const focusedProject =
-    view.focusedSessionId !== null
-      ? (visible.find((session) => session.id === view.focusedSessionId)?.normalizedProject ?? null)
+    focusedSessionId !== null
+      ? (visible.find((session) => session.id === focusedSessionId)?.normalizedProject ?? null)
       : null;
   const selectedGroup =
     findVisibleProject(groups, view.selectedProject) ??
@@ -214,7 +220,8 @@ export function projectSidebar(
         project: selectedGroup ? { path: selectedGroup.path, name: selectedGroup.name } : null,
         rows:
           selectedGroup?.sessions.map((session) => {
-            const focused = session.id === view.focusedSessionId;
+            const focused = session.id === focusedSessionId;
+            const queuedCount = queuedMessageCount(session.queue);
             return {
               id: session.id,
               title: session.title,
@@ -223,9 +230,7 @@ export function projectSidebar(
               ...(session.running === true ? { running: true } : {}),
               ...(session.generating === true ? { generating: true } : {}),
               ...(session.unread === true && !focused ? { unread: true } : {}),
-              ...(queuedMessageCount(session.queue) > 0
-                ? { queuedCount: queuedMessageCount(session.queue) }
-                : {}),
+              ...(queuedCount > 0 ? { queuedCount } : {}),
               ...(session.error !== undefined ? { error: session.error } : {}),
             };
           }) ?? [],
@@ -233,18 +238,16 @@ export function projectSidebar(
       };
 
   const archivedExpanded = view.archivedExpanded === true;
-  const archivedCount = sessions.filter(
-    (session) => session.archived && normalizeProjectPath(session.project).length > 0,
-  ).length;
+  const archived = archivedEntries(sessions);
 
   return {
     collapsed: view.collapsed,
     projects,
     sessionList,
     archived: {
-      count: archivedCount,
+      count: archived.length,
       expanded: archivedExpanded,
-      rows: archivedRows(sessions, archivedExpanded),
+      rows: archivedRows(archived, archivedExpanded),
       toggleLabel: archivedExpanded ? 'Hide archived Sessions' : 'Show archived Sessions',
     },
     toggleLabel: view.collapsed ? 'Expand sidebar' : 'Collapse sidebar',

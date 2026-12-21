@@ -11,8 +11,6 @@ export const IPC_CHANNELS = {
   terminalResize: 'terminal:resize',
   clipboardReadText: 'clipboard:read-text',
   clipboardWriteText: 'clipboard:write-text',
-  runtimeRestart: 'runtime:restart',
-  runtimeStateChanged: 'runtime:state-changed',
   windowMinimize: 'window:minimize',
   windowMaximizeToggle: 'window:maximize-toggle',
   windowClose: 'window:close',
@@ -26,7 +24,7 @@ export const IPC_CHANNELS = {
   catalogSelectProject: 'catalog:select-project',
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
-  draftChooseFolder: 'draft:choose-folder',
+  draftChooseProject: 'draft:choose-project',
   draftSend: 'draft:send',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
 } as const;
@@ -63,16 +61,13 @@ export interface WindowState {
   readonly minimized: boolean;
 }
 
-export type RuntimeState =
-  { readonly status: 'ended' } | { readonly status: 'crashed'; readonly message: string };
-
 export interface CatalogSnapshot {
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
   readonly selectedProject: string | null;
 }
 
-export interface ChooseFolderRequest {
+export interface ChooseProjectRequest {
   readonly defaultPath?: string;
 }
 
@@ -98,8 +93,6 @@ export interface PocockpitBridge {
   notifyTerminalResize(sessionId: string, size: TerminalSize): void;
   readClipboardText(): Promise<string | null>;
   writeClipboardText(text: string): void;
-  restartRuntime(): Promise<boolean>;
-  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   closeWindow(): void;
@@ -113,7 +106,7 @@ export interface PocockpitBridge {
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
-  chooseFolder(defaultPath?: string | null): Promise<string | null>;
+  chooseProject(defaultPath?: string | null): Promise<string | null>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
 }
@@ -351,7 +344,7 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
   return { sessions, focusedSessionId, selectedProject };
 }
 
-export function parseChooseFolderRequest(value: unknown): ChooseFolderRequest | null {
+export function parseChooseProjectRequest(value: unknown): ChooseProjectRequest | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return null;
   }
@@ -366,7 +359,7 @@ export function parseChooseFolderRequest(value: unknown): ChooseFolderRequest | 
   return { defaultPath: defaultPath.trim() };
 }
 
-export function parseFolderPickPath(value: unknown): string | null {
+export function parseProjectPickPath(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
@@ -401,25 +394,6 @@ export function parseDraftSendResult(value: unknown): DraftSendResult | null {
   if (ok === false) {
     const error = record['error'];
     return isNonEmptyString(error) ? { ok: false, error } : null;
-  }
-  return null;
-}
-
-export function parseRuntimeState(value: unknown): RuntimeState | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-
-  const record = value as Record<string, unknown>;
-  const status = record['status'];
-  if (status === 'ended') {
-    return { status };
-  }
-  if (status === 'crashed') {
-    const message = record['message'];
-    if (typeof message === 'string' && message.length > 0) {
-      return { status, message };
-    }
   }
   return null;
 }
