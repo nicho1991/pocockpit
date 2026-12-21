@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,43 +9,27 @@ import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/a
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
-import { createArtifactCustomEntry } from '../src/shared/artifact-session';
+import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
+import { createFakeExtensionApi } from './fake-extension-api';
+import type { FakeExtensionApi } from './fake-extension-api';
 
-interface FakeExtensionApi {
-  readonly tools: ToolDefinition[];
-  readonly appended: { readonly customType: string; readonly data: unknown }[];
-  startHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
-  registerTool(tool: ToolDefinition): void;
-  appendEntry(customType: string, data?: unknown): void;
-  on(event: string, handler: (event: unknown, ctx: unknown) => unknown): () => void;
-}
-
-function createFakeExtensionApi(): FakeExtensionApi {
-  const tools: ToolDefinition[] = [];
-  const appended: { readonly customType: string; readonly data: unknown }[] = [];
-  const fake: FakeExtensionApi = {
-    tools,
-    appended,
-    startHandler: undefined,
-    registerTool: (tool: ToolDefinition) => {
-      tools.push(tool);
-    },
-    appendEntry: (customType: string, data?: unknown) => {
-      appended.push({ customType, data });
-    },
-    on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
-      if (event === 'session_start') {
-        fake.startHandler = handler;
-      }
-      return () => undefined;
-    },
-  };
-  return fake;
+function artifactExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'artifactExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('artifact extension factory was not registered');
+  }
+  return factory;
 }
 
 async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
-  const artifactFactory = piState.resourceLoaderOptions?.extensionFactories?.[3];
-  await (artifactFactory as (pi: unknown) => void | Promise<void>)(fake);
+  await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+}
+
+function artifactCustomEntry(artifact: Artifact): unknown {
+  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
 }
 
 interface FakeSession {
@@ -430,13 +414,10 @@ describe('startPiSession', () => {
     const session = await startSession();
 
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
-    const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
-    expect(factories).toHaveLength(4);
-    const artifactFactory = factories[3];
-    expect(typeof artifactFactory).toBe('function');
+    const artifactFactory = artifactExtensionFactory();
     const fakePi = createFakeExtensionApi();
-    await (artifactFactory as (pi: unknown) => void | Promise<void>)(fakePi);
-    expect(fakePi.tools.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
+    await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
+    expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
     await session.stop();
   });
@@ -451,7 +432,7 @@ describe('startPiSession', () => {
     activeSessions.push(session);
     const fakePi = createFakeExtensionApi();
     await runArtifactFactory(fakePi);
-    const tool = fakePi.tools[0];
+    const tool = fakePi.registered[0];
     if (tool === undefined) {
       throw new Error('present_artifact tool was not registered');
     }
@@ -470,7 +451,7 @@ describe('startPiSession', () => {
       ref: '/home/user/pi-project/reports/report.csv',
     };
     expect(events).toContainEqual({ type: 'artifact', artifact: expected });
-    expect(fakePi.appended).toEqual([{ customType: 'pocockpit.artifact', data: expected }]);
+    expect(fakePi.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: expected }]);
     await session.stop();
   });
 
@@ -499,10 +480,10 @@ describe('startPiSession', () => {
       { type: 'session_start', reason: 'resume' },
       {
         sessionManager: {
-          getEntries: () => [
+          getBranch: () => [
             { type: 'custom', customType: 'unknown.extension', data: {} },
-            createArtifactCustomEntry(older),
-            createArtifactCustomEntry(newer),
+            artifactCustomEntry(older),
+            artifactCustomEntry(newer),
           ],
         },
       },

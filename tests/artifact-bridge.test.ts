@@ -57,7 +57,6 @@ interface Harness {
   readonly sender: FakeWebContents;
   readonly foreignSender: FakeWebContents;
   readonly opener: FakeOpener;
-  readonly published: SessionArtifact[];
   readonly openHandler: EventListener;
   publish(event: SessionArtifact): void;
 }
@@ -94,7 +93,6 @@ function createHarness(options: { readonly fileExists?: (path: string) => boolea
     sender,
     foreignSender,
     opener,
-    published: [],
     openHandler,
     publish(event) {
       for (const listener of listeners) {

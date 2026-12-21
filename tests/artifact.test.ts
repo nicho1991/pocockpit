@@ -89,6 +89,41 @@ describe('buildArtifact', () => {
     });
   });
 
+  it('keeps relative references inside the Project root and rejects escapes', () => {
+    expect(
+      buildArtifact({ kind: 'file', title: 'Report', ref: 'reports/../summary.csv' }, PROJECT_ROOT),
+    ).toEqual({
+      ok: true,
+      artifact: {
+        kind: 'file',
+        title: 'Report',
+        ref: '/home/sandbox/workspace/alpha/summary.csv',
+      },
+    });
+    for (const ref of ['../../etc/passwd', '../alpha2/secret.txt', 'reports/../../outside.csv']) {
+      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, PROJECT_ROOT)).toEqual({
+        ok: false,
+        error:
+          'Relative image and file artifacts must stay inside the Project root; use an absolute path otherwise.',
+      });
+    }
+  });
+
+  it('rejects URL-like and drive-letter paths for images and files', () => {
+    for (const ref of ['file:/x', 'file:///x', 'https:/example.dev/x']) {
+      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, PROJECT_ROOT)).toEqual({
+        ok: false,
+        error: 'Image and file artifacts need a filesystem path, not a URL.',
+      });
+    }
+    for (const ref of ['C:/x', 'c:\\x']) {
+      expect(buildArtifact({ kind: 'image', title: 'Shot', ref }, PROJECT_ROOT)).toEqual({
+        ok: false,
+        error: 'Image and file artifacts need a POSIX filesystem path, not a drive-letter path.',
+      });
+    }
+  });
+
   it('omits a blank description', () => {
     expect(
       buildArtifact({ kind: 'link', title: 'Docs', ref: 'https://example.dev' }, PROJECT_ROOT),

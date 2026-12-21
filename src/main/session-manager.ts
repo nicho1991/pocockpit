@@ -1,8 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
-import type { Artifact } from '../shared/artifact';
-import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
+import type {
+  DraftSendRequest,
+  DraftSendResult,
+  SessionArtifact,
+  TerminalSize,
+} from '../shared/bridge';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/project';
@@ -35,11 +39,6 @@ export type SessionWorkerFactory = (start: SessionWorkerStart) => SessionWorker;
 export interface TerminalOutputEvent {
   readonly sessionId: string;
   readonly data: string;
-}
-
-export interface ArtifactPublishedEvent {
-  readonly sessionId: string;
-  readonly artifact: Artifact;
 }
 
 export interface ArchiveConfirmationRequest {
@@ -78,7 +77,7 @@ export interface SessionManager {
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
-  onArtifactPublished(listener: (event: ArtifactPublishedEvent) => void): () => void;
+  onArtifactPublished(listener: (event: SessionArtifact) => void): () => void;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -138,7 +137,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const errors = new Map<string, string>();
   const catalogListeners = new Set<(catalog: SessionCatalog) => void>();
   const outputListeners = new Set<(event: TerminalOutputEvent) => void>();
-  const artifactListeners = new Set<(event: ArtifactPublishedEvent) => void>();
+  const artifactListeners = new Set<(event: SessionArtifact) => void>();
   let lastSize: TerminalSize = DEFAULT_TERMINAL_SIZE;
   let shuttingDown = false;
 
@@ -173,7 +172,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
   };
 
-  const emitArtifact = (event: ArtifactPublishedEvent): void => {
+  const emitArtifact = (event: SessionArtifact): void => {
     for (const listener of artifactListeners) {
       listener(event);
     }

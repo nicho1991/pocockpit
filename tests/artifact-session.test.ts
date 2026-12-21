@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ARTIFACT_CUSTOM_ENTRY_TYPE,
-  createArtifactCustomEntry,
-  readArtifactCustomEntries,
+  readArtifactCustomEntriesInReplayOrder,
 } from '../src/shared/artifact-session';
 import type { Artifact } from '../src/shared/artifact';
 
@@ -26,28 +25,22 @@ const report: Artifact = {
   ref: '/work/alpha/reports/reconciliation-2026-12.csv',
 };
 
-describe('createArtifactCustomEntry', () => {
-  it('writes a pi session custom entry carrying the Artifact data', () => {
-    expect(createArtifactCustomEntry(link)).toEqual({
-      type: 'custom',
-      customType: ARTIFACT_CUSTOM_ENTRY_TYPE,
-      data: link,
-    });
-  });
-});
+function artifactCustomEntry(artifact: Artifact): unknown {
+  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
+}
 
-describe('readArtifactCustomEntries', () => {
-  it('round-trips Artifacts through session custom entries', () => {
+describe('readArtifactCustomEntriesInReplayOrder', () => {
+  it('round-trips Artifacts through session custom entries in replay order', () => {
     const entries = [
-      createArtifactCustomEntry(link),
-      createArtifactCustomEntry(image),
-      createArtifactCustomEntry(report),
+      artifactCustomEntry(link),
+      artifactCustomEntry(image),
+      artifactCustomEntry(report),
     ];
 
-    expect(readArtifactCustomEntries(entries)).toEqual([report, image, link]);
+    expect(readArtifactCustomEntriesInReplayOrder(entries)).toEqual([link, image, report]);
   });
 
-  it('dedupes by ref with last write winning and keeps newest first', () => {
+  it('dedupes by ref with the last write winning, oldest publication first', () => {
     const updated: Artifact = {
       kind: 'link',
       title: 'Checkout flow prototype v2',
@@ -56,12 +49,12 @@ describe('readArtifactCustomEntries', () => {
     };
 
     expect(
-      readArtifactCustomEntries([
-        createArtifactCustomEntry(link),
-        createArtifactCustomEntry(image),
-        createArtifactCustomEntry(updated),
+      readArtifactCustomEntriesInReplayOrder([
+        artifactCustomEntry(link),
+        artifactCustomEntry(image),
+        artifactCustomEntry(updated),
       ]),
-    ).toEqual([updated, image]);
+    ).toEqual([image, updated]);
   });
 
   it('ignores unknown custom entry types and unrelated entries without error', () => {
@@ -70,7 +63,7 @@ describe('readArtifactCustomEntries', () => {
       { type: 'custom', customType: 'pocockpit.other-state', data: { count: 42 } },
       { type: 'custom', customType: 'pi.virtual-model-state', data: { provider: 'mock' } },
       { type: 'custom_message', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, content: 'not an entry' },
-      createArtifactCustomEntry(image),
+      artifactCustomEntry(image),
       { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE },
       {
         type: 'custom',
@@ -86,13 +79,15 @@ describe('readArtifactCustomEntries', () => {
       'custom',
     ];
 
-    expect(readArtifactCustomEntries(entries)).toEqual([image]);
+    expect(readArtifactCustomEntriesInReplayOrder(entries)).toEqual([image]);
   });
 
   it('returns an empty list when there are no Artifact entries', () => {
-    expect(readArtifactCustomEntries([])).toEqual([]);
+    expect(readArtifactCustomEntriesInReplayOrder([])).toEqual([]);
     expect(
-      readArtifactCustomEntries([{ type: 'custom', customType: 'pocockpit.other-state' }]),
+      readArtifactCustomEntriesInReplayOrder([
+        { type: 'custom', customType: 'pocockpit.other-state' },
+      ]),
     ).toEqual([]);
   });
 });

@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
-  ArtifactPublishedEvent,
   SessionManager,
   SessionWorker,
   SessionWorkerStart,
@@ -14,6 +13,7 @@ import type {
 } from '../src/main/session-manager';
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
+import type { SessionArtifact } from '../src/shared/bridge';
 import { projectSidebar } from '../src/shared/sidebar';
 import type { DraftCommand } from '../src/shared/draft-command';
 import type {
@@ -98,7 +98,7 @@ interface Harness {
   readonly statePath: string;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
-  readonly artifacts: ArtifactPublishedEvent[];
+  readonly artifacts: SessionArtifact[];
   readonly directories: Set<string>;
   readonly confirmations: ArchiveConfirmation[];
   confirmArchiveResult: boolean;
@@ -145,7 +145,7 @@ function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): 
   });
   const workers = new FakeWorkers();
   const outputs: TerminalOutputEvent[] = [];
-  const artifacts: ArtifactPublishedEvent[] = [];
+  const artifacts: SessionArtifact[] = [];
   const directories = new Set(['/work/alpha', '/work/beta']);
   const statePath = path.join(directory, APP_STATE_FILENAME);
   let nextSession = 1;
@@ -205,12 +205,6 @@ function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): 
 
 async function refreshHarness(harness: Harness): Promise<void> {
   await harness.store.refresh();
-}
-
-async function tick(): Promise<void> {
-  await new Promise<void>((resolve) => {
-    setImmediate(resolve);
-  });
 }
 
 function sessionOf(harness: Harness, sessionId: string) {
@@ -441,7 +435,7 @@ describe('Session Manager archiving', () => {
     expect(sessionOf(harness, 'a1')?.archived).toBe(false);
   });
 
-  it('keeps Artifacts with an archived Session transcript and replays them on unarchive', async () => {
+  it('routes Artifacts from a resumed worker after an archived Session is unarchived', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.manager.focusSession('a1');
@@ -455,7 +449,6 @@ describe('Session Manager archiving', () => {
     expect(harness.artifacts).toEqual([{ sessionId: 'a1', artifact }]);
 
     await harness.manager.archiveSession('a1');
-    await tick();
     expect(sessionOf(harness, 'a1')?.archived).toBe(true);
     expect(harness.workers.spawned).toHaveLength(1);
 
@@ -470,10 +463,15 @@ describe('Session Manager archiving', () => {
       rows: 24,
     });
     const resumed = harness.workers.spawned[1]?.worker;
-    resumed?.emit({ type: 'artifact', artifact });
+    const nextArtifact = {
+      kind: 'image' as const,
+      title: 'Hero screenshot',
+      ref: '/work/alpha/shots/hero.png',
+    };
+    resumed?.emit({ type: 'artifact', artifact: nextArtifact });
     expect(harness.artifacts).toEqual([
       { sessionId: 'a1', artifact },
-      { sessionId: 'a1', artifact },
+      { sessionId: 'a1', artifact: nextArtifact },
     ]);
   });
 

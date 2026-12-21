@@ -5,19 +5,27 @@ import type {
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
-import type { Static } from 'typebox';
+import type { Static, TLiteral } from 'typebox';
 
-import { buildArtifact } from '../shared/artifact';
-import type { Artifact } from '../shared/artifact';
-import { ARTIFACT_CUSTOM_ENTRY_TYPE, readArtifactCustomEntries } from '../shared/artifact-session';
+import { ARTIFACT_KINDS, buildArtifact } from '../shared/artifact';
+import type { Artifact, ArtifactKind } from '../shared/artifact';
+import {
+  ARTIFACT_CUSTOM_ENTRY_TYPE,
+  readArtifactCustomEntriesInReplayOrder,
+} from '../shared/artifact-session';
 
 export const PRESENT_ARTIFACT_TOOL_NAME = 'present_artifact';
 
 export const ARTIFACT_HARNESS_NOTE =
   "You are running inside pocockpit. When you generate something for the user to look at — a prototype URL, an image, or a report or other file — publish it with the present_artifact tool so it appears in the Session's Artifacts tab, instead of only pasting a link or path into your reply.";
 
+const ARTIFACT_KIND_SCHEMAS = ARTIFACT_KINDS.map((kind) => Type.Literal(kind)) as [
+  TLiteral<ArtifactKind>,
+  ...TLiteral<ArtifactKind>[],
+];
+
 const PRESENT_ARTIFACT_PARAMETERS = Type.Object({
-  kind: Type.Union([Type.Literal('link'), Type.Literal('image'), Type.Literal('file')], {
+  kind: Type.Union(ARTIFACT_KIND_SCHEMAS, {
     description: '"link" for an http(s) URL, "image" or "file" for a filesystem path',
   }),
   title: Type.String({ description: 'Short human-readable label shown on the card' }),
@@ -47,6 +55,7 @@ export function createPresentArtifactTool(
     label: 'Present Artifact',
     description:
       'Publish a link, image, or file into the Artifacts tab of this Session so the user can open it with one click. Call present_artifact with kind "link" and an http(s) URL as ref, or kind "image" or "file" with a filesystem path (absolute, or relative to the Project root) as ref. Publishing an existing ref updates that card.',
+    promptSnippet: 'Publish a link, image, or file to the Session Artifacts tab',
     executionMode: 'sequential',
     parameters: PRESENT_ARTIFACT_PARAMETERS,
     execute(
@@ -79,7 +88,7 @@ export function createArtifactExtension(
   projectRoot: string,
   publish: (artifact: Artifact) => void,
 ): ExtensionFactory {
-  return (pi: ExtensionAPI): void => {
+  return function artifactExtension(pi: ExtensionAPI): void {
     pi.registerTool(
       createPresentArtifactTool(projectRoot, (artifact) => {
         pi.appendEntry(ARTIFACT_CUSTOM_ENTRY_TYPE, artifact);
@@ -87,10 +96,9 @@ export function createArtifactExtension(
       }),
     );
     pi.on('session_start', (_event, ctx) => {
-      // Replay oldest-first so the renderer's upsert leaves the newest Artifact on top.
-      for (const artifact of [
-        ...readArtifactCustomEntries(ctx.sessionManager.getEntries()),
-      ].reverse()) {
+      for (const artifact of readArtifactCustomEntriesInReplayOrder(
+        ctx.sessionManager.getBranch(),
+      )) {
         publish(artifact);
       }
     });

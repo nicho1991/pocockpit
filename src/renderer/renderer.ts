@@ -121,7 +121,11 @@ const terminalViews = new Map<string, TerminalView>();
 const sessionArtifacts = new Map<string, readonly Artifact[]>();
 let activeMainTab: 'terminal' | 'artifacts' = 'terminal';
 let artifactOpenError: string | null = null;
-let renderedArtifactsKey = '';
+interface RenderedArtifacts {
+  readonly error: string | null;
+  readonly artifacts: readonly Artifact[];
+}
+let renderedArtifacts: RenderedArtifacts | null = null;
 let currentTheme: ThemeMode = 'dark';
 let catalog: CatalogSnapshot = EMPTY_CATALOG;
 let view: SidebarViewState = {
@@ -416,7 +420,7 @@ window.addEventListener(
 function hideArtifactsPane(): void {
   artifactsPane.hidden = true;
   artifactsPane.replaceChildren();
-  renderedArtifactsKey = '';
+  renderedArtifacts = null;
 }
 
 function syncMainPane(): void {
@@ -588,17 +592,35 @@ function renderArtifactCard(artifact: Artifact): HTMLButtonElement {
   return card;
 }
 
+function sameArtifacts(left: readonly Artifact[], right: readonly Artifact[]): boolean {
+  return (
+    left.length === right.length &&
+    left.every((artifact, index) => {
+      const other = right[index];
+      if (other === undefined) {
+        return false;
+      }
+      return (
+        artifact.kind === other.kind &&
+        artifact.title === other.title &&
+        artifact.ref === other.ref &&
+        artifact.description === other.description
+      );
+    })
+  );
+}
+
 function renderArtifactsPane(artifacts: readonly Artifact[]): void {
   artifactsPane.hidden = false;
-  const key = `${artifactOpenError ?? ''}\u0000${artifacts
-    .map((artifact) =>
-      [artifact.kind, artifact.title, artifact.ref, artifact.description ?? ''].join('\u001f'),
-    )
-    .join('\u001e')}`;
-  if (renderedArtifactsKey === key) {
-    return;
+  if (renderedArtifacts !== null) {
+    if (
+      renderedArtifacts.error === artifactOpenError &&
+      sameArtifacts(renderedArtifacts.artifacts, artifacts)
+    ) {
+      return;
+    }
   }
-  renderedArtifactsKey = key;
+  renderedArtifacts = { error: artifactOpenError, artifacts };
   const inner = createElement('div', 'artifacts-page-inner');
   const count = artifacts.length;
   inner.append(
@@ -622,7 +644,7 @@ function renderArtifactsPane(artifacts: readonly Artifact[]): void {
 }
 
 async function openArtifact(artifact: Artifact): Promise<void> {
-  const hadError = artifactOpenError !== null;
+  const previousError = artifactOpenError;
   artifactOpenError = null;
   let nextError: string | null = null;
   try {
@@ -633,8 +655,8 @@ async function openArtifact(artifact: Artifact): Promise<void> {
   } catch (error: unknown) {
     nextError = error instanceof Error ? error.message : 'The Artifact could not be opened.';
   }
-  if (hadError || nextError !== null) {
-    artifactOpenError = nextError;
+  artifactOpenError = nextError;
+  if (previousError !== nextError) {
     syncMainPane();
   }
 }
@@ -642,6 +664,9 @@ async function openArtifact(artifact: Artifact): Promise<void> {
 function receiveArtifact(event: SessionArtifact): void {
   const current = sessionArtifacts.get(event.sessionId) ?? [];
   sessionArtifacts.set(event.sessionId, upsertArtifact(current, event.artifact));
+  if (event.sessionId !== catalog.focusedSessionId) {
+    return;
+  }
   render();
 }
 

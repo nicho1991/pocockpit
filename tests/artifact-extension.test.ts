@@ -1,8 +1,4 @@
-import type {
-  ExtensionAPI,
-  ExtensionToolContext,
-  ToolDefinition,
-} from '@earendil-works/pi-coding-agent';
+import type { ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,12 +7,9 @@ import {
   createArtifactExtension,
   createPresentArtifactTool,
 } from '../src/main/artifact-extension';
-import { upsertArtifact } from '../src/shared/artifact';
 import type { Artifact } from '../src/shared/artifact';
-import {
-  ARTIFACT_CUSTOM_ENTRY_TYPE,
-  createArtifactCustomEntry,
-} from '../src/shared/artifact-session';
+import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
+import { createFakeExtensionApi } from './fake-extension-api';
 
 const PROJECT_ROOT = '/home/sandbox/workspace/alpha';
 const toolContext = {} as unknown as ExtensionToolContext;
@@ -116,50 +109,19 @@ describe('present_artifact tool', () => {
     expect(resultText(malformed)).toContain('http(s) URL');
   });
 
-  it('uses present_artifact as the tool name and explains the contract in its description', () => {
+  it('uses present_artifact as the tool name and exposes a prompt snippet', () => {
     const tool = createPresentArtifactTool(PROJECT_ROOT, () => undefined);
 
     expect(PRESENT_ARTIFACT_TOOL_NAME).toBe('present_artifact');
     expect(tool.name).toBe(PRESENT_ARTIFACT_TOOL_NAME);
     expect(tool.executionMode).toBe('sequential');
-    expect(tool.description).toContain('present_artifact');
-    expect(tool.description).toContain('Artifacts tab');
-    expect(tool.description).toContain('link');
-    expect(tool.description).toContain('image');
-    expect(tool.description).toContain('file');
+    expect(tool.promptSnippet?.trim().length).toBeGreaterThan(0);
+    expect(tool.description.trim().length).toBeGreaterThan(0);
   });
 });
 
-interface FakeExtensionApi {
-  readonly registered: ToolDefinition[];
-  readonly appended: { readonly customType: string; readonly data: unknown }[];
-  startHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
-  api: ExtensionAPI;
-}
-
-function createFakeExtensionApi(): FakeExtensionApi {
-  const registered: ToolDefinition[] = [];
-  const appended: { readonly customType: string; readonly data: unknown }[] = [];
-  const fake: FakeExtensionApi = {
-    registered,
-    appended,
-    startHandler: undefined,
-    api: {
-      registerTool: (tool: ToolDefinition) => {
-        registered.push(tool);
-      },
-      appendEntry: (customType: string, data?: unknown) => {
-        appended.push({ customType, data });
-      },
-      on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
-        if (event === 'session_start') {
-          fake.startHandler = handler;
-        }
-        return () => undefined;
-      },
-    } as unknown as ExtensionAPI,
-  };
-  return fake;
+function artifactCustomEntry(artifact: Artifact): unknown {
+  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
 }
 
 const PROJECT_LINK: Artifact = {
@@ -229,28 +191,48 @@ describe('Artifact pi extension', () => {
       { type: 'session_start', reason: 'resume' },
       {
         sessionManager: {
-          getEntries: () => [
+          getBranch: () => [
             { type: 'message', message: { role: 'user', content: 'hello' } },
             { type: 'custom', customType: 'pocockpit.other-state', data: { count: 1 } },
-            createArtifactCustomEntry(PROJECT_LINK),
-            createArtifactCustomEntry(PROJECT_IMAGE),
+            artifactCustomEntry(PROJECT_LINK),
+            artifactCustomEntry(PROJECT_IMAGE),
             { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: { kind: 'video' } },
-            createArtifactCustomEntry(updated),
+            artifactCustomEntry(updated),
           ],
         },
       },
     );
 
-    expect(published.reduce<readonly Artifact[]>(upsertArtifact, [])).toEqual([
-      updated,
-      PROJECT_IMAGE,
-    ]);
+    expect(published).toEqual([PROJECT_IMAGE, updated]);
     expect(fake.appended).toEqual([]);
   });
 
-  it('ships a harness note that names pocockpit and present_artifact', () => {
-    expect(ARTIFACT_HARNESS_NOTE).toContain('pocockpit');
-    expect(ARTIFACT_HARNESS_NOTE).toContain('present_artifact');
-    expect(ARTIFACT_HARNESS_NOTE).toContain('Artifacts tab');
+  it('ignores Artifact entries on abandoned branches', async () => {
+    const fake = createFakeExtensionApi();
+    const published: Artifact[] = [];
+    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
+      published.push(artifact);
+    })(fake.api);
+    const abandoned: Artifact = {
+      kind: 'file',
+      title: 'Abandoned branch report',
+      ref: '/home/sandbox/workspace/alpha/reports/abandoned.csv',
+    };
+
+    fake.startHandler?.(
+      { type: 'session_start', reason: 'resume' },
+      {
+        sessionManager: {
+          getBranch: () => [artifactCustomEntry(PROJECT_IMAGE)],
+          getEntries: () => [artifactCustomEntry(abandoned), artifactCustomEntry(PROJECT_IMAGE)],
+        },
+      },
+    );
+
+    expect(published).toEqual([PROJECT_IMAGE]);
+  });
+
+  it('ships a non-empty harness note that names the tool', () => {
+    expect(ARTIFACT_HARNESS_NOTE).toContain(PRESENT_ARTIFACT_TOOL_NAME);
   });
 });

@@ -1,23 +1,12 @@
 import { parseArtifact, upsertArtifact } from './artifact';
 import type { Artifact } from './artifact';
+import { isRecord } from './record';
 
 export const ARTIFACT_CUSTOM_ENTRY_TYPE = 'pocockpit.artifact';
 
-export interface ArtifactCustomEntry {
-  readonly type: 'custom';
-  readonly customType: typeof ARTIFACT_CUSTOM_ENTRY_TYPE;
-  readonly data: Artifact;
-}
-
-export function createArtifactCustomEntry(artifact: Artifact): ArtifactCustomEntry {
-  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-export function readArtifactCustomEntries(entries: readonly unknown[]): readonly Artifact[] {
+export function readArtifactCustomEntriesInReplayOrder(
+  entries: readonly unknown[],
+): readonly Artifact[] {
   let artifacts: readonly Artifact[] = [];
   for (const entry of entries) {
     if (
@@ -33,5 +22,5 @@ export function readArtifactCustomEntries(entries: readonly unknown[]): readonly
     }
     artifacts = upsertArtifact(artifacts, artifact);
   }
-  return artifacts;
+  return [...artifacts].reverse();
 }
