@@ -1,6 +1,7 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { SessionManager as PiSessionManager } from '@earendil-works/pi-coding-agent';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
@@ -113,32 +114,57 @@ afterEach(() => {
   }
 });
 
-const discoveredSessions: readonly DiscoveredSession[] = [
-  {
-    id: 'a1',
-    path: '/pi/a1.jsonl',
-    project: '/work/alpha',
-    name: 'Alpha work',
-    modifiedAt: '2025-01-02T00:00:00.000Z',
-  },
-  {
-    id: 'b1',
-    path: '/pi/b1.jsonl',
-    project: '/work/beta',
-    firstMessage: 'Beta work',
-    modifiedAt: '2025-01-01T00:00:00.000Z',
-  },
-];
+const discoveredAlpha: DiscoveredSession = {
+  id: 'a1',
+  path: '/pi/a1.jsonl',
+  project: '/work/alpha',
+  name: 'Alpha work',
+  modifiedAt: '2025-01-02T00:00:00.000Z',
+};
 
-function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): Harness {
+const discoveredBeta: DiscoveredSession = {
+  id: 'b1',
+  path: '/pi/b1.jsonl',
+  project: '/work/beta',
+  firstMessage: 'Beta work',
+  modifiedAt: '2025-01-01T00:00:00.000Z',
+};
+
+const discoveredSessions: readonly DiscoveredSession[] = [discoveredAlpha, discoveredBeta];
+
+function tempDirectory(): string {
   const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-manager-'));
   cleanups.push(() => {
     rmSync(directory, { recursive: true, force: true });
   });
+  return directory;
+}
+
+function writePiTranscript(filePath: string, sessionId: string, cwd: string): void {
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(
+    filePath,
+    `${JSON.stringify({
+      type: 'session',
+      version: 3,
+      id: sessionId,
+      timestamp: '2025-01-01T00:00:00.000Z',
+      cwd,
+    })}\n`,
+  );
+}
+
+function createHarness(
+  options: {
+    readonly draftIdleTimeoutMs?: number;
+    readonly discovered?: readonly DiscoveredSession[];
+  } = {},
+): Harness {
+  const directory = tempDirectory();
   const appState = createStateStore(path.join(directory, APP_STATE_FILENAME), () => undefined);
   const store = createSessionStore({
     appState,
-    discover: () => Promise.resolve(discoveredSessions),
+    discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
     logError: () => undefined,
   });
   const workers = new FakeWorkers();
@@ -1119,5 +1145,375 @@ describe('Session Manager Draft command preparation', () => {
     });
     await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-2' });
     expect(second?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
+  });
+});
+
+describe('Session Manager renaming', () => {
+  it('renames a dormant Session through pi session_info without starting a worker', async () => {
+    const transcript = path.join(tempDirectory(), 'a1.jsonl');
+    writePiTranscript(transcript, 'a1', '/work/alpha');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+        discoveredBeta,
+      ],
+    });
+    await refreshHarness(harness);
+    const beforeState = readAppState(harness.statePath, () => undefined);
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.renameSession('a1', '  Release   notes  ')).toBe(true);
+
+    expect(PiSessionManager.open(transcript).getSessionName()).toBe('Release notes');
+    expect(harness.workers.spawned).toHaveLength(0);
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    const after = harness.manager.snapshot();
+    expect(after.sessions.map((session) => session.id)).toEqual(
+      before.sessions.map((session) => session.id),
+    );
+    expect(sessionOf(harness, 'a1')).toEqual({
+      ...before.sessions[0],
+      title: 'Release notes',
+    });
+    expect(after.focusedSessionId).toBe(before.focusedSessionId);
+    expect(after.selectedProject).toBe(before.selectedProject);
+    expect(readAppState(harness.statePath, () => undefined)).toEqual(beforeState);
+  });
+});
+
+describe('Session Manager Running Session rename', () => {
+  it('sends a worker rename request and updates the catalog only after the matching result', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const notifications = harness.notifyCount();
+    const before = harness.manager.snapshot();
+    const beforeAlpha = sessionOf(harness, 'a1');
+
+    const pending = harness.manager.renameSession('a1', '  Release   notes  ');
+    let settled: boolean | undefined;
+    void pending.then((value) => {
+      settled = value;
+    });
+    await Promise.resolve();
+
+    const request = alpha?.sent.find((message) => message.type === 'rename');
+    expect(request).toMatchObject({ type: 'rename', name: 'Release notes' });
+    if (request?.type !== 'rename') {
+      throw new Error('expected a rename request');
+    }
+    expect(request.requestId).toBeGreaterThan(0);
+    expect(settled).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
+    expect(harness.notifyCount()).toBe(notifications);
+
+    alpha?.emit({ type: 'rename-result', requestId: request.requestId, ok: true });
+    await expect(pending).resolves.toBe(true);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Release notes');
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(harness.manager.snapshot()).toEqual({
+      ...before,
+      sessions: before.sessions.map((session) =>
+        session.id === 'a1' ? { ...session, title: 'Release notes' } : session,
+      ),
+    });
+    expect(sessionOf(harness, 'a1')).toEqual({ ...beforeAlpha, title: 'Release notes' });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('leaves the title and catalog untouched when the worker reports a rename failure', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const notifications = harness.notifyCount();
+    const before = harness.manager.snapshot();
+
+    const pending = harness.manager.renameSession('a1', 'Release notes');
+    await Promise.resolve();
+    const request = alpha?.sent.find((message) => message.type === 'rename');
+    if (request?.type !== 'rename') {
+      throw new Error('expected a rename request');
+    }
+    alpha?.emit({
+      type: 'rename-result',
+      requestId: request.requestId,
+      ok: false,
+      error: 'read-only',
+    });
+
+    await expect(pending).resolves.toBe(false);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(harness.manager.snapshot()).toEqual(before);
+  });
+
+  it('resolves a pending rename false when the worker errors', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    const pending = harness.manager.renameSession('a1', 'Release notes');
+    await Promise.resolve();
+    alpha?.emit({ type: 'error', message: 'transcript write failed' });
+
+    await expect(pending).resolves.toBe(false);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
+    expect(sessionOf(harness, 'a1')?.error).toBe('transcript write failed');
+  });
+
+  it('resolves a pending rename false when the worker exits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const notifications = harness.notifyCount();
+
+    const first = harness.manager.renameSession('a1', 'Release notes');
+    const second = harness.manager.renameSession('a1', 'Second name');
+    await Promise.resolve();
+    const requests = (alpha?.sent ?? []).filter((message) => message.type === 'rename');
+    expect(requests).toHaveLength(2);
+    alpha?.emitExit(1);
+
+    await expect(first).resolves.toBe(false);
+    await expect(second).resolves.toBe(false);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+  });
+
+  it('tracks concurrent renames with unique request ids and updates only on each success', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    const notifications = harness.notifyCount();
+
+    const alphaFirst = harness.manager.renameSession('a1', 'Alpha one');
+    const alphaSecond = harness.manager.renameSession('a1', 'Alpha two');
+    const betaRename = harness.manager.renameSession('b1', 'Beta one');
+    await Promise.resolve();
+
+    const alphaRequests = (alpha?.sent ?? []).flatMap((message) =>
+      message.type === 'rename' ? [message] : [],
+    );
+    const betaRequests = (beta?.sent ?? []).flatMap((message) =>
+      message.type === 'rename' ? [message] : [],
+    );
+    expect(alphaRequests.map((message) => message.name)).toEqual(['Alpha one', 'Alpha two']);
+    expect(betaRequests.map((message) => message.name)).toEqual(['Beta one']);
+    const requestIds = [...alphaRequests, ...betaRequests].map((message) => message.requestId);
+    expect(new Set(requestIds).size).toBe(3);
+    expect(requestIds.every((requestId) => requestId > 0)).toBe(true);
+
+    const [alphaFirstRequest, alphaSecondRequest] = alphaRequests;
+    const [betaRequest] = betaRequests;
+    if (
+      alphaFirstRequest === undefined ||
+      alphaSecondRequest === undefined ||
+      betaRequest === undefined
+    ) {
+      throw new Error('expected rename requests');
+    }
+
+    alpha?.emit({ type: 'rename-result', requestId: alphaFirstRequest.requestId, ok: true });
+    beta?.emit({
+      type: 'rename-result',
+      requestId: betaRequest.requestId,
+      ok: false,
+      error: 'read-only',
+    });
+    await expect(alphaFirst).resolves.toBe(true);
+    await expect(betaRename).resolves.toBe(false);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha one');
+    expect(sessionOf(harness, 'b1')?.title).toBe('Beta work');
+    expect(harness.notifyCount()).toBe(notifications + 1);
+
+    alpha?.emit({ type: 'rename-result', requestId: alphaSecondRequest.requestId, ok: true });
+    await expect(alphaSecond).resolves.toBe(true);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha two');
+    expect(sessionOf(harness, 'b1')?.title).toBe('Beta work');
+    expect(harness.notifyCount()).toBe(notifications + 2);
+  });
+});
+
+describe('Session Manager rename validation and dormant failures', () => {
+  it('rejects unknown Sessions, empty ids, and invalid names without writes or notifications', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.renameSession('missing', 'Valid name')).toBe(false);
+    expect(await harness.manager.renameSession('', 'Valid name')).toBe(false);
+    expect(await harness.manager.renameSession('a1', '')).toBe(false);
+    expect(await harness.manager.renameSession('a1', '   \n\t ')).toBe(false);
+    expect(await harness.manager.renameSession('a1', 'x'.repeat(61))).toBe(false);
+
+    expect(harness.manager.snapshot()).toEqual(before);
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(harness.workers.spawned).toHaveLength(0);
+  });
+
+  it('treats a whitespace-only change to the current title as a no-op', async () => {
+    const transcript = path.join(tempDirectory(), 'a1.jsonl');
+    writePiTranscript(transcript, 'a1', '/work/alpha');
+    const beforeFile = readFileSync(transcript, 'utf8');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    await refreshHarness(harness);
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.renameSession('a1', '  Alpha   work  ')).toBe(true);
+
+    expect(readFileSync(transcript, 'utf8')).toBe(beforeFile);
+    expect(harness.manager.snapshot()).toEqual(before);
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(harness.workers.spawned).toHaveLength(0);
+  });
+
+  it('fails a dormant rename when the transcript is missing without creating it or spawning', async () => {
+    const transcript = path.join(tempDirectory(), 'missing.jsonl');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    await refreshHarness(harness);
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.renameSession('a1', 'Release notes')).toBe(false);
+
+    expect(existsSync(transcript)).toBe(false);
+    expect(harness.manager.snapshot()).toEqual(before);
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(harness.workers.spawned).toHaveLength(0);
+  });
+
+  it('fails a dormant rename when the transcript throws, leaving it and the catalog unchanged', async () => {
+    const invalid = path.join(tempDirectory(), 'invalid.jsonl');
+    writeFileSync(invalid, 'not a pi session\n');
+    const beforeFile = readFileSync(invalid, 'utf8');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: invalid,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    await refreshHarness(harness);
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.renameSession('a1', 'Release notes')).toBe(false);
+
+    expect(readFileSync(invalid, 'utf8')).toBe(beforeFile);
+    expect(harness.manager.snapshot()).toEqual(before);
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(harness.workers.spawned).toHaveLength(0);
+  });
+});
+
+describe('Session Manager dormant rename catalog isolation', () => {
+  it('renames a dormant archived Session without disturbing other catalog fields', async () => {
+    const transcript = path.join(tempDirectory(), 'a1.jsonl');
+    writePiTranscript(transcript, 'a1', '/work/alpha');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+        discoveredBeta,
+      ],
+    });
+    await refreshHarness(harness);
+    harness.manager.focusSession('b1');
+    await harness.manager.archiveSession('a1');
+    const before = harness.manager.snapshot();
+    const notifications = harness.notifyCount();
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'b1')?.running).toBe(true);
+
+    expect(await harness.manager.renameSession('a1', 'Archived rename')).toBe(true);
+
+    expect(harness.manager.snapshot()).toEqual({
+      ...before,
+      sessions: before.sessions.map((session) =>
+        session.id === 'a1' ? { ...session, title: 'Archived rename' } : session,
+      ),
+    });
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(PiSessionManager.open(transcript).getSessionName()).toBe('Archived rename');
+  });
+
+  it('allows two Sessions to share the same name', async () => {
+    const directory = tempDirectory();
+    const firstTranscript = path.join(directory, 'a1.jsonl');
+    const secondTranscript = path.join(directory, 'b1.jsonl');
+    writePiTranscript(firstTranscript, 'a1', '/work/alpha');
+    writePiTranscript(secondTranscript, 'b1', '/work/beta');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: firstTranscript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+        {
+          id: 'b1',
+          path: secondTranscript,
+          project: '/work/beta',
+          name: 'Beta work',
+          modifiedAt: '2025-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+    await refreshHarness(harness);
+
+    expect(await harness.manager.renameSession('a1', 'Shared name')).toBe(true);
+    expect(await harness.manager.renameSession('b1', 'Shared name')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.title).toBe('Shared name');
+    expect(sessionOf(harness, 'b1')?.title).toBe('Shared name');
   });
 });
