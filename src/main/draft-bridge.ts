@@ -1,7 +1,12 @@
 import type { BrowserWindow, IpcMain } from 'electron';
 
-import { IPC_CHANNELS, parseChooseProjectRequest, parseDraftSendRequest } from '../shared/bridge';
-import type { DraftSendResult } from '../shared/bridge';
+import {
+  IPC_CHANNELS,
+  parseChooseProjectRequest,
+  parseDraftPrepareRequest,
+  parseDraftSendRequest,
+} from '../shared/bridge';
+import type { DraftCommand, DraftSendResult } from '../shared/bridge';
 import { isFromWindow } from './ipc-window';
 import type { ProjectPicker } from './project-picker';
 import type { SessionManager } from './session-manager';
@@ -13,7 +18,7 @@ export interface DraftBridgeOptions {
 export function registerDraftBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
-  manager: Pick<SessionManager, 'sendDraft'>,
+  manager: Pick<SessionManager, 'prepareDraft' | 'sendDraft'>,
   options: DraftBridgeOptions,
 ): void {
   ipc.handle(IPC_CHANNELS.draftChooseProject, async (event, payload: unknown) => {
@@ -32,6 +37,25 @@ export function registerDraftBridge(
       return null;
     }
   });
+
+  ipc.handle(
+    IPC_CHANNELS.draftPrepare,
+    async (event, payload: unknown): Promise<readonly DraftCommand[]> => {
+      if (!isFromWindow(event.sender, getWindow())) {
+        return [];
+      }
+      const request = parseDraftPrepareRequest(payload);
+      if (request === null) {
+        return [];
+      }
+      try {
+        return [...(await manager.prepareDraft(request.directory))];
+      } catch (error) {
+        console.error('[pocockpit] failed to prepare Draft commands:', error);
+        return [];
+      }
+    },
+  );
 
   ipc.handle(IPC_CHANNELS.draftSend, async (event, payload: unknown): Promise<DraftSendResult> => {
     if (!isFromWindow(event.sender, getWindow())) {

@@ -9,9 +9,13 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
+import type { DraftCommand } from '../shared/draft-command';
 import { removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
+import { createPiInteractiveAdapter } from './pi-interactive-adapter';
+import type { PiInteractiveAdapter } from './pi-interactive-adapter';
 import { interceptProcessExit } from './process-exit';
 
 const PI_CODING_AGENT_PACKAGE = '@earendil-works/pi-coding-agent';
@@ -19,12 +23,15 @@ const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
 // pi-subagents resolves the host pi package for background runners and spawns through this variable.
 const PI_SUBAGENTS_PACKAGE_ROOT_ENV = 'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT';
 
+export const SUBMIT_PROMPT_INIT_TIMEOUT_MS = 20_000;
+
 export type PiSessionEvent =
   | {
       readonly type: 'session';
       readonly sessionId: string;
       readonly sessionFile: string | undefined;
     }
+  | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'generating'; readonly generating: boolean }
   | {
       readonly type: 'queue';
@@ -37,12 +44,12 @@ export interface StartPiSessionOptions {
   readonly terminal: Terminal;
   readonly resumeFile?: string;
   readonly sessionId?: string;
-  readonly initialPrompt?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
 export interface PiSessionHandle {
   readonly done: Promise<void>;
+  submitPrompt(text: string): Promise<void>;
   stop(): Promise<void>;
   removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
@@ -126,7 +133,6 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       terminal: options.terminal,
       startupDiagnostics: diagnostics,
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
-      ...(options.initialPrompt !== undefined ? { initialMessage: options.initialPrompt } : {}),
     });
   } catch (error) {
     unsubscribeSessionEvents();
@@ -145,6 +151,21 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void done.catch(() => undefined);
 
   let runtimeDisposed = false;
+  let stopping = false;
+  let failed = false;
+  let interactiveAdapter: PiInteractiveAdapter | null = null;
+  let commandCatalog: readonly DraftCommand[] = EMPTY_DRAFT_COMMANDS;
+  let resolveInitialized: () => void = () => undefined;
+  let rejectInitialized: (reason: Error) => void = () => undefined;
+  const initialized = new Promise<void>((resolve, reject) => {
+    resolveInitialized = resolve;
+    rejectInitialized = reject;
+  });
+  void initialized.catch(() => undefined);
+  let signalUnavailable: () => void = () => undefined;
+  const unavailableSignal = new Promise<void>((resolve) => {
+    signalUnavailable = resolve;
+  });
   let lastUncaughtError: string | null = null;
   const recordUncaughtError = (error: unknown): void => {
     lastUncaughtError = errorMessage(error);
@@ -160,6 +181,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     }
     settled = true;
     clearUncaughtMonitor();
+    signalUnavailable();
     resolveDone();
   };
 
@@ -168,7 +190,10 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return;
     }
     settled = true;
+    failed = true;
     clearUncaughtMonitor();
+    rejectInitialized(error instanceof Error ? error : new Error(errorMessage(error)));
+    signalUnavailable();
     rejectDone(error);
   };
 
@@ -185,6 +210,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void (async (): Promise<void> => {
     try {
       await interactiveMode.init();
+      const adapter = createPiInteractiveAdapter(interactiveMode);
+      interactiveAdapter = adapter;
+      commandCatalog = adapter.commands;
+      resolveInitialized();
+      options.onEvent?.({ type: 'commands', commands: commandCatalog });
       await interactiveMode.run();
       settleClean();
     } catch (error) {
@@ -196,6 +226,21 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
 
   return {
     done,
+    async submitPrompt(text: string): Promise<void> {
+      const normalized = text.trim();
+      if (normalized.length === 0) {
+        return;
+      }
+      await awaitInitialized(initialized, unavailableSignal, SUBMIT_PROMPT_INIT_TIMEOUT_MS);
+      if (stopping || runtimeDisposed || failed) {
+        throw new Error('Pi session is not accepting input');
+      }
+      const adapter = interactiveAdapter;
+      if (adapter === null) {
+        throw new Error('Pi interactive adapter is unavailable');
+      }
+      adapter.submitPrompt(normalizeDraftCommandAlias(normalized, commandCatalog));
+    },
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
       const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
       if (session === undefined) {
@@ -237,6 +282,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     },
     stop(): Promise<void> {
       stoppingPromise ??= (async (): Promise<void> => {
+        stopping = true;
+        signalUnavailable();
         try {
           if (!runtimeDisposed) {
             interactiveMode.stop();
@@ -252,6 +299,31 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return stoppingPromise;
     },
   };
+}
+
+async function awaitInitialized(
+  initialized: Promise<void>,
+  unavailableSignal: Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  const timeoutHandle: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
+  try {
+    await Promise.race([
+      initialized,
+      unavailableSignal,
+      new Promise<never>((_resolve, reject) => {
+        const handle = setTimeout(() => {
+          reject(new Error('Timed out waiting for pi interactive mode to initialize'));
+        }, timeoutMs);
+        handle.unref();
+        timeoutHandle.timer = handle;
+      }),
+    ]);
+  } finally {
+    if (timeoutHandle.timer !== null) {
+      clearTimeout(timeoutHandle.timer);
+    }
+  }
 }
 
 interface SessionManagerSource {

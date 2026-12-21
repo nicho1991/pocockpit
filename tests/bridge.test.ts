@@ -10,6 +10,8 @@ import {
   isTerminalOutput,
   parseCatalogSnapshot,
   parseChooseProjectRequest,
+  parseDraftCommandsResponse,
+  parseDraftPrepareRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
   parseProjectPickPath,
@@ -314,6 +316,21 @@ describe('session terminal payload validators', () => {
 });
 
 describe('Draft Session payload validators', () => {
+  it('validates Draft prepare requests and command response lists', () => {
+    expect(parseDraftPrepareRequest(null)).toEqual({ directory: null });
+    expect(parseDraftPrepareRequest('/work/alpha')).toEqual({ directory: '/work/alpha' });
+    expect(parseDraftPrepareRequest(' /work/alpha// ')).toEqual({ directory: '/work/alpha' });
+    expect(parseDraftPrepareRequest('   ')).toEqual({ directory: null });
+    for (const value of [undefined, 7, true, [], {}]) {
+      expect(parseDraftPrepareRequest(value)).toBeNull();
+    }
+
+    expect(parseDraftCommandsResponse([{ name: 'model' }])).toEqual([{ name: 'model' }]);
+    expect(parseDraftCommandsResponse([])).toEqual([]);
+    expect(parseDraftCommandsResponse(null)).toBeNull();
+    expect(parseDraftCommandsResponse([{ name: '' }])).toBeNull();
+  });
+
   it('validates Project picker requests and chosen paths', () => {
     expect(parseChooseProjectRequest({})).toEqual({});
     expect(parseChooseProjectRequest({ defaultPath: '/work/alpha' })).toEqual({

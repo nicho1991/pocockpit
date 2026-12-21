@@ -35,7 +35,6 @@ describe('parseMainToWorkerMessage', () => {
         type: 'start',
         cwd: '/work/new',
         sessionId: 's-1',
-        initialPrompt: 'Fix it',
         cols: 80,
         rows: 24,
       }),
@@ -43,9 +42,12 @@ describe('parseMainToWorkerMessage', () => {
       type: 'start',
       cwd: '/work/new',
       sessionId: 's-1',
-      initialPrompt: 'Fix it',
       cols: 80,
       rows: 24,
+    });
+    expect(parseMainToWorkerMessage({ type: 'submit', text: 'Fix it' })).toEqual({
+      type: 'submit',
+      text: 'Fix it',
     });
     expect(parseMainToWorkerMessage({ type: 'input', data: 'ls\r' })).toEqual({
       type: 'input',
@@ -80,10 +82,25 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'start', cwd: '/work', resumeFile: 42, cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: '', cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: 7, cols: 80, rows: 24 },
-      { type: 'start', cwd: '/work', initialPrompt: '', cols: 80, rows: 24 },
-      { type: 'start', cwd: '/work', initialPrompt: 7, cols: 80, rows: 24 },
+      {
+        type: 'start',
+        cwd: '/work',
+        sessionId: 's-1',
+        initialPrompt: 'stale sender',
+        cols: 80,
+        rows: 24,
+      },
+      {
+        type: 'start',
+        cwd: '/work',
+        initialPrompt: '',
+        cols: 80,
+        rows: 24,
+      },
       { type: 'input', data: '' },
       { type: 'input', data: 7 },
+      { type: 'submit', text: '' },
+      { type: 'submit', text: 7 },
       { type: 'resize', cols: 80, rows: -1 },
       { type: 'remove-queued', kind: 'other', index: 0, text: 'x' },
       { type: 'remove-queued', kind: 'followUp', index: -1, text: 'x' },
@@ -119,6 +136,25 @@ describe('parseWorkerToMainMessage', () => {
       generating: true,
       queue: { steering: ['now'], followUp: ['later'] },
     });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'commands',
+        commands: [
+          { name: 'model', description: 'Choose model', argumentHint: '<model>' },
+          { name: 'skill:grill-with-docs' },
+        ],
+      }),
+    ).toEqual({
+      type: 'commands',
+      commands: [
+        { name: 'model', description: 'Choose model', argumentHint: '<model>' },
+        { name: 'skill:grill-with-docs' },
+      ],
+    });
+    expect(parseWorkerToMainMessage({ type: 'commands', commands: [] })).toEqual({
+      type: 'commands',
+      commands: [],
+    });
     expect(parseWorkerToMainMessage({ type: 'error', message: 'missing directory' })).toEqual({
       type: 'error',
       message: 'missing directory',
@@ -138,6 +174,10 @@ describe('parseWorkerToMainMessage', () => {
       {},
       { type: 'output', data: 7 },
       { type: 'ready', sessionId: '' },
+      { type: 'commands', commands: 'model' },
+      { type: 'commands', commands: [{ name: '' }] },
+      { type: 'commands', commands: [{ name: 'model', description: 7 }] },
+      { type: 'commands', commands: null },
       { type: 'state', generating: 'yes', queue: { steering: [], followUp: [] } },
       { type: 'state', generating: true, queue: { steering: 'nope', followUp: [] } },
       { type: 'error', message: '' },

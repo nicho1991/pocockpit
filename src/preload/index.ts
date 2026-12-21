@@ -8,6 +8,8 @@ import {
   isSessionIdentifier,
   parseCatalogSnapshot,
   parseChooseProjectRequest,
+  parseDraftCommandsResponse,
+  parseDraftPrepareRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
   parseProjectPickPath,
@@ -20,6 +22,7 @@ import {
 import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
+  DraftCommand,
   DraftSendRequest,
   DraftSendResult,
   PocockpitBridge,
@@ -155,6 +158,14 @@ const bridge: PocockpitBridge = {
     }
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseProject, parsed);
     return parseProjectPickPath(payload);
+  },
+  async prepareDraft(directory: string | null): Promise<readonly DraftCommand[]> {
+    const request = parseDraftPrepareRequest(directory);
+    if (request === null) {
+      throw new Error('Refused to send an invalid Draft prepare request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftPrepare, request.directory);
+    return parseDraftCommandsResponse(payload) ?? [];
   },
   async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
     const parsed = parseDraftSendRequest(request);

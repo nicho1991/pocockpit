@@ -3,6 +3,11 @@ import type { QueueKind, SessionQueueState } from './queue';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeDraftDirectory } from './draft';
+import { parseDraftCommands } from './draft-command';
+import type { DraftCommand } from './draft-command';
+
+export { parseDraftCommand, parseDraftCommands } from './draft-command';
+export type { DraftCommand } from './draft-command';
 
 export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
@@ -25,6 +30,7 @@ export const IPC_CHANNELS = {
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
   draftChooseProject: 'draft:choose-project',
+  draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
 } as const;
@@ -71,6 +77,10 @@ export interface ChooseProjectRequest {
   readonly defaultPath?: string;
 }
 
+export interface DraftPrepareRequest {
+  readonly directory: string | null;
+}
+
 export interface DraftSendRequest {
   readonly directory: string;
   readonly prompt: string;
@@ -107,6 +117,7 @@ export interface PocockpitBridge {
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
   chooseProject(defaultPath?: string | null): Promise<string | null>;
+  prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
 }
@@ -361,6 +372,23 @@ export function parseChooseProjectRequest(value: unknown): ChooseProjectRequest 
 
 export function parseProjectPickPath(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+export function parseDraftPrepareRequest(value: unknown): DraftPrepareRequest | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (value === null) {
+    return { directory: null };
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  return { directory: normalizeDraftDirectory(value) };
+}
+
+export function parseDraftCommandsResponse(value: unknown): readonly DraftCommand[] | null {
+  return parseDraftCommands(value);
 }
 
 export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {

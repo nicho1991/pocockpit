@@ -4,7 +4,7 @@ import type { BrowserWindow, IpcMain, OpenDialogOptions } from 'electron';
 import { registerDraftBridge } from '../src/main/draft-bridge';
 import { createProjectPicker } from '../src/main/project-picker';
 import type { ProjectPicker } from '../src/main/project-picker';
-import type { DraftSendRequest, DraftSendResult } from '../src/shared/bridge';
+import type { DraftCommand, DraftSendRequest, DraftSendResult } from '../src/shared/bridge';
 import { IPC_CHANNELS } from '../src/shared/bridge';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
@@ -34,6 +34,7 @@ function createFakeWebContents(): FakeWebContents {
 function createHarness(
   options: {
     readonly pickProject?: ProjectPicker;
+    readonly prepareDraft?: (directory: string | null) => Promise<readonly DraftCommand[]>;
     readonly sendDraft?: (request: DraftSendRequest) => Promise<DraftSendResult>;
   } = {},
 ) {
@@ -64,7 +65,14 @@ function createHarness(
       return Promise.resolve('/work/picked');
     });
   const draftRequests: DraftSendRequest[] = [];
+  const prepareRequests: (string | null)[] = [];
   const manager = {
+    prepareDraft:
+      options.prepareDraft ??
+      ((directory: string | null): Promise<readonly DraftCommand[]> => {
+        prepareRequests.push(directory);
+        return Promise.resolve(directory === null ? [] : [{ name: 'model', description: 'Model' }]);
+      }),
     sendDraft:
       options.sendDraft ??
       ((request: DraftSendRequest): Promise<DraftSendResult> => {
@@ -82,7 +90,7 @@ function createHarness(
     }
     return found;
   };
-  return { handler, sender, foreignSender, window, pickerCalls, draftRequests };
+  return { handler, sender, foreignSender, window, pickerCalls, draftRequests, prepareRequests };
 }
 
 describe('Draft bridge Project picker', () => {
@@ -142,6 +150,45 @@ describe('Draft bridge Project picker', () => {
     expect(
       await harness.handler(IPC_CHANNELS.draftChooseProject)({ sender: harness.sender }, {}),
     ).toBeNull();
+  });
+});
+
+describe('Draft bridge Prepare', () => {
+  it('forwards a validated directory or null to the Session Manager', async () => {
+    const harness = createHarness();
+
+    await expect(
+      harness.handler(IPC_CHANNELS.draftPrepare)({ sender: harness.sender }, ' /work/new// '),
+    ).resolves.toEqual([{ name: 'model', description: 'Model' }]);
+    await expect(
+      harness.handler(IPC_CHANNELS.draftPrepare)({ sender: harness.sender }, null),
+    ).resolves.toEqual([]);
+
+    expect(harness.prepareRequests).toEqual(['/work/new', null]);
+  });
+
+  it('rejects invalid payloads and foreign senders without preparing', async () => {
+    const harness = createHarness();
+
+    for (const payload of [undefined, 7, true, [], {}]) {
+      await expect(
+        harness.handler(IPC_CHANNELS.draftPrepare)({ sender: harness.sender }, payload),
+      ).resolves.toEqual([]);
+    }
+    await expect(
+      harness.handler(IPC_CHANNELS.draftPrepare)({ sender: harness.foreignSender }, '/work/new'),
+    ).resolves.toEqual([]);
+    expect(harness.prepareRequests).toEqual([]);
+  });
+
+  it('returns an empty list when the Session Manager throws', async () => {
+    const harness = createHarness({
+      prepareDraft: () => Promise.reject(new Error('worker failed')),
+    });
+
+    await expect(
+      harness.handler(IPC_CHANNELS.draftPrepare)({ sender: harness.sender }, '/work/new'),
+    ).resolves.toEqual([]);
   });
 });
 

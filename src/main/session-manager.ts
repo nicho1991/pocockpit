@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
 import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
-import { normalizeProjectPath } from '../shared/project';
+import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
+import type { DraftCommand } from '../shared/draft-command';
+import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/project';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -16,7 +18,6 @@ export interface SessionWorkerStart {
   readonly sessionId: string;
   readonly cwd: string;
   readonly resumeFile?: string;
-  readonly initialPrompt?: string;
   readonly cols: number;
   readonly rows: number;
 }
@@ -48,6 +49,7 @@ export interface SessionManagerOptions {
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
   readonly readyTimeoutMs?: number;
+  readonly draftIdleTimeoutMs?: number;
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
@@ -56,6 +58,7 @@ export interface SessionManagerOptions {
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
+  prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): Promise<boolean>;
@@ -74,15 +77,23 @@ export interface SessionManager {
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
 const DEFAULT_STOP_TIMEOUT_MS = 1500;
 const DEFAULT_READY_TIMEOUT_MS = 20000;
+const DEFAULT_DRAFT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface SessionRuntime {
   readonly worker: SessionWorker;
+  readonly directory: string;
   readonly exitPromise: Promise<void>;
   readonly resolveExit: () => void;
   readonly readyPromise: Promise<string>;
   readonly resolveReady: (sessionFile: string) => void;
   readonly rejectReady: (error: Error) => void;
+  readonly commandsPromise: Promise<readonly DraftCommand[]>;
+  readonly resolveCommands: (commands: readonly DraftCommand[]) => void;
+  readonly rejectCommands: (error: Error) => void;
   readySettled: boolean;
+  commandsSettled: boolean;
+  draft: boolean;
+  commands: readonly DraftCommand[];
   generating: boolean;
   queue: SessionQueueState;
   stopping: boolean;
@@ -103,12 +114,19 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+  const draftIdleTimeoutMs = options.draftIdleTimeoutMs ?? DEFAULT_DRAFT_IDLE_TIMEOUT_MS;
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   const sizes = new Map<string, TerminalSize>();
+  let draftRuntime: {
+    readonly sessionId: string;
+    readonly directory: string;
+    readonly runtime: SessionRuntime;
+  } | null = null;
+  let draftIdleTimer: ReturnType<typeof setTimeout> | null = null;
   const unread = new Set<string>();
   const errors = new Map<string, string>();
   const catalogListeners = new Set<(catalog: SessionCatalog) => void>();
@@ -147,6 +165,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
   };
 
+  const clearDraftIdleTimer = (): void => {
+    if (draftIdleTimer !== null) {
+      clearTimeout(draftIdleTimer);
+      draftIdleTimer = null;
+    }
+  };
+
   const finishRuntime = (
     sessionId: string,
     runtime: SessionRuntime,
@@ -162,17 +187,29 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     if (runtimes.get(sessionId) === runtime) {
       runtimes.delete(sessionId);
-      if (!runtime.stopping && !errors.has(sessionId)) {
-        errors.set(
-          sessionId,
-          outcome.detail ?? 'Session Worker exited unexpectedly (code unknown)',
-        );
+      if (draftRuntime?.runtime === runtime) {
+        draftRuntime = null;
+        clearDraftIdleTimer();
       }
-      notifyCatalog();
+      if (!runtime.draft) {
+        if (!runtime.stopping && !errors.has(sessionId)) {
+          errors.set(
+            sessionId,
+            outcome.detail ?? 'Session Worker exited unexpectedly (code unknown)',
+          );
+        }
+        notifyCatalog();
+      }
     }
     if (!runtime.readySettled) {
       runtime.readySettled = true;
       runtime.rejectReady(new Error(outcome.detail ?? 'Session Worker exited before it was ready'));
+    }
+    if (!runtime.commandsSettled) {
+      runtime.commandsSettled = true;
+      runtime.rejectCommands(
+        new Error(outcome.detail ?? 'Session Worker exited before pi commands were ready'),
+      );
     }
     runtime.resolveExit();
   };
@@ -214,6 +251,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'commands') {
+        runtime.commands = message.commands;
+        if (!runtime.commandsSettled) {
+          runtime.commandsSettled = true;
+          runtime.resolveCommands(message.commands);
+        }
+        return;
+      }
       if (message.type === 'state') {
         if (!isCurrent()) {
           return;
@@ -224,6 +269,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           steering: [...message.queue.steering],
           followUp: [...message.queue.followUp],
         };
+        if (runtime.draft) {
+          return;
+        }
         if (
           wasGenerating &&
           !message.generating &&
@@ -235,11 +283,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       if (message.type === 'error') {
+        if (runtime.draft) {
+          const error = new Error(message.message);
+          if (!runtime.readySettled) {
+            runtime.readySettled = true;
+            runtime.rejectReady(error);
+          }
+          if (!runtime.commandsSettled) {
+            runtime.commandsSettled = true;
+            runtime.rejectCommands(error);
+          }
+          return;
+        }
         if (isCurrent()) {
           errors.set(sessionId, message.message);
           if (!runtime.readySettled) {
             runtime.readySettled = true;
             runtime.rejectReady(new Error(message.message));
+          }
+          if (!runtime.commandsSettled) {
+            runtime.commandsSettled = true;
+            runtime.rejectCommands(new Error(message.message));
           }
           notifyCatalog();
         }
@@ -258,7 +322,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     });
   };
 
-  const spawnRuntime = (start: SessionWorkerStart): SessionRuntime => {
+  const spawnRuntime = (
+    start: SessionWorkerStart,
+    spawnOptions: { readonly draft?: boolean } = {},
+  ): SessionRuntime => {
     const worker = options.spawnWorker(start);
     let resolveExit = (): void => undefined;
     const exitPromise = new Promise<void>((resolve) => {
@@ -271,14 +338,29 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       rejectReady = reject;
     });
     void readyPromise.catch(() => undefined);
+    let resolveCommands!: (commands: readonly DraftCommand[]) => void;
+    let rejectCommands!: (error: Error) => void;
+    const commandsPromise = new Promise<readonly DraftCommand[]>((resolve, reject) => {
+      resolveCommands = resolve;
+      rejectCommands = reject;
+    });
+    void commandsPromise.catch(() => undefined);
+    const draft = spawnOptions.draft === true;
     const runtime: SessionRuntime = {
       worker,
+      directory: start.cwd,
       exitPromise,
       resolveExit,
       readyPromise,
       resolveReady,
       rejectReady,
+      commandsPromise,
+      resolveCommands,
+      rejectCommands,
       readySettled: false,
+      commandsSettled: false,
+      draft,
+      commands: EMPTY_DRAFT_COMMANDS,
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
       stopping: false,
@@ -291,12 +373,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       type: 'start',
       cwd: start.cwd,
       ...(start.resumeFile !== undefined ? { resumeFile: start.resumeFile } : {}),
-      ...(start.initialPrompt !== undefined ? { initialPrompt: start.initialPrompt } : {}),
       ...(start.resumeFile === undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
     });
-    notifyCatalog();
+    if (!draft) {
+      notifyCatalog();
+    }
     return runtime;
   };
 
@@ -344,6 +427,70 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         },
       );
     });
+  };
+
+  const awaitCommands = (runtime: SessionRuntime): Promise<readonly DraftCommand[]> => {
+    if (readyTimeoutMs <= 0) {
+      return runtime.commandsPromise;
+    }
+    return new Promise<readonly DraftCommand[]>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(new Error('Timed out waiting for pi commands'));
+      }, readyTimeoutMs);
+      timer.unref();
+      runtime.commandsPromise.then(
+        (commands) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolve(commands);
+        },
+        (error: unknown) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
+  };
+
+  const isCurrentDraft = (runtime: SessionRuntime): boolean =>
+    draftRuntime?.runtime === runtime && !runtime.exited && !runtime.stopping;
+
+  const cancelDraftRuntime = (): void => {
+    clearDraftIdleTimer();
+    const current = draftRuntime;
+    if (current === null) {
+      return;
+    }
+    draftRuntime = null;
+    if (!current.runtime.exited) {
+      void stopRuntime(current.runtime);
+    }
+  };
+
+  const scheduleDraftIdleCancel = (runtime: SessionRuntime): void => {
+    clearDraftIdleTimer();
+    if (draftIdleTimeoutMs <= 0) {
+      return;
+    }
+    draftIdleTimer = setTimeout(() => {
+      draftIdleTimer = null;
+      if (draftRuntime?.runtime === runtime && !runtime.exited && !runtime.stopping) {
+        cancelDraftRuntime();
+      }
+    }, draftIdleTimeoutMs);
+    draftIdleTimer.unref();
   };
 
   const focusSession = (sessionId: string): boolean => {
@@ -415,6 +562,55 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   return {
     snapshot,
     focusSession,
+    async prepareDraft(directory: string | null): Promise<readonly DraftCommand[]> {
+      if (shuttingDown) {
+        cancelDraftRuntime();
+        return [];
+      }
+      const normalized = normalizeOptionalProjectPath(directory);
+      if (normalized === null || !directoryExists(normalized)) {
+        cancelDraftRuntime();
+        return [];
+      }
+      const existing = draftRuntime;
+      if (
+        existing !== null &&
+        (existing.directory !== normalized || existing.runtime.exited || existing.runtime.stopping)
+      ) {
+        cancelDraftRuntime();
+      }
+      let runtime: SessionRuntime;
+      const reusable = draftRuntime;
+      if (reusable?.directory === normalized) {
+        runtime = reusable.runtime;
+      } else {
+        const sessionId = createSessionId();
+        const size = lastSize;
+        runtime = spawnRuntime(
+          { sessionId, cwd: normalized, cols: size.cols, rows: size.rows },
+          { draft: true },
+        );
+        draftRuntime = { sessionId, directory: normalized, runtime };
+      }
+      clearDraftIdleTimer();
+      try {
+        await awaitReady(runtime);
+        if (!isCurrentDraft(runtime)) {
+          return [];
+        }
+        const commands = await awaitCommands(runtime);
+        if (!isCurrentDraft(runtime)) {
+          return [];
+        }
+        scheduleDraftIdleCancel(runtime);
+        return commands;
+      } catch {
+        if (isCurrentDraft(runtime)) {
+          cancelDraftRuntime();
+        }
+        return [];
+      }
+    },
     async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
       const directory = normalizeProjectPath(request.directory);
       const prompt = request.prompt.trim();
@@ -427,17 +623,38 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (!directoryExists(directory)) {
         return { ok: false, error: `Project directory is missing: ${directory}` };
       }
-      const sessionId = createSessionId();
-      const size = lastSize;
-      const runtime = spawnRuntime({
-        sessionId,
-        cwd: directory,
-        initialPrompt: prompt,
-        cols: size.cols,
-        rows: size.rows,
-      });
+      let runtime: SessionRuntime;
+      let sessionId: string;
+      const prepared = draftRuntime;
+      if (
+        prepared?.directory === directory &&
+        !prepared.runtime.exited &&
+        !prepared.runtime.stopping
+      ) {
+        runtime = prepared.runtime;
+        sessionId = prepared.sessionId;
+      } else {
+        if (prepared !== null) {
+          cancelDraftRuntime();
+        }
+        sessionId = createSessionId();
+        const size = lastSize;
+        runtime = spawnRuntime(
+          { sessionId, cwd: directory, cols: size.cols, rows: size.rows },
+          { draft: true },
+        );
+        draftRuntime = { sessionId, directory, runtime };
+      }
       try {
         const sessionFile = await awaitReady(runtime);
+        if (runtime.exited || runtime.stopping) {
+          throw new Error('The Session could not be started.');
+        }
+        runtime.draft = false;
+        if (draftRuntime?.runtime === runtime) {
+          draftRuntime = null;
+        }
+        clearDraftIdleTimer();
         store.addSession({
           id: sessionId,
           path: sessionFile,
@@ -446,9 +663,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           modifiedAt: now().toISOString(),
         });
         notifyCatalog();
+        runtime.worker.postMessage({ type: 'submit', text: prompt });
         return { ok: true, sessionId };
       } catch (error) {
-        if (runtimes.get(sessionId) === runtime) {
+        if (draftRuntime?.runtime === runtime) {
+          cancelDraftRuntime();
+        } else if (runtime.draft && runtimes.get(sessionId) === runtime) {
           void stopRuntime(runtime);
         }
         return {
@@ -529,6 +749,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       shuttingDown = true;
+      clearDraftIdleTimer();
+      draftRuntime = null;
       const stopping = [...runtimes.values()].map((runtime) => stopRuntime(runtime));
       await Promise.all(stopping);
       notifyCatalog();

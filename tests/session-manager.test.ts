@@ -14,6 +14,7 @@ import type {
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
 import { projectSidebar } from '../src/shared/sidebar';
+import type { DraftCommand } from '../src/shared/draft-command';
 import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
@@ -129,7 +130,7 @@ const discoveredSessions: readonly DiscoveredSession[] = [
   },
 ];
 
-function createHarness(): Harness {
+function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): Harness {
   const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-manager-'));
   cleanups.push(() => {
     rmSync(directory, { recursive: true, force: true });
@@ -171,6 +172,9 @@ function createHarness(): Harness {
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
     readyTimeoutMs: 100,
+    ...(options.draftIdleTimeoutMs !== undefined
+      ? { draftIdleTimeoutMs: options.draftIdleTimeoutMs }
+      : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date('2025-02-01T00:00:00.000Z'),
     confirmArchive: (request) => {
@@ -749,7 +753,6 @@ describe('Session Manager Draft sends', () => {
     expect(spawned?.start).toEqual({
       sessionId: 'new-1',
       cwd: '/work/brand-new',
-      initialPrompt: 'Fix the brand new project',
       cols: 80,
       rows: 24,
     });
@@ -757,7 +760,6 @@ describe('Session Manager Draft sends', () => {
       type: 'start',
       cwd: '/work/brand-new',
       sessionId: 'new-1',
-      initialPrompt: 'Fix the brand new project',
       cols: 80,
       rows: 24,
     });
@@ -770,6 +772,10 @@ describe('Session Manager Draft sends', () => {
       sessionFile: '/pi/sessions/new-1.jsonl',
     });
     await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(spawned?.worker.sent.at(-1)).toEqual({
+      type: 'submit',
+      text: 'Fix the brand new project',
+    });
 
     const snapshot = harness.manager.snapshot();
     expect(snapshot.sessions.at(-1)).toEqual({
@@ -815,7 +821,6 @@ describe('Session Manager Draft sends', () => {
     expect(spawned?.start).toEqual({
       sessionId: 'new-1',
       cwd: '/work/brand-new',
-      initialPrompt: 'Fix it',
       cols: 80,
       rows: 24,
     });
@@ -823,7 +828,6 @@ describe('Session Manager Draft sends', () => {
       type: 'start',
       cwd: '/work/brand-new',
       sessionId: 'new-1',
-      initialPrompt: 'Fix it',
       cols: 80,
       rows: 24,
     });
@@ -834,6 +838,7 @@ describe('Session Manager Draft sends', () => {
     });
     await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
     expect(sessionOf(harness, 'new-1')?.project).toBe('/work/brand-new');
+    expect(spawned?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
   });
 
   it('returns the worker failure and adds no Session when a Draft worker errors', async () => {
@@ -851,5 +856,268 @@ describe('Session Manager Draft sends', () => {
     await expect(pending).resolves.toEqual({ ok: false, error: 'pi failed to start' });
     expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
     expect(sessionOf(harness, 'new-1')).toBeUndefined();
+  });
+});
+
+describe('Session Manager Draft command preparation', () => {
+  const draftCommands = [
+    { name: 'model', description: 'Select a model', argumentHint: '<model>' },
+    { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
+  ];
+
+  async function prepareDraft(
+    harness: Harness,
+    directory: string | null,
+    options: { readonly sessionId?: string; readonly commands?: readonly DraftCommand[] } = {},
+  ) {
+    const pending = harness.manager.prepareDraft(directory);
+    const spawned = harness.workers.spawned.at(-1);
+    if (spawned !== undefined && directory !== null) {
+      spawned.worker.emit({
+        type: 'ready',
+        sessionId: options.sessionId ?? spawned.start.sessionId,
+        sessionFile: `/pi/sessions/${spawned.start.sessionId}.jsonl`,
+      });
+      spawned.worker.emit({
+        type: 'commands',
+        commands: options.commands ?? draftCommands,
+      });
+    }
+    const commands = await pending;
+    return { spawned, commands };
+  }
+
+  it('prepares a draft worker without adding a Session and returns pi commands', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const { spawned, commands } = await prepareDraft(harness, '/work/brand-new', {
+      sessionId: 'new-1',
+    });
+
+    expect(spawned?.start).toEqual({
+      sessionId: 'new-1',
+      cwd: '/work/brand-new',
+      cols: 80,
+      rows: 24,
+    });
+    expect(spawned?.worker.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/brand-new',
+      sessionId: 'new-1',
+      cols: 80,
+      rows: 24,
+    });
+    expect(commands).toEqual(draftCommands);
+    expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    expect(sessionOf(harness, 'new-1')).toBeUndefined();
+    expect(spawned?.worker.sent.some((message) => message.type === 'submit')).toBe(false);
+  });
+
+  it('reuses the live draft worker for the same directory', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const first = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    const second = await harness.manager.prepareDraft('/work/brand-new');
+
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(second).toEqual(first.commands);
+    expect(first.spawned?.worker.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('stops the previous draft worker when the directory changes or is cleared', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const first = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    const secondPending = harness.manager.prepareDraft('/work/beta');
+    const secondSpawn = harness.workers.spawned.at(-1);
+    expect(first.spawned?.worker.sent).toContainEqual({ type: 'stop' });
+    expect(secondSpawn?.start.sessionId).toBe('new-2');
+    secondSpawn?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-2',
+      sessionFile: '/pi/sessions/new-2.jsonl',
+    });
+    secondSpawn?.worker.emit({ type: 'commands', commands: draftCommands });
+    await expect(secondPending).resolves.toEqual(draftCommands);
+
+    const thirdSpawn = harness.workers.spawned.at(-1);
+    await expect(harness.manager.prepareDraft(null)).resolves.toEqual([]);
+    expect(thirdSpawn?.worker.sent).toContainEqual({ type: 'stop' });
+  });
+
+  it('cancels the draft worker for a missing directory without recording a catalog error', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const { spawned } = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    harness.directories.delete('/work/brand-new');
+
+    await expect(harness.manager.prepareDraft('/work/brand-new')).resolves.toEqual([]);
+    expect(spawned?.worker.sent).toContainEqual({ type: 'stop' });
+    expect(
+      harness.manager.snapshot().sessions.every((session) => session.error === undefined),
+    ).toBe(true);
+  });
+
+  it('returns [] and cleans up when a draft worker errors or crashes without catalog errors', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const errorPending = harness.manager.prepareDraft('/work/brand-new');
+    const errorWorker = harness.workers.spawned.at(-1);
+    errorWorker?.worker.emit({ type: 'error', message: 'pi init failed' });
+    await expect(errorPending).resolves.toEqual([]);
+    expect(errorWorker?.worker.sent).toContainEqual({ type: 'stop' });
+    expect(
+      harness.manager.snapshot().sessions.every((session) => session.error === undefined),
+    ).toBe(true);
+
+    const crashPending = harness.manager.prepareDraft('/work/brand-new');
+    const crashWorker = harness.workers.spawned.at(-1);
+    crashWorker?.worker.emitExit(1);
+    await expect(crashPending).resolves.toEqual([]);
+    expect(sessionOf(harness, crashWorker?.start.sessionId ?? '')).toBeUndefined();
+    expect(
+      harness.manager.snapshot().sessions.every((session) => session.error === undefined),
+    ).toBe(true);
+  });
+
+  it('reuses the prepared draft worker on send and leaves alias normalization to pi runtime', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const { spawned } = await prepareDraft(harness, '/work/brand-new', {
+      sessionId: 'new-1',
+      commands: [{ name: 'skill:grill-with-docs', description: '[skill] Grill with docs' }],
+    });
+
+    const result = await harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: '  /grill-with-docs please review  ',
+    });
+
+    expect(result).toEqual({ ok: true, sessionId: 'new-1' });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(spawned?.worker.sent.at(-1)).toEqual({
+      type: 'submit',
+      text: '/grill-with-docs please review',
+    });
+    expect(sessionOf(harness, 'new-1')?.title).toBe('/grill-with-docs please review');
+    expect(sessionOf(harness, 'new-1')?.running).toBe(true);
+    expect(spawned?.worker.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('posts a fresh send prompt as-is for pi runtime alias normalization', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: '/grill-with-docs do it',
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(spawned?.worker.sent.at(-1)).toEqual({
+      type: 'submit',
+      text: '/grill-with-docs do it',
+    });
+    expect(sessionOf(harness, 'new-1')?.title).toBe('/grill-with-docs do it');
+  });
+
+  it('cancels an unconsumed prepared draft runtime after the idle timeout', async () => {
+    const harness = createHarness({ draftIdleTimeoutMs: 10 });
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const { spawned } = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    expect(spawned?.worker.sent.some((message) => message.type === 'stop')).toBe(false);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 30);
+    });
+    expect(spawned?.worker.sent).toContainEqual({ type: 'stop' });
+    expect(sessionOf(harness, 'new-1')).toBeUndefined();
+
+    const next = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-2' });
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(next.spawned?.start.sessionId).toBe('new-2');
+  });
+
+  it('clears the draft idle timer on reuse and on send', async () => {
+    const harness = createHarness({ draftIdleTimeoutMs: 15 });
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const { spawned } = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 5);
+    });
+    await harness.manager.prepareDraft('/work/brand-new');
+    const result = await harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: 'Fix it',
+    });
+    expect(result).toEqual({ ok: true, sessionId: 'new-1' });
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 30);
+    });
+    expect(spawned?.worker.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('supersedes a draft worker prepared for another directory when sending', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const first = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    const pending = harness.manager.sendDraft({
+      directory: '/work/alpha',
+      prompt: 'Fix it',
+    });
+    const second = harness.workers.spawned.at(-1);
+    expect(first.spawned?.worker.sent).toContainEqual({ type: 'stop' });
+    expect(second?.start.sessionId).toBe('new-2');
+    second?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-2',
+      sessionFile: '/pi/sessions/new-2.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-2' });
+    expect(second?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
+  });
+
+  it('starts a fresh worker on send when the prepared draft was cancelled', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const first = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
+    await harness.manager.prepareDraft(null);
+    expect(first.spawned?.worker.sent).toContainEqual({ type: 'stop' });
+
+    const pending = harness.manager.sendDraft({ directory: '/work/brand-new', prompt: 'Fix it' });
+    const second = harness.workers.spawned.at(-1);
+    expect(second?.start.sessionId).toBe('new-2');
+    second?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-2',
+      sessionFile: '/pi/sessions/new-2.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-2' });
+    expect(second?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
   });
 });
