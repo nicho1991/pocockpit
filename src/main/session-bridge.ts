@@ -1,4 +1,4 @@
-import type { BrowserWindow, IpcMain, WebContents } from 'electron';
+import type { BrowserWindow, IpcMain } from 'electron';
 
 import {
   IPC_CHANNELS,
@@ -8,6 +8,7 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalSize,
 } from '../shared/bridge';
+import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SessionManager } from './session-manager';
 import type { SessionCatalog } from './session-store';
 
@@ -15,30 +16,16 @@ export interface SessionBridgeController {
   notifyCatalogChanged(): void;
 }
 
-function isFromWindow(sender: WebContents, window: BrowserWindow | null): boolean {
-  return window?.webContents === sender;
-}
-
 export function registerSessionBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
   manager: SessionManager,
 ): SessionBridgeController {
-  const sendCatalog = (catalog: SessionCatalog): void => {
-    const window = getWindow();
-    if (window === null || window.isDestroyed() || window.webContents.isDestroyed()) {
-      return;
-    }
-    window.webContents.send(IPC_CHANNELS.catalogChanged, catalog);
-  };
-
-  manager.onCatalogChanged(sendCatalog);
+  manager.onCatalogChanged((catalog: SessionCatalog) => {
+    sendToWindow(getWindow(), IPC_CHANNELS.catalogChanged, catalog);
+  });
   manager.onTerminalOutput((event) => {
-    const window = getWindow();
-    if (window === null || window.isDestroyed() || window.webContents.isDestroyed()) {
-      return;
-    }
-    window.webContents.send(IPC_CHANNELS.terminalOutput, event);
+    sendToWindow(getWindow(), IPC_CHANNELS.terminalOutput, event);
   });
 
   ipc.handle(IPC_CHANNELS.catalogGet, (event) => {
@@ -123,7 +110,7 @@ export function registerSessionBridge(
 
   return {
     notifyCatalogChanged(): void {
-      sendCatalog(manager.snapshot());
+      sendToWindow(getWindow(), IPC_CHANNELS.catalogChanged, manager.snapshot());
     },
   };
 }

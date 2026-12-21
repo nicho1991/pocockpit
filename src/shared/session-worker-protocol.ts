@@ -1,16 +1,10 @@
-import type { QueueKind } from './queue';
+import { isQueueIndex, isQueueKind } from './queue';
+import type { QueueKind, SessionQueueState } from './queue';
 
 export interface WorkerTerminalSize {
   readonly cols: number;
   readonly rows: number;
 }
-
-export interface WorkerQueueState {
-  readonly steering: readonly string[];
-  readonly followUp: readonly string[];
-}
-
-export const EMPTY_WORKER_QUEUE: WorkerQueueState = { steering: [], followUp: [] };
 
 export type MainToWorkerMessage =
   | {
@@ -32,11 +26,12 @@ export type MainToWorkerMessage =
     }
   | { readonly type: 'stop' };
 
+export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
+
 export type WorkerToMainMessage =
   | { readonly type: 'output'; readonly data: string }
   | { readonly type: 'ready'; readonly sessionId?: string; readonly sessionFile?: string }
-  | { readonly type: 'state'; readonly generating: boolean; readonly queue: WorkerQueueState }
-  | { readonly type: 'name'; readonly name?: string }
+  | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'exited'; readonly code: number };
 
@@ -105,13 +100,7 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     const kind = value['kind'];
     const index = value['index'];
     const text = value['text'];
-    if (
-      (kind !== 'steering' && kind !== 'followUp') ||
-      typeof index !== 'number' ||
-      !Number.isInteger(index) ||
-      index < 0 ||
-      !isNonEmptyString(text)
-    ) {
+    if (!isQueueKind(kind) || !isQueueIndex(index) || !isNonEmptyString(text)) {
       return null;
     }
     return { type: 'remove-queued', kind, index, text };
@@ -136,7 +125,7 @@ function parseStringList(value: unknown): string[] | null {
   return result;
 }
 
-function parseQueueState(value: unknown): WorkerQueueState | null {
+function parseQueueState(value: unknown): SessionQueueState | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -179,13 +168,6 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       return null;
     }
     return { type: 'state', generating, queue };
-  }
-  if (type === 'name') {
-    const name = value['name'];
-    if (name !== undefined && typeof name !== 'string') {
-      return null;
-    }
-    return { type: 'name', ...(name !== undefined ? { name } : {}) };
   }
   if (type === 'error') {
     const message = value['message'];

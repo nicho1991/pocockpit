@@ -4,6 +4,7 @@ import type { BrowserWindow, IpcMain } from 'electron';
 import { IPC_CHANNELS } from '../shared/bridge';
 import { paletteFor, resolveThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
+import { isFromWindow } from './ipc-window';
 
 export function systemThemeMode(): ThemeMode {
   return resolveThemeMode(nativeTheme.shouldUseDarkColors);
@@ -26,8 +27,7 @@ export function registerThemeBridge(
   const current = (): ThemeMode => systemThemeMode();
 
   ipc.handle(IPC_CHANNELS.themeGet, (event) => {
-    const window = getWindow();
-    if (window === null || window.isDestroyed() || event.sender !== window.webContents) {
+    if (!isFromWindow(event.sender, getWindow())) {
       return null;
     }
     return current();

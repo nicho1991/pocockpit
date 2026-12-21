@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -6,7 +6,8 @@ import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
-import { createFolderPicker } from './folder-picker';
+import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
+import { createProjectPicker } from './project-picker';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -61,11 +62,7 @@ async function requestShutdown(): Promise<void> {
       message: 'A Session is still generating a reply.',
       detail: 'Quitting will stop all Running Sessions.',
     };
-    const window = mainWindow;
-    const result =
-      window?.isDestroyed() === false
-        ? await dialog.showMessageBox(window, options)
-        : await dialog.showMessageBox(options);
+    const result = await showMessageBoxForWindow(mainWindow, options);
     if (result.response !== 1) {
       return;
     }
@@ -114,20 +111,16 @@ if (!hasSingleInstanceLock) {
           detail:
             'This Session is still generating a reply. Archiving will stop it; its pi transcript stays on disk.',
         };
-        const window = mainWindow;
-        const result =
-          window !== null && !window.isDestroyed()
-            ? await dialog.showMessageBox(window, options)
-            : await dialog.showMessageBox(options);
+        const result = await showMessageBoxForWindow(mainWindow, options);
         return result.response === 1;
       },
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
-    const folderPicker = createFolderPicker((window, options) =>
-      window === null ? dialog.showOpenDialog(options) : dialog.showOpenDialog(window, options),
+    const projectPicker = createProjectPicker((window, options) =>
+      showOpenDialogForWindow(window, options),
     );
-    registerDraftBridge(ipcMain, () => mainWindow, manager, { pickFolder: folderPicker });
+    registerDraftBridge(ipcMain, () => mainWindow, manager, { pickProject: projectPicker });
     const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
       onThemeChanged: (mode) => {
         manager.notifyThemeChanged(mode);

@@ -7,19 +7,13 @@ export interface SessionQueueState {
 
 export const EMPTY_SESSION_QUEUE: SessionQueueState = { steering: [], followUp: [] };
 
-// pi-tui uses legacy key encoding because xterm.js has no kitty keyboard protocol.
 export const ENTER_SEQUENCE = '\r';
 export const ALT_ENTER_SEQUENCE = '\x1b\r';
+// pi-tui uses legacy key encoding because xterm.js has no kitty keyboard protocol.
 export const SHIFT_ENTER_SEQUENCE = '\x1b[27;2;13~';
 
 export const QUEUE_HINT = 'Enter queues · Alt+Enter steers';
 export const IDLE_HINT = 'Enter sends · Shift+Enter for a new line';
-
-export interface QueuedMessageEntry {
-  readonly kind: QueueKind;
-  readonly index: number;
-  readonly text: string;
-}
 
 export interface QueuedMessageTarget {
   readonly kind: QueueKind;
@@ -42,11 +36,11 @@ export function queuedMessageCount(queue: SessionQueueState | undefined): number
   return queue.steering.length + queue.followUp.length;
 }
 
-export function queueEntries(queue: SessionQueueState | undefined): QueuedMessageEntry[] {
+export function queueEntries(queue: SessionQueueState | undefined): QueuedMessageTarget[] {
   if (queue === undefined) {
     return [];
   }
-  const entries: QueuedMessageEntry[] = [];
+  const entries: QueuedMessageTarget[] = [];
   queue.steering.forEach((text, index) => {
     entries.push({ kind: 'steering', index, text });
   });

@@ -9,12 +9,11 @@ import {
   isTerminalInput,
   isTerminalOutput,
   parseCatalogSnapshot,
-  parseChooseFolderRequest,
+  parseChooseProjectRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
-  parseFolderPickPath,
+  parseProjectPickPath,
   parseRemoveQueuedMessage,
-  parseRuntimeState,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
@@ -105,35 +104,6 @@ describe('parseWindowState', () => {
       { maximized: 1, minimized: 0 },
     ]) {
       expect(parseWindowState(value)).toBeNull();
-    }
-  });
-});
-
-describe('parseRuntimeState', () => {
-  it('accepts an ended state', () => {
-    expect(parseRuntimeState({ status: 'ended' })).toEqual({ status: 'ended' });
-  });
-
-  it('accepts a crashed state with a non-empty message', () => {
-    expect(parseRuntimeState({ status: 'crashed', message: 'pi exited with code 1' })).toEqual({
-      status: 'crashed',
-      message: 'pi exited with code 1',
-    });
-  });
-
-  it('rejects crashed states without a message and unknown statuses', () => {
-    for (const value of [
-      null,
-      undefined,
-      'ended',
-      [],
-      {},
-      { status: 'running' },
-      { status: 'crashed' },
-      { status: 'crashed', message: '' },
-      { status: 'crashed', message: 7 },
-    ]) {
-      expect(parseRuntimeState(value)).toBeNull();
     }
   });
 });
@@ -344,9 +314,9 @@ describe('session terminal payload validators', () => {
 });
 
 describe('Draft Session payload validators', () => {
-  it('validates folder picker requests and chosen paths', () => {
-    expect(parseChooseFolderRequest({})).toEqual({});
-    expect(parseChooseFolderRequest({ defaultPath: '/work/alpha' })).toEqual({
+  it('validates Project picker requests and chosen paths', () => {
+    expect(parseChooseProjectRequest({})).toEqual({});
+    expect(parseChooseProjectRequest({ defaultPath: '/work/alpha' })).toEqual({
       defaultPath: '/work/alpha',
     });
     for (const value of [
@@ -358,13 +328,13 @@ describe('Draft Session payload validators', () => {
       { defaultPath: 7 },
       { defaultPath: null },
     ]) {
-      expect(parseChooseFolderRequest(value)).toBeNull();
+      expect(parseChooseProjectRequest(value)).toBeNull();
     }
 
-    expect(parseFolderPickPath('/work/alpha')).toBe('/work/alpha');
-    expect(parseFolderPickPath(null)).toBeNull();
+    expect(parseProjectPickPath('/work/alpha')).toBe('/work/alpha');
+    expect(parseProjectPickPath(null)).toBeNull();
     for (const value of [undefined, '', 7, {}, ['/work']]) {
-      expect(parseFolderPickPath(value)).toBeNull();
+      expect(parseProjectPickPath(value)).toBeNull();
     }
   });
 

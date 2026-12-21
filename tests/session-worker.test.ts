@@ -167,7 +167,7 @@ describe('Session Worker wrapper', () => {
     expect(sessions[0]?.options.initialPrompt).toBe('Fix the failing test');
   });
 
-  it('forwards session identity, generating, queue and name events', async () => {
+  it('forwards session identity, generating and queue events', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();
     runSessionWorker({ port, startSession, exitProcess: () => undefined });
@@ -198,9 +198,6 @@ describe('Session Worker wrapper', () => {
       generating: true,
       queue: { steering: ['now'], followUp: ['later'] },
     });
-
-    session.onEvent?.({ type: 'name', name: 'Renamed' });
-    expect(port.sent.at(-1)).toEqual({ type: 'name', name: 'Renamed' });
 
     session.onEvent?.({ type: 'generating', generating: false });
     expect(port.sent.at(-1)).toEqual({
@@ -248,6 +245,38 @@ describe('Session Worker wrapper', () => {
 
     port.emit({ type: 'stop' });
     await tick();
+  });
+
+  it('translates Enter and Alt+Enter while the worker reports generating', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let emitEvent: ((event: PiSessionEvent) => void) | undefined;
+    const startSession: SessionStarter = (startOptions) => {
+      emitEvent = startOptions.onEvent;
+      startOptions.terminal.start(
+        (data) => inputs.push(data),
+        () => undefined,
+      );
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
+      });
+    };
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'input', data: '\r' });
+    emitEvent?.({ type: 'generating', generating: true });
+    port.emit({ type: 'input', data: '\r' });
+    port.emit({ type: 'input', data: '\x1b\r' });
+    port.emit({ type: 'input', data: '\x1b[27;2;13~' });
+    emitEvent?.({ type: 'generating', generating: false });
+    port.emit({ type: 'input', data: '\r' });
+    await tick();
+
+    expect(inputs).toEqual(['\r', '\x1b\r', '\r', '\x1b[27;2;13~', '\r']);
   });
 
   it('writes terminal output back to the main process in order', async () => {

@@ -2,11 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
 import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
-import {
-  EMPTY_SESSION_QUEUE,
-  removeQueuedMessageFromQueue,
-  translateSessionInput,
-} from '../shared/queue';
+import { normalizeProjectPath } from '../shared/project';
+import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle } from '../shared/session';
@@ -180,10 +177,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     runtime.resolveExit();
   };
 
-  const stopRuntime = (sessionId: string, runtime: SessionRuntime): Promise<void> => {
+  const stopRuntime = (runtime: SessionRuntime): Promise<void> => {
     if (!runtime.stopping) {
       runtime.stopping = true;
-      runtimes.delete(sessionId);
       runtime.worker.postMessage({ type: 'stop' });
       if (!runtime.exited) {
         runtime.killTimer = setTimeout(() => {
@@ -199,30 +195,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   };
 
   const wireRuntime = (sessionId: string, runtime: SessionRuntime): void => {
+    const isCurrent = (): boolean => runtimes.get(sessionId) === runtime && !runtime.stopping;
     runtime.worker.onMessage((raw) => {
       const message = parseWorkerToMainMessage(raw);
       if (message === null || runtime.exited) {
         return;
       }
       if (message.type === 'output') {
-        if (runtimes.get(sessionId) === runtime) {
+        if (isCurrent()) {
           emitOutput({ sessionId, data: message.data });
         }
         return;
       }
       if (message.type === 'ready') {
-        if (
-          runtimes.get(sessionId) === runtime &&
-          message.sessionFile !== undefined &&
-          !runtime.readySettled
-        ) {
+        if (isCurrent() && message.sessionFile !== undefined && !runtime.readySettled) {
           runtime.readySettled = true;
           runtime.resolveReady(message.sessionFile);
         }
         return;
       }
       if (message.type === 'state') {
-        if (runtimes.get(sessionId) !== runtime) {
+        if (!isCurrent()) {
           return;
         }
         const wasGenerating = runtime.generating;
@@ -242,7 +235,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       if (message.type === 'error') {
-        if (runtimes.get(sessionId) === runtime) {
+        if (isCurrent()) {
           errors.set(sessionId, message.message);
           if (!runtime.readySettled) {
             runtime.readySettled = true;
@@ -252,13 +245,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
-      if (message.type === 'exited') {
-        finishRuntime(sessionId, runtime, {
-          crashed: !runtime.stopping,
-          detail: `Session Worker exited unexpectedly (code ${String(message.code)})`,
-        });
-        return;
-      }
+      finishRuntime(sessionId, runtime, {
+        crashed: !runtime.stopping,
+        detail: `Session Worker exited unexpectedly (code ${String(message.code)})`,
+      });
     });
     runtime.worker.onExit((code) => {
       finishRuntime(sessionId, runtime, {
@@ -302,7 +292,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       cwd: start.cwd,
       ...(start.resumeFile !== undefined ? { resumeFile: start.resumeFile } : {}),
       ...(start.initialPrompt !== undefined ? { initialPrompt: start.initialPrompt } : {}),
-      ...(start.initialPrompt !== undefined ? { sessionId: start.sessionId } : {}),
+      ...(start.resumeFile === undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
     });
@@ -370,7 +360,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (changed) {
       notifyCatalog();
     }
-    if (runtimes.has(sessionId)) {
+    const existing = runtimes.get(sessionId);
+    if (existing !== undefined && !existing.stopping) {
       return true;
     }
     errors.delete(sessionId);
@@ -412,7 +403,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     const runtime = runtimes.get(sessionId);
     if (runtime !== undefined) {
-      void stopRuntime(sessionId, runtime);
+      void stopRuntime(runtime);
     }
     unread.delete(sessionId);
     errors.delete(sessionId);
@@ -425,7 +416,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     snapshot,
     focusSession,
     async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
-      const directory = request.directory.trim();
+      const directory = normalizeProjectPath(request.directory);
       const prompt = request.prompt.trim();
       if (directory.length === 0 || prompt.length === 0) {
         return { ok: false, error: 'Choose a Project directory and write a prompt first.' };
@@ -458,7 +449,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return { ok: true, sessionId };
       } catch (error) {
         if (runtimes.get(sessionId) === runtime) {
-          void stopRuntime(sessionId, runtime);
+          void stopRuntime(runtime);
         }
         return {
           ok: false,
@@ -482,7 +473,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       sizes.set(sessionId, size);
       lastSize = size;
       const runtime = runtimes.get(sessionId);
-      if (runtime !== undefined) {
+      if (runtime !== undefined && !runtime.stopping) {
         runtime.worker.postMessage({ type: 'resize', cols: size.cols, rows: size.rows });
       }
     },
@@ -490,22 +481,19 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       sizes.set(sessionId, size);
       lastSize = size;
       const runtime = runtimes.get(sessionId);
-      if (runtime !== undefined) {
+      if (runtime !== undefined && !runtime.stopping) {
         runtime.worker.postMessage({ type: 'resize', cols: size.cols, rows: size.rows });
       }
     },
     handleTerminalInput(sessionId: string, data: string): void {
       const runtime = runtimes.get(sessionId);
-      if (runtime !== undefined) {
-        runtime.worker.postMessage({
-          type: 'input',
-          data: translateSessionInput(data, runtime.generating),
-        });
+      if (runtime !== undefined && !runtime.stopping) {
+        runtime.worker.postMessage({ type: 'input', data });
       }
     },
     removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean {
       const runtime = runtimes.get(sessionId);
-      if (runtime === undefined) {
+      if (runtime === undefined || runtime.stopping) {
         return false;
       }
       if (removeQueuedMessageFromQueue(runtime.queue, target) === null) {
@@ -523,7 +511,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       // xterm.js does not report mode 2031 changes, so inject the CSI ?997 reply pi's TUI parses.
       const data = mode === 'dark' ? '\x1b[?997;1n' : '\x1b[?997;2n';
       for (const runtime of runtimes.values()) {
-        runtime.worker.postMessage({ type: 'input', data });
+        if (!runtime.stopping) {
+          runtime.worker.postMessage({ type: 'input', data });
+        }
       }
     },
     hasGeneratingSessions(): boolean {
@@ -539,9 +529,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       shuttingDown = true;
-      const stopping = [...runtimes.entries()].map(([sessionId, runtime]) =>
-        stopRuntime(sessionId, runtime),
-      );
+      const stopping = [...runtimes.values()].map((runtime) => stopRuntime(runtime));
       await Promise.all(stopping);
       notifyCatalog();
     },

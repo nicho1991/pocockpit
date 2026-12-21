@@ -23,7 +23,6 @@ function session(overrides: Partial<SessionSummary> & Pick<SessionSummary, 'id' 
 
 const expanded: SidebarViewState = {
   selectedProject: null,
-  focusedSessionId: null,
   collapsed: false,
 };
 
@@ -85,7 +84,8 @@ describe('projectSidebar grouping', () => {
   it('falls back to the focused Session project when the remembered Project is gone', () => {
     const projection = projectSidebar(
       [session({ id: 'a1', project: '/work/alpha' }), session({ id: 'b1', project: '/work/beta' })],
-      { ...expanded, selectedProject: '/work/gone', focusedSessionId: 'b1' },
+      { ...expanded, selectedProject: '/work/gone' },
+      'b1',
     );
 
     expect(projection.sessionList?.project?.path).toBe('/work/beta');
@@ -117,7 +117,8 @@ describe('projectSidebar grouping', () => {
         session({ id: 'a1', project: '/work/alpha' }),
         session({ id: 'a2', project: '/work/alpha', archived: true }),
       ],
-      { ...expanded, focusedSessionId: 'a2' },
+      expanded,
+      'a2',
     );
 
     expect(
@@ -167,7 +168,6 @@ describe('projectSidebar collapse', () => {
   it('toggles collapsed without losing selection or focus', () => {
     const state: SidebarViewState = {
       selectedProject: '/work/alpha',
-      focusedSessionId: 'a1',
       collapsed: false,
     };
 
@@ -178,13 +178,11 @@ describe('projectSidebar collapse', () => {
   it('re-expands the Sidebar with the clicked Project selected', () => {
     const state: SidebarViewState = {
       selectedProject: '/work/alpha',
-      focusedSessionId: null,
       collapsed: true,
     };
 
     expect(selectProjectInSidebar(state, '/work/beta')).toEqual({
       selectedProject: '/work/beta',
-      focusedSessionId: null,
       collapsed: false,
     });
   });
@@ -192,13 +190,11 @@ describe('projectSidebar collapse', () => {
   it('keeps an expanded Sidebar expanded when a Project is clicked', () => {
     const state: SidebarViewState = {
       selectedProject: '/work/alpha',
-      focusedSessionId: 'a1',
       collapsed: false,
     };
 
     expect(selectProjectInSidebar(state, '/work/beta')).toEqual({
       selectedProject: '/work/beta',
-      focusedSessionId: 'a1',
       collapsed: false,
     });
   });
@@ -286,7 +282,6 @@ describe('projectSidebar Archived section', () => {
   it('toggles the Archived section without touching focus or selection', () => {
     const state: SidebarViewState = {
       selectedProject: '/work/beta',
-      focusedSessionId: 'live',
       collapsed: false,
       archivedExpanded: false,
     };
@@ -302,11 +297,14 @@ describe('projectSidebar Running and unread indicators', () => {
       session({ id: 'a1', project: '/work/alpha', running: true, generating: true }),
       session({ id: 'b1', project: '/work/beta' }),
     ];
-    const projection = projectSidebar(sessions, {
-      ...expanded,
-      selectedProject: '/work/alpha',
-      focusedSessionId: 'b1',
-    });
+    const projection = projectSidebar(
+      sessions,
+      {
+        ...expanded,
+        selectedProject: '/work/alpha',
+      },
+      'b1',
+    );
 
     const alpha = projection.projects.find((project) => project.path === '/work/alpha');
     const beta = projection.projects.find((project) => project.path === '/work/beta');
@@ -323,11 +321,14 @@ describe('projectSidebar Running and unread indicators', () => {
       session({ id: 'a1', project: '/work/alpha', running: true, unread: true }),
       session({ id: 'a2', project: '/work/alpha', running: true, unread: true }),
     ];
-    const projection = projectSidebar(sessions, {
-      ...expanded,
-      selectedProject: '/work/alpha',
-      focusedSessionId: 'a2',
-    });
+    const projection = projectSidebar(
+      sessions,
+      {
+        ...expanded,
+        selectedProject: '/work/alpha',
+      },
+      'a2',
+    );
 
     const rows = projection.sessionList?.rows ?? [];
     expect(rows.find((row) => row.id === 'a1')?.unread).toBe(true);
@@ -359,11 +360,14 @@ describe('projectSidebar queued counts', () => {
         queue: { steering: [], followUp: [] },
       }),
     ];
-    const projection = projectSidebar(sessions, {
-      ...expanded,
-      selectedProject: '/work/alpha',
-      focusedSessionId: 'a2',
-    });
+    const projection = projectSidebar(
+      sessions,
+      {
+        ...expanded,
+        selectedProject: '/work/alpha',
+      },
+      'a2',
+    );
 
     const rows = projection.sessionList?.rows ?? [];
     expect(rows.find((row) => row.id === 'a1')?.queuedCount).toBe(3);

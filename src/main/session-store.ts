@@ -1,3 +1,4 @@
+import { normalizeProjectPath } from '../shared/project';
 import { deriveSessionTitle } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
 import type { AppStateStore, CatalogState, RememberedSession } from './app-state';
@@ -55,13 +56,6 @@ const emptyCatalog: SessionCatalog = {
   selectedProject: null,
 };
 
-function normalizeProject(value: string): string {
-  return value
-    .trim()
-    .replace(/\/+/gu, '/')
-    .replace(/(?<!^)\/$/u, '');
-}
-
 function logStoreError(message: string, error: unknown): void {
   console.error(`Pocockpit session store: ${message}`, error);
 }
@@ -97,7 +91,7 @@ export function mergeDiscoveredSessions(
       continue;
     }
     seen.add(entry.id);
-    const project = normalizeProject(entry.project);
+    const project = normalizeProjectPath(entry.project);
     if (project.length === 0) {
       continue;
     }
@@ -128,8 +122,10 @@ export function mergeDiscoveredSessions(
   const selectedProject =
     metadata.selectedProject !== undefined &&
     metadata.selectedProject !== null &&
-    visible.some((session) => session.project === normalizeProject(metadata.selectedProject ?? ''))
-      ? normalizeProject(metadata.selectedProject)
+    visible.some(
+      (session) => session.project === normalizeProjectPath(metadata.selectedProject ?? ''),
+    )
+      ? normalizeProjectPath(metadata.selectedProject)
       : null;
 
   return { sessions, focusedSessionId, selectedProject };
@@ -224,7 +220,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       );
     },
     selectProject(projectPath: string): SessionCatalog {
-      const normalized = normalizeProject(projectPath);
+      const normalized = normalizeProjectPath(projectPath);
       const hasVisibleSession = catalog.sessions.some(
         (session) => !session.archived && session.project === normalized,
       );
@@ -234,7 +230,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return apply({ ...catalog, selectedProject: normalized }, true);
     },
     addSession(record: NewSessionRecord): SessionCatalog {
-      const project = normalizeProject(record.project);
+      const project = normalizeProjectPath(record.project);
       if (record.id.trim().length === 0 || project.length === 0) {
         return catalog;
       }

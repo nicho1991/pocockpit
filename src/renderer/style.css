@@ -916,7 +916,7 @@ button:focus-visible {
   border-color: var(--accent);
 }
 
-.dir-chip .folder {
+.dir-chip .project-icon {
   flex: 0 0 auto;
   color: var(--accent);
 }
@@ -1016,7 +1016,6 @@ button:focus-visible {
   width: 100%;
   min-height: 120px;
   padding: 10px 12px;
-  resize: vertical;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--surface);

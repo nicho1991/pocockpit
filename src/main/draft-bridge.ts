@@ -1,16 +1,13 @@
-import type { BrowserWindow, IpcMain, WebContents } from 'electron';
+import type { BrowserWindow, IpcMain } from 'electron';
 
-import { IPC_CHANNELS, parseChooseFolderRequest, parseDraftSendRequest } from '../shared/bridge';
+import { IPC_CHANNELS, parseChooseProjectRequest, parseDraftSendRequest } from '../shared/bridge';
 import type { DraftSendResult } from '../shared/bridge';
-import type { FolderPicker } from './folder-picker';
+import { isFromWindow } from './ipc-window';
+import type { ProjectPicker } from './project-picker';
 import type { SessionManager } from './session-manager';
 
 export interface DraftBridgeOptions {
-  readonly pickFolder: FolderPicker;
-}
-
-function isFromWindow(sender: WebContents, window: BrowserWindow | null): boolean {
-  return window?.webContents === sender;
+  readonly pickProject: ProjectPicker;
 }
 
 export function registerDraftBridge(
@@ -19,19 +16,19 @@ export function registerDraftBridge(
   manager: Pick<SessionManager, 'sendDraft'>,
   options: DraftBridgeOptions,
 ): void {
-  ipc.handle(IPC_CHANNELS.draftChooseFolder, async (event, payload: unknown) => {
+  ipc.handle(IPC_CHANNELS.draftChooseProject, async (event, payload: unknown) => {
     if (!isFromWindow(event.sender, getWindow())) {
       return null;
     }
-    const request = parseChooseFolderRequest(payload);
+    const request = parseChooseProjectRequest(payload);
     if (request === null) {
       return null;
     }
     try {
-      const chosen = await options.pickFolder(getWindow(), request.defaultPath ?? null);
+      const chosen = await options.pickProject(getWindow(), request.defaultPath ?? null);
       return typeof chosen === 'string' && chosen.trim().length > 0 ? chosen.trim() : null;
     } catch (error) {
-      console.error('[pocockpit] folder picker failed:', error);
+      console.error('[pocockpit] Project picker failed:', error);
       return null;
     }
   });

@@ -30,8 +30,7 @@ export type PiSessionEvent =
       readonly type: 'queue';
       readonly steering: readonly string[];
       readonly followUp: readonly string[];
-    }
-  | { readonly type: 'name'; readonly name: string | undefined };
+    };
 
 export interface StartPiSessionOptions {
   readonly cwd: string;
@@ -198,7 +197,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   return {
     done,
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
-      const session = (runtime as { readonly session?: SessionQueueApi }).session;
+      const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
       if (session === undefined) {
         return false;
       }
@@ -218,12 +217,21 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       if (remaining === null) {
         return false;
       }
+      const restoreSteer =
+        typeof session._queueSteer === 'function'
+          ? session._queueSteer.bind(session)
+          : steer.bind(session);
+      const restoreFollowUp =
+        typeof session._queueFollowUp === 'function'
+          ? session._queueFollowUp.bind(session)
+          : followUp.bind(session);
       clearQueue.call(session);
+      // Restore already-expanded queue text verbatim so templates and input handlers do not run twice.
       for (const message of remaining.steering) {
-        await steer.call(session, message);
+        await restoreSteer(message);
       }
       for (const message of remaining.followUp) {
-        await followUp.call(session, message);
+        await restoreFollowUp(message);
       }
       return true;
     },
@@ -251,6 +259,12 @@ interface SessionManagerSource {
   getSessionId?: () => string;
 }
 
+interface SessionSubscriptionEvent {
+  readonly type: string;
+  readonly steering?: readonly string[];
+  readonly followUp?: readonly string[];
+}
+
 interface SessionEventSource {
   readonly isStreaming?: boolean;
   readonly sessionManager?: SessionManagerSource;
@@ -258,7 +272,7 @@ interface SessionEventSource {
   getSessionId?: () => string;
   getSteeringMessages?: () => readonly string[];
   getFollowUpMessages?: () => readonly string[];
-  subscribe?: (listener: (event: { readonly type: string }) => void) => () => void;
+  subscribe?: (listener: (event: SessionSubscriptionEvent) => void) => () => void;
 }
 
 function sessionFileOf(session: SessionEventSource): string | undefined {
@@ -273,6 +287,8 @@ interface SessionQueueApi extends SessionEventSource {
   clearQueue?: () => { readonly steering: string[]; readonly followUp: string[] };
   steer?: (text: string) => Promise<unknown>;
   followUp?: (text: string) => Promise<unknown>;
+  _queueSteer?: (text: string) => Promise<unknown>;
+  _queueFollowUp?: (text: string) => Promise<unknown>;
 }
 
 function subscribePiSessionEvents(
@@ -313,24 +329,16 @@ function subscribePiSessionEvents(
         onEvent({ type: 'generating', generating: true });
         return;
       }
-      if (event.type === 'agent_end' || event.type === 'agent_settled') {
-        onEvent({ type: 'generating', generating: session.isStreaming === true });
+      if (event.type === 'agent_settled') {
+        onEvent({ type: 'generating', generating: false });
         return;
       }
       if (event.type === 'queue_update') {
-        const queue = event as {
-          readonly steering?: readonly string[];
-          readonly followUp?: readonly string[];
-        };
         onEvent({
           type: 'queue',
-          steering: [...(queue.steering ?? [])],
-          followUp: [...(queue.followUp ?? [])],
+          steering: [...(event.steering ?? [])],
+          followUp: [...(event.followUp ?? [])],
         });
-        return;
-      }
-      if (event.type === 'session_info_changed') {
-        onEvent({ type: 'name', name: (event as { readonly name?: string }).name });
         return;
       }
       if (event.type === 'entry_appended' || event.type === 'message_end') {

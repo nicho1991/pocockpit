@@ -402,7 +402,6 @@ describe('Session Manager archiving', () => {
     await harness.manager.archiveSession('a1');
     const projection = projectSidebar(harness.manager.snapshot().sessions, {
       selectedProject: null,
-      focusedSessionId: null,
       collapsed: false,
       archivedExpanded: true,
     });
@@ -414,7 +413,6 @@ describe('Session Manager archiving', () => {
     harness.manager.unarchiveSession('a1');
     const restored = projectSidebar(harness.manager.snapshot().sessions, {
       selectedProject: harness.manager.snapshot().selectedProject,
-      focusedSessionId: null,
       collapsed: false,
       archivedExpanded: true,
     });
@@ -506,7 +504,7 @@ describe('Session Manager isolation', () => {
     expect(sessionOf(harness, 'b1')?.queue).toBeUndefined();
   });
 
-  it('translates Enter to follow-up and Alt+Enter to steer only while generating', async () => {
+  it('forwards terminal input verbatim so the worker translates against its live generating state', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.manager.focusSession('a1');
@@ -515,21 +513,29 @@ describe('Session Manager isolation', () => {
       alpha?.sent.flatMap((message) => (message.type === 'input' ? [message.data] : [])) ?? [];
 
     harness.manager.handleTerminalInput('a1', '\r');
-    harness.manager.handleTerminalInput('a1', '\x1b\r');
-    harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
-    expect(inputs()).toEqual(['\r', '\x1b\r', '\x1b[27;2;13~']);
-
     alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
     harness.manager.handleTerminalInput('a1', '\r');
-    harness.manager.handleTerminalInput('a1', '\r');
     harness.manager.handleTerminalInput('a1', '\x1b\r');
     harness.manager.handleTerminalInput('a1', '\x1b[27;2;13~');
-    harness.manager.handleTerminalInput('a1', 'pasted\rtext');
-    expect(inputs().slice(3)).toEqual(['\x1b\r', '\x1b\r', '\r', '\x1b[27;2;13~', 'pasted\rtext']);
 
-    alpha?.emit({ type: 'state', generating: false, queue: { steering: [], followUp: [] } });
-    harness.manager.handleTerminalInput('a1', '\r');
-    expect(inputs().at(-1)).toBe('\r');
+    expect(inputs()).toEqual(['\r', '\r', '\x1b\r', '\x1b[27;2;13~']);
+  });
+
+  it('keeps a stopping worker counted as generating until its child exits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.workers.autoExitOnStop = false;
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+
+    await harness.manager.archiveSession('a1');
+
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.manager.hasGeneratingSessions()).toBe(true);
+
+    alpha?.emitExit(0);
+    expect(harness.manager.hasGeneratingSessions()).toBe(false);
   });
 
   it('keeps queued messages attached to their Session across focus switches', async () => {
@@ -794,6 +800,40 @@ describe('Session Manager Draft sends', () => {
     spawned?.worker.emit({ type: 'output', data: 'first reply' });
     expect(harness.outputs).toEqual([{ sessionId: 'new-1', data: 'first reply' }]);
     expect(sessionOf(harness, 'new-1')?.generating).toBe(true);
+  });
+
+  it('normalizes the Draft directory before spawning and storing the Session', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.sendDraft({
+      directory: ' /work/brand-new// ',
+      prompt: 'Fix it',
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    expect(spawned?.start).toEqual({
+      sessionId: 'new-1',
+      cwd: '/work/brand-new',
+      initialPrompt: 'Fix it',
+      cols: 80,
+      rows: 24,
+    });
+    expect(spawned?.worker.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/brand-new',
+      sessionId: 'new-1',
+      initialPrompt: 'Fix it',
+      cols: 80,
+      rows: 24,
+    });
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(sessionOf(harness, 'new-1')?.project).toBe('/work/brand-new');
   });
 
   it('returns the worker failure and adds no Session when a Draft worker errors', async () => {
