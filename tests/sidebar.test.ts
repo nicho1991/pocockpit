@@ -320,10 +320,14 @@ describe('projectSidebar attention dot semantics', () => {
     expect(projection.projects[0]?.attention).toBeUndefined();
     expect(projection.projects[0]?.selected).toBe(true);
     expect(projectAttentionDotClass(projection.projects[0]?.attention)).toBeNull();
+    expect(rows.map((row) => sessionAttentionDotClass(row.attention))).not.toContain(
+      'generating-dot',
+    );
+    expect(rows.some((row) => 'running' in row)).toBe(false);
     expect(attentionLabel(undefined)).toBe('Idle');
   });
 
-  it('marks generating Sessions blue whether focused or in the background', () => {
+  it('marks generating Sessions with green working dots whether focused or in the background', () => {
     const sessions: SessionSummary[] = [
       session({ id: 'bg', project: '/work/alpha', running: true, generating: true }),
       session({ id: 'fg', project: '/work/alpha', running: true, generating: true }),
@@ -339,11 +343,12 @@ describe('projectSidebar attention dot semantics', () => {
       { id: 'fg', focused: true, attention: 'generating' },
     ]);
     expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
-      'attention-dot',
-      'attention-dot',
+      'generating-dot',
+      'generating-dot',
     ]);
     expect(attentionLabel(rows[0]?.attention)).toBe('Generating reply');
     expect(projection.projects[0]?.attention).toBe('generating');
+    expect(projectAttentionDotClass(projection.projects[0]?.attention)).toBe('rail-generating');
   });
 
   it('returns a focused Session to gray when its reply finishes', () => {
@@ -372,9 +377,11 @@ describe('projectSidebar attention dot semantics', () => {
     expect(attentionLabel(unreadRow?.attention)).toBe('Unread reply');
     expect(sessionAttentionDotClass(unreadRow?.attention)).toBe('attention-dot');
     expect(unfocused.projects[0]?.attention).toBe('unread');
+    expect(projectAttentionDotClass(unfocused.projects[0]?.attention)).toBe('rail-attention');
 
     const focused = projectSidebar(sessions, alphaView, 'a1');
     expect(focused.sessionList?.rows[0]?.attention).toBeUndefined();
+    expect(sessionAttentionDotClass(focused.sessionList?.rows[0]?.attention)).toBe('plain-dot');
     expect(projectAttentionDotClass(focused.projects[0]?.attention)).toBeNull();
   });
 
@@ -392,11 +399,12 @@ describe('projectSidebar attention dot semantics', () => {
     expect(attentionFor('/work/alpha')).toBe('generating');
     expect(attentionFor('/work/beta')).toBeUndefined();
     expect(attentionFor('/work/gamma')).toBe('unread');
-    expect(projectAttentionDotClass(attentionFor('/work/alpha'))).toBe('rail-attention');
+    expect(projectAttentionDotClass(attentionFor('/work/alpha'))).toBe('rail-generating');
     expect(projectAttentionDotClass(attentionFor('/work/beta'))).toBeNull();
+    expect(projectAttentionDotClass(attentionFor('/work/gamma'))).toBe('rail-attention');
   });
 
-  it('never emits green or running dot classes', () => {
+  it('uses green generating and blue unread dot classes without legacy running classes', () => {
     const sessions: SessionSummary[] = [
       session({ id: 'a1', project: '/work/alpha', running: true, generating: true }),
       session({ id: 'a2', project: '/work/alpha', running: true }),
@@ -412,11 +420,45 @@ describe('projectSidebar attention dot semantics', () => {
       .map((project) => projectAttentionDotClass(project.attention))
       .filter((className) => className !== null);
 
-    expect(new Set(dotClasses)).toEqual(new Set(['attention-dot', 'plain-dot']));
-    expect(new Set(railClasses)).toEqual(new Set(['rail-attention']));
+    expect(new Set(dotClasses)).toEqual(new Set(['generating-dot', 'plain-dot']));
+    expect(new Set(railClasses)).toEqual(new Set(['rail-generating', 'rail-attention']));
     expect([...dotClasses, ...railClasses]).not.toContain('running-dot');
     expect([...dotClasses, ...railClasses]).not.toContain('rail-running');
     expect([...dotClasses, ...railClasses]).not.toContain('unread-dot');
+  });
+
+  it('prefers generating over unread on both the Session row and the Project rail', () => {
+    const sessions: SessionSummary[] = [
+      session({
+        id: 'a1',
+        project: '/work/alpha',
+        running: true,
+        generating: true,
+        unread: true,
+        modifiedAt: '2025-01-02T00:00:00.000Z',
+      }),
+      session({
+        id: 'a2',
+        project: '/work/alpha',
+        running: true,
+        unread: true,
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      }),
+    ];
+
+    const projection = projectSidebar(sessions, alphaView, 'other-session');
+    const rows = projection.sessionList?.rows ?? [];
+
+    expect(rows.map((row) => ({ id: row.id, attention: row.attention }))).toEqual([
+      { id: 'a1', attention: 'generating' },
+      { id: 'a2', attention: 'unread' },
+    ]);
+    expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
+      'generating-dot',
+      'attention-dot',
+    ]);
+    expect(projection.projects[0]?.attention).toBe('generating');
+    expect(projectAttentionDotClass(projection.projects[0]?.attention)).toBe('rail-generating');
   });
 
   it('carries a Session error for recoverable failures', () => {
@@ -433,14 +475,34 @@ describe('Sidebar dot styling', () => {
   );
   const styleSource = readFileSync(path.resolve(__dirname, '..', 'src/renderer/style.css'), 'utf8');
 
-  it('styles one static blue attention dot and removes green or pulsing dot styles', () => {
+  it('styles green generating dots, static blue unread dots and gray idle dots', () => {
     expect(styleSource).not.toContain('.running-dot');
     expect(styleSource).not.toContain('.rail-running');
     expect(styleSource).not.toContain('.unread-dot');
     expect(styleSource).not.toContain('running-pulse');
-    expect(styleSource).not.toContain('animation:');
+    expect(styleSource).toMatch(/--green:\s*#98c379/u);
+    expect(styleSource).toMatch(/\.generating-dot\s*\{[^}]*background:\s*var\(--green\)/u);
+    expect(styleSource).toMatch(/\.rail-generating\s*\{[^}]*background:\s*var\(--green\)/u);
     expect(styleSource).toMatch(/\.attention-dot\s*\{[^}]*background:\s*var\(--accent\)/u);
     expect(styleSource).toMatch(/\.rail-attention\s*\{[^}]*background:\s*var\(--accent\)/u);
+    expect(styleSource).toMatch(/\.plain-dot\s*\{[^}]*background:\s*var\(--border-strong\)/u);
+  });
+
+  it('animates only generating dots and keeps a static fallback for reduced motion', () => {
+    const block = (selector: string): string => {
+      const pattern = new RegExp(`\\${selector}\\s*\\{([^}]*)\\}`, 'u');
+      return pattern.exec(styleSource)?.[1] ?? '';
+    };
+
+    expect(block('.generating-dot')).toContain('animation: generating-pulse');
+    expect(block('.rail-generating')).toContain('animation: generating-pulse');
+    expect(block('.attention-dot')).not.toContain('animation');
+    expect(block('.rail-attention')).not.toContain('animation');
+    expect(block('.plain-dot')).not.toContain('animation');
+    expect(styleSource).toMatch(/@keyframes\s+generating-pulse\s*\{/u);
+    expect(styleSource).toMatch(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.generating-dot,\s*\.rail-generating\s*\{[^}]*animation:\s*none/u,
+    );
   });
 
   it('does not emit running dot classes or running dot copy from the renderer', () => {
