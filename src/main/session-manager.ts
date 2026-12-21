@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
 import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
-import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
+import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/project';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
@@ -49,6 +49,7 @@ export interface SessionManagerOptions {
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
   readonly readyTimeoutMs?: number;
+  readonly draftIdleTimeoutMs?: number;
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
@@ -76,6 +77,7 @@ export interface SessionManager {
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
 const DEFAULT_STOP_TIMEOUT_MS = 1500;
 const DEFAULT_READY_TIMEOUT_MS = 20000;
+const DEFAULT_DRAFT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 
 interface SessionRuntime {
   readonly worker: SessionWorker;
@@ -112,6 +114,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+  const draftIdleTimeoutMs = options.draftIdleTimeoutMs ?? DEFAULT_DRAFT_IDLE_TIMEOUT_MS;
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
@@ -123,6 +126,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     readonly directory: string;
     readonly runtime: SessionRuntime;
   } | null = null;
+  let draftIdleTimer: ReturnType<typeof setTimeout> | null = null;
   const unread = new Set<string>();
   const errors = new Map<string, string>();
   const catalogListeners = new Set<(catalog: SessionCatalog) => void>();
@@ -161,6 +165,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
   };
 
+  const clearDraftIdleTimer = (): void => {
+    if (draftIdleTimer !== null) {
+      clearTimeout(draftIdleTimer);
+      draftIdleTimer = null;
+    }
+  };
+
   const finishRuntime = (
     sessionId: string,
     runtime: SessionRuntime,
@@ -178,6 +189,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       runtimes.delete(sessionId);
       if (draftRuntime?.runtime === runtime) {
         draftRuntime = null;
+        clearDraftIdleTimer();
       }
       if (!runtime.draft) {
         if (!runtime.stopping && !errors.has(sessionId)) {
@@ -456,6 +468,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     draftRuntime?.runtime === runtime && !runtime.exited && !runtime.stopping;
 
   const cancelDraftRuntime = (): void => {
+    clearDraftIdleTimer();
     const current = draftRuntime;
     if (current === null) {
       return;
@@ -464,6 +477,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!current.runtime.exited) {
       void stopRuntime(current.runtime);
     }
+  };
+
+  const scheduleDraftIdleCancel = (runtime: SessionRuntime): void => {
+    clearDraftIdleTimer();
+    if (draftIdleTimeoutMs <= 0) {
+      return;
+    }
+    draftIdleTimer = setTimeout(() => {
+      draftIdleTimer = null;
+      if (draftRuntime?.runtime === runtime && !runtime.exited && !runtime.stopping) {
+        cancelDraftRuntime();
+      }
+    }, draftIdleTimeoutMs);
+    draftIdleTimer.unref();
   };
 
   const focusSession = (sessionId: string): boolean => {
@@ -565,6 +592,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         );
         draftRuntime = { sessionId, directory: normalized, runtime };
       }
+      clearDraftIdleTimer();
       try {
         await awaitReady(runtime);
         if (!isCurrentDraft(runtime)) {
@@ -574,6 +602,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (!isCurrentDraft(runtime)) {
           return [];
         }
+        scheduleDraftIdleCancel(runtime);
         return commands;
       } catch {
         if (isCurrentDraft(runtime)) {
@@ -625,6 +654,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (draftRuntime?.runtime === runtime) {
           draftRuntime = null;
         }
+        clearDraftIdleTimer();
         store.addSession({
           id: sessionId,
           path: sessionFile,
@@ -633,10 +663,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           modifiedAt: now().toISOString(),
         });
         notifyCatalog();
-        runtime.worker.postMessage({
-          type: 'submit',
-          text: normalizeDraftCommandAlias(prompt, runtime.commands),
-        });
+        runtime.worker.postMessage({ type: 'submit', text: prompt });
         return { ok: true, sessionId };
       } catch (error) {
         if (draftRuntime?.runtime === runtime) {
@@ -722,6 +749,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       shuttingDown = true;
+      clearDraftIdleTimer();
+      draftRuntime = null;
       const stopping = [...runtimes.values()].map((runtime) => stopRuntime(runtime));
       await Promise.all(stopping);
       notifyCatalog();

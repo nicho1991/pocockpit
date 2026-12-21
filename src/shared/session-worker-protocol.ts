@@ -64,6 +64,9 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   }
   const type = value['type'];
   if (type === 'start') {
+    if ('initialPrompt' in value) {
+      return null;
+    }
     const cwd = value['cwd'];
     const resumeFile = value['resumeFile'];
     const sessionId = value['sessionId'];

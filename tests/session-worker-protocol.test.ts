@@ -45,22 +45,6 @@ describe('parseMainToWorkerMessage', () => {
       cols: 80,
       rows: 24,
     });
-    expect(
-      parseMainToWorkerMessage({
-        type: 'start',
-        cwd: '/work/new',
-        sessionId: 's-1',
-        initialPrompt: 'legacy field is ignored',
-        cols: 80,
-        rows: 24,
-      }),
-    ).toEqual({
-      type: 'start',
-      cwd: '/work/new',
-      sessionId: 's-1',
-      cols: 80,
-      rows: 24,
-    });
     expect(parseMainToWorkerMessage({ type: 'submit', text: 'Fix it' })).toEqual({
       type: 'submit',
       text: 'Fix it',
@@ -98,6 +82,21 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'start', cwd: '/work', resumeFile: 42, cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: '', cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: 7, cols: 80, rows: 24 },
+      {
+        type: 'start',
+        cwd: '/work',
+        sessionId: 's-1',
+        initialPrompt: 'stale sender',
+        cols: 80,
+        rows: 24,
+      },
+      {
+        type: 'start',
+        cwd: '/work',
+        initialPrompt: '',
+        cols: 80,
+        rows: 24,
+      },
       { type: 'input', data: '' },
       { type: 'input', data: 7 },
       { type: 'submit', text: '' },

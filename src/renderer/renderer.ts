@@ -22,6 +22,8 @@ import {
   completeDraftCommand,
   detectSlashCommandQuery,
   filterDraftCommands,
+  resolveDraftPreparation,
+  resolveDraftSendPrompt,
 } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import {
@@ -123,7 +125,8 @@ interface DraftUiState {
   promptElement: HTMLTextAreaElement | null;
   menuElement: HTMLElement | null;
   commands: readonly DraftCommand[];
-  commandsStatus: 'loading' | 'ready';
+  commandsStatus: 'idle' | 'loading' | 'ready';
+  commandsDirectory: string | null;
   commandsPromise: Promise<void> | null;
   commandRequestId: number;
   menuIndex: number;
@@ -175,7 +178,8 @@ const INITIAL_DRAFT_UI: DraftUiState = {
   promptElement: null,
   menuElement: null,
   commands: [],
-  commandsStatus: 'ready',
+  commandsStatus: 'idle',
+  commandsDirectory: null,
   commandsPromise: null,
   commandRequestId: 0,
   menuIndex: 0,
@@ -442,25 +446,57 @@ function cancelPreparedDraft(): void {
   });
 }
 
-function clearDraft(): void {
+function pruneTerminalViews(keepSessionId?: string): void {
+  const retained = new Set(catalog.sessions.map((session) => session.id));
+  if (keepSessionId !== undefined) {
+    retained.add(keepSessionId);
+  }
+  for (const [sessionId, terminalView] of [...terminalViews.entries()]) {
+    if (retained.has(sessionId)) {
+      continue;
+    }
+    terminalViews.delete(sessionId);
+    terminalView.terminal.dispose();
+    terminalView.container.remove();
+  }
+}
+
+function clearDraft(keepSessionId?: string): void {
   const nextRequestId = draftUi.commandRequestId + 1;
   Object.assign(draftUi, INITIAL_DRAFT_UI);
   draftUi.commandRequestId = nextRequestId;
   cancelPreparedDraft();
+  pruneTerminalViews(keepSessionId);
 }
 
-function isCurrentCommandRequest(requestId: number, directory: string | null): boolean {
+function resetDraftCommands(cancelRuntime: boolean): void {
+  draftUi.commandRequestId += 1;
+  draftUi.commands = [];
+  draftUi.commandsStatus = 'idle';
+  draftUi.commandsDirectory = null;
+  draftUi.commandsPromise = null;
+  draftUi.menuIndex = 0;
+  draftUi.menuDismissedFor = null;
+  if (cancelRuntime) {
+    cancelPreparedDraft();
+    pruneTerminalViews();
+  }
+  updateSlashMenu();
+}
+
+function isCurrentCommandRequest(requestId: number, directory: string): boolean {
   if (draftUi.commandRequestId !== requestId || draftUi.draft === null) {
     return false;
   }
   return draftUi.draft.directory === directory;
 }
 
-function requestDraftCommands(directory: string | null): Promise<void> {
+function requestDraftCommands(directory: string): Promise<void> {
   const requestId = draftUi.commandRequestId + 1;
   draftUi.commandRequestId = requestId;
+  draftUi.commandsDirectory = directory;
   draftUi.commands = [];
-  draftUi.commandsStatus = directory === null ? 'ready' : 'loading';
+  draftUi.commandsStatus = 'loading';
   draftUi.commandsPromise = null;
   draftUi.menuIndex = 0;
   draftUi.menuDismissedFor = null;
@@ -479,7 +515,8 @@ function requestDraftCommands(directory: string | null): Promise<void> {
       }
       console.error('[pocockpit] failed to prepare Draft commands:', error);
       draftUi.commands = [];
-      draftUi.commandsStatus = 'ready';
+      draftUi.commandsDirectory = null;
+      draftUi.commandsStatus = 'idle';
     } finally {
       if (draftUi.commandRequestId === requestId) {
         draftUi.commandsPromise = null;
@@ -489,6 +526,55 @@ function requestDraftCommands(directory: string | null): Promise<void> {
   })();
   draftUi.commandsPromise = pending;
   return pending;
+}
+
+function syncDraftCommandsOnInput(): void {
+  const draft = draftUi.draft;
+  if (draft === null) {
+    return;
+  }
+  const action = resolveDraftPreparation(
+    {
+      directory: draft.directory,
+      prompt: draft.prompt,
+      preparedDirectory: draftUi.commandsDirectory,
+      preparedStatus: draftUi.commandsStatus,
+    },
+    'input',
+  );
+  if (action === 'prepare' && draft.directory !== null) {
+    void requestDraftCommands(draft.directory);
+  }
+}
+
+function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): void {
+  const draft = draftUi.draft;
+  if (draft === null) {
+    return;
+  }
+  const action = resolveDraftPreparation(
+    {
+      directory: draft.directory,
+      prompt: draft.prompt,
+      preparedDirectory: draftUi.commandsDirectory,
+      preparedStatus: draftUi.commandsStatus,
+    },
+    'directory',
+  );
+  if (action === 'prepare' && draft.directory !== null) {
+    if (draftUi.commandsDirectory !== null && draftUi.commandsDirectory !== draft.directory) {
+      pruneTerminalViews();
+    }
+    void requestDraftCommands(draft.directory);
+    return;
+  }
+  if (action === 'cancel') {
+    resetDraftCommands(true);
+    return;
+  }
+  if (previousDirectory !== draft.directory) {
+    resetDraftCommands(false);
+  }
 }
 
 function openNewSessionDraft(): void {
@@ -505,10 +591,8 @@ function openNewSessionDraft(): void {
   draftUi.error = null;
   draftUi.discardOpen = false;
   draftUi.pendingDiscardAction = null;
-  const directory = draftUi.draft.directory;
   render();
   focusDraftPrompt();
-  void requestDraftCommands(directory);
 }
 
 function focusDraftPrompt(): void {
@@ -608,12 +692,12 @@ async function chooseProjectForDraft(): Promise<void> {
   if (chosen === null || latest === null) {
     return;
   }
+  const previousDirectory = latest.directory;
   draftUi.draft = setDraftDirectory(latest, chosen);
-  const directory = draftUi.draft.directory;
   draftUi.error = null;
   render();
   focusDraftPrompt();
-  void requestDraftCommands(directory);
+  syncDraftCommandsOnDirectoryChange(previousDirectory);
 }
 
 interface DraftSlashMenuState {
@@ -800,45 +884,26 @@ function handlePromptKeydown(event: KeyboardEvent): void {
   }
 }
 
-async function resolveDraftPromptForSend(): Promise<string | null> {
+function resolveDraftPromptForSend(): string | null {
   const draft = draftUi.draft;
   if (draft === null) {
     return null;
   }
-  if (detectSlashCommandQuery(draft.prompt) === null) {
-    return draft.prompt;
-  }
-  if (draftUi.commandsStatus === 'loading') {
-    const pending = draftUi.commandsPromise;
-    if (pending !== null) {
-      await pending;
+  const resolution = resolveDraftSendPrompt({
+    prompt: draft.prompt,
+    commands: draftUi.commands,
+    loading: draftUi.commandsStatus === 'loading',
+    dismissed: draftUi.menuDismissedFor === draft.prompt,
+    selectedIndex: draftUi.menuIndex,
+  });
+  if (resolution.completed) {
+    draftUi.menuIndex = 0;
+    setDraftPromptValue(resolution.prompt);
+    if (draftUi.promptElement !== null) {
+      draftUi.promptElement.setSelectionRange(resolution.prompt.length, resolution.prompt.length);
     }
   }
-  const latest = draftUi.draft;
-  if (latest === null) {
-    return null;
-  }
-  if (latest.directory !== draft.directory) {
-    return latest.prompt;
-  }
-  const query = detectSlashCommandQuery(latest.prompt);
-  if (query === null) {
-    return latest.prompt;
-  }
-  const matches = filterDraftCommands(draftUi.commands, query.query);
-  if (matches.length === 0) {
-    return latest.prompt;
-  }
-  const chosen = matches[selectedMenuIndex(matches.length)];
-  if (chosen === undefined) {
-    return latest.prompt;
-  }
-  const completed = completeDraftCommand(latest.prompt, chosen).trim();
-  setDraftPromptValue(completed);
-  if (draftUi.promptElement !== null) {
-    draftUi.promptElement.setSelectionRange(completed.length, completed.length);
-  }
-  return completed;
+  return resolution.prompt;
 }
 
 async function sendDraftFromUi(): Promise<void> {
@@ -850,17 +915,22 @@ async function sendDraftFromUi(): Promise<void> {
   renderDraftError();
   updateDraftSendState();
   try {
-    await resolveDraftPromptForSend();
+    const resolvedPrompt = resolveDraftPromptForSend();
+    if (resolvedPrompt === null) {
+      draftUi.sending = false;
+      updateDraftSendState();
+      return;
+    }
     const latest = currentDraft();
     if (latest === null || !canSendDraft(latest)) {
       draftUi.sending = false;
       updateDraftSendState();
       return;
     }
-    const request = { directory: latest.directory ?? '', prompt: latest.prompt };
+    const request = { directory: latest.directory ?? '', prompt: resolvedPrompt };
     const result = await window.pocockpit.sendDraft(request);
     if (result.ok) {
-      clearDraft();
+      clearDraft(result.sessionId);
       render();
       return;
     }
@@ -1012,12 +1082,12 @@ function renderDraftPane(projection: SidebarProjection): void {
       if (draftUi.draft === null) {
         return;
       }
+      const previousDirectory = draftUi.draft.directory;
       draftUi.draft = setDraftDirectory(draftUi.draft, pick.path);
-      const directory = draftUi.draft.directory;
       draftUi.error = null;
       render();
       focusDraftPrompt();
-      void requestDraftCommands(directory);
+      syncDraftCommandsOnDirectoryChange(previousDirectory);
     });
     quickPicks.append(button);
   }
@@ -1044,6 +1114,7 @@ function renderDraftPane(projection: SidebarProjection): void {
     draftUi.draft = setDraftPrompt(draftUi.draft, prompt.value);
     draftUi.menuDismissedFor = null;
     draftUi.menuIndex = 0;
+    syncDraftCommandsOnInput();
     updateDraftSendState();
     updateSlashMenu();
   });

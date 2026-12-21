@@ -8,6 +8,8 @@ import {
   normalizeDraftCommandAlias,
   parseDraftCommand,
   parseDraftCommands,
+  resolveDraftPreparation,
+  resolveDraftSendPrompt,
 } from '../src/shared/draft-command';
 import type { DraftCommand } from '../src/shared/draft-command';
 
@@ -104,7 +106,6 @@ describe('slash command filtering and ranking', () => {
 
     const exact = filterDraftCommands(commands, 'grill-with-docs');
     expect(exact[0]?.name).toBe('skill:grill-with-docs');
-    expect(exact[0]?.name).toBe('skill:grill-with-docs');
   });
 
   it('matches non-skill commands and full skill names fuzzily', () => {
@@ -169,5 +170,148 @@ describe('exact bare skill alias normalization', () => {
         { name: 'skill:grill-with-docs' },
       ]),
     ).toBe('/grill-with-docs');
+  });
+});
+
+describe('Draft send resolution', () => {
+  it('completes the selected slash command when the menu is active', () => {
+    const resolution = resolveDraftSendPrompt({
+      prompt: '/grill',
+      commands,
+      loading: false,
+      dismissed: false,
+      selectedIndex: 0,
+    });
+    expect(resolution.prompt).toBe('/skill:grill-with-docs');
+    expect(resolution.completed).toBe(true);
+
+    const literal = resolveDraftSendPrompt({
+      prompt: 'hello world',
+      commands,
+      loading: false,
+      dismissed: false,
+      selectedIndex: 0,
+    });
+    expect(literal).toEqual({ prompt: 'hello world', completed: false });
+  });
+
+  it('never rewrites a dismissed prompt or a prompt while commands are loading', () => {
+    expect(
+      resolveDraftSendPrompt({
+        prompt: '/grill-with-docs',
+        commands,
+        loading: false,
+        dismissed: true,
+        selectedIndex: 0,
+      }),
+    ).toEqual({ prompt: '/grill-with-docs', completed: false });
+
+    expect(
+      resolveDraftSendPrompt({
+        prompt: '/grill',
+        commands,
+        loading: true,
+        dismissed: false,
+        selectedIndex: 0,
+      }),
+    ).toEqual({ prompt: '/grill', completed: false });
+
+    expect(
+      resolveDraftSendPrompt({
+        prompt: '/missing',
+        commands,
+        loading: false,
+        dismissed: false,
+        selectedIndex: 0,
+      }),
+    ).toEqual({ prompt: '/missing', completed: false });
+  });
+
+  it('clamps the selected index to available matches', () => {
+    const resolution = resolveDraftSendPrompt({
+      prompt: '/grill',
+      commands,
+      loading: false,
+      dismissed: false,
+      selectedIndex: 99,
+    });
+    expect(resolution.completed).toBe(true);
+    expect(resolution.prompt.startsWith('/skill:')).toBe(true);
+  });
+});
+
+describe('Draft command preparation policy', () => {
+  it('stays idle on normal input and prepares when a slash query starts', () => {
+    expect(
+      resolveDraftPreparation(
+        { directory: '/work/a', prompt: 'Fix it', preparedDirectory: null, preparedStatus: 'idle' },
+        'input',
+      ),
+    ).toBe('none');
+    expect(
+      resolveDraftPreparation(
+        { directory: '/work/a', prompt: '/grill', preparedDirectory: null, preparedStatus: 'idle' },
+        'input',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: '/grill',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'input',
+      ),
+    ).toBe('none');
+    expect(
+      resolveDraftPreparation(
+        { directory: null, prompt: '/grill', preparedDirectory: null, preparedStatus: 'idle' },
+        'input',
+      ),
+    ).toBe('none');
+  });
+
+  it('cancels a prepared runtime on directory change without a slash query and prepares with one', () => {
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/b',
+          prompt: 'Fix it',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'directory',
+      ),
+    ).toBe('cancel');
+    expect(
+      resolveDraftPreparation(
+        { directory: '/work/b', prompt: 'Fix it', preparedDirectory: null, preparedStatus: 'idle' },
+        'directory',
+      ),
+    ).toBe('none');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/b',
+          prompt: '/grill',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'directory',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: null,
+          prompt: '/grill',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'directory',
+      ),
+    ).toBe('cancel');
   });
 });

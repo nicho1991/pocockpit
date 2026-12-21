@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { startPiSession } from '../src/main/pi-runtime';
+import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 
 interface FakeSession {
@@ -428,6 +428,45 @@ describe('startPiSession', () => {
       ],
     });
     await session.stop();
+  });
+
+  it('normalizes exact bare skill aliases against the cached command catalog before submitting', async () => {
+    piState.providerCommands = [
+      { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
+      { name: 'model', description: 'Select a model' },
+    ];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+    });
+    activeSessions.push(session);
+
+    await session.submitPrompt('  /grill-with-docs please review  ');
+    expect(piState.editorTexts).toEqual(['/skill:grill-with-docs please review']);
+    expect(piState.editorSubmits).toBe(1);
+    await session.stop();
+  });
+
+  it('bounds waiting for initialization with a timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      piState.initImpl = () => new Promise<void>(() => undefined);
+      const session = await startPiSession({
+        cwd: projectDirectory,
+        terminal: terminalStub,
+      });
+      activeSessions.push(session);
+
+      const pending = session.submitPrompt('Fix it');
+      const assertion = expect(pending).rejects.toThrow(
+        'Timed out waiting for pi interactive mode',
+      );
+      await vi.advanceTimersByTimeAsync(SUBMIT_PROMPT_INIT_TIMEOUT_MS);
+      await assertion;
+      expect(piState.editorTexts).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects submitPrompt once the session is stopping or disposed', async () => {

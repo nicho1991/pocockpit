@@ -9,16 +9,21 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
+import { createPiInteractiveAdapter } from './pi-interactive-adapter';
+import type { PiInteractiveAdapter } from './pi-interactive-adapter';
 import { interceptProcessExit } from './process-exit';
 
 const PI_CODING_AGENT_PACKAGE = '@earendil-works/pi-coding-agent';
 const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
 // pi-subagents resolves the host pi package for background runners and spawns through this variable.
 const PI_SUBAGENTS_PACKAGE_ROOT_ENV = 'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT';
+
+export const SUBMIT_PROMPT_INIT_TIMEOUT_MS = 20_000;
 
 export type PiSessionEvent =
   | {
@@ -147,6 +152,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
 
   let runtimeDisposed = false;
   let stopping = false;
+  let failed = false;
+  let interactiveAdapter: PiInteractiveAdapter | null = null;
+  let commandCatalog: readonly DraftCommand[] = EMPTY_DRAFT_COMMANDS;
   let resolveInitialized: () => void = () => undefined;
   let rejectInitialized: (reason: Error) => void = () => undefined;
   const initialized = new Promise<void>((resolve, reject) => {
@@ -182,6 +190,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return;
     }
     settled = true;
+    failed = true;
     clearUncaughtMonitor();
     rejectInitialized(error instanceof Error ? error : new Error(errorMessage(error)));
     signalUnavailable();
@@ -201,8 +210,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   void (async (): Promise<void> => {
     try {
       await interactiveMode.init();
+      const adapter = createPiInteractiveAdapter(interactiveMode);
+      interactiveAdapter = adapter;
+      commandCatalog = adapter.commands;
       resolveInitialized();
-      emitInteractiveCommands(interactiveMode, options.onEvent);
+      options.onEvent?.({ type: 'commands', commands: commandCatalog });
       await interactiveMode.run();
       settleClean();
     } catch (error) {
@@ -219,27 +231,15 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       if (normalized.length === 0) {
         return;
       }
-      await Promise.race([initialized, unavailableSignal]);
-      if (stopping || runtimeDisposed || settled) {
+      await awaitInitialized(initialized, unavailableSignal, SUBMIT_PROMPT_INIT_TIMEOUT_MS);
+      if (stopping || runtimeDisposed || failed) {
         throw new Error('Pi session is not accepting input');
       }
-      const editor = (
-        interactiveMode as unknown as {
-          readonly defaultEditor?: {
-            readonly setText?: (value: string) => void;
-            readonly submitValue?: () => void;
-          };
-        }
-      ).defaultEditor;
-      if (
-        editor === undefined ||
-        typeof editor.setText !== 'function' ||
-        typeof editor.submitValue !== 'function'
-      ) {
-        throw new Error('Pi editor is unavailable');
+      const adapter = interactiveAdapter;
+      if (adapter === null) {
+        throw new Error('Pi interactive adapter is unavailable');
       }
-      editor.setText(normalized);
-      editor.submitValue();
+      adapter.submitPrompt(normalizeDraftCommandAlias(normalized, commandCatalog));
     },
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
       const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
@@ -301,54 +301,29 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   };
 }
 
-function emitInteractiveCommands(
-  interactiveMode: InteractiveMode,
-  onEvent: ((event: PiSessionEvent) => void) | undefined,
-): void {
-  if (onEvent === undefined) {
-    return;
-  }
-  const source = interactiveMode as unknown as {
-    readonly createBaseAutocompleteProvider?: () => { readonly commands?: unknown };
-  };
-  if (typeof source.createBaseAutocompleteProvider !== 'function') {
-    onEvent({ type: 'commands', commands: [] });
-    return;
-  }
-  let rawCommands: unknown;
+async function awaitInitialized(
+  initialized: Promise<void>,
+  unavailableSignal: Promise<void>,
+  timeoutMs: number,
+): Promise<void> {
+  const timeoutHandle: { timer: ReturnType<typeof setTimeout> | null } = { timer: null };
   try {
-    rawCommands = source.createBaseAutocompleteProvider().commands;
-  } catch (error) {
-    console.error('[pocockpit] failed to read pi commands:', error);
-    onEvent({ type: 'commands', commands: [] });
-    return;
-  }
-  const commands: DraftCommand[] = [];
-  if (Array.isArray(rawCommands)) {
-    for (const raw of rawCommands) {
-      if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-        continue;
-      }
-      const record = raw as Record<string, unknown>;
-      const name =
-        typeof record['name'] === 'string'
-          ? record['name']
-          : typeof record['value'] === 'string'
-            ? record['value']
-            : '';
-      if (name.length === 0) {
-        continue;
-      }
-      const description = record['description'];
-      const argumentHint = record['argumentHint'];
-      commands.push({
-        name,
-        ...(typeof description === 'string' && description.length > 0 ? { description } : {}),
-        ...(typeof argumentHint === 'string' && argumentHint.length > 0 ? { argumentHint } : {}),
-      });
+    await Promise.race([
+      initialized,
+      unavailableSignal,
+      new Promise<never>((_resolve, reject) => {
+        const handle = setTimeout(() => {
+          reject(new Error('Timed out waiting for pi interactive mode to initialize'));
+        }, timeoutMs);
+        handle.unref();
+        timeoutHandle.timer = handle;
+      }),
+    ]);
+  } finally {
+    if (timeoutHandle.timer !== null) {
+      clearTimeout(timeoutHandle.timer);
     }
   }
-  onEvent({ type: 'commands', commands });
 }
 
 interface SessionManagerSource {

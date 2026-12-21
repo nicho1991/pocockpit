@@ -241,3 +241,61 @@ export function normalizeDraftCommandAlias(
   }
   return `${match[1] ?? ''}/${skillName}${prompt.slice(match[0].length)}`;
 }
+
+export interface DraftSendPromptInput {
+  readonly prompt: string;
+  readonly commands: readonly DraftCommand[];
+  readonly loading: boolean;
+  readonly dismissed: boolean;
+  readonly selectedIndex: number;
+}
+
+export interface DraftSendPromptResolution {
+  readonly prompt: string;
+  readonly completed: boolean;
+}
+
+export function resolveDraftSendPrompt(input: DraftSendPromptInput): DraftSendPromptResolution {
+  const query = detectSlashCommandQuery(input.prompt);
+  if (query === null || input.loading || input.dismissed) {
+    return { prompt: input.prompt, completed: false };
+  }
+  const matches = filterDraftCommands(input.commands, query.query);
+  if (matches.length === 0) {
+    return { prompt: input.prompt, completed: false };
+  }
+  const index = Math.min(Math.max(input.selectedIndex, 0), matches.length - 1);
+  const chosen = matches[index];
+  if (chosen === undefined) {
+    return { prompt: input.prompt, completed: false };
+  }
+  return { prompt: completeDraftCommand(input.prompt, chosen).trim(), completed: true };
+}
+
+export type DraftPreparationChange = 'input' | 'directory';
+export type DraftPreparationAction = 'none' | 'prepare' | 'cancel';
+
+export interface DraftPreparationContext {
+  readonly directory: string | null;
+  readonly prompt: string;
+  readonly preparedDirectory: string | null;
+  readonly preparedStatus: 'idle' | 'loading' | 'ready';
+}
+
+export function resolveDraftPreparation(
+  context: DraftPreparationContext,
+  change: DraftPreparationChange,
+): DraftPreparationAction {
+  const slashActive =
+    context.directory !== null && detectSlashCommandQuery(context.prompt) !== null;
+  if (slashActive) {
+    return context.preparedDirectory === context.directory ? 'none' : 'prepare';
+  }
+  if (
+    change === 'directory' &&
+    (context.preparedDirectory !== null || context.preparedStatus !== 'idle')
+  ) {
+    return 'cancel';
+  }
+  return 'none';
+}
