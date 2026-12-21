@@ -259,6 +259,64 @@ describe('createSessionStore', () => {
     expect(store.snapshot().focusedSessionId).toBeNull();
   });
 
+  it('adds a new Session, focuses it and surfaces its brand-new Project', async () => {
+    const directory = tempDirectory();
+    const sessions = [discovered({ id: 'a1', project: '/work/alpha' })];
+    const { store, statePath } = createStore(directory, sessions);
+    await store.refresh();
+
+    const added = store.addSession({
+      id: 'new1',
+      path: '/pi/sessions/new1.jsonl',
+      project: '/work/new/',
+      title: 'Fix the new project',
+      modifiedAt: '2025-02-01T00:00:00.000Z',
+    });
+
+    expect(added.sessions.find((session) => session.id === 'new1')).toEqual({
+      id: 'new1',
+      path: '/pi/sessions/new1.jsonl',
+      project: '/work/new',
+      title: 'Fix the new project',
+      modifiedAt: '2025-02-01T00:00:00.000Z',
+      archived: false,
+    });
+    expect(added.focusedSessionId).toBe('new1');
+    expect(added.selectedProject).toBe('/work/new');
+    expect(readAppState(statePath, () => undefined)?.catalog).toEqual({
+      sessions: [
+        {
+          id: 'a1',
+          path: '/pi/sessions/a1.jsonl',
+          project: '/work/alpha',
+          archived: false,
+        },
+        {
+          id: 'new1',
+          path: '/pi/sessions/new1.jsonl',
+          project: '/work/new',
+          archived: false,
+        },
+      ],
+      focusedSessionId: 'new1',
+      selectedProject: '/work/new',
+    });
+
+    const restarted = createStore(directory, [
+      ...sessions,
+      discovered({
+        id: 'new1',
+        path: '/pi/sessions/new1.jsonl',
+        project: '/work/new',
+        firstMessage: 'Fix the new project',
+      }),
+    ]);
+    const snapshot = await restarted.store.refresh();
+    expect(snapshot.focusedSessionId).toBe('new1');
+    expect(snapshot.selectedProject).toBe('/work/new');
+    expect(snapshot.sessions.map((session) => session.id)).toEqual(['a1', 'new1']);
+  });
+
   it('preserves the remembered archive flag when a transcript temporarily disappears', async () => {
     const directory = tempDirectory();
     const first = createStore(directory, [discovered({ id: 'a1' })]);

@@ -7,6 +7,10 @@ import {
   isProjectPath,
   isSessionIdentifier,
   parseCatalogSnapshot,
+  parseChooseFolderRequest,
+  parseDraftSendRequest,
+  parseDraftSendResult,
+  parseFolderPickPath,
   parseRemoveQueuedMessage,
   parseRuntimeState,
   parseSessionTerminalInput,
@@ -17,6 +21,8 @@ import {
 import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
+  DraftSendRequest,
+  DraftSendResult,
   PocockpitBridge,
   RuntimeState,
   TerminalSize,
@@ -153,6 +159,29 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid session identifier');
     }
     ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
+  },
+  async chooseFolder(defaultPath?: string | null): Promise<string | null> {
+    const parsed = parseChooseFolderRequest(
+      defaultPath === undefined || defaultPath === null ? {} : { defaultPath },
+    );
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid folder picker request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseFolder, parsed);
+    return parseFolderPickPath(payload);
+  },
+  async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
+    const parsed = parseDraftSendRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Session payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSend, parsed);
+    return (
+      parseDraftSendResult(payload) ?? {
+        ok: false,
+        error: 'The Session could not be started.',
+      }
+    );
   },
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
     const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });

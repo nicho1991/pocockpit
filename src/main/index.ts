@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerClipboardBridge } from './clipboard';
+import { registerDraftBridge } from './draft-bridge';
+import { createFolderPicker } from './folder-picker';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -122,6 +124,10 @@ if (!hasSingleInstanceLock) {
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
+    const folderPicker = createFolderPicker((window, options) =>
+      window === null ? dialog.showOpenDialog(options) : dialog.showOpenDialog(window, options),
+    );
+    registerDraftBridge(ipcMain, () => mainWindow, manager, { pickFolder: folderPicker });
     const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
       onThemeChanged: (mode) => {
         manager.notifyThemeChanged(mode);

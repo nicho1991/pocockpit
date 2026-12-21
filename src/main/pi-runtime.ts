@@ -37,6 +37,8 @@ export interface StartPiSessionOptions {
   readonly cwd: string;
   readonly terminal: Terminal;
   readonly resumeFile?: string;
+  readonly sessionId?: string;
+  readonly initialPrompt?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
@@ -101,7 +103,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     sessionManager:
       options.resumeFile !== undefined
         ? pi.SessionManager.open(options.resumeFile)
-        : pi.SessionManager.create(options.cwd),
+        : pi.SessionManager.create(
+            options.cwd,
+            undefined,
+            options.sessionId !== undefined ? { id: options.sessionId } : undefined,
+          ),
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
@@ -121,6 +127,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       terminal: options.terminal,
       startupDiagnostics: diagnostics,
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+      ...(options.initialPrompt !== undefined ? { initialMessage: options.initialPrompt } : {}),
     });
   } catch (error) {
     unsubscribeSessionEvents();
@@ -239,13 +246,27 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   };
 }
 
+interface SessionManagerSource {
+  getSessionFile?: () => string | undefined;
+  getSessionId?: () => string;
+}
+
 interface SessionEventSource {
   readonly isStreaming?: boolean;
+  readonly sessionManager?: SessionManagerSource;
   getSessionFile?: () => string | undefined;
   getSessionId?: () => string;
   getSteeringMessages?: () => readonly string[];
   getFollowUpMessages?: () => readonly string[];
   subscribe?: (listener: (event: { readonly type: string }) => void) => () => void;
+}
+
+function sessionFileOf(session: SessionEventSource): string | undefined {
+  return session.getSessionFile?.() ?? session.sessionManager?.getSessionFile?.();
+}
+
+function sessionIdOf(session: SessionEventSource): string {
+  return session.getSessionId?.() ?? session.sessionManager?.getSessionId?.() ?? '';
 }
 
 interface SessionQueueApi extends SessionEventSource {
@@ -265,16 +286,16 @@ function subscribePiSessionEvents(
   if (session === undefined) {
     return () => undefined;
   }
-  let lastFile = session.getSessionFile?.();
+  let lastFile = sessionFileOf(session);
   const reportSession = (): void => {
-    const sessionFile = session.getSessionFile?.();
+    const sessionFile = sessionFileOf(session);
     if (sessionFile === lastFile && sessionFile === undefined) {
       return;
     }
     lastFile = sessionFile;
     onEvent({
       type: 'session',
-      sessionId: session.getSessionId?.() ?? '',
+      sessionId: sessionIdOf(session),
       sessionFile,
     });
   };

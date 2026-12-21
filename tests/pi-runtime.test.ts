@@ -30,6 +30,7 @@ interface PiMockState {
   interactiveOptions: Record<string, unknown> | null;
   runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
   createdCwd: string | null;
+  createdOptions: { readonly id?: string } | null;
   openedPath: string | null;
   stopCalls: number;
   disposeCalls: number;
@@ -45,6 +46,7 @@ const piState = vi.hoisted((): PiMockState => ({
   interactiveOptions: null,
   runtimeOptions: null,
   createdCwd: null,
+  createdOptions: null,
   openedPath: null,
   stopCalls: 0,
   disposeCalls: 0,
@@ -86,8 +88,9 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       }),
     },
     SessionManager: {
-      create: (cwd: string) => {
+      create: (cwd: string, _sessionDir?: unknown, options?: { readonly id?: string }) => {
         piState.createdCwd = cwd;
+        piState.createdOptions = options ?? null;
         return { cwd };
       },
       open: (sessionPath: string) => {
@@ -256,6 +259,7 @@ beforeEach(() => {
   piState.interactiveOptions = null;
   piState.runtimeOptions = null;
   piState.createdCwd = null;
+  piState.createdOptions = null;
   piState.openedPath = null;
   piState.stopCalls = 0;
   piState.disposeCalls = 0;
@@ -337,6 +341,66 @@ describe('startPiSession', () => {
     expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
     expect(options['modelFallbackMessage']).toBe('fallback model');
 
+    await session.stop();
+  });
+
+  it('creates a new Session with the requested id and sends the first prompt', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      sessionId: 'new-session-1',
+      initialPrompt: 'Fix the failing test',
+    });
+    activeSessions.push(session);
+
+    expect(piState.createdCwd).toBe(projectDirectory);
+    expect(piState.createdOptions).toEqual({ id: 'new-session-1' });
+    expect(piState.openedPath).toBeNull();
+    expect(requireInteractiveOptions()['initialMessage']).toBe('Fix the failing test');
+    await session.stop();
+  });
+
+  it('does not send an initial prompt for resumed Sessions', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      resumeFile: '/pi/a1.jsonl',
+    });
+    activeSessions.push(session);
+
+    expect(requireInteractiveOptions()['initialMessage']).toBeUndefined();
+    await session.stop();
+  });
+
+  it('reports Session identity through AgentSession.sessionManager', async () => {
+    const listeners: ((event: { readonly type: string }) => void)[] = [];
+    const sdkSession = {
+      isStreaming: false,
+      sessionManager: {
+        getSessionFile: () => '/pi/sdk-session.jsonl',
+        getSessionId: () => 'sdk-1',
+      },
+      getSteeringMessages: () => [],
+      getFollowUpMessages: () => [],
+      subscribe: (listener: (event: { readonly type: string }) => void) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+    };
+    piState.runtime = createFakeRuntime({ session: sdkSession as unknown as FakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    expect(events).toContainEqual({
+      type: 'session',
+      sessionId: 'sdk-1',
+      sessionFile: '/pi/sdk-session.jsonl',
+    });
     await session.stop();
   });
 

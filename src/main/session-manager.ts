@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { statSync } from 'node:fs';
 
-import type { TerminalSize } from '../shared/bridge';
+import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
 import {
   EMPTY_SESSION_QUEUE,
   removeQueuedMessageFromQueue,
@@ -8,6 +9,7 @@ import {
 } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
+import { deriveSessionTitle } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
@@ -16,7 +18,8 @@ import type { SessionCatalog, SessionStore } from './session-store';
 export interface SessionWorkerStart {
   readonly sessionId: string;
   readonly cwd: string;
-  readonly resumeFile: string;
+  readonly resumeFile?: string;
+  readonly initialPrompt?: string;
   readonly cols: number;
   readonly rows: number;
 }
@@ -47,12 +50,16 @@ export interface SessionManagerOptions {
   readonly spawnWorker: SessionWorkerFactory;
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
+  readonly readyTimeoutMs?: number;
+  readonly createSessionId?: () => string;
+  readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
 }
 
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
+  sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
@@ -69,11 +76,16 @@ export interface SessionManager {
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
 const DEFAULT_STOP_TIMEOUT_MS = 1500;
+const DEFAULT_READY_TIMEOUT_MS = 20000;
 
 interface SessionRuntime {
   readonly worker: SessionWorker;
   readonly exitPromise: Promise<void>;
   readonly resolveExit: () => void;
+  readonly readyPromise: Promise<string>;
+  readonly resolveReady: (sessionFile: string) => void;
+  readonly rejectReady: (error: Error) => void;
+  readySettled: boolean;
   generating: boolean;
   queue: SessionQueueState;
   stopping: boolean;
@@ -93,6 +105,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const { store } = options;
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
+  const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
+  const createSessionId = options.createSessionId ?? (() => randomUUID());
+  const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
@@ -158,6 +173,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       notifyCatalog();
     }
+    if (!runtime.readySettled) {
+      runtime.readySettled = true;
+      runtime.rejectReady(new Error(outcome.detail ?? 'Session Worker exited before it was ready'));
+    }
     runtime.resolveExit();
   };
 
@@ -191,6 +210,17 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'ready') {
+        if (
+          runtimes.get(sessionId) === runtime &&
+          message.sessionFile !== undefined &&
+          !runtime.readySettled
+        ) {
+          runtime.readySettled = true;
+          runtime.resolveReady(message.sessionFile);
+        }
+        return;
+      }
       if (message.type === 'state') {
         if (runtimes.get(sessionId) !== runtime) {
           return;
@@ -214,6 +244,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (message.type === 'error') {
         if (runtimes.get(sessionId) === runtime) {
           errors.set(sessionId, message.message);
+          if (!runtime.readySettled) {
+            runtime.readySettled = true;
+            runtime.rejectReady(new Error(message.message));
+          }
           notifyCatalog();
         }
         return;
@@ -234,40 +268,92 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     });
   };
 
-  const spawnRuntime = (session: SessionSummary): void => {
-    const size = sizes.get(session.id) ?? lastSize;
-    const start: SessionWorkerStart = {
-      sessionId: session.id,
-      cwd: session.project,
-      resumeFile: session.path,
-      cols: size.cols,
-      rows: size.rows,
-    };
+  const spawnRuntime = (start: SessionWorkerStart): SessionRuntime => {
     const worker = options.spawnWorker(start);
     let resolveExit = (): void => undefined;
     const exitPromise = new Promise<void>((resolve) => {
       resolveExit = resolve;
     });
+    let resolveReady!: (sessionFile: string) => void;
+    let rejectReady!: (error: Error) => void;
+    const readyPromise = new Promise<string>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    void readyPromise.catch(() => undefined);
     const runtime: SessionRuntime = {
       worker,
       exitPromise,
       resolveExit,
+      readyPromise,
+      resolveReady,
+      rejectReady,
+      readySettled: false,
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
       stopping: false,
       exited: false,
       killTimer: null,
     };
-    runtimes.set(session.id, runtime);
-    wireRuntime(session.id, runtime);
+    runtimes.set(start.sessionId, runtime);
+    wireRuntime(start.sessionId, runtime);
     worker.postMessage({
       type: 'start',
       cwd: start.cwd,
-      resumeFile: start.resumeFile,
+      ...(start.resumeFile !== undefined ? { resumeFile: start.resumeFile } : {}),
+      ...(start.initialPrompt !== undefined ? { initialPrompt: start.initialPrompt } : {}),
+      ...(start.initialPrompt !== undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
     });
     notifyCatalog();
+    return runtime;
+  };
+
+  const spawnResumeRuntime = (session: SessionSummary): void => {
+    const size = sizes.get(session.id) ?? lastSize;
+    spawnRuntime({
+      sessionId: session.id,
+      cwd: session.project,
+      resumeFile: session.path,
+      cols: size.cols,
+      rows: size.rows,
+    });
+  };
+
+  const awaitReady = (runtime: SessionRuntime): Promise<string> => {
+    if (readyTimeoutMs <= 0) {
+      return runtime.readyPromise;
+    }
+    return new Promise<string>((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        reject(new Error('Timed out waiting for the Session Worker to start'));
+      }, readyTimeoutMs);
+      timer.unref();
+      runtime.readyPromise.then(
+        (sessionFile) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          resolve(sessionFile);
+        },
+        (error: unknown) => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          clearTimeout(timer);
+          reject(error instanceof Error ? error : new Error(String(error)));
+        },
+      );
+    });
   };
 
   const focusSession = (sessionId: string): boolean => {
@@ -293,7 +379,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       notifyCatalog();
       return false;
     }
-    spawnRuntime(session);
+    spawnResumeRuntime(session);
     return true;
   };
 
@@ -338,6 +424,48 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   return {
     snapshot,
     focusSession,
+    async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
+      const directory = request.directory.trim();
+      const prompt = request.prompt.trim();
+      if (directory.length === 0 || prompt.length === 0) {
+        return { ok: false, error: 'Choose a Project directory and write a prompt first.' };
+      }
+      if (shuttingDown) {
+        return { ok: false, error: 'Pocockpit is shutting down.' };
+      }
+      if (!directoryExists(directory)) {
+        return { ok: false, error: `Project directory is missing: ${directory}` };
+      }
+      const sessionId = createSessionId();
+      const size = lastSize;
+      const runtime = spawnRuntime({
+        sessionId,
+        cwd: directory,
+        initialPrompt: prompt,
+        cols: size.cols,
+        rows: size.rows,
+      });
+      try {
+        const sessionFile = await awaitReady(runtime);
+        store.addSession({
+          id: sessionId,
+          path: sessionFile,
+          project: directory,
+          title: deriveSessionTitle({ firstMessage: prompt }),
+          modifiedAt: now().toISOString(),
+        });
+        notifyCatalog();
+        return { ok: true, sessionId };
+      } catch (error) {
+        if (runtimes.get(sessionId) === runtime) {
+          void stopRuntime(sessionId, runtime);
+        }
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : 'The Session could not be started.',
+        };
+      }
+    },
     selectProject(projectPath: string): void {
       const before = store.snapshot();
       const next = store.selectProject(projectPath);

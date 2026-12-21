@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { APP_STATE_FILENAME, createStateStore } from '../src/main/app-state';
+import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -93,6 +93,7 @@ interface Harness {
   readonly manager: SessionManager;
   readonly workers: FakeWorkers;
   readonly store: SessionStore;
+  readonly statePath: string;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
   readonly directories: Set<string>;
@@ -142,12 +143,15 @@ function createHarness(): Harness {
   const workers = new FakeWorkers();
   const outputs: TerminalOutputEvent[] = [];
   const directories = new Set(['/work/alpha', '/work/beta']);
+  const statePath = path.join(directory, APP_STATE_FILENAME);
+  let nextSession = 1;
   const confirmations: ArchiveConfirmation[] = [];
   const pendingConfirmations: ((value: boolean) => void)[] = [];
   const harness: Harness = {
     manager: undefined as unknown as SessionManager,
     workers,
     store,
+    statePath,
     catalogs: 0,
     outputs,
     directories,
@@ -166,6 +170,9 @@ function createHarness(): Harness {
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
+    readyTimeoutMs: 100,
+    createSessionId: () => `new-${String(nextSession++)}`,
+    now: () => new Date('2025-02-01T00:00:00.000Z'),
     confirmArchive: (request) => {
       confirmations.push({ sessionId: request.sessionId, title: request.title });
       if (!harness.deferConfirmations) {
@@ -695,5 +702,114 @@ describe('Session Manager isolation', () => {
 
     expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
     expect(alpha?.killed).toBe(true);
+  });
+});
+
+describe('Session Manager Draft sends', () => {
+  it('rejects a Draft with a missing directory or whitespace-only prompt without spawning', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+
+    const blankPrompt = await harness.manager.sendDraft({
+      directory: '/work/alpha',
+      prompt: '   \n\t ',
+    });
+    expect(blankPrompt.ok).toBe(false);
+    expect(blankPrompt.ok ? '' : blankPrompt.error).toContain('prompt');
+
+    const missing = await harness.manager.sendDraft({
+      directory: '/work/nowhere',
+      prompt: 'Fix it',
+    });
+    expect(missing.ok).toBe(false);
+    expect(missing.ok ? '' : missing.error).toContain('/work/nowhere');
+
+    expect(harness.workers.spawned).toHaveLength(0);
+    expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+  });
+
+  it('creates a Session and Project only when the Draft worker reports ready', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+    const before = readAppState(harness.statePath, () => undefined);
+
+    const pending = harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: '  Fix the brand new project  ',
+    });
+
+    const spawned = harness.workers.spawned.at(-1);
+    expect(spawned?.start).toEqual({
+      sessionId: 'new-1',
+      cwd: '/work/brand-new',
+      initialPrompt: 'Fix the brand new project',
+      cols: 80,
+      rows: 24,
+    });
+    expect(spawned?.worker.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/brand-new',
+      sessionId: 'new-1',
+      initialPrompt: 'Fix the brand new project',
+      cols: 80,
+      rows: 24,
+    });
+    expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    expect(readAppState(harness.statePath, () => undefined)).toEqual(before);
+
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+
+    const snapshot = harness.manager.snapshot();
+    expect(snapshot.sessions.at(-1)).toEqual({
+      id: 'new-1',
+      path: '/pi/sessions/new-1.jsonl',
+      project: '/work/brand-new',
+      title: 'Fix the brand new project',
+      modifiedAt: '2025-02-01T00:00:00.000Z',
+      archived: false,
+      running: true,
+      generating: false,
+      queue: { steering: [], followUp: [] },
+    });
+    expect(snapshot.focusedSessionId).toBe('new-1');
+    expect(snapshot.selectedProject).toBe('/work/brand-new');
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.sessions).toContainEqual({
+      id: 'new-1',
+      path: '/pi/sessions/new-1.jsonl',
+      project: '/work/brand-new',
+      archived: false,
+    });
+
+    spawned?.worker.emit({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: [] },
+    });
+    spawned?.worker.emit({ type: 'output', data: 'first reply' });
+    expect(harness.outputs).toEqual([{ sessionId: 'new-1', data: 'first reply' }]);
+    expect(sessionOf(harness, 'new-1')?.generating).toBe(true);
+  });
+
+  it('returns the worker failure and adds no Session when a Draft worker errors', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: 'Fix it',
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({ type: 'error', message: 'pi failed to start' });
+
+    await expect(pending).resolves.toEqual({ ok: false, error: 'pi failed to start' });
+    expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    expect(sessionOf(harness, 'new-1')).toBeUndefined();
   });
 });

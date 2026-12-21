@@ -17,6 +17,8 @@ export type MainToWorkerMessage =
       readonly type: 'start';
       readonly cwd: string;
       readonly resumeFile?: string;
+      readonly sessionId?: string;
+      readonly initialPrompt?: string;
       readonly cols: number;
       readonly rows: number;
     }
@@ -66,6 +68,8 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   if (type === 'start') {
     const cwd = value['cwd'];
     const resumeFile = value['resumeFile'];
+    const sessionId = value['sessionId'];
+    const initialPrompt = value['initialPrompt'];
     const size = parseSizeFields(value);
     if (!isNonEmptyString(cwd) || size === null) {
       return null;
@@ -73,10 +77,18 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     if (resumeFile !== undefined && !isNonEmptyString(resumeFile)) {
       return null;
     }
+    if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
+      return null;
+    }
+    if (initialPrompt !== undefined && !isNonEmptyString(initialPrompt)) {
+      return null;
+    }
     return {
       type: 'start',
       cwd,
       ...(resumeFile !== undefined ? { resumeFile } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(initialPrompt !== undefined ? { initialPrompt } : {}),
       cols: size.cols,
       rows: size.rows,
     };
