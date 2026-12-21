@@ -39,6 +39,7 @@ import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
+import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
 import { createRenameEditor } from './rename-editor';
 import {
   SVG_NS,
@@ -435,7 +436,12 @@ function syncMainPane(): void {
       terminalView.ready = true;
       window.pocockpit.notifyTerminalReady(focusedId, size);
     }
-    if (!renameEditor.isOpen()) {
+    if (
+      shouldAutoFocusTerminal({
+        renameEditorOpen: renameEditor.isOpen(),
+        rowFocusRestoredSessionId,
+      })
+    ) {
       terminalView.terminal.focus();
     }
   };
@@ -1161,9 +1167,28 @@ function renderDraftPane(projection: SidebarProjection): void {
   updateSlashMenu();
 }
 
+let rowFocusRestoredSessionId: string | null = null;
+
 const renameEditor = createRenameEditor({
   sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
   renameSession: (sessionId, title) => window.pocockpit.renameSession(sessionId, title),
+  onRowFocusRestored: (sessionId) => {
+    rowFocusRestoredSessionId = sessionId;
+  },
+});
+
+document.addEventListener('focusin', (event) => {
+  if (rowFocusRestoredSessionId === null) {
+    return;
+  }
+  const target = event.target instanceof HTMLElement ? event.target : null;
+  const isSessionRow =
+    target !== null &&
+    (target.classList.contains('session-row') || target.classList.contains('archived-row'));
+  rowFocusRestoredSessionId = resolveRowFocusRestoreClaim(rowFocusRestoredSessionId, {
+    sessionId: target?.dataset['sessionId'] ?? null,
+    isSessionRow,
+  });
 });
 
 const contextMenu = createContextMenu({
@@ -1468,6 +1493,7 @@ function renderSessionList(projection: SidebarProjection): void {
     }
     button.append(glyph, main);
     button.addEventListener('click', () => {
+      rowFocusRestoredSessionId = null;
       leaveDraftThen(() => {
         const projectPath = model.project?.path ?? null;
         view = { ...view, selectedProject: projectPath };

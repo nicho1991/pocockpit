@@ -19,6 +19,7 @@ export interface RenameEditorSession {
 export interface RenameEditorOptions {
   readonly sessionById: (sessionId: string) => RenameEditorSession | undefined;
   readonly renameSession: (sessionId: string, title: string) => Promise<boolean>;
+  readonly onRowFocusRestored?: (sessionId: string) => void;
 }
 
 export interface RenameEditorController {
@@ -124,13 +125,19 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
     position();
   }
 
+  function restoreRowFocus(sessionId: string): void {
+    if (focusSessionRow(sessionId)) {
+      options.onRowFocusRestored?.(sessionId);
+    }
+  }
+
   function close(): void {
     if (current === null || !renameDismissAllowed(current.saving)) {
       return;
     }
     const { sessionId } = current;
     removeEditor();
-    focusSessionRow(sessionId);
+    restoreRowFocus(sessionId);
   }
 
   function restoreRowFocusAfterOutsideClick(sessionId: string): void {
@@ -142,7 +149,7 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
         timer = null;
       }
       if (!isFocusKept(document.activeElement)) {
-        focusSessionRow(sessionId);
+        restoreRowFocus(sessionId);
       }
     };
     timer = window.setTimeout(restore, 0);
