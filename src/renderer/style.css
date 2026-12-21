@@ -218,14 +218,14 @@ button:focus-visible {
   color: var(--accent);
 }
 
-.rail-running {
+.rail-attention {
   position: absolute;
   right: 4px;
   bottom: 4px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--accent);
   box-shadow: 0 0 0 2px var(--surface);
 }
 
@@ -379,35 +379,12 @@ button:focus-visible {
   background: var(--border-strong);
 }
 
-.unread-dot {
+.attention-dot {
   display: block;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
-}
-
-.running-dot {
-  display: block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-}
-
-.running-dot.generating {
-  animation: running-pulse 1s ease-in-out infinite;
-}
-
-@keyframes running-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-
-  50% {
-    opacity: 0.35;
-  }
 }
 
 .row-main {

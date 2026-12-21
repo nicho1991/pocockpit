@@ -1,11 +1,17 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  attentionLabel,
+  projectAttentionDotClass,
   projectSidebar,
   selectProjectInSidebar,
+  sessionAttentionDotClass,
   toggleArchivedSection,
   toggleSidebar,
 } from '../src/shared/sidebar';
+import type { SidebarAttention } from '../src/shared/sidebar';
 import type { SidebarViewState } from '../src/shared/sidebar';
 import type { SessionSummary } from '../src/shared/session';
 
@@ -291,56 +297,158 @@ describe('projectSidebar Archived section', () => {
   });
 });
 
-describe('projectSidebar Running and unread indicators', () => {
-  it('marks Project rail icons and Session rows as running independently of focus', () => {
-    const sessions: SessionSummary[] = [
-      session({ id: 'a1', project: '/work/alpha', running: true, generating: true }),
-      session({ id: 'b1', project: '/work/beta' }),
-    ];
-    const projection = projectSidebar(
-      sessions,
-      {
-        ...expanded,
-        selectedProject: '/work/alpha',
-      },
-      'b1',
-    );
+describe('projectSidebar attention dot semantics', () => {
+  const alphaView: SidebarViewState = { ...expanded, selectedProject: '/work/alpha' };
 
-    const alpha = projection.projects.find((project) => project.path === '/work/alpha');
-    const beta = projection.projects.find((project) => project.path === '/work/beta');
-    expect(alpha?.running).toBe(true);
-    expect(beta?.running).toBeUndefined();
-    expect(projection.sessionList?.rows).toEqual([
-      expect.objectContaining({ id: 'a1', focused: false, running: true, generating: true }),
+  it('keeps idle, running-idle and focused-and-seen Sessions gray', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'dormant', project: '/work/alpha' }),
+      session({ id: 'running-idle', project: '/work/alpha', running: true }),
+      session({ id: 'focused-seen', project: '/work/alpha', running: true, generating: false }),
+    ];
+
+    const projection = projectSidebar(sessions, alphaView, 'focused-seen');
+    const rows = projection.sessionList?.rows ?? [];
+
+    expect(rows.map((row) => row.attention)).toEqual([undefined, undefined, undefined]);
+    expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
+      'plain-dot',
+      'plain-dot',
+      'plain-dot',
     ]);
-    expect(projection.sessionList?.rows[0]?.unread).toBeUndefined();
+    expect(rows.some((row) => 'running' in row)).toBe(false);
+    expect(projection.projects[0]?.attention).toBeUndefined();
+    expect(projection.projects[0]?.selected).toBe(true);
+    expect(projectAttentionDotClass(projection.projects[0]?.attention)).toBeNull();
+    expect(attentionLabel(undefined)).toBe('Idle');
   });
 
-  it('shows the unread dot only for non-focused Sessions', () => {
+  it('marks generating Sessions blue whether focused or in the background', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'bg', project: '/work/alpha', running: true, generating: true }),
+      session({ id: 'fg', project: '/work/alpha', running: true, generating: true }),
+    ];
+
+    const projection = projectSidebar(sessions, alphaView, 'fg');
+    const rows = projection.sessionList?.rows ?? [];
+
+    expect(
+      rows.map((row) => ({ id: row.id, focused: row.focused, attention: row.attention })),
+    ).toEqual([
+      { id: 'bg', focused: false, attention: 'generating' },
+      { id: 'fg', focused: true, attention: 'generating' },
+    ]);
+    expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
+      'attention-dot',
+      'attention-dot',
+    ]);
+    expect(attentionLabel(rows[0]?.attention)).toBe('Generating reply');
+    expect(projection.projects[0]?.attention).toBe('generating');
+  });
+
+  it('returns a focused Session to gray when its reply finishes', () => {
+    const projection = projectSidebar(
+      [session({ id: 'a1', project: '/work/alpha', running: true, generating: false })],
+      alphaView,
+      'a1',
+    );
+    const row = projection.sessionList?.rows[0];
+
+    expect(row?.focused).toBe(true);
+    expect(row?.attention).toBeUndefined();
+    expect(sessionAttentionDotClass(row?.attention)).toBe('plain-dot');
+    expect(projection.projects[0]?.attention).toBeUndefined();
+  });
+
+  it('keeps blue unread attention for a non-focused completed reply and clears it when focused', () => {
     const sessions: SessionSummary[] = [
       session({ id: 'a1', project: '/work/alpha', running: true, unread: true }),
-      session({ id: 'a2', project: '/work/alpha', running: true, unread: true }),
     ];
-    const projection = projectSidebar(
-      sessions,
-      {
-        ...expanded,
-        selectedProject: '/work/alpha',
-      },
-      'a2',
-    );
 
-    const rows = projection.sessionList?.rows ?? [];
-    expect(rows.find((row) => row.id === 'a1')?.unread).toBe(true);
-    expect(rows.find((row) => row.id === 'a2')?.unread).toBeUndefined();
-    expect(rows.find((row) => row.id === 'a1')?.focused).toBe(false);
-    expect(rows.find((row) => row.id === 'a2')?.running).toBe(true);
+    const unfocused = projectSidebar(sessions, alphaView, 'other-session');
+    const unreadRow = unfocused.sessionList?.rows[0];
+    expect(unreadRow?.focused).toBe(false);
+    expect(unreadRow?.attention).toBe('unread');
+    expect(attentionLabel(unreadRow?.attention)).toBe('Unread reply');
+    expect(sessionAttentionDotClass(unreadRow?.attention)).toBe('attention-dot');
+    expect(unfocused.projects[0]?.attention).toBe('unread');
+
+    const focused = projectSidebar(sessions, alphaView, 'a1');
+    expect(focused.sessionList?.rows[0]?.attention).toBeUndefined();
+    expect(projectAttentionDotClass(focused.projects[0]?.attention)).toBeNull();
+  });
+
+  it('shows the Project rail dot only while a Session in that Project is generating or unread', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'alpha-gen', project: '/work/alpha', running: true, generating: true }),
+      session({ id: 'beta-idle', project: '/work/beta', running: true }),
+      session({ id: 'gamma-unread', project: '/work/gamma', unread: true }),
+    ];
+
+    const projection = projectSidebar(sessions, alphaView);
+    const attentionFor = (projectPath: string): SidebarAttention | undefined =>
+      projection.projects.find((project) => project.path === projectPath)?.attention;
+
+    expect(attentionFor('/work/alpha')).toBe('generating');
+    expect(attentionFor('/work/beta')).toBeUndefined();
+    expect(attentionFor('/work/gamma')).toBe('unread');
+    expect(projectAttentionDotClass(attentionFor('/work/alpha'))).toBe('rail-attention');
+    expect(projectAttentionDotClass(attentionFor('/work/beta'))).toBeNull();
+  });
+
+  it('never emits green or running dot classes', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'a1', project: '/work/alpha', running: true, generating: true }),
+      session({ id: 'a2', project: '/work/alpha', running: true }),
+      session({ id: 'b1', project: '/work/beta', running: true, unread: true }),
+      session({ id: 'c1', project: '/work/gamma', running: true }),
+    ];
+
+    const projection = projectSidebar(sessions, alphaView);
+    const dotClasses = (projection.sessionList?.rows ?? []).map((row) =>
+      sessionAttentionDotClass(row.attention),
+    );
+    const railClasses = projection.projects
+      .map((project) => projectAttentionDotClass(project.attention))
+      .filter((className) => className !== null);
+
+    expect(new Set(dotClasses)).toEqual(new Set(['attention-dot', 'plain-dot']));
+    expect(new Set(railClasses)).toEqual(new Set(['rail-attention']));
+    expect([...dotClasses, ...railClasses]).not.toContain('running-dot');
+    expect([...dotClasses, ...railClasses]).not.toContain('rail-running');
+    expect([...dotClasses, ...railClasses]).not.toContain('unread-dot');
   });
 
   it('carries a Session error for recoverable failures', () => {
     const sessions = [session({ id: 'a1', project: '/work/alpha', error: 'Project missing' })];
     const projection = projectSidebar(sessions, { ...expanded, selectedProject: '/work/alpha' });
     expect(projection.sessionList?.rows[0]?.error).toBe('Project missing');
+  });
+});
+
+describe('Sidebar dot styling', () => {
+  const rendererSource = readFileSync(
+    path.resolve(__dirname, '..', 'src/renderer/renderer.ts'),
+    'utf8',
+  );
+  const styleSource = readFileSync(path.resolve(__dirname, '..', 'src/renderer/style.css'), 'utf8');
+
+  it('styles one static blue attention dot and removes green or pulsing dot styles', () => {
+    expect(styleSource).not.toContain('.running-dot');
+    expect(styleSource).not.toContain('.rail-running');
+    expect(styleSource).not.toContain('.unread-dot');
+    expect(styleSource).not.toContain('running-pulse');
+    expect(styleSource).not.toContain('animation:');
+    expect(styleSource).toMatch(/\.attention-dot\s*\{[^}]*background:\s*var\(--accent\)/u);
+    expect(styleSource).toMatch(/\.rail-attention\s*\{[^}]*background:\s*var\(--accent\)/u);
+  });
+
+  it('does not emit running dot classes or running dot copy from the renderer', () => {
+    expect(rendererSource).not.toContain('running-dot');
+    expect(rendererSource).not.toContain('rail-running');
+    expect(rendererSource).not.toContain('row.running');
+    expect(rendererSource).not.toContain('project.running');
+    expect(rendererSource).not.toContain('(running)');
   });
 });
 
