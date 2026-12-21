@@ -9,6 +9,7 @@ import type { Static } from 'typebox';
 
 import { buildArtifact } from '../shared/artifact';
 import type { Artifact } from '../shared/artifact';
+import { ARTIFACT_CUSTOM_ENTRY_TYPE, readArtifactCustomEntries } from '../shared/artifact-session';
 
 export const PRESENT_ARTIFACT_TOOL_NAME = 'present_artifact';
 
@@ -79,6 +80,19 @@ export function createArtifactExtension(
   publish: (artifact: Artifact) => void,
 ): ExtensionFactory {
   return (pi: ExtensionAPI): void => {
-    pi.registerTool(createPresentArtifactTool(projectRoot, publish));
+    pi.registerTool(
+      createPresentArtifactTool(projectRoot, (artifact) => {
+        pi.appendEntry(ARTIFACT_CUSTOM_ENTRY_TYPE, artifact);
+        publish(artifact);
+      }),
+    );
+    pi.on('session_start', (_event, ctx) => {
+      // Replay oldest-first so the renderer's upsert leaves the newest Artifact on top.
+      for (const artifact of [
+        ...readArtifactCustomEntries(ctx.sessionManager.getEntries()),
+      ].reverse()) {
+        publish(artifact);
+      }
+    });
   };
 }

@@ -207,6 +207,12 @@ async function refreshHarness(harness: Harness): Promise<void> {
   await harness.store.refresh();
 }
 
+async function tick(): Promise<void> {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 function sessionOf(harness: Harness, sessionId: string) {
   return harness.manager.snapshot().sessions.find((session) => session.id === sessionId);
 }
@@ -433,6 +439,42 @@ describe('Session Manager archiving', () => {
     ]);
     expect(restored.archived.count).toBe(0);
     expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+  });
+
+  it('keeps Artifacts with an archived Session transcript and replays them on unarchive', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const first = harness.workers.spawned[0]?.worker;
+    const artifact = {
+      kind: 'file' as const,
+      title: 'Reconciliation report',
+      ref: '/work/alpha/reports/reconciliation-2026-12.csv',
+    };
+    first?.emit({ type: 'artifact', artifact });
+    expect(harness.artifacts).toEqual([{ sessionId: 'a1', artifact }]);
+
+    await harness.manager.archiveSession('a1');
+    await tick();
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(harness.workers.spawned).toHaveLength(1);
+
+    harness.manager.unarchiveSession('a1');
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(harness.workers.spawned[1]?.start).toEqual({
+      sessionId: 'a1',
+      cwd: '/work/alpha',
+      resumeFile: '/pi/a1.jsonl',
+      cols: 80,
+      rows: 24,
+    });
+    const resumed = harness.workers.spawned[1]?.worker;
+    resumed?.emit({ type: 'artifact', artifact });
+    expect(harness.artifacts).toEqual([
+      { sessionId: 'a1', artifact },
+      { sessionId: 'a1', artifact },
+    ]);
   });
 
   it('stops all archiving behaviour for an unknown Session', async () => {

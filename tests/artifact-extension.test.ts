@@ -11,7 +11,12 @@ import {
   createArtifactExtension,
   createPresentArtifactTool,
 } from '../src/main/artifact-extension';
+import { upsertArtifact } from '../src/shared/artifact';
 import type { Artifact } from '../src/shared/artifact';
+import {
+  ARTIFACT_CUSTOM_ENTRY_TYPE,
+  createArtifactCustomEntry,
+} from '../src/shared/artifact-session';
 
 const PROJECT_ROOT = '/home/sandbox/workspace/alpha';
 const toolContext = {} as unknown as ExtensionToolContext;
@@ -125,19 +130,122 @@ describe('present_artifact tool', () => {
   });
 });
 
-describe('Artifact pi extension', () => {
-  it('registers present_artifact on the extension API', async () => {
-    const registered: ToolDefinition[] = [];
-    const pi = {
+interface FakeExtensionApi {
+  readonly registered: ToolDefinition[];
+  readonly appended: { readonly customType: string; readonly data: unknown }[];
+  startHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
+  api: ExtensionAPI;
+}
+
+function createFakeExtensionApi(): FakeExtensionApi {
+  const registered: ToolDefinition[] = [];
+  const appended: { readonly customType: string; readonly data: unknown }[] = [];
+  const fake: FakeExtensionApi = {
+    registered,
+    appended,
+    startHandler: undefined,
+    api: {
       registerTool: (tool: ToolDefinition) => {
         registered.push(tool);
       },
-    } as unknown as ExtensionAPI;
+      appendEntry: (customType: string, data?: unknown) => {
+        appended.push({ customType, data });
+      },
+      on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+        if (event === 'session_start') {
+          fake.startHandler = handler;
+        }
+        return () => undefined;
+      },
+    } as unknown as ExtensionAPI,
+  };
+  return fake;
+}
 
-    await createArtifactExtension(PROJECT_ROOT, () => undefined)(pi);
+const PROJECT_LINK: Artifact = {
+  kind: 'link',
+  title: 'Checkout flow prototype',
+  ref: 'http://localhost:5173/checkout',
+  description: 'Local prototype',
+};
 
-    expect(registered).toHaveLength(1);
-    expect(registered[0]?.name).toBe('present_artifact');
+const PROJECT_IMAGE: Artifact = {
+  kind: 'image',
+  title: 'Hero screenshot',
+  ref: '/home/sandbox/workspace/alpha/shots/hero.png',
+};
+
+describe('Artifact pi extension', () => {
+  it('registers present_artifact on the extension API', async () => {
+    const fake = createFakeExtensionApi();
+
+    await createArtifactExtension(PROJECT_ROOT, () => undefined)(fake.api);
+
+    expect(fake.registered).toHaveLength(1);
+    expect(fake.registered[0]?.name).toBe('present_artifact');
+  });
+
+  it('appends a session custom entry when present_artifact publishes', async () => {
+    const fake = createFakeExtensionApi();
+    const published: Artifact[] = [];
+    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
+      published.push(artifact);
+    })(fake.api);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('present_artifact tool was not registered');
+    }
+
+    await tool.execute(
+      'call-1',
+      {
+        kind: 'link',
+        title: 'Checkout flow prototype',
+        ref: 'http://localhost:5173/checkout',
+        description: 'Local prototype',
+      },
+      undefined,
+      undefined,
+      toolContext,
+    );
+
+    expect(published).toEqual([PROJECT_LINK]);
+    expect(fake.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: PROJECT_LINK }]);
+  });
+
+  it('replays persisted custom entries on session_start, ignoring unknown ones', async () => {
+    const fake = createFakeExtensionApi();
+    const published: Artifact[] = [];
+    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
+      published.push(artifact);
+    })(fake.api);
+    const updated: Artifact = {
+      kind: 'link',
+      title: 'Checkout flow prototype v2',
+      ref: 'http://localhost:5173/checkout',
+    };
+
+    fake.startHandler?.(
+      { type: 'session_start', reason: 'resume' },
+      {
+        sessionManager: {
+          getEntries: () => [
+            { type: 'message', message: { role: 'user', content: 'hello' } },
+            { type: 'custom', customType: 'pocockpit.other-state', data: { count: 1 } },
+            createArtifactCustomEntry(PROJECT_LINK),
+            createArtifactCustomEntry(PROJECT_IMAGE),
+            { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: { kind: 'video' } },
+            createArtifactCustomEntry(updated),
+          ],
+        },
+      },
+    );
+
+    expect(published.reduce<readonly Artifact[]>(upsertArtifact, [])).toEqual([
+      updated,
+      PROJECT_IMAGE,
+    ]);
+    expect(fake.appended).toEqual([]);
   });
 
   it('ships a harness note that names pocockpit and present_artifact', () => {
