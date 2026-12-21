@@ -9,6 +9,44 @@ import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/a
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
+import { createArtifactCustomEntry } from '../src/shared/artifact-session';
+
+interface FakeExtensionApi {
+  readonly tools: ToolDefinition[];
+  readonly appended: { readonly customType: string; readonly data: unknown }[];
+  startHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
+  registerTool(tool: ToolDefinition): void;
+  appendEntry(customType: string, data?: unknown): void;
+  on(event: string, handler: (event: unknown, ctx: unknown) => unknown): () => void;
+}
+
+function createFakeExtensionApi(): FakeExtensionApi {
+  const tools: ToolDefinition[] = [];
+  const appended: { readonly customType: string; readonly data: unknown }[] = [];
+  const fake: FakeExtensionApi = {
+    tools,
+    appended,
+    startHandler: undefined,
+    registerTool: (tool: ToolDefinition) => {
+      tools.push(tool);
+    },
+    appendEntry: (customType: string, data?: unknown) => {
+      appended.push({ customType, data });
+    },
+    on: (event: string, handler: (event: unknown, ctx: unknown) => unknown) => {
+      if (event === 'session_start') {
+        fake.startHandler = handler;
+      }
+      return () => undefined;
+    },
+  };
+  return fake;
+}
+
+async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
+  const artifactFactory = piState.resourceLoaderOptions?.extensionFactories?.[3];
+  await (artifactFactory as (pi: unknown) => void | Promise<void>)(fake);
+}
 
 interface FakeSession {
   file: string | undefined;
@@ -396,19 +434,14 @@ describe('startPiSession', () => {
     expect(factories).toHaveLength(4);
     const artifactFactory = factories[3];
     expect(typeof artifactFactory).toBe('function');
-    const tools: ToolDefinition[] = [];
-    const fakePi = {
-      registerTool: (tool: ToolDefinition) => {
-        tools.push(tool);
-      },
-    };
+    const fakePi = createFakeExtensionApi();
     await (artifactFactory as (pi: unknown) => void | Promise<void>)(fakePi);
-    expect(tools.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
+    expect(fakePi.tools.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
     await session.stop();
   });
 
-  it('forwards published Artifacts through Session events', async () => {
+  it('forwards published Artifacts through Session events and appends a custom entry', async () => {
     const events: PiSessionEvent[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -416,14 +449,9 @@ describe('startPiSession', () => {
       onEvent: (event) => events.push(event),
     });
     activeSessions.push(session);
-    const artifactFactory = piState.resourceLoaderOptions?.extensionFactories?.[3];
-    const tools: ToolDefinition[] = [];
-    await (artifactFactory as (pi: unknown) => void | Promise<void>)({
-      registerTool: (tool: ToolDefinition) => {
-        tools.push(tool);
-      },
-    });
-    const tool = tools[0];
+    const fakePi = createFakeExtensionApi();
+    await runArtifactFactory(fakePi);
+    const tool = fakePi.tools[0];
     if (tool === undefined) {
       throw new Error('present_artifact tool was not registered');
     }
@@ -442,6 +470,48 @@ describe('startPiSession', () => {
       ref: '/home/user/pi-project/reports/report.csv',
     };
     expect(events).toContainEqual({ type: 'artifact', artifact: expected });
+    expect(fakePi.appended).toEqual([{ customType: 'pocockpit.artifact', data: expected }]);
+    await session.stop();
+  });
+
+  it('forwards replayed Artifacts through Session events on session_start', async () => {
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    const fakePi = createFakeExtensionApi();
+    await runArtifactFactory(fakePi);
+    const older: Artifact = {
+      kind: 'image',
+      title: 'Hero screenshot',
+      ref: '/home/user/pi-project/shots/hero.png',
+    };
+    const newer: Artifact = {
+      kind: 'link',
+      title: 'Prototype',
+      ref: 'http://localhost:5173/checkout',
+    };
+
+    fakePi.startHandler?.(
+      { type: 'session_start', reason: 'resume' },
+      {
+        sessionManager: {
+          getEntries: () => [
+            { type: 'custom', customType: 'unknown.extension', data: {} },
+            createArtifactCustomEntry(older),
+            createArtifactCustomEntry(newer),
+          ],
+        },
+      },
+    );
+
+    expect(events.filter((event) => event.type === 'artifact')).toEqual([
+      { type: 'artifact', artifact: older },
+      { type: 'artifact', artifact: newer },
+    ]);
     await session.stop();
   });
 
