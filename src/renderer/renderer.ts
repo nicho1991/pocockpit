@@ -7,7 +7,13 @@ import { Terminal } from '@xterm/xterm';
 import appIconUrl from '../../assets/pocockpit.svg';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
-import { projectSidebar, selectProjectInSidebar, toggleSidebar } from '../shared/sidebar';
+import type { SessionSummary } from '../shared/session';
+import {
+  projectSidebar,
+  selectProjectInSidebar,
+  toggleArchivedSection,
+  toggleSidebar,
+} from '../shared/sidebar';
 import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
@@ -93,6 +99,7 @@ let view: SidebarViewState = {
   selectedProject: null,
   focusedSessionId: null,
   collapsed: false,
+  archivedExpanded: false,
 };
 
 function applyTheme(mode: ThemeMode): void {
@@ -340,6 +347,165 @@ const resizeObserver = new ResizeObserver(() => {
 });
 resizeObserver.observe(mainPane);
 
+interface ContextMenuState {
+  readonly sessionId: string;
+  readonly x: number;
+  readonly y: number;
+  readonly trigger: HTMLElement;
+}
+
+const CONTEXT_MENU_WIDTH = 158;
+const CONTEXT_MENU_HEIGHT = 52;
+let contextMenu: ContextMenuState | null = null;
+let contextMenuElement: HTMLElement | null = null;
+
+function sessionById(sessionId: string): SessionSummary | undefined {
+  return catalog.sessions.find((session) => session.id === sessionId);
+}
+
+function isContextMenuKey(event: KeyboardEvent): boolean {
+  return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+}
+
+function closeContextMenu(restoreFocus: boolean): void {
+  const current = contextMenu;
+  contextMenu = null;
+  renderContextMenu();
+  if (!restoreFocus || current === null) {
+    return;
+  }
+  if (current.trigger.isConnected) {
+    current.trigger.focus();
+    return;
+  }
+  const row = document.querySelector<HTMLElement>(
+    `[data-session-id="${CSS.escape(current.sessionId)}"]`,
+  );
+  row?.focus();
+}
+
+function activateContextMenuItem(session: SessionSummary): void {
+  closeContextMenu(false);
+  if (session.archived) {
+    window.pocockpit.unarchiveSession(session.id);
+  } else {
+    window.pocockpit.archiveSession(session.id);
+  }
+}
+
+function handleContextMenuKeydown(event: KeyboardEvent, menu: HTMLElement): void {
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopPropagation();
+    closeContextMenu(true);
+    return;
+  }
+  if (event.key === 'Tab') {
+    closeContextMenu(false);
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+    return;
+  }
+  const items = [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  if (items.length === 0) {
+    return;
+  }
+  event.preventDefault();
+  const active = document.activeElement;
+  const index = active instanceof HTMLElement ? items.indexOf(active) : -1;
+  const delta = event.key === 'ArrowDown' ? 1 : -1;
+  const next = index === -1 ? 0 : (index + delta + items.length) % items.length;
+  items[next]?.focus();
+}
+
+function renderContextMenu(): void {
+  contextMenuElement?.remove();
+  contextMenuElement = null;
+  const current = contextMenu;
+  if (current === null) {
+    return;
+  }
+  const session = sessionById(current.sessionId);
+  if (session === undefined) {
+    contextMenu = null;
+    return;
+  }
+  const menu = document.createElement('div');
+  menu.className = 'context-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Session actions');
+  menu.style.left = `${String(current.x)}px`;
+  menu.style.top = `${String(current.y)}px`;
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'context-item';
+  item.setAttribute('role', 'menuitem');
+  item.textContent = session.archived ? 'Unarchive' : 'Archive';
+  item.addEventListener('click', () => {
+    activateContextMenuItem(session);
+  });
+  menu.append(item);
+  menu.addEventListener('keydown', (event) => {
+    handleContextMenuKeydown(event, menu);
+  });
+  document.body.append(menu);
+  contextMenuElement = menu;
+}
+
+function openContextMenu(sessionId: string, x: number, y: number, trigger: HTMLElement): void {
+  if (sessionById(sessionId) === undefined) {
+    return;
+  }
+  const maxX = Math.max(8, window.innerWidth - CONTEXT_MENU_WIDTH);
+  const maxY = Math.max(8, window.innerHeight - CONTEXT_MENU_HEIGHT);
+  contextMenu = {
+    sessionId,
+    x: Math.min(Math.max(8, x), maxX),
+    y: Math.min(Math.max(8, y), maxY),
+    trigger,
+  };
+  renderContextMenu();
+  const first = contextMenuElement?.querySelector<HTMLElement>('[role="menuitem"]');
+  first?.focus();
+}
+
+function openContextMenuFromKeyboard(sessionId: string, trigger: HTMLElement): void {
+  const rect = trigger.getBoundingClientRect();
+  openContextMenu(sessionId, rect.left + 8, rect.bottom - 4, trigger);
+}
+
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (contextMenu === null) {
+      return;
+    }
+    if (event.target instanceof Element && event.target.closest('.context-menu') !== null) {
+      return;
+    }
+    closeContextMenu(false);
+  },
+  true,
+);
+
+window.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key !== 'Escape' || contextMenu === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    closeContextMenu(true);
+  },
+  true,
+);
+
+window.addEventListener('blur', () => {
+  closeContextMenu(false);
+});
+
 function createToggleButton(label: string, className: string): HTMLButtonElement {
   const button = document.createElement('button');
   button.type = 'button';
@@ -484,10 +650,103 @@ function renderSessionList(projection: SidebarProjection): void {
       render();
       syncMainPane();
     });
+    button.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openContextMenu(row.id, event.clientX, event.clientY, button);
+    });
+    button.addEventListener('keydown', (event) => {
+      if (!isContextMenuKey(event)) {
+        return;
+      }
+      event.preventDefault();
+      openContextMenuFromKeyboard(row.id, button);
+    });
     scroll.append(button);
   }
 
-  sessionList.replaceChildren(head, scroll);
+  const parts: HTMLElement[] = [head, scroll];
+  const archivedFoot = renderArchivedSection(projection);
+  if (archivedFoot !== null) {
+    parts.push(archivedFoot);
+  }
+  sessionList.replaceChildren(...parts);
+}
+
+function renderArchivedSection(projection: SidebarProjection): HTMLElement | null {
+  const archived = projection.archived;
+  if (archived.count === 0) {
+    return null;
+  }
+  const foot = document.createElement('div');
+  foot.className = 'sidebar-foot';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'archived-toggle';
+  toggle.setAttribute('aria-expanded', String(archived.expanded));
+  toggle.setAttribute('aria-label', archived.toggleLabel);
+  toggle.title = archived.toggleLabel;
+  const chevron = document.createElement('span');
+  chevron.className = 'chev';
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.textContent = archived.expanded ? '▾' : '▸';
+  const toggleText = document.createElement('span');
+  toggleText.textContent = `Archived (${String(archived.count)})`;
+  toggle.append(chevron, toggleText);
+  toggle.addEventListener('click', () => {
+    view = toggleArchivedSection(view);
+    render();
+  });
+  foot.append(toggle);
+  if (!archived.expanded) {
+    return foot;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'archived-list';
+  list.setAttribute('role', 'list');
+  for (const row of archived.rows) {
+    const rowElement = document.createElement('div');
+    rowElement.className = 'archived-row';
+    rowElement.dataset['sessionId'] = row.id;
+    rowElement.tabIndex = 0;
+    rowElement.setAttribute('role', 'listitem');
+    rowElement.setAttribute('aria-label', `${row.title} — archived in ${row.projectName}`);
+    rowElement.title = `${row.title} — right-click for actions`;
+    const info = document.createElement('div');
+    info.className = 'archived-info';
+    const rowTitle = document.createElement('span');
+    rowTitle.className = 'archived-title';
+    rowTitle.textContent = row.title;
+    const meta = document.createElement('span');
+    meta.className = 'archived-meta';
+    meta.textContent = `${row.projectName} · archived`;
+    info.append(rowTitle, meta);
+    const unarchive = document.createElement('button');
+    unarchive.type = 'button';
+    unarchive.className = 'mini-btn';
+    unarchive.textContent = 'Unarchive';
+    unarchive.title = `Unarchive ${row.title}`;
+    unarchive.addEventListener('click', () => {
+      window.pocockpit.unarchiveSession(row.id);
+    });
+    rowElement.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      openContextMenu(row.id, event.clientX, event.clientY, rowElement);
+    });
+    rowElement.addEventListener('keydown', (event) => {
+      if (!isContextMenuKey(event)) {
+        return;
+      }
+      event.preventDefault();
+      openContextMenuFromKeyboard(row.id, rowElement);
+    });
+    rowElement.append(info, unarchive);
+    list.append(rowElement);
+  }
+  foot.append(list);
+  return foot;
 }
 
 function render(): void {
@@ -503,6 +762,9 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
     selectedProject: snapshot.selectedProject,
     focusedSessionId: snapshot.focusedSessionId,
   };
+  if (contextMenu !== null) {
+    closeContextMenu(false);
+  }
   render();
   syncMainPane();
 }
