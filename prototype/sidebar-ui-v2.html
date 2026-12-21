@@ -957,11 +957,23 @@
       .message-bar {
         flex: 0 0 auto;
         display: flex;
-        align-items: flex-end;
-        gap: 8px;
+        flex-direction: column;
+        gap: 5px;
         padding: 9px 14px;
         border-top: 1px solid var(--border);
         background: var(--surface);
+      }
+
+      .message-bar-row {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+      }
+
+      .message-hint {
+        font-size: 10.5px;
+        line-height: 1.2;
+        color: var(--text-muted);
       }
 
       .message-input {
@@ -1748,6 +1760,7 @@
               age: '18m',
               running: true,
               seededStreaming: true,
+              streamTokens: 412,
               unread: false,
               archived: false,
               terminal: [
@@ -1888,7 +1901,7 @@
           focusFolderInput: false,
           scrollTerminal: true,
           projects: INITIAL_PROJECTS.map((project) => ({ ...project })),
-          sessions: initialSessions().map((session) => ({ queue: [], ...session })),
+          sessions: initialSessions().map((session) => ({ queue: [], steerNote: null, ...session })),
           nextId: 9,
         };
 
@@ -1904,9 +1917,54 @@
           return state.sessions.filter((session) => session.archived);
         }
 
+        function visibleProjects() {
+          const active = activeSessions();
+          return state.projects.filter((project) =>
+            active.some((session) => session.project === project.path),
+          );
+        }
+
+        function visibleProjectForPath(path) {
+          return visibleProjects().find((project) => project.path === path) ?? null;
+        }
+
+        function ensureProjectForPath(path) {
+          let project = projectForPath(path);
+          if (!project) {
+            const name = folderName(path);
+            project = { name, path, initial: uniqueInitial(name, state.projects) };
+            state.projects.push(project);
+          }
+          return project;
+        }
+
         function focusedSession() {
           if (state.emptyStartup) return null;
           return state.sessions.find((session) => session.id === state.focusedSessionId && !session.archived) ?? null;
+        }
+
+        function selectFallbackSession(preferredProjectPath) {
+          const visible = visibleProjects();
+          if (visible.length === 0) {
+            state.selectedProject = null;
+            state.focusedSessionId = null;
+            return;
+          }
+          const focused = state.sessions.find(
+            (session) => session.id === state.focusedSessionId && !session.archived,
+          );
+          if (focused) {
+            state.selectedProject = focused.project;
+            return;
+          }
+          const preferred =
+            visibleProjectForPath(preferredProjectPath) ??
+            visibleProjectForPath(state.selectedProject) ??
+            visible[0];
+          const next = activeSessions().find((session) => session.project === preferred.path) ?? null;
+          state.selectedProject = preferred.path;
+          state.focusedSessionId = next ? next.id : null;
+          if (next) next.unread = false;
         }
 
         function canSendDraft() {
@@ -2041,13 +2099,22 @@
           const running = session.running;
           const actionLabel = running ? 'Queue' : 'Send';
           const placeholder = running ? 'Queue a message…' : 'Send a message…';
-          const ariaLabel = running ? 'Queue a message for pi' : 'Send a message to pi';
+          const ariaLabel = running ? 'Queue or steer a message for pi' : 'Send a message to pi';
           const title = running
-            ? 'Running turn — Enter to queue · Shift+Enter for a new line'
+            ? 'Running turn — Enter to queue · Alt+Enter to steer · Shift+Enter for a new line'
             : 'Enter to send · Shift+Enter for a new line';
+          const buttonTitle = running
+            ? 'Queue message (Enter). Alt+Enter steers the running turn.'
+            : 'Send message (Enter)';
+          const hint = running
+            ? '<div class="message-hint">Enter queues · Alt+Enter steers</div>'
+            : '';
           return `<div class="message-bar">
-            <textarea id="session-message" class="message-input" rows="1" placeholder="${placeholder}" aria-label="${ariaLabel}" data-message-session="${session.id}" title="${title}">${escapeHtml(value)}</textarea>
-            <button type="button" class="btn btn-primary message-send" data-action="send-message" data-id="${session.id}" ${value.trim() ? '' : 'disabled'}>${actionLabel}</button>
+            <div class="message-bar-row">
+              <textarea id="session-message" class="message-input" rows="1" placeholder="${placeholder}" aria-label="${ariaLabel}" data-message-session="${session.id}" title="${title}">${escapeHtml(value)}</textarea>
+              <button type="button" class="btn btn-primary message-send" data-action="send-message" data-id="${session.id}" title="${buttonTitle}" ${value.trim() ? '' : 'disabled'}>${actionLabel}</button>
+            </div>
+            ${hint}
           </div>`;
         }
 
@@ -2057,8 +2124,12 @@
           const status = running
             ? `<span class="status-pill running">${runningIndicator()}Running</span>`
             : '<span class="status-pill idle">Idle</span>';
+          const streamLabel = session.steerNote
+            ? `re-planning current turn from steering: “${escapeHtml(session.steerNote)}”`
+            : 'streaming response';
+          const streamTokens = session.streamTokens ?? 412;
           const stream = running
-            ? '<div class="t-line stream-line"><span class="spinner">◐</span> <span class="t-dim">streaming response</span> <span class="t-dim">·</span> <span class="t-dim">3 tools · 412 tokens · esc to interrupt</span><span class="term-cursor"></span></div>'
+            ? `<div class="t-line stream-line"><span class="spinner">◐</span> <span class="t-dim">${streamLabel}</span> <span class="t-dim">·</span> <span class="t-dim">3 tools · ${streamTokens} tokens · esc to interrupt</span><span class="term-cursor"></span></div>`
             : '';
           return `<div class="terminal-view">
             <div class="terminal-head">
@@ -2097,7 +2168,7 @@
         }
 
         function renderRail() {
-          const items = state.projects
+          const items = visibleProjects()
             .map((project) => {
               const selected = project.path === state.selectedProject;
               const running =
@@ -2125,20 +2196,28 @@
         }
 
         function renderSessionList() {
-          const project = projectForPath(state.selectedProject) ?? state.projects[0];
+          const project =
+            visibleProjectForPath(state.selectedProject) ?? visibleProjects()[0] ?? null;
           const sessions = state.emptyStartup
             ? []
-            : activeSessions().filter((session) => session.project === project.path);
+            : project
+              ? activeSessions().filter((session) => session.project === project.path)
+              : [];
           const rows =
             sessions.length > 0
               ? sessions.map((session) => renderSessionRow(session)).join('')
-              : `<div class="list-empty">${state.emptyStartup ? 'No sessions yet.' : 'No sessions in this project yet.'}</div>`;
-          return `<aside class="session-list-b" aria-label="Sessions in ${escapeHtml(project.name)}">
+              : `<div class="list-empty">${state.emptyStartup || !project ? 'No sessions yet.' : 'No sessions in this project yet.'}</div>`;
+          const headText = project
+            ? `<div class="project-title">${escapeHtml(project.name)}</div>
+                  <div class="project-path">${escapeHtml(project.path)}</div>`
+            : `<div class="project-title">No projects yet</div>
+                  <div class="project-path">Start a session to add one.</div>`;
+          const ariaLabel = project ? `Sessions in ${escapeHtml(project.name)}` : 'Sessions';
+          return `<aside class="session-list-b" aria-label="${ariaLabel}">
             <div class="session-list-head">
               <div class="session-list-head-top">
                 <div class="session-head-text">
-                  <div class="project-title">${escapeHtml(project.name)}</div>
-                  <div class="project-path">${escapeHtml(project.path)}</div>
+                  ${headText}
                 </div>
                 <button type="button" class="mini-icon-btn" data-action="toggle-sidebar" title="Collapse sidebar" aria-label="Collapse sidebar">‹</button>
               </div>
@@ -2150,13 +2229,13 @@
         }
 
         function renderDraft() {
-          const chosen = state.draftProject ? projectForPath(state.draftProject) : null;
-          const chipContent = chosen
-            ? `<span class="chip-path">${escapeHtml(chosen.path)}</span>`
+          const draftPath = normalizePath(state.draftProject);
+          const chipContent = draftPath
+            ? `<span class="chip-path">${escapeHtml(draftPath)}</span>`
             : '<span class="chip-placeholder">No folder selected</span>';
-          const quickPicks = state.projects
+          const quickPicks = visibleProjects()
             .map((project) => {
-              const selected = state.draftProject === project.path;
+              const selected = draftPath === project.path;
               return `<button type="button" class="quick-pick ${selected ? 'selected' : ''}" data-action="choose-draft-project" data-project="${escapeHtml(project.path)}" title="${escapeHtml(project.path)}">
                 <span class="quick-pick-initial">${escapeHtml(project.initial)}</span>
                 <span class="quick-pick-name">${escapeHtml(project.name)}</span>
@@ -2176,12 +2255,12 @@
               <div class="dir-select">
                 <div class="dir-select-label">Project directory</div>
                 <div class="dir-chip-row">
-                  <button type="button" class="dir-chip ${chosen ? 'chosen' : ''}" data-action="open-folder-picker" aria-haspopup="dialog" title="Choose a folder (mock native folder picker)">
+                  <button type="button" class="dir-chip ${draftPath ? 'chosen' : ''}" data-action="open-folder-picker" aria-haspopup="dialog" title="Choose a folder (mock native folder picker)">
                     <svg class="folder" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
                       <path d="M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.3" />
                     </svg>
                     ${chipContent}
-                    <span class="dir-chip-action">${chosen ? 'Change…' : 'Choose folder…'}</span>
+                    <span class="dir-chip-action">${draftPath ? 'Change…' : 'Choose folder…'}</span>
                   </button>
                 </div>
                 <div class="quick-picks-wrap">
@@ -2217,8 +2296,9 @@
             </button>`);
           }
           const children = folderChildren(current);
+          const visiblePaths = new Set(visibleProjects().map((project) => project.path));
           for (const child of children) {
-            const isProject = Boolean(projectForPath(child));
+            const isProject = visiblePaths.has(child);
             rows.push(`<button type="button" class="folder-row" data-action="folder-nav" data-path="${escapeHtml(child)}">
               <span class="folder-glyph">▸</span>
               <span class="folder-row-name">${escapeHtml(folderName(child))}</span>
@@ -2261,13 +2341,12 @@
 
         function renderMain() {
           if (state.draftOpen) return renderDraft();
-          if (state.emptyStartup) {
+          if (state.emptyStartup || activeSessions().length === 0) {
             return renderEmptyMain('No sessions yet', 'Pick a project folder and start a pi session.');
           }
-          const project = projectForPath(state.selectedProject) ?? state.projects[0];
           const session = focusedSession();
           if (!session) {
-            return renderEmptyMain(`No sessions in ${project.name}`, `Start a pi session in ${project.path}.`);
+            return renderEmptyMain('No sessions yet', 'Pick a project folder and start a pi session.');
           }
           scheduleSeededStreamCompletion(session);
           return renderTerminalView(session);
@@ -2327,9 +2406,22 @@
         }
 
         function focusNewestInProject(projectPath) {
+          if (!visibleProjectForPath(projectPath)) {
+            state.focusedSessionId = null;
+            return;
+          }
           const newest = activeSessions().find((session) => session.project === projectPath);
           state.focusedSessionId = newest ? newest.id : null;
           if (newest) newest.unread = false;
+        }
+
+        function promptExcerpt(text, max = 48) {
+          const firstLine =
+            String(text)
+              .split('\n')
+              .map((line) => line.trim())
+              .find((line) => line.length > 0) ?? '';
+          return firstLine.length > max ? `${firstLine.slice(0, max - 1)}…` : firstLine;
         }
 
         function openDraft() {
@@ -2381,15 +2473,12 @@
             render();
             return;
           }
-          let project = projectForPath(path);
-          if (!project) {
-            const name = folderName(path);
-            project = { name, path, initial: uniqueInitial(name, state.projects) };
-            state.projects.push(project);
+          state.draftProject = path;
+          const project = visibleProjectForPath(path);
+          if (project) {
+            state.selectedProject = project.path;
+            focusNewestInProject(project.path);
           }
-          state.draftProject = project.path;
-          state.selectedProject = project.path;
-          focusNewestInProject(project.path);
           state.folderPickerOpen = false;
           state.folderError = '';
           state.focusPrompt = true;
@@ -2397,7 +2486,7 @@
         }
 
         function chooseDraftProject(projectPath) {
-          const project = projectForPath(projectPath);
+          const project = visibleProjectForPath(projectPath);
           if (!project) return;
           state.draftProject = project.path;
           state.selectedProject = project.path;
@@ -2421,6 +2510,7 @@
         }
 
         function finishTurnWithQueue(session) {
+          session.steerNote = null;
           const nextQueued = (session.queue ?? []).shift();
           if (nextQueued !== undefined) {
             session.terminal += userLine(nextQueued);
@@ -2438,11 +2528,16 @@
         }
 
         function scheduleReply(sessionId, prompt) {
-          window.setTimeout(() => {
-            const session = state.sessions.find((candidate) => candidate.id === sessionId);
-            if (!session || session.archived) return;
-            session.terminal += buildAssistantReply(prompt);
-            finishTurnWithQueue(session);
+          const session = state.sessions.find((candidate) => candidate.id === sessionId);
+          if (!session) return;
+          if (session.replyTimer) window.clearTimeout(session.replyTimer);
+          session.replyTimer = window.setTimeout(() => {
+            const current = state.sessions.find((candidate) => candidate.id === sessionId);
+            if (!current) return;
+            current.replyTimer = null;
+            if (current.archived) return;
+            current.terminal += buildAssistantReply(prompt);
+            finishTurnWithQueue(current);
           }, REPLY_DELAY_MS);
         }
 
@@ -2454,10 +2549,15 @@
             session.streamTimer = null;
             const current = state.sessions.find((candidate) => candidate.id === session.id);
             if (!current || current.archived || !current.running) return;
+            const steered = current.steerNote;
             current.terminal += [
               toolLine('<span class="t-blue">Run</span> bin/rails test test/controllers/payouts_controller_test.rb'),
               outLine('<span class="t-green">  9 runs, 30 assertions, 0 failures</span>'),
-              outLine('<span class="t-dim">CSV export is wired into the reconciliation header and the controller tests pass.</span>'),
+              outLine(
+                steered
+                  ? '<span class="t-dim">Steered turn re-planned; CSV export tests pass with the updated direction.</span>'
+                  : '<span class="t-dim">CSV export is wired into the reconciliation header and the controller tests pass.</span>',
+              ),
             ].join('');
             current.seededStreaming = false;
             finishTurnWithQueue(current);
@@ -2467,6 +2567,7 @@
         function sendDraft() {
           if (!canSendDraft()) return;
           const projectPath = state.draftProject;
+          const project = ensureProjectForPath(projectPath);
           const prompt = state.draftPrompt.trim();
           const firstLine = prompt.split('\n').map((line) => line.trim()).find((line) => line.length > 0) ?? 'New session';
           const title = firstLine.length > 64 ? `${firstLine.slice(0, 62)}…` : firstLine;
@@ -2488,7 +2589,7 @@
           };
           state.sessions.unshift(session);
           state.focusedSessionId = session.id;
-          state.selectedProject = projectPath;
+          state.selectedProject = project.path;
           state.draftOpen = false;
           state.draftProject = null;
           state.draftPrompt = '';
@@ -2501,7 +2602,22 @@
           scheduleReply(session.id, prompt);
         }
 
-        function sendMessage(sessionId) {
+        function steerRunningSession(session, text) {
+          session.terminal += userLine(text);
+          session.terminal += outLine(
+            '<span class="t-yellow">↳ Steering</span> <span class="t-dim">applied to the current turn — redirecting now</span>',
+          );
+          session.steerNote = promptExcerpt(text);
+          session.streamTokens = (session.streamTokens ?? 412) + 48;
+          session.age = 'now';
+          if (session.seededStreaming) {
+            scheduleSeededStreamCompletion(session, SEEDED_STREAM_TURN_MS);
+          } else {
+            scheduleReply(session.id, text);
+          }
+        }
+
+        function sendMessage(sessionId, mode = 'auto') {
           const session = state.sessions.find((candidate) => candidate.id === sessionId && !candidate.archived);
           if (!session) return;
           const text = (state.messageDrafts[session.id] ?? '').trim();
@@ -2509,11 +2625,16 @@
           session.queue = session.queue ?? [];
           state.messageDrafts[session.id] = '';
           state.contextMenu = null;
+          const focused = state.focusedSessionId === session.id && !state.draftOpen;
           if (session.running) {
-            session.queue.push(text);
-            session.age = 'now';
-            scheduleSeededStreamCompletion(session, SEEDED_STREAM_QUEUE_GRACE_MS);
-            if (state.focusedSessionId === session.id) {
+            if (mode === 'steer') {
+              steerRunningSession(session, text);
+            } else {
+              session.queue.push(text);
+              session.age = 'now';
+              scheduleSeededStreamCompletion(session, SEEDED_STREAM_QUEUE_GRACE_MS);
+            }
+            if (focused) {
               state.focusMessage = true;
               state.scrollTerminal = true;
             }
@@ -2523,6 +2644,8 @@
           session.terminal += userLine(text);
           session.running = true;
           session.age = 'now';
+          session.steerNote = null;
+          if (focused) state.focusMessage = true;
           state.scrollTerminal = true;
           render();
           scheduleReply(session.id, text);
@@ -2545,7 +2668,7 @@
         }
 
         function selectProject(projectPath) {
-          if (!projectForPath(projectPath)) return;
+          if (!visibleProjectForPath(projectPath)) return;
           state.selectedProject = projectPath;
           focusNewestInProject(projectPath);
           if (state.sidebarCollapsed) state.sidebarCollapsed = false;
@@ -2563,33 +2686,40 @@
         function archiveSession(id) {
           const session = state.sessions.find((candidate) => candidate.id === id);
           if (!session || session.archived) return;
+          const wasFocused = state.focusedSessionId === session.id;
           session.archived = true;
           session.running = false;
           session.unread = false;
+          session.steerNote = null;
+          session.seededStreaming = false;
+          session.queue = [];
           if (session.streamTimer) {
             window.clearTimeout(session.streamTimer);
             session.streamTimer = null;
           }
+          if (session.replyTimer) {
+            window.clearTimeout(session.replyTimer);
+            session.replyTimer = null;
+          }
           state.contextMenu = null;
-          if (state.focusedSessionId === session.id) {
-            const remaining = activeSessions();
-            const next = remaining.find((candidate) => candidate.project === session.project) ?? remaining[0] ?? null;
-            state.focusedSessionId = next ? next.id : null;
-            if (next) state.selectedProject = next.project;
+          if (wasFocused) {
+            state.focusedSessionId = null;
             state.scrollTerminal = true;
           }
+          selectFallbackSession(session.project);
           render();
         }
 
         function unarchiveSession(id) {
           const session = state.sessions.find((candidate) => candidate.id === id && candidate.archived);
           if (!session) return;
+          const projectWasVisible = Boolean(visibleProjectForPath(session.project));
           session.archived = false;
           state.contextMenu = null;
           const hasFocused = state.sessions.some(
             (candidate) => candidate.id === state.focusedSessionId && !candidate.archived,
           );
-          if (!hasFocused) {
+          if (!projectWasVisible || !hasFocused) {
             state.focusedSessionId = session.id;
             state.selectedProject = session.project;
             state.scrollTerminal = true;
@@ -2625,7 +2755,12 @@
           state.folderPickerOpen = false;
           state.folderError = '';
           state.contextMenu = null;
-          if (!state.emptyStartup) focusNewestInProject(state.selectedProject);
+          if (!state.emptyStartup) {
+            const project = visibleProjectForPath(state.selectedProject) ?? visibleProjects()[0] ?? null;
+            state.selectedProject = project ? project.path : null;
+            if (project) focusNewestInProject(project.path);
+            else state.focusedSessionId = null;
+          }
           state.scrollTerminal = true;
           render();
         }
@@ -2727,7 +2862,7 @@
           if (!(event.target instanceof Element)) return;
           if (event.target.classList.contains('message-input') && event.key === 'Enter' && !event.shiftKey) {
             event.preventDefault();
-            sendMessage(event.target.dataset.messageSession);
+            sendMessage(event.target.dataset.messageSession, event.altKey ? 'steer' : 'queue');
             return;
           }
           if (event.target.id === 'folder-path-input' && event.key === 'Enter') {
@@ -2800,7 +2935,7 @@
           if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
           if (isEditableTarget(event.target) || isEditableTarget(document.activeElement)) return;
           if (state.draftOpen || state.folderPickerOpen || state.emptyStartup) return;
-          const project = projectForPath(state.selectedProject);
+          const project = visibleProjectForPath(state.selectedProject);
           if (!project) return;
           const sessions = activeSessions().filter((session) => session.project === project.path);
           if (sessions.length === 0) return;
