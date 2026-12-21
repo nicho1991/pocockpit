@@ -5,6 +5,7 @@ import {
   isProjectPath,
   isSessionIdentifier,
   parseRemoveQueuedMessage,
+  parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
 } from '../shared/bridge';
@@ -61,6 +62,17 @@ export function registerSessionBridge(
       return;
     }
     manager.unarchiveSession(payload);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogRenameSession, async (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseSessionRenameRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.renameSession(parsed.sessionId, parsed.title);
   });
 
   ipc.on(IPC_CHANNELS.catalogRemoveQueuedMessage, (event, payload: unknown) => {

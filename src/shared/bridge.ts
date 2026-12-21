@@ -1,5 +1,6 @@
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
+import { normalizeSessionName } from './session';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeDraftDirectory } from './draft';
@@ -29,6 +30,7 @@ export const IPC_CHANNELS = {
   catalogSelectProject: 'catalog:select-project',
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
+  catalogRenameSession: 'catalog:rename-session',
   draftChooseProject: 'draft:choose-project',
   draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
@@ -48,6 +50,11 @@ export interface SessionTerminalInput {
 export interface SessionTerminalOutput {
   readonly sessionId: string;
   readonly data: string;
+}
+
+export interface SessionRenameRequest {
+  readonly sessionId: string;
+  readonly title: string;
 }
 
 export interface RemoveQueuedMessage {
@@ -116,6 +123,7 @@ export interface PocockpitBridge {
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
+  renameSession(sessionId: string, title: string): Promise<boolean>;
   chooseProject(defaultPath?: string | null): Promise<string | null>;
   prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
@@ -154,6 +162,23 @@ export function parseSessionTerminalOutput(value: unknown): SessionTerminalOutpu
     return null;
   }
   return { sessionId, data };
+}
+
+export function parseSessionRenameRequest(value: unknown): SessionRenameRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const rawTitle = record['title'];
+  if (!isNonEmptyString(sessionId) || typeof rawTitle !== 'string') {
+    return null;
+  }
+  const title = normalizeSessionName(rawTitle);
+  if (title === null) {
+    return null;
+  }
+  return { sessionId, title };
 }
 
 export function parseRemoveQueuedMessage(value: unknown): RemoveQueuedMessage | null {
