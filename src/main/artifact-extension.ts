@@ -46,6 +46,7 @@ export function createPresentArtifactTool(
     label: 'Present Artifact',
     description:
       'Publish a link, image, or file into the Artifacts tab of this Session so the user can open it with one click. Call present_artifact with kind "link" and an http(s) URL as ref, or kind "image" or "file" with a filesystem path (absolute, or relative to the Project root) as ref. Publishing an existing ref updates that card.',
+    executionMode: 'sequential',
     parameters: PRESENT_ARTIFACT_PARAMETERS,
     execute(
       _toolCallId,

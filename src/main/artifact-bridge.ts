@@ -1,4 +1,5 @@
 import type { BrowserWindow, IpcMain } from 'electron';
+import { existsSync } from 'node:fs';
 
 import { IPC_CHANNELS, parseOpenArtifactRequest } from '../shared/bridge';
 import type { OpenArtifactResult, SessionArtifact } from '../shared/bridge';
@@ -11,12 +12,18 @@ export interface ArtifactOpener {
   openPath(path: string): Promise<string>;
 }
 
+export interface ArtifactBridgeOptions {
+  readonly fileExists?: (path: string) => boolean;
+}
+
 export function registerArtifactBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
   manager: SessionManager,
   opener: ArtifactOpener,
+  options: ArtifactBridgeOptions = {},
 ): void {
+  const fileExists = options.fileExists ?? existsSync;
   manager.onArtifactPublished((event: SessionArtifact) => {
     sendToWindow(getWindow(), IPC_CHANNELS.artifactPublished, event);
   });
@@ -38,6 +45,9 @@ export function registerArtifactBridge(
         } catch (error: unknown) {
           return { ok: false, error: errorMessage(error) };
         }
+      }
+      if (!fileExists(request.ref)) {
+        return { ok: false, error: `The file no longer exists: ${request.ref}` };
       }
       try {
         const failure = await opener.openPath(request.ref);

@@ -62,7 +62,7 @@ interface Harness {
   publish(event: SessionArtifact): void;
 }
 
-function createHarness(): Harness {
+function createHarness(options: { readonly fileExists?: (path: string) => boolean } = {}): Harness {
   const sender = createFakeWebContents();
   const foreignSender = createFakeWebContents();
   const opener = createFakeOpener();
@@ -83,7 +83,9 @@ function createHarness(): Harness {
     webContents: sender,
     isDestroyed: () => false,
   } as unknown as BrowserWindow;
-  registerArtifactBridge(fakeIpc as unknown as IpcMain, () => window, manager, opener);
+  registerArtifactBridge(fakeIpc as unknown as IpcMain, () => window, manager, opener, {
+    fileExists: options.fileExists ?? (() => true),
+  });
   const openHandler = handleHandlers.get(IPC_CHANNELS.artifactOpen);
   if (openHandler === undefined) {
     throw new Error('no IPC handler registered for artifact open');
@@ -148,6 +150,23 @@ describe('artifact bridge', () => {
     expect(image).toEqual({ ok: true });
     expect(harness.opener.external).toEqual(['https://preview.example.dev/pr-42']);
     expect(harness.opener.paths).toEqual(['/work/alpha/report.csv', '/work/alpha/hero.png']);
+  });
+
+  it('reports a missing file before asking the OS to open it', async () => {
+    const harness = createHarness({ fileExists: () => false });
+
+    const result = parseOpenArtifactResult(
+      await harness.openHandler(
+        { sender: harness.sender },
+        { kind: 'file', ref: '/work/alpha/missing.csv' },
+      ),
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'The file no longer exists: /work/alpha/missing.csv',
+    });
+    expect(harness.opener.paths).toEqual([]);
   });
 
   it('reports a failed file open instead of crashing', async () => {

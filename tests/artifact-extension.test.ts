@@ -116,6 +116,7 @@ describe('present_artifact tool', () => {
 
     expect(PRESENT_ARTIFACT_TOOL_NAME).toBe('present_artifact');
     expect(tool.name).toBe(PRESENT_ARTIFACT_TOOL_NAME);
+    expect(tool.executionMode).toBe('sequential');
     expect(tool.description).toContain('present_artifact');
     expect(tool.description).toContain('Artifacts tab');
     expect(tool.description).toContain('link');
