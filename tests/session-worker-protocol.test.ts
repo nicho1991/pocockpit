@@ -163,6 +163,34 @@ describe('parseWorkerToMainMessage', () => {
       type: 'exited',
       code: 1,
     });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'artifact',
+        artifact: {
+          kind: 'link',
+          title: 'Checkout flow prototype',
+          ref: 'http://localhost:5173/checkout',
+          description: 'Local prototype',
+        },
+      }),
+    ).toEqual({
+      type: 'artifact',
+      artifact: {
+        kind: 'link',
+        title: 'Checkout flow prototype',
+        ref: 'http://localhost:5173/checkout',
+        description: 'Local prototype',
+      },
+    });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'artifact',
+        artifact: { kind: 'image', title: 'Hero screenshot', ref: '/work/alpha/hero.png' },
+      }),
+    ).toEqual({
+      type: 'artifact',
+      artifact: { kind: 'image', title: 'Hero screenshot', ref: '/work/alpha/hero.png' },
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -182,6 +210,12 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'state', generating: true, queue: { steering: 'nope', followUp: [] } },
       { type: 'error', message: '' },
       { type: 'exited', code: 'zero' },
+      { type: 'artifact' },
+      { type: 'artifact', artifact: null },
+      { type: 'artifact', artifact: { kind: 'video', title: 'Clip', ref: '/work/clip.mp4' } },
+      { type: 'artifact', artifact: { kind: 'file', title: 'Report', ref: 'reports/report.csv' } },
+      { type: 'artifact', artifact: { kind: 'link', title: 'Preview', ref: '/work/preview.html' } },
+      { type: 'artifact', artifact: { kind: 'file', title: '', ref: '/work/report.csv' } },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

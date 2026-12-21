@@ -25,6 +25,9 @@
   --green: #98c379;
   --amber: #e5c07b;
   --red: #e06c75;
+  --term-green: #98c379;
+  --term-magenta: #c678dd;
+  --term-cyan: #56b6c2;
   --rail-width: 56px;
   --session-list-width: 220px;
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
@@ -58,6 +61,9 @@
     --green: #2e7d32;
     --amber: #8a6100;
     --red: #b3261e;
+    --term-green: #2e7d32;
+    --term-magenta: #8e3fa8;
+    --term-cyan: #0e7490;
   }
 }
 
@@ -637,6 +643,211 @@ button:focus-visible {
 
 .terminal-view .xterm {
   height: 100%;
+}
+
+.main-tab-bar {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.main-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.main-tab:hover {
+  color: var(--text);
+}
+
+.main-tab.active {
+  color: var(--text);
+}
+
+.main-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.main-tab.active .tab-count {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.artifacts-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 22px;
+  background: var(--app-bg);
+}
+
+.artifacts-page-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: 880px;
+  margin: 0 auto;
+}
+
+.artifacts-page-sub {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.artifacts-open-error {
+  padding: 8px 10px;
+  border: 1px solid var(--red);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--red);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+}
+
+.artifact-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.artifact-card:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+.artifact-card:active {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
+.artifact-glyph {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.artifact-glyph svg {
+  width: 14px;
+  height: 14px;
+}
+
+.artifact-glyph-link {
+  color: var(--term-cyan);
+}
+
+.artifact-glyph-image {
+  color: var(--term-magenta);
+}
+
+.artifact-glyph-file {
+  color: var(--term-green);
+}
+
+.artifact-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.artifact-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.artifact-ref {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.artifact-description {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.artifact-open {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  align-self: flex-start;
+  height: 24px;
+  color: var(--text-muted);
+  opacity: 0.7;
+}
+
+.artifact-card:hover .artifact-open {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.artifact-open svg {
+  width: 12px;
+  height: 12px;
 }
 
 .queue-panel {

@@ -86,6 +86,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       post({ type: 'commands', commands: event.commands });
       return;
     }
+    if (event.type === 'artifact') {
+      post({ type: 'artifact', artifact: event.artifact });
+      return;
+    }
     if (event.type === 'generating') {
       generating = event.generating;
       post({ type: 'state', generating, queue });

@@ -5,8 +5,15 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
 import appIconUrl from '../../assets/pocockpit.svg';
+import { upsertArtifact } from '../shared/artifact';
+import type { Artifact, ArtifactKind } from '../shared/artifact';
 import { EMPTY_CATALOG } from '../shared/bridge';
-import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
+import type {
+  CatalogSnapshot,
+  SessionArtifact,
+  SessionTerminalOutput,
+  WindowState,
+} from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -91,6 +98,11 @@ const confirmRoot = getElement('confirm-root');
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
 const terminalViewsElement = getElement('terminal-views');
+const mainTabs = getElement('main-tabs');
+const terminalTab = getButton('tab-terminal');
+const artifactsTab = getButton('tab-artifacts');
+const artifactCount = getElement('artifact-count');
+const artifactsPane = getElement('artifacts-pane');
 const queuePanel = getElement('queue-panel');
 const queuedTray = getElement('queued-tray');
 const messageHint = getElement('message-hint');
@@ -106,6 +118,10 @@ interface TerminalView {
 }
 
 const terminalViews = new Map<string, TerminalView>();
+const sessionArtifacts = new Map<string, readonly Artifact[]>();
+let activeMainTab: 'terminal' | 'artifacts' = 'terminal';
+let artifactOpenError: string | null = null;
+let renderedArtifactsKey = '';
 let currentTheme: ThemeMode = 'dark';
 let catalog: CatalogSnapshot = EMPTY_CATALOG;
 let view: SidebarViewState = {
@@ -255,7 +271,11 @@ function focusedSessionId(): string | null {
 
 function activeTerminalView(): TerminalView | null {
   const sessionId = focusedSessionId();
-  return sessionId === null ? null : (terminalViews.get(sessionId) ?? null);
+  if (sessionId === null) {
+    return null;
+  }
+  const terminalView = terminalViews.get(sessionId) ?? null;
+  return terminalView?.visible === true ? terminalView : null;
 }
 
 function createTerminalView(sessionId: string): TerminalView {
@@ -316,6 +336,18 @@ function receiveTerminalOutput(event: SessionTerminalOutput): void {
 }
 
 window.pocockpit.onTerminalOutput(receiveTerminalOutput);
+window.pocockpit.onArtifactPublished(receiveArtifact);
+
+terminalTab.addEventListener('click', () => {
+  activeMainTab = 'terminal';
+  render();
+});
+
+artifactsTab.addEventListener('click', () => {
+  activeMainTab = 'artifacts';
+  artifactOpenError = null;
+  render();
+});
 
 // Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
 window.addEventListener(
@@ -381,8 +413,17 @@ window.addEventListener(
   true,
 );
 
+function hideArtifactsPane(): void {
+  artifactsPane.hidden = true;
+  artifactsPane.replaceChildren();
+  renderedArtifactsKey = '';
+}
+
 function syncMainPane(): void {
   if (draftUi.draft !== null) {
+    mainTabs.hidden = true;
+    hideArtifactsPane();
+    terminalViewsElement.hidden = true;
     for (const terminalView of terminalViews.values()) {
       terminalView.visible = false;
       terminalView.container.hidden = true;
@@ -399,14 +440,24 @@ function syncMainPane(): void {
     terminalView.container.hidden = true;
   }
   if (focusedId === null) {
+    mainTabs.hidden = true;
+    hideArtifactsPane();
+    terminalViewsElement.hidden = true;
     idlePane.hidden = false;
     errorBanner.hidden = true;
     return;
   }
   idlePane.hidden = true;
-  const terminalView = terminalViews.get(focusedId) ?? createTerminalView(focusedId);
-  terminalView.container.hidden = false;
-  terminalView.visible = true;
+  const artifacts = sessionArtifacts.get(focusedId) ?? [];
+  const hasArtifacts = artifacts.length > 0;
+  const activeTab = hasArtifacts ? activeMainTab : 'terminal';
+  mainTabs.hidden = !hasArtifacts;
+  artifactCount.textContent = String(artifacts.length);
+  terminalTab.classList.toggle('active', activeTab === 'terminal');
+  artifactsTab.classList.toggle('active', activeTab === 'artifacts');
+  terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
+  artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
+
   const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
   const sessionError = focusedSession?.error;
   if (sessionError !== undefined && sessionError.length > 0) {
@@ -416,6 +467,18 @@ function syncMainPane(): void {
     errorBanner.hidden = true;
     errorMessage.textContent = '';
   }
+
+  if (activeTab === 'artifacts') {
+    terminalViewsElement.hidden = true;
+    queuePanel.hidden = true;
+    renderArtifactsPane(artifacts);
+    return;
+  }
+  hideArtifactsPane();
+  terminalViewsElement.hidden = false;
+  const terminalView = terminalViews.get(focusedId) ?? createTerminalView(focusedId);
+  terminalView.container.hidden = false;
+  terminalView.visible = true;
 
   const prepare = (): void => {
     if (!terminalView.visible) {
@@ -429,6 +492,157 @@ function syncMainPane(): void {
     terminalView.terminal.focus();
   };
   requestAnimationFrame(prepare);
+}
+
+type ArtifactIconShape =
+  | { readonly tag: 'path'; readonly d: string }
+  | {
+      readonly tag: 'rect';
+      readonly x: number;
+      readonly y: number;
+      readonly width: number;
+      readonly height: number;
+      readonly rx: number;
+    }
+  | { readonly tag: 'circle'; readonly cx: number; readonly cy: number; readonly r: number };
+
+const ARTIFACT_ICON_SHAPES: Record<ArtifactKind | 'external', readonly ArtifactIconShape[]> = {
+  link: [
+    { tag: 'path', d: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71' },
+    { tag: 'path', d: 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71' },
+  ],
+  image: [
+    { tag: 'rect', x: 3, y: 3, width: 18, height: 18, rx: 2 },
+    { tag: 'circle', cx: 8.5, cy: 8.5, r: 1.5 },
+    { tag: 'path', d: 'm21 15-5-5L5 21' },
+  ],
+  file: [
+    { tag: 'path', d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' },
+    { tag: 'path', d: 'M14 2v6h6' },
+    { tag: 'path', d: 'M8 13h8M8 17h8' },
+  ],
+  external: [
+    { tag: 'path', d: 'M7 17 17 7' },
+    { tag: 'path', d: 'M8 7h9v9' },
+  ],
+};
+
+function artifactIcon(name: ArtifactKind | 'external'): SVGElement {
+  const size = name === 'external' ? '12' : '14';
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.8');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const shape of ARTIFACT_ICON_SHAPES[name]) {
+    const element = document.createElementNS(SVG_NS, shape.tag);
+    if (shape.tag === 'path') {
+      element.setAttribute('d', shape.d);
+    } else if (shape.tag === 'rect') {
+      element.setAttribute('x', String(shape.x));
+      element.setAttribute('y', String(shape.y));
+      element.setAttribute('width', String(shape.width));
+      element.setAttribute('height', String(shape.height));
+      element.setAttribute('rx', String(shape.rx));
+    } else {
+      element.setAttribute('cx', String(shape.cx));
+      element.setAttribute('cy', String(shape.cy));
+      element.setAttribute('r', String(shape.r));
+    }
+    svg.append(element);
+  }
+  return svg;
+}
+
+function renderArtifactCard(artifact: Artifact): HTMLButtonElement {
+  const card = createElement('button', 'artifact-card');
+  card.type = 'button';
+  card.dataset['ref'] = artifact.ref;
+  card.dataset['kind'] = artifact.kind;
+  card.title = `Open externally — ${artifact.ref}`;
+  card.setAttribute('aria-label', `Open ${artifact.kind} ${artifact.title} externally`);
+  const glyph = createElement('span', `artifact-glyph artifact-glyph-${artifact.kind}`);
+  glyph.setAttribute('aria-hidden', 'true');
+  glyph.append(artifactIcon(artifact.kind));
+  const body = createElement('span', 'artifact-body');
+  body.append(
+    createElement('span', 'artifact-title', artifact.title),
+    createElement('span', 'artifact-ref', artifact.ref),
+  );
+  if (artifact.description !== undefined && artifact.description.length > 0) {
+    body.append(createElement('span', 'artifact-description', artifact.description));
+  }
+  const open = createElement('span', 'artifact-open');
+  open.setAttribute('aria-hidden', 'true');
+  open.append(artifactIcon('external'));
+  card.append(glyph, body, open);
+  card.addEventListener('click', () => {
+    void openArtifact(artifact);
+  });
+  return card;
+}
+
+function renderArtifactsPane(artifacts: readonly Artifact[]): void {
+  artifactsPane.hidden = false;
+  const key = `${artifactOpenError ?? ''}\u0000${artifacts
+    .map((artifact) =>
+      [artifact.kind, artifact.title, artifact.ref, artifact.description ?? ''].join('\u001f'),
+    )
+    .join('\u001e')}`;
+  if (renderedArtifactsKey === key) {
+    return;
+  }
+  renderedArtifactsKey = key;
+  const inner = createElement('div', 'artifacts-page-inner');
+  const count = artifacts.length;
+  inner.append(
+    createElement(
+      'div',
+      'artifacts-page-sub',
+      `${String(count)} ${count === 1 ? 'artifact' : 'artifacts'} for this Session only. The transcript stays on the Terminal tab.`,
+    ),
+  );
+  if (artifactOpenError !== null) {
+    const error = createElement('div', 'artifacts-open-error', artifactOpenError);
+    error.setAttribute('role', 'alert');
+    inner.append(error);
+  }
+  const grid = createElement('div', 'artifacts-grid');
+  for (const artifact of artifacts) {
+    grid.append(renderArtifactCard(artifact));
+  }
+  inner.append(grid);
+  artifactsPane.replaceChildren(inner);
+}
+
+async function openArtifact(artifact: Artifact): Promise<void> {
+  const hadError = artifactOpenError !== null;
+  artifactOpenError = null;
+  let nextError: string | null = null;
+  try {
+    const result = await window.pocockpit.openArtifact(artifact.kind, artifact.ref);
+    if (!result.ok) {
+      nextError = result.error;
+    }
+  } catch (error: unknown) {
+    nextError = error instanceof Error ? error.message : 'The Artifact could not be opened.';
+  }
+  if (hadError || nextError !== null) {
+    artifactOpenError = nextError;
+    syncMainPane();
+  }
+}
+
+function receiveArtifact(event: SessionArtifact): void {
+  const current = sessionArtifacts.get(event.sessionId) ?? [];
+  sessionArtifacts.set(event.sessionId, upsertArtifact(current, event.artifact));
+  render();
 }
 
 const resizeObserver = new ResizeObserver(() => {
@@ -1483,6 +1697,10 @@ function render(): void {
 }
 
 function applyCatalog(snapshot: CatalogSnapshot): void {
+  if (snapshot.focusedSessionId !== catalog.focusedSessionId) {
+    activeMainTab = 'terminal';
+    artifactOpenError = null;
+  }
   catalog = snapshot;
   view = { ...view, selectedProject: snapshot.selectedProject };
   contextMenu.close();

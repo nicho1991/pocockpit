@@ -9,8 +9,10 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
 import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
+import type { Artifact } from '../shared/artifact';
 import { removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
@@ -32,6 +34,7 @@ export type PiSessionEvent =
       readonly sessionFile: string | undefined;
     }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
+  | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'generating'; readonly generating: boolean }
   | {
       readonly type: 'queue';
@@ -89,7 +92,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           pi.createCodemodeExtension(),
           pi.createToolSearchExtension(),
           pi.createMcpExtension(),
+          createArtifactExtension(cwd, (artifact) => {
+            options.onEvent?.({ type: 'artifact', artifact });
+          }),
         ],
+        appendSystemPrompt: [ARTIFACT_HARNESS_NOTE],
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
       },
     });
