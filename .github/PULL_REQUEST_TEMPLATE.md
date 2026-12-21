@@ -15,11 +15,11 @@ Add the exact steps and what the reviewer should see. -->
 
 ## Verification evidence
 
-<!-- Commands and results, not just "gates pass". Automated tests cover the pure modules and the install/uninstall scripts (`npm test`, part of `npm run check`); live/UI acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live-desktop checks take over the user's desktop and require explicit handoff/permission first; do not run them without the user's go-ahead, and list them under Known limits if no handoff was given. Example:
+<!-- Commands and results, not just "gates pass". Automated tests cover the pure modules and the install/uninstall scripts (`npm test`, part of `npm run check`); live/UI acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live GUI/input/install checks default to the KDE Sandbox; host-desktop checks are fallback only after explicit handoff, so list live verification under Known limits if it could not run. Live verification requires real proof: show the real interaction/state and environment, e.g.:
 - `npm run check` — passed
 - `npm run build` — passed
-- Manual acceptance checklist (docs/agents/verification.md) — passed for: lifecycle launch/minimise/maximise/close; typed input echoed in the pane
-If the user has not handed over the desktop, write that live verification is pending under Known limits instead of claiming it passed. -->
+- KDE Sandbox acceptance (docs/agents/verification.md) — passed for: lifecycle launch/minimise/maximise/close; typed input echoed in the pane (attach screenshot/GIF showing the running terminal plus panel/dock/tray; link manifest/transcript)
+Host fallback after explicit handoff: `npm start` / installed desktop entry — passed. Weak proof (idle state, text-file wall, marker-dominated frame, missing desktop chrome) blocks the PR; do not claim live verification without real proof. -->
 
 ## Review
 
