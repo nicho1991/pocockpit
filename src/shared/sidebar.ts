@@ -39,14 +39,20 @@ export function attentionLabel(attention: SidebarAttention | undefined): string 
 
 export function sessionAttentionDotClass(
   attention: SidebarAttention | undefined,
-): 'attention-dot' | 'plain-dot' {
-  return attention === undefined ? 'plain-dot' : 'attention-dot';
+): 'generating-dot' | 'attention-dot' | 'plain-dot' {
+  if (attention === 'generating') {
+    return 'generating-dot';
+  }
+  return attention === 'unread' ? 'attention-dot' : 'plain-dot';
 }
 
 export function projectAttentionDotClass(
   attention: SidebarAttention | undefined,
-): 'rail-attention' | null {
-  return attention === undefined ? null : 'rail-attention';
+): 'rail-generating' | 'rail-attention' | null {
+  if (attention === 'generating') {
+    return 'rail-generating';
+  }
+  return attention === 'unread' ? 'rail-attention' : null;
 }
 
 export interface SidebarSessionList {

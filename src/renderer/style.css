@@ -229,6 +229,18 @@ button:focus-visible {
   box-shadow: 0 0 0 2px var(--surface);
 }
 
+.rail-generating {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 2px var(--surface);
+  animation: generating-pulse 1s ease-in-out infinite;
+}
+
 .rail-foot {
   display: flex;
   flex-direction: column;
@@ -385,6 +397,33 @@ button:focus-visible {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+.generating-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  animation: generating-pulse 1s ease-in-out infinite;
+}
+
+@keyframes generating-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .generating-dot,
+  .rail-generating {
+    animation: none;
+  }
 }
 
 .row-main {
