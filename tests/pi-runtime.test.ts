@@ -1,11 +1,14 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+import type { Artifact } from '../src/shared/artifact';
 
 interface FakeSession {
   file: string | undefined;
@@ -40,6 +43,12 @@ interface PiMockState {
   editorTexts: string[];
   editorSubmits: number;
   providerCommands: unknown;
+  resourceLoaderOptions: ResourceLoaderOptionsCapture | null;
+}
+
+interface ResourceLoaderOptionsCapture {
+  readonly extensionFactories?: readonly unknown[];
+  readonly appendSystemPrompt?: readonly string[];
 }
 
 const piState = vi.hoisted((): PiMockState => ({
@@ -59,6 +68,7 @@ const piState = vi.hoisted((): PiMockState => ({
   editorTexts: [],
   editorSubmits: 0,
   providerCommands: [],
+  resourceLoaderOptions: null,
 }));
 
 vi.mock('@earendil-works/pi-coding-agent', () => {
@@ -124,14 +134,21 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
     createCodemodeExtension: () => ({}),
     createToolSearchExtension: () => ({}),
     createMcpExtension: () => ({}),
-    createAgentSessionServices: () =>
-      Promise.resolve({
+    createAgentSessionServices: (options: {
+      readonly resourceLoaderOptions?: ResourceLoaderOptionsCapture;
+    }) => {
+      piState.resourceLoaderOptions = options.resourceLoaderOptions ?? null;
+      return Promise.resolve({
         settingsManager: { applyOverrides: () => undefined },
         diagnostics: [],
-      }),
+      });
+    },
     createAgentSessionFromServices: () => Promise.resolve({}),
     createAgentSessionRuntime: (
-      _createRuntime: unknown,
+      createRuntime: (args: {
+        readonly cwd: string;
+        readonly agentDir: string;
+      }) => Promise<unknown>,
       options: { readonly cwd: string; readonly agentDir: string },
     ): Promise<FakeRuntime> => {
       piState.runtimeOptions = options;
@@ -139,7 +156,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       if (runtime === null) {
         return Promise.reject(new Error('fake pi runtime is not configured'));
       }
-      return Promise.resolve(runtime);
+      return createRuntime({ cwd: options.cwd, agentDir: options.agentDir }).then(() => runtime);
     },
     InteractiveMode,
   };
@@ -292,6 +309,7 @@ beforeEach(() => {
   piState.editorTexts = [];
   piState.editorSubmits = 0;
   piState.providerCommands = [];
+  piState.resourceLoaderOptions = null;
 });
 
 afterEach(async () => {
@@ -367,6 +385,63 @@ describe('startPiSession', () => {
     expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
     expect(options['modelFallbackMessage']).toBe('fallback model');
 
+    await session.stop();
+  });
+
+  it('registers the Artifact extension and harness note in the resource loader', async () => {
+    const session = await startSession();
+
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
+    const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+    expect(factories).toHaveLength(4);
+    const artifactFactory = factories[3];
+    expect(typeof artifactFactory).toBe('function');
+    const tools: ToolDefinition[] = [];
+    const fakePi = {
+      registerTool: (tool: ToolDefinition) => {
+        tools.push(tool);
+      },
+    };
+    await (artifactFactory as (pi: unknown) => void | Promise<void>)(fakePi);
+    expect(tools.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
+
+    await session.stop();
+  });
+
+  it('forwards published Artifacts through Session events', async () => {
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    const artifactFactory = piState.resourceLoaderOptions?.extensionFactories?.[3];
+    const tools: ToolDefinition[] = [];
+    await (artifactFactory as (pi: unknown) => void | Promise<void>)({
+      registerTool: (tool: ToolDefinition) => {
+        tools.push(tool);
+      },
+    });
+    const tool = tools[0];
+    if (tool === undefined) {
+      throw new Error('present_artifact tool was not registered');
+    }
+    const params = { kind: 'file', title: 'Report', ref: 'reports/report.csv' };
+    await tool.execute(
+      'call-1',
+      params,
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+
+    const expected: Artifact = {
+      kind: 'file',
+      title: 'Report',
+      ref: '/home/user/pi-project/reports/report.csv',
+    };
+    expect(events).toContainEqual({ type: 'artifact', artifact: expected });
     await session.stop();
   });
 

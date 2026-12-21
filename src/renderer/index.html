@@ -58,7 +58,36 @@
           <span id="session-error-message"></span>
           <span class="session-error-hint">Select the Session again to retry.</span>
         </div>
+        <div id="main-tabs" class="main-tab-bar" role="tablist" aria-label="Main pane view" hidden>
+          <button
+            id="tab-terminal"
+            class="main-tab active"
+            type="button"
+            role="tab"
+            aria-selected="true"
+            aria-controls="terminal-views"
+          >
+            Terminal
+          </button>
+          <button
+            id="tab-artifacts"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="artifacts-pane"
+          >
+            Artifacts <span id="artifact-count" class="tab-count">0</span>
+          </button>
+        </div>
         <div id="terminal-views" class="terminal-views"></div>
+        <section
+          id="artifacts-pane"
+          class="artifacts-pane"
+          role="tabpanel"
+          aria-label="Artifacts"
+          hidden
+        ></section>
         <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>
         <section id="queue-panel" class="queue-panel" hidden>
           <div id="queued-tray" class="queued-tray" aria-label="Queued messages" hidden></div>

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
+  ArtifactPublishedEvent,
   SessionManager,
   SessionWorker,
   SessionWorkerStart,
@@ -97,6 +98,7 @@ interface Harness {
   readonly statePath: string;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
+  readonly artifacts: ArtifactPublishedEvent[];
   readonly directories: Set<string>;
   readonly confirmations: ArchiveConfirmation[];
   confirmArchiveResult: boolean;
@@ -143,6 +145,7 @@ function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): 
   });
   const workers = new FakeWorkers();
   const outputs: TerminalOutputEvent[] = [];
+  const artifacts: ArtifactPublishedEvent[] = [];
   const directories = new Set(['/work/alpha', '/work/beta']);
   const statePath = path.join(directory, APP_STATE_FILENAME);
   let nextSession = 1;
@@ -155,6 +158,7 @@ function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): 
     statePath,
     catalogs: 0,
     outputs,
+    artifacts,
     directories,
     confirmations,
     confirmArchiveResult: true,
@@ -192,6 +196,9 @@ function createHarness(options: { readonly draftIdleTimeoutMs?: number } = {}): 
   });
   manager.onTerminalOutput((event) => {
     outputs.push(event);
+  });
+  manager.onArtifactPublished((event) => {
+    artifacts.push(event);
   });
   return Object.assign(harness, { manager });
 }
@@ -487,6 +494,33 @@ describe('Session Manager isolation', () => {
     expect(sessionOf(harness, 'a1')?.error).toBeUndefined();
     expect(sessionOf(harness, 'a1')?.running).toBe(true);
     expect(harness.workers.spawned).toHaveLength(2);
+  });
+
+  it('routes Artifact publications to the owning Session including background Running Sessions', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    const alphaArtifact = {
+      kind: 'image' as const,
+      title: 'Alpha hero',
+      ref: '/work/alpha/hero.png',
+    };
+    const betaArtifact = {
+      kind: 'file' as const,
+      title: 'Beta report',
+      ref: '/work/beta/report.csv',
+    };
+
+    alpha?.emit({ type: 'artifact', artifact: alphaArtifact });
+    beta?.emit({ type: 'artifact', artifact: betaArtifact });
+
+    expect(harness.artifacts).toEqual([
+      { sessionId: 'a1', artifact: alphaArtifact },
+      { sessionId: 'b1', artifact: betaArtifact },
+    ]);
   });
 
   it('projects pi queue state onto the Session catalog', async () => {
