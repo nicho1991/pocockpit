@@ -38,15 +38,17 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let terminal: WorkerTerminal | null = null;
   let handle: PiSessionHandle | null = null;
   let starting: Promise<void> | null = null;
+  let stopping = false;
   let finished = false;
   let queue: SessionQueueState = EMPTY_SESSION_QUEUE;
   let generating = false;
   let suppressQueueState = false;
   let queueOps: Promise<void> = Promise.resolve();
   let submitOps: Promise<void> = Promise.resolve();
+  let renameOps: Promise<void> = Promise.resolve();
 
   const post = (message: WorkerToMainMessage): void => {
-    if (finished && message.type !== 'exited') {
+    if (finished && message.type !== 'exited' && message.type !== 'rename-result') {
       return;
     }
     try {
@@ -144,8 +146,30 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     submitOps = submitOps.then(() => submitPrompt(text));
   };
 
+  const renameSession = async (requestId: number, name: string): Promise<void> => {
+    if (starting !== null) {
+      await starting;
+    }
+    if (handle === null || stopping || finished) {
+      post({ type: 'rename-result', requestId, ok: false, error: 'Pi session is unavailable' });
+      return;
+    }
+    try {
+      handle.setSessionName(name);
+      post({ type: 'rename-result', requestId, ok: true });
+    } catch (error) {
+      post({ type: 'rename-result', requestId, ok: false, error: errorMessage(error) });
+    }
+  };
+
+  const scheduleRename = (requestId: number, name: string): void => {
+    renameOps = renameOps.then(() => renameSession(requestId, name));
+  };
+
   const stopHandle = async (): Promise<void> => {
     await queueOps;
+    await renameOps;
+    stopping = true;
     if (starting !== null) {
       await starting;
     }
@@ -212,6 +236,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'remove-queued':
         scheduleRemoveQueuedMessage(message.kind, message.index, message.text);
+        return;
+      case 'rename':
+        scheduleRename(message.requestId, message.name);
         return;
       case 'stop':
         void stopHandle();

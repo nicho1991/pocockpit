@@ -309,6 +309,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type !== 'exited') {
+        return;
+      }
       finishRuntime(sessionId, runtime, {
         crashed: !runtime.stopping,
         detail: `Session Worker exited unexpectedly (code ${String(message.code)})`,
