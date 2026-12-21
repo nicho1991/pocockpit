@@ -237,10 +237,11 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       const projectStillVisible = sessions.some(
         (session) => !session.archived && session.project === target.project,
       );
-      const selectedProject =
-        catalog.selectedProject === target.project && !projectStillVisible
+      const selectedProject = archived
+        ? catalog.selectedProject === target.project && !projectStillVisible
           ? null
-          : catalog.selectedProject;
+          : catalog.selectedProject
+        : target.project;
       return apply({ sessions, focusedSessionId, selectedProject }, true);
     },
   };

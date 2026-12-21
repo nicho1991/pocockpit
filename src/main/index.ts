@@ -102,6 +102,23 @@ if (!hasSingleInstanceLock) {
     const manager = createSessionManager({
       store: sessionStore,
       spawnWorker: createUtilityProcessWorkerFactory(),
+      confirmArchive: async ({ title }) => {
+        const options = {
+          type: 'question' as const,
+          buttons: ['Cancel', 'Archive'],
+          defaultId: 0,
+          cancelId: 0,
+          message: `Archive "${title}"?`,
+          detail:
+            'This Session is still generating a reply. Archiving will stop it; its pi transcript stays on disk.',
+        };
+        const window = mainWindow;
+        const result =
+          window !== null && !window.isDestroyed()
+            ? await dialog.showMessageBox(window, options)
+            : await dialog.showMessageBox(options);
+        return result.response === 1;
+      },
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
