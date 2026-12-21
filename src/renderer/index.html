@@ -50,11 +50,29 @@
         </button>
       </div>
     </header>
-    <div id="terminal"></div>
-    <section id="runtime-status" class="runtime-status" role="status" aria-live="polite" hidden>
-      <p id="runtime-status-message" class="runtime-status-message"></p>
-      <button id="runtime-restart" class="runtime-restart" type="button">Restart</button>
-    </section>
+    <div id="app-body" class="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects"></nav>
+      <aside id="session-list" class="session-list" aria-label="Sessions"></aside>
+      <main id="main-pane" class="main-pane">
+        <div id="session-error" class="session-error" role="alert" hidden>
+          <span id="session-error-message"></span>
+          <span class="session-error-hint">Select the Session again to retry.</span>
+        </div>
+        <div id="terminal-views" class="terminal-views"></div>
+        <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>
+        <section id="queue-panel" class="queue-panel" hidden>
+          <div id="queued-tray" class="queued-tray" aria-label="Queued messages" hidden></div>
+          <div id="message-hint" class="message-hint"></div>
+        </section>
+        <div id="idle-pane" class="empty-state">
+          <div class="empty-mark" aria-hidden="true">pi</div>
+          <h2>No sessions yet</h2>
+          <p>Choose a Project directory and write the first prompt to start a pi Session.</p>
+          <button id="empty-new-session" class="btn btn-primary" type="button">New session</button>
+        </div>
+      </main>
+    </div>
+    <div id="confirm-root"></div>
     <script type="module" src="./renderer.ts"></script>
   </body>
 </html>

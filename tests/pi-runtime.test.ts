@@ -5,11 +5,20 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { startPiSession } from '../src/main/pi-runtime';
-import type { PiSessionHandle } from '../src/main/pi-runtime';
+import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+
+interface FakeSession {
+  file: string | undefined;
+  streaming: boolean;
+  queue: { steering: string[]; followUp: string[] };
+  queueCalls: string[];
+  emit(event: { readonly type: string; [key: string]: unknown }): void;
+}
 
 interface FakeRuntime {
   readonly diagnostics: string[];
   readonly modelFallbackMessage: string | undefined;
+  readonly session?: FakeSession;
   takeUnreportedDiagnostics(): string[];
   dispose(): Promise<void>;
 }
@@ -20,6 +29,9 @@ interface PiMockState {
   interactiveRuntime: FakeRuntime | null;
   interactiveOptions: Record<string, unknown> | null;
   runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
+  createdCwd: string | null;
+  createdOptions: { readonly id?: string } | null;
+  openedPath: string | null;
   stopCalls: number;
   disposeCalls: number;
   throwOnConstruct: Error | null;
@@ -33,6 +45,9 @@ const piState = vi.hoisted((): PiMockState => ({
   interactiveRuntime: null,
   interactiveOptions: null,
   runtimeOptions: null,
+  createdCwd: null,
+  createdOptions: null,
+  openedPath: null,
   stopCalls: 0,
   disposeCalls: 0,
   throwOnConstruct: null,
@@ -73,7 +88,15 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       }),
     },
     SessionManager: {
-      create: (cwd: string) => ({ cwd }),
+      create: (cwd: string, _sessionDir?: unknown, options?: { readonly id?: string }) => {
+        piState.createdCwd = cwd;
+        piState.createdOptions = options ?? null;
+        return { cwd };
+      },
+      open: (sessionPath: string) => {
+        piState.openedPath = sessionPath;
+        return { path: sessionPath };
+      },
     },
     createCodemodeExtension: () => ({}),
     createToolSearchExtension: () => ({}),
@@ -117,17 +140,79 @@ function expectExitRestored(): void {
   expect(sentinelExitCalls).toEqual([0]);
 }
 
+function createFakeSession(
+  file = '/pi/a1.jsonl',
+  initialQueue: { steering: string[]; followUp: string[] } = {
+    steering: ['steer-1'],
+    followUp: ['follow-1'],
+  },
+): FakeSession {
+  const listeners: ((event: { readonly type: string }) => void)[] = [];
+  const session: FakeSession = {
+    file,
+    streaming: false,
+    queue: { steering: [...initialQueue.steering], followUp: [...initialQueue.followUp] },
+    queueCalls: [],
+    emit(event) {
+      for (const listener of listeners) {
+        listener(event);
+      }
+    },
+  };
+  const emitQueue = (): void => {
+    session.emit({ type: 'queue_update', ...session.queue });
+  };
+  return Object.assign(session, {
+    getSessionFile: () => session.file,
+    getSessionId: () => 'a1',
+    get isStreaming() {
+      return session.streaming;
+    },
+    getSteeringMessages: () => session.queue.steering,
+    getFollowUpMessages: () => session.queue.followUp,
+    clearQueue: () => {
+      const cleared = {
+        steering: [...session.queue.steering],
+        followUp: [...session.queue.followUp],
+      };
+      session.queue.steering = [];
+      session.queue.followUp = [];
+      session.queueCalls.push('clearQueue');
+      emitQueue();
+      return cleared;
+    },
+    steer: (text: string) => {
+      session.queue.steering.push(text);
+      session.queueCalls.push(`steer:${text}`);
+      emitQueue();
+      return Promise.resolve('queued');
+    },
+    followUp: (text: string) => {
+      session.queue.followUp.push(text);
+      session.queueCalls.push(`followUp:${text}`);
+      emitQueue();
+      return Promise.resolve('queued');
+    },
+    subscribe: (listener: (event: { readonly type: string }) => void) => {
+      listeners.push(listener);
+      return () => undefined;
+    },
+  });
+}
+
 function createFakeRuntime(
   options: {
     readonly diagnostics?: string[];
     readonly modelFallbackMessage?: string;
     readonly disposeError?: Error;
+    readonly session?: FakeSession;
   } = {},
 ): FakeRuntime {
   const diagnostics = options.diagnostics ?? [];
   return {
     diagnostics,
     modelFallbackMessage: options.modelFallbackMessage,
+    ...(options.session !== undefined ? { session: options.session } : {}),
     takeUnreportedDiagnostics: () => diagnostics,
     dispose: (): Promise<void> => {
       piState.disposeCalls += 1;
@@ -173,6 +258,9 @@ beforeEach(() => {
   piState.interactiveRuntime = null;
   piState.interactiveOptions = null;
   piState.runtimeOptions = null;
+  piState.createdCwd = null;
+  piState.createdOptions = null;
+  piState.openedPath = null;
   piState.stopCalls = 0;
   piState.disposeCalls = 0;
   piState.throwOnConstruct = null;
@@ -252,6 +340,217 @@ describe('startPiSession', () => {
     expect(options['terminal']).toBe(terminalStub);
     expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
     expect(options['modelFallbackMessage']).toBe('fallback model');
+
+    await session.stop();
+  });
+
+  it('creates a new Session with the requested id and sends the first prompt', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      sessionId: 'new-session-1',
+      initialPrompt: 'Fix the failing test',
+    });
+    activeSessions.push(session);
+
+    expect(piState.createdCwd).toBe(projectDirectory);
+    expect(piState.createdOptions).toEqual({ id: 'new-session-1' });
+    expect(piState.openedPath).toBeNull();
+    expect(requireInteractiveOptions()['initialMessage']).toBe('Fix the failing test');
+    await session.stop();
+  });
+
+  it('does not send an initial prompt for resumed Sessions', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      resumeFile: '/pi/a1.jsonl',
+    });
+    activeSessions.push(session);
+
+    expect(requireInteractiveOptions()['initialMessage']).toBeUndefined();
+    await session.stop();
+  });
+
+  it('reports Session identity through AgentSession.sessionManager', async () => {
+    const listeners: ((event: { readonly type: string }) => void)[] = [];
+    const sdkSession = {
+      isStreaming: false,
+      sessionManager: {
+        getSessionFile: () => '/pi/sdk-session.jsonl',
+        getSessionId: () => 'sdk-1',
+      },
+      getSteeringMessages: () => [],
+      getFollowUpMessages: () => [],
+      subscribe: (listener: (event: { readonly type: string }) => void) => {
+        listeners.push(listener);
+        return () => undefined;
+      },
+    };
+    piState.runtime = createFakeRuntime({ session: sdkSession as unknown as FakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    expect(events).toContainEqual({
+      type: 'session',
+      sessionId: 'sdk-1',
+      sessionFile: '/pi/sdk-session.jsonl',
+    });
+    await session.stop();
+  });
+
+  it('opens a resumed transcript file instead of creating one', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      resumeFile: '/pi/a1.jsonl',
+    });
+    activeSessions.push(session);
+
+    expect(piState.openedPath).toBe('/pi/a1.jsonl');
+    expect(piState.createdCwd).toBeNull();
+    await session.stop();
+  });
+
+  it('forwards session identity, generating and queue events', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    expect(events).toContainEqual({
+      type: 'session',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+    });
+    expect(events).toContainEqual({ type: 'generating', generating: false });
+    expect(events).toContainEqual({
+      type: 'queue',
+      steering: ['steer-1'],
+      followUp: ['follow-1'],
+    });
+
+    fakeSession.streaming = true;
+    fakeSession.emit({ type: 'agent_start' });
+    expect(events).toContainEqual({ type: 'generating', generating: true });
+
+    fakeSession.streaming = false;
+    fakeSession.emit({ type: 'agent_settled' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+
+    fakeSession.emit({ type: 'queue_update', steering: ['s'], followUp: ['f'] });
+    expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
+
+    await session.stop();
+  });
+
+  it('settles generating deterministically on agent_start and agent_settled regardless of isStreaming', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    fakeSession.streaming = true;
+    fakeSession.emit({ type: 'agent_start' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
+
+    fakeSession.emit({ type: 'agent_end' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
+
+    fakeSession.emit({ type: 'agent_settled' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+
+    await session.stop();
+  });
+
+  it('restores queued survivors verbatim without re-running public steer handlers', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: ['now'],
+      followUp: ['first', 'middle', 'last'],
+    });
+    const rawSession = Object.assign(fakeSession, {
+      _queueSteer: (text: string) => {
+        fakeSession.queue.steering.push(text);
+        fakeSession.queueCalls.push(`rawSteer:${text}`);
+        fakeSession.emit({ type: 'queue_update', ...fakeSession.queue });
+        return Promise.resolve();
+      },
+      _queueFollowUp: (text: string) => {
+        fakeSession.queue.followUp.push(text);
+        fakeSession.queueCalls.push(`rawFollowUp:${text}`);
+        fakeSession.emit({ type: 'queue_update', ...fakeSession.queue });
+        return Promise.resolve();
+      },
+    });
+    piState.runtime = createFakeRuntime({ session: rawSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 1, 'middle')).toBe(true);
+
+    expect(fakeSession.queueCalls).toEqual([
+      'clearQueue',
+      'rawSteer:now',
+      'rawFollowUp:first',
+      'rawFollowUp:last',
+    ]);
+    expect(fakeSession.queue).toEqual({ steering: ['now'], followUp: ['first', 'last'] });
+
+    await session.stop();
+  });
+
+  it('removes only the targeted queued message through pi clear and ordered re-enqueue', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: ['now'],
+      followUp: ['first', 'middle', 'last'],
+    });
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 1, 'middle')).toBe(true);
+
+    expect(fakeSession.queueCalls).toEqual([
+      'clearQueue',
+      'steer:now',
+      'followUp:first',
+      'followUp:last',
+    ]);
+    expect(fakeSession.queue).toEqual({ steering: ['now'], followUp: ['first', 'last'] });
+
+    await session.stop();
+  });
+
+  it('rejects a stale or out-of-range queued message removal without clearing pi queues', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl', {
+      steering: [],
+      followUp: ['first', 'last'],
+    });
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    expect(await session.removeQueuedMessage('followUp', 0, 'stale')).toBe(false);
+    expect(await session.removeQueuedMessage('followUp', 2, 'last')).toBe(false);
+    expect(await session.removeQueuedMessage('followUp', 0, 'last')).toBe(false);
+    expect(await session.removeQueuedMessage('steering', 0, 'first')).toBe(false);
+    expect(fakeSession.queueCalls).toEqual([]);
+    expect(fakeSession.queue).toEqual({ steering: [], followUp: ['first', 'last'] });
 
     await session.stop();
   });

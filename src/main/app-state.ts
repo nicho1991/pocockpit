@@ -6,9 +6,22 @@ import type { WindowGeometry } from './window-geometry';
 
 export const APP_STATE_FILENAME = 'state.json';
 
+export interface RememberedSession {
+  readonly id: string;
+  readonly path: string;
+  readonly project: string;
+  readonly archived: boolean;
+}
+
+export interface CatalogState {
+  readonly sessions: readonly RememberedSession[];
+  readonly focusedSessionId?: string;
+  readonly selectedProject?: string;
+}
+
 export interface AppState {
   readonly window?: WindowGeometry;
-  readonly lastProject?: string;
+  readonly catalog?: CatalogState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -16,9 +29,9 @@ export type StateErrorLogger = (message: string, error: unknown) => void;
 export interface AppStateStore {
   readState(): AppState | null;
   getWindowGeometry(): WindowGeometry | null;
-  getLastProject(): string | null;
+  getCatalog(): CatalogState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
-  saveLastProject(projectPath: string): boolean;
+  saveCatalog(catalog: CatalogState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -29,22 +42,76 @@ function isNotFoundError(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }
 
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function parseRememberedSession(value: unknown): RememberedSession | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const id = record['id'];
+  const filePath = record['path'];
+  const project = record['project'];
+  const archived = record['archived'];
+  if (
+    !isNonEmptyString(id) ||
+    !isNonEmptyString(filePath) ||
+    !isNonEmptyString(project) ||
+    typeof archived !== 'boolean'
+  ) {
+    return null;
+  }
+  return { id, path: filePath, project, archived };
+}
+
+export function parseCatalogState(value: unknown): CatalogState | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const rawSessions = record['sessions'];
+  if (!Array.isArray(rawSessions)) {
+    return null;
+  }
+  const sessions: RememberedSession[] = [];
+  for (const entry of rawSessions) {
+    const parsed = parseRememberedSession(entry);
+    if (parsed !== null) {
+      sessions.push(parsed);
+    }
+  }
+  const catalog: {
+    sessions: RememberedSession[];
+    focusedSessionId?: string;
+    selectedProject?: string;
+  } = { sessions };
+  if (isNonEmptyString(record['focusedSessionId'])) {
+    catalog.focusedSessionId = record['focusedSessionId'];
+  }
+  if (isNonEmptyString(record['selectedProject'])) {
+    catalog.selectedProject = record['selectedProject'];
+  }
+  return catalog;
+}
+
 export function parseAppState(value: unknown): AppState | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return null;
   }
 
   const record = value as Record<string, unknown>;
-  const state: { window?: WindowGeometry; lastProject?: string } = {};
+  const state: { window?: WindowGeometry; catalog?: CatalogState } = {};
 
   const geometry = parseWindowGeometry(record['window']);
   if (geometry !== null) {
     state.window = geometry;
   }
 
-  const lastProject = record['lastProject'];
-  if (typeof lastProject === 'string' && lastProject.length > 0) {
-    state.lastProject = lastProject;
+  const parsedCatalog = parseCatalogState(record['catalog']);
+  if (parsedCatalog !== null) {
+    state.catalog = parsedCatalog;
   }
 
   return state;
@@ -96,16 +163,16 @@ export function writeAppState(
 
 export function mergeAppState(
   current: AppState | null,
-  patch: { readonly window?: WindowGeometry; readonly lastProject?: string },
+  patch: { readonly window?: WindowGeometry; readonly catalog?: CatalogState },
 ): AppState {
   const window = patch.window ?? current?.window;
-  const lastProject = patch.lastProject ?? current?.lastProject;
-  const next: { window?: WindowGeometry; lastProject?: string } = {};
+  const catalog = patch.catalog ?? current?.catalog;
+  const next: { window?: WindowGeometry; catalog?: CatalogState } = {};
   if (window !== undefined) {
     next.window = window;
   }
-  if (lastProject !== undefined) {
-    next.lastProject = lastProject;
+  if (catalog !== undefined) {
+    next.catalog = catalog;
   }
   return next;
 }
@@ -121,18 +188,14 @@ export function createStateStore(
     getWindowGeometry() {
       return readState()?.window ?? null;
     },
-    getLastProject() {
-      return readState()?.lastProject ?? null;
+    getCatalog() {
+      return readState()?.catalog ?? null;
     },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
-    saveLastProject(projectPath) {
-      return writeAppState(
-        statePath,
-        mergeAppState(readState(), { lastProject: projectPath }),
-        logError,
-      );
+    saveCatalog(catalog) {
+      return writeAppState(statePath, mergeAppState(readState(), { catalog }), logError);
     },
   };
 }

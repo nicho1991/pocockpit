@@ -9,6 +9,8 @@ import type {
 } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 
+import { removeQueuedMessageFromQueue } from '../shared/queue';
+import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { errorMessage } from './error-message';
 import { interceptProcessExit } from './process-exit';
 
@@ -17,14 +19,32 @@ const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
 // pi-subagents resolves the host pi package for background runners and spawns through this variable.
 const PI_SUBAGENTS_PACKAGE_ROOT_ENV = 'PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT';
 
+export type PiSessionEvent =
+  | {
+      readonly type: 'session';
+      readonly sessionId: string;
+      readonly sessionFile: string | undefined;
+    }
+  | { readonly type: 'generating'; readonly generating: boolean }
+  | {
+      readonly type: 'queue';
+      readonly steering: readonly string[];
+      readonly followUp: readonly string[];
+    };
+
 export interface StartPiSessionOptions {
   readonly cwd: string;
   readonly terminal: Terminal;
+  readonly resumeFile?: string;
+  readonly sessionId?: string;
+  readonly initialPrompt?: string;
+  readonly onEvent?: (event: PiSessionEvent) => void;
 }
 
 export interface PiSessionHandle {
   readonly done: Promise<void>;
   stop(): Promise<void>;
+  removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
 
 export function preparePiEnvironment(): void {
@@ -79,7 +99,14 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const runtime = await pi.createAgentSessionRuntime(createRuntime, {
     cwd: options.cwd,
     agentDir,
-    sessionManager: pi.SessionManager.create(options.cwd),
+    sessionManager:
+      options.resumeFile !== undefined
+        ? pi.SessionManager.open(options.resumeFile)
+        : pi.SessionManager.create(
+            options.cwd,
+            undefined,
+            options.sessionId !== undefined ? { id: options.sessionId } : undefined,
+          ),
   });
   const diagnostics = runtime.takeUnreportedDiagnostics();
   const modelFallbackMessage = runtime.modelFallbackMessage;
@@ -92,14 +119,17 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       console.error('[pocockpit] failed to dispose pi runtime:', error);
     }
   };
+  const unsubscribeSessionEvents = subscribePiSessionEvents(runtime, options.onEvent);
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
       terminal: options.terminal,
       startupDiagnostics: diagnostics,
       ...(modelFallbackMessage !== undefined ? { modelFallbackMessage } : {}),
+      ...(options.initialPrompt !== undefined ? { initialMessage: options.initialPrompt } : {}),
     });
   } catch (error) {
+    unsubscribeSessionEvents();
     await runtime.dispose();
     throw error;
   }
@@ -166,6 +196,45 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
 
   return {
     done,
+    async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
+      const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
+      if (session === undefined) {
+        return false;
+      }
+      const { clearQueue, steer, followUp } = session;
+      if (
+        typeof clearQueue !== 'function' ||
+        typeof steer !== 'function' ||
+        typeof followUp !== 'function'
+      ) {
+        return false;
+      }
+      const current: SessionQueueState = {
+        steering: [...(session.getSteeringMessages?.() ?? [])],
+        followUp: [...(session.getFollowUpMessages?.() ?? [])],
+      };
+      const remaining = removeQueuedMessageFromQueue(current, { kind, index, text });
+      if (remaining === null) {
+        return false;
+      }
+      const restoreSteer =
+        typeof session._queueSteer === 'function'
+          ? session._queueSteer.bind(session)
+          : steer.bind(session);
+      const restoreFollowUp =
+        typeof session._queueFollowUp === 'function'
+          ? session._queueFollowUp.bind(session)
+          : followUp.bind(session);
+      clearQueue.call(session);
+      // Restore already-expanded queue text verbatim so templates and input handlers do not run twice.
+      for (const message of remaining.steering) {
+        await restoreSteer(message);
+      }
+      for (const message of remaining.followUp) {
+        await restoreFollowUp(message);
+      }
+      return true;
+    },
     stop(): Promise<void> {
       stoppingPromise ??= (async (): Promise<void> => {
         try {
@@ -175,6 +244,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             runtimeDisposed = true;
           }
         } finally {
+          unsubscribeSessionEvents();
           exitInterception.restore();
           clearUncaughtMonitor();
         }
@@ -182,6 +252,100 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       return stoppingPromise;
     },
   };
+}
+
+interface SessionManagerSource {
+  getSessionFile?: () => string | undefined;
+  getSessionId?: () => string;
+}
+
+interface SessionSubscriptionEvent {
+  readonly type: string;
+  readonly steering?: readonly string[];
+  readonly followUp?: readonly string[];
+}
+
+interface SessionEventSource {
+  readonly isStreaming?: boolean;
+  readonly sessionManager?: SessionManagerSource;
+  getSessionFile?: () => string | undefined;
+  getSessionId?: () => string;
+  getSteeringMessages?: () => readonly string[];
+  getFollowUpMessages?: () => readonly string[];
+  subscribe?: (listener: (event: SessionSubscriptionEvent) => void) => () => void;
+}
+
+function sessionFileOf(session: SessionEventSource): string | undefined {
+  return session.getSessionFile?.() ?? session.sessionManager?.getSessionFile?.();
+}
+
+function sessionIdOf(session: SessionEventSource): string {
+  return session.getSessionId?.() ?? session.sessionManager?.getSessionId?.() ?? '';
+}
+
+interface SessionQueueApi extends SessionEventSource {
+  clearQueue?: () => { readonly steering: string[]; readonly followUp: string[] };
+  steer?: (text: string) => Promise<unknown>;
+  followUp?: (text: string) => Promise<unknown>;
+  _queueSteer?: (text: string) => Promise<unknown>;
+  _queueFollowUp?: (text: string) => Promise<unknown>;
+}
+
+function subscribePiSessionEvents(
+  runtime: unknown,
+  onEvent: ((event: PiSessionEvent) => void) | undefined,
+): () => void {
+  if (onEvent === undefined) {
+    return () => undefined;
+  }
+  const session = (runtime as { readonly session?: SessionEventSource }).session;
+  if (session === undefined) {
+    return () => undefined;
+  }
+  let lastFile = sessionFileOf(session);
+  const reportSession = (): void => {
+    const sessionFile = sessionFileOf(session);
+    if (sessionFile === lastFile && sessionFile === undefined) {
+      return;
+    }
+    lastFile = sessionFile;
+    onEvent({
+      type: 'session',
+      sessionId: sessionIdOf(session),
+      sessionFile,
+    });
+  };
+  reportSession();
+  onEvent({
+    type: 'queue',
+    steering: [...(session.getSteeringMessages?.() ?? [])],
+    followUp: [...(session.getFollowUpMessages?.() ?? [])],
+  });
+  onEvent({ type: 'generating', generating: session.isStreaming === true });
+
+  return (
+    session.subscribe?.((event) => {
+      if (event.type === 'agent_start') {
+        onEvent({ type: 'generating', generating: true });
+        return;
+      }
+      if (event.type === 'agent_settled') {
+        onEvent({ type: 'generating', generating: false });
+        return;
+      }
+      if (event.type === 'queue_update') {
+        onEvent({
+          type: 'queue',
+          steering: [...(event.steering ?? [])],
+          followUp: [...(event.followUp ?? [])],
+        });
+        return;
+      }
+      if (event.type === 'entry_appended' || event.type === 'message_end') {
+        reportSession();
+      }
+    }) ?? (() => undefined)
+  );
 }
 
 function resolveBundledExtensionPaths(settingsManager: SettingsManager): string[] {

@@ -1,41 +1,59 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
+  EMPTY_CATALOG,
   IPC_CHANNELS,
   isClipboardText,
-  isTerminalInput,
-  isTerminalOutput,
-  parseRuntimeState,
-  parseTerminalSize,
+  isProjectPath,
+  isSessionIdentifier,
+  parseCatalogSnapshot,
+  parseChooseProjectRequest,
+  parseDraftSendRequest,
+  parseDraftSendResult,
+  parseProjectPickPath,
+  parseRemoveQueuedMessage,
+  parseSessionTerminalInput,
+  parseSessionTerminalOutput,
+  parseSessionTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
-import type { PocockpitBridge, RuntimeState, TerminalSize, WindowState } from '../shared/bridge';
+import type { QueueKind } from '../shared/queue';
+import type {
+  CatalogSnapshot,
+  DraftSendRequest,
+  DraftSendResult,
+  PocockpitBridge,
+  TerminalSize,
+  WindowState,
+} from '../shared/bridge';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
 const bridge: PocockpitBridge = {
-  sendTerminalInput(data: string): void {
-    if (!isTerminalInput(data)) {
+  sendTerminalInput(sessionId: string, data: string): void {
+    const parsed = parseSessionTerminalInput({ sessionId, data });
+    if (parsed === null) {
       throw new Error('Refused to send an invalid terminal input payload');
     }
-    ipcRenderer.send(IPC_CHANNELS.terminalInput, data);
+    ipcRenderer.send(IPC_CHANNELS.terminalInput, parsed);
   },
-  onTerminalOutput(listener: (data: string) => void): void {
+  onTerminalOutput(listener): void {
     ipcRenderer.on(IPC_CHANNELS.terminalOutput, (_event, payload: unknown) => {
-      if (isTerminalOutput(payload)) {
-        listener(payload);
+      const parsed = parseSessionTerminalOutput(payload);
+      if (parsed !== null) {
+        listener(parsed);
       }
     });
   },
-  notifyTerminalReady(size: TerminalSize): void {
-    const parsed = parseTerminalSize(size);
+  notifyTerminalReady(sessionId: string, size: TerminalSize): void {
+    const parsed = parseSessionTerminalSize({ sessionId, size });
     if (parsed === null) {
       throw new Error('Refused to send an invalid terminal size payload');
     }
     ipcRenderer.send(IPC_CHANNELS.terminalReady, parsed);
   },
-  notifyTerminalResize(size: TerminalSize): void {
-    const parsed = parseTerminalSize(size);
+  notifyTerminalResize(sessionId: string, size: TerminalSize): void {
+    const parsed = parseSessionTerminalSize({ sessionId, size });
     if (parsed === null) {
       throw new Error('Refused to send an invalid terminal size payload');
     }
@@ -50,18 +68,6 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid clipboard payload');
     }
     ipcRenderer.send(IPC_CHANNELS.clipboardWriteText, text);
-  },
-  async restartRuntime(): Promise<boolean> {
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.runtimeRestart);
-    return payload === true;
-  },
-  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void {
-    ipcRenderer.on(IPC_CHANNELS.runtimeStateChanged, (_event, payload: unknown) => {
-      const state = parseRuntimeState(payload);
-      if (state !== null) {
-        listener(state);
-      }
-    });
   },
   minimizeWindow(): void {
     ipcRenderer.send(IPC_CHANNELS.windowMinimize);
@@ -99,6 +105,76 @@ const bridge: PocockpitBridge = {
         listener(mode);
       }
     });
+  },
+  async getCatalog(): Promise<CatalogSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogGet);
+      return parseCatalogSnapshot(payload) ?? EMPTY_CATALOG;
+    } catch {
+      return EMPTY_CATALOG;
+    }
+  },
+  onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void {
+    ipcRenderer.on(IPC_CHANNELS.catalogChanged, (_event, payload: unknown) => {
+      const snapshot = parseCatalogSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  focusSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogFocusSession, sessionId);
+  },
+  selectProject(projectPath: string): void {
+    if (!isProjectPath(projectPath)) {
+      throw new Error('Refused to send an invalid project path');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectPath);
+  },
+  archiveSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogArchiveSession, sessionId);
+  },
+  unarchiveSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
+  },
+  async chooseProject(defaultPath?: string | null): Promise<string | null> {
+    const parsed = parseChooseProjectRequest(
+      defaultPath === undefined || defaultPath === null ? {} : { defaultPath },
+    );
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project picker request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseProject, parsed);
+    return parseProjectPickPath(payload);
+  },
+  async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
+    const parsed = parseDraftSendRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Session payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSend, parsed);
+    return (
+      parseDraftSendResult(payload) ?? {
+        ok: false,
+        error: 'The Session could not be started.',
+      }
+    );
+  },
+  removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
+    const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid queued message target');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogRemoveQueuedMessage, parsed);
   },
 };
 

@@ -13,8 +13,8 @@ A one-screen map of how the built app is loaded, built, and installed.
 
 ## Renderer, preload, and main boundary
 
-- `src/renderer/` is the page: xterm terminal UI, theme CSS, and `global.d.ts` declaring `window.pocockpit` as `PocockpitBridge`. It has no Node access.
+- `src/renderer/` is the page: Sidebar shell (Project rail, Session list, idle main pane), theme CSS, and `global.d.ts` declaring `window.pocockpit` as `PocockpitBridge`. It has no Node access.
 - `src/preload/index.ts` (bundled to `dist/preload/index.js`) runs with `contextIsolation: true`, `sandbox: true`, and `nodeIntegration: false`. It validates payloads and exposes `PocockpitBridge` on `window.pocockpit` via `contextBridge`; calls cross into main as `ipcRenderer` messages/invocations on `IPC_CHANNELS`.
-- `src/main/` owns the window, app state, pi runtime, shutdown, and the IPC handlers for terminal (`terminal-bridge.ts`), theme (`theme.ts`), clipboard (`clipboard.ts`), and window controls (`window-controls.ts`). Renderer failures (`did-fail-load`, `render-process-gone`) are logged and shown by main because a broken renderer cannot draw its own error state.
-- `src/shared/` holds the boundary contract and pure helpers shared by both sides: `bridge.ts` (`IPC_CHANNELS`, `PocockpitBridge`, payload validators), `theme.ts`, and `app-config.ts` / `app-config.json`.
+- `src/main/` owns the window, app state (`app-state.ts`), the Session catalog (`session-store.ts`, `session-discovery.ts`), shutdown, and the IPC handlers for the catalog (`session-bridge.ts`), theme (`theme.ts`), clipboard (`clipboard.ts`), and window controls (`window-controls.ts`). The pi runtime wrapper (`pi-runtime.ts`) is not started on launch; Session Workers will own it. Renderer failures (`did-fail-load`, `render-process-gone`) are logged and shown by main because a broken renderer cannot draw its own error state.
+- `src/shared/` holds the boundary contract and pure helpers shared by both sides: `bridge.ts` (`IPC_CHANNELS`, `PocockpitBridge`, payload validators), `session.ts` (Session summary and title derivation), `sidebar.ts` (Sidebar projection and collapse rules), `theme.ts`, and `app-config.ts` / `app-config.json`.
 - `tests/` covers the pure modules and desktop install/uninstall scripts with Vitest; there is no Electron smoke script, so live window checks follow `docs/agents/verification.md`.

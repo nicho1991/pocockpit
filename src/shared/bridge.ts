@@ -1,4 +1,8 @@
+import { isQueueIndex, isQueueKind } from './queue';
+import type { QueueKind, SessionQueueState } from './queue';
+import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
+import { normalizeDraftDirectory } from './draft';
 
 export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
@@ -7,8 +11,6 @@ export const IPC_CHANNELS = {
   terminalResize: 'terminal:resize',
   clipboardReadText: 'clipboard:read-text',
   clipboardWriteText: 'clipboard:write-text',
-  runtimeRestart: 'runtime:restart',
-  runtimeStateChanged: 'runtime:state-changed',
   windowMinimize: 'window:minimize',
   windowMaximizeToggle: 'window:maximize-toggle',
   windowClose: 'window:close',
@@ -16,6 +18,15 @@ export const IPC_CHANNELS = {
   windowStateChanged: 'window:state-changed',
   themeGet: 'theme:get',
   themeChanged: 'theme:changed',
+  catalogGet: 'catalog:get',
+  catalogChanged: 'catalog:changed',
+  catalogFocusSession: 'catalog:focus-session',
+  catalogSelectProject: 'catalog:select-project',
+  catalogArchiveSession: 'catalog:archive-session',
+  catalogUnarchiveSession: 'catalog:unarchive-session',
+  draftChooseProject: 'draft:choose-project',
+  draftSend: 'draft:send',
+  catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
 } as const;
 
 export interface TerminalSize {
@@ -23,23 +34,65 @@ export interface TerminalSize {
   readonly rows: number;
 }
 
+export interface SessionTerminalInput {
+  readonly sessionId: string;
+  readonly data: string;
+}
+
+export interface SessionTerminalOutput {
+  readonly sessionId: string;
+  readonly data: string;
+}
+
+export interface RemoveQueuedMessage {
+  readonly sessionId: string;
+  readonly kind: QueueKind;
+  readonly index: number;
+  readonly text: string;
+}
+
+export interface SessionTerminalSize {
+  readonly sessionId: string;
+  readonly size: TerminalSize;
+}
+
 export interface WindowState {
   readonly maximized: boolean;
   readonly minimized: boolean;
 }
 
-export type RuntimeState =
-  { readonly status: 'ended' } | { readonly status: 'crashed'; readonly message: string };
+export interface CatalogSnapshot {
+  readonly sessions: readonly SessionSummary[];
+  readonly focusedSessionId: string | null;
+  readonly selectedProject: string | null;
+}
+
+export interface ChooseProjectRequest {
+  readonly defaultPath?: string;
+}
+
+export interface DraftSendRequest {
+  readonly directory: string;
+  readonly prompt: string;
+}
+
+export type DraftSendResult =
+  | { readonly ok: true; readonly sessionId: string }
+  | { readonly ok: false; readonly error: string };
+
+export const EMPTY_CATALOG: CatalogSnapshot = {
+  sessions: [],
+  focusedSessionId: null,
+  selectedProject: null,
+};
 
 export interface PocockpitBridge {
-  sendTerminalInput(data: string): void;
-  onTerminalOutput(listener: (data: string) => void): void;
-  notifyTerminalReady(size: TerminalSize): void;
-  notifyTerminalResize(size: TerminalSize): void;
+  sendTerminalInput(sessionId: string, data: string): void;
+  onTerminalOutput(listener: (event: SessionTerminalOutput) => void): void;
+  notifyTerminalReady(sessionId: string, size: TerminalSize): void;
+  notifyTerminalResize(sessionId: string, size: TerminalSize): void;
   readClipboardText(): Promise<string | null>;
   writeClipboardText(text: string): void;
-  restartRuntime(): Promise<boolean>;
-  onRuntimeStateChanged(listener: (state: RuntimeState) => void): void;
   minimizeWindow(): void;
   toggleMaximizeWindow(): void;
   closeWindow(): void;
@@ -47,6 +100,15 @@ export interface PocockpitBridge {
   onWindowStateChanged(listener: (state: WindowState) => void): void;
   getTheme(): Promise<ThemeMode>;
   onThemeChanged(listener: (mode: ThemeMode) => void): void;
+  getCatalog(): Promise<CatalogSnapshot>;
+  onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
+  focusSession(sessionId: string): void;
+  selectProject(projectPath: string): void;
+  archiveSession(sessionId: string): void;
+  unarchiveSession(sessionId: string): void;
+  chooseProject(defaultPath?: string | null): Promise<string | null>;
+  sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
+  removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -55,6 +117,65 @@ export function isTerminalInput(value: unknown): value is string {
 
 export function isTerminalOutput(value: unknown): value is string {
   return typeof value === 'string';
+}
+
+export function parseSessionTerminalInput(value: unknown): SessionTerminalInput | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const data = record['data'];
+  if (!isNonEmptyString(sessionId) || !isTerminalInput(data)) {
+    return null;
+  }
+  return { sessionId, data };
+}
+
+export function parseSessionTerminalOutput(value: unknown): SessionTerminalOutput | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const data = record['data'];
+  if (!isNonEmptyString(sessionId) || !isTerminalOutput(data)) {
+    return null;
+  }
+  return { sessionId, data };
+}
+
+export function parseRemoveQueuedMessage(value: unknown): RemoveQueuedMessage | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const kind = record['kind'];
+  const index = record['index'];
+  const text = record['text'];
+  if (
+    !isNonEmptyString(sessionId) ||
+    !isQueueKind(kind) ||
+    !isQueueIndex(index) ||
+    !isNonEmptyString(text)
+  ) {
+    return null;
+  }
+  return { sessionId, kind, index, text };
+}
+
+export function parseSessionTerminalSize(value: unknown): SessionTerminalSize | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const size = parseTerminalSize(record['size']);
+  if (!isNonEmptyString(sessionId) || size === null) {
+    return null;
+  }
+  return { sessionId, size };
 }
 
 export function isClipboardText(value: unknown): value is string {
@@ -95,21 +216,184 @@ export function parseWindowState(value: unknown): WindowState | null {
   return { maximized, minimized };
 }
 
-export function parseRuntimeState(value: unknown): RuntimeState | null {
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+export function isSessionIdentifier(value: unknown): value is string {
+  return isNonEmptyString(value);
+}
+
+export function isProjectPath(value: unknown): value is string {
+  return isNonEmptyString(value);
+}
+
+function parseSessionSummary(value: unknown): SessionSummary | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return null;
   }
-
   const record = value as Record<string, unknown>;
-  const status = record['status'];
-  if (status === 'ended') {
-    return { status };
+  const id = record['id'];
+  const sessionPath = record['path'];
+  const project = record['project'];
+  const title = record['title'];
+  const modifiedAt = record['modifiedAt'];
+  const archived = record['archived'];
+  if (
+    !isNonEmptyString(id) ||
+    !isNonEmptyString(sessionPath) ||
+    !isNonEmptyString(project) ||
+    !isNonEmptyString(title) ||
+    !isNonEmptyString(modifiedAt) ||
+    typeof archived !== 'boolean'
+  ) {
+    return null;
   }
-  if (status === 'crashed') {
-    const message = record['message'];
-    if (typeof message === 'string' && message.length > 0) {
-      return { status, message };
+  const summary: {
+    id: string;
+    path: string;
+    project: string;
+    title: string;
+    modifiedAt: string;
+    archived: boolean;
+    running?: boolean;
+    generating?: boolean;
+    unread?: boolean;
+    queue?: SessionQueueState;
+    error?: string;
+  } = { id, path: sessionPath, project, title, modifiedAt, archived };
+  for (const flag of ['running', 'generating', 'unread'] as const) {
+    const raw = record[flag];
+    if (raw !== undefined) {
+      if (typeof raw !== 'boolean') {
+        return null;
+      }
+      summary[flag] = raw;
     }
+  }
+  const rawQueue = record['queue'];
+  if (rawQueue !== undefined) {
+    const queue = parseSessionQueueState(rawQueue);
+    if (queue === null) {
+      return null;
+    }
+    summary.queue = queue;
+  }
+  const error = record['error'];
+  if (error !== undefined) {
+    if (typeof error !== 'string') {
+      return null;
+    }
+    summary.error = error;
+  }
+  return summary;
+}
+
+function parseStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return null;
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+export function parseSessionQueueState(value: unknown): SessionQueueState | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const steering = parseStringList(record['steering']);
+  const followUp = parseStringList(record['followUp']);
+  if (steering === null || followUp === null) {
+    return null;
+  }
+  return { steering, followUp };
+}
+
+export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const rawSessions = record['sessions'];
+  const focusedSessionId = record['focusedSessionId'];
+  const selectedProject = record['selectedProject'];
+  if (!Array.isArray(rawSessions)) {
+    return null;
+  }
+  const sessions: SessionSummary[] = [];
+  for (const entry of rawSessions) {
+    const session = parseSessionSummary(entry);
+    if (session === null) {
+      return null;
+    }
+    sessions.push(session);
+  }
+  if (focusedSessionId !== null && !isNonEmptyString(focusedSessionId)) {
+    return null;
+  }
+  if (selectedProject !== null && !isNonEmptyString(selectedProject)) {
+    return null;
+  }
+  return { sessions, focusedSessionId, selectedProject };
+}
+
+export function parseChooseProjectRequest(value: unknown): ChooseProjectRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  if (!('defaultPath' in record)) {
+    return {};
+  }
+  const defaultPath = record['defaultPath'];
+  if (typeof defaultPath !== 'string' || defaultPath.trim().length === 0) {
+    return null;
+  }
+  return { defaultPath: defaultPath.trim() };
+}
+
+export function parseProjectPickPath(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const rawDirectory = record['directory'];
+  const rawPrompt = record['prompt'];
+  if (typeof rawDirectory !== 'string' || typeof rawPrompt !== 'string') {
+    return null;
+  }
+  const directory = normalizeDraftDirectory(rawDirectory);
+  const prompt = rawPrompt.trim();
+  if (directory === null || prompt.length === 0) {
+    return null;
+  }
+  return { directory, prompt };
+}
+
+export function parseDraftSendResult(value: unknown): DraftSendResult | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const ok = record['ok'];
+  if (ok === true) {
+    const sessionId = record['sessionId'];
+    return isNonEmptyString(sessionId) ? { ok: true, sessionId } : null;
+  }
+  if (ok === false) {
+    const error = record['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
   }
   return null;
 }

@@ -5,38 +5,33 @@ import { FitAddon } from '@xterm/addon-fit';
 import { Terminal } from '@xterm/xterm';
 
 import appIconUrl from '../../assets/pocockpit.svg';
-import type { RuntimeState, WindowState } from '../shared/bridge';
+import { EMPTY_CATALOG } from '../shared/bridge';
+import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
+import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
+import {
+  EMPTY_DRAFT,
+  canSendDraft,
+  defaultDraftDirectory,
+  projectDraft,
+  setDraftDirectory,
+  setDraftPrompt,
+  shouldConfirmDiscard,
+} from '../shared/draft';
+import type { DraftProjection, DraftQuickPick, DraftState } from '../shared/draft';
+import {
+  attentionLabel,
+  projectAttentionDotClass,
+  projectSidebar,
+  selectProjectInSidebar,
+  sessionAttentionDotClass,
+  toggleArchivedSection,
+  toggleSidebar,
+} from '../shared/sidebar';
+import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
-
-function getElement(id: string): HTMLElement {
-  const element = document.getElementById(id);
-  if (element === null) {
-    throw new Error(`The ${id} element is missing from the page`);
-  }
-  return element;
-}
-
-function getButton(id: string): HTMLButtonElement {
-  const element = getElement(id);
-  if (!(element instanceof HTMLButtonElement)) {
-    throw new Error(`The ${id} element is not a button`);
-  }
-  return element;
-}
-
-function applyTheme(mode: ThemeMode, terminal: Terminal | null): void {
-  const palette = paletteFor(mode);
-  const root = document.documentElement;
-  root.dataset['theme'] = mode;
-  root.style.setProperty('color-scheme', mode);
-  for (const [name, value] of Object.entries(cssVariablesFor(mode))) {
-    root.style.setProperty(name, value);
-  }
-  if (terminal !== null) {
-    terminal.options.theme = palette.terminal;
-  }
-}
+import { createContextMenu } from './context-menu';
+import { SVG_NS, createButton, createElement, getButton, getElement } from './dom';
 
 const appIcon = getElement('app-icon');
 if (appIcon instanceof HTMLImageElement) {
@@ -79,15 +74,110 @@ function applyWindowState(state: WindowState | null): void {
 window.pocockpit.onWindowStateChanged(applyWindowState);
 void window.pocockpit.getWindowState().then(applyWindowState);
 
-let activeTerminal: Terminal | null = null;
-let currentMode: ThemeMode | null = null;
+const rail = getElement('project-rail');
+const sessionList = getElement('session-list');
+const mainPane = getElement('main-pane');
+const idlePane = getElement('idle-pane');
+const draftPane = getElement('draft-pane');
+const confirmRoot = getElement('confirm-root');
+const errorBanner = getElement('session-error');
+const errorMessage = getElement('session-error-message');
+const terminalViewsElement = getElement('terminal-views');
+const queuePanel = getElement('queue-panel');
+const queuedTray = getElement('queued-tray');
+const messageHint = getElement('message-hint');
+const emptyNewSessionButton = getButton('empty-new-session');
 
-function setTheme(mode: ThemeMode): void {
-  currentMode = mode;
-  applyTheme(mode, activeTerminal);
+interface TerminalView {
+  readonly sessionId: string;
+  readonly terminal: Terminal;
+  readonly fitAddon: FitAddon;
+  readonly container: HTMLDivElement;
+  visible: boolean;
+  ready: boolean;
 }
 
-window.pocockpit.onThemeChanged(setTheme);
+const terminalViews = new Map<string, TerminalView>();
+let currentTheme: ThemeMode = 'dark';
+let catalog: CatalogSnapshot = EMPTY_CATALOG;
+let view: SidebarViewState = {
+  selectedProject: null,
+  collapsed: false,
+  archivedExpanded: false,
+};
+
+interface DraftUiState {
+  draft: DraftState | null;
+  error: string | null;
+  sending: boolean;
+  discardOpen: boolean;
+  pendingDiscardAction: (() => void) | null;
+  sendButton: HTMLButtonElement | null;
+  hint: HTMLElement | null;
+  rendered: DraftRenderSnapshot | null;
+}
+
+interface DraftRenderSnapshot {
+  readonly directory: string | null;
+  readonly error: string | null;
+  readonly sending: boolean;
+  readonly quickPicks: readonly DraftQuickPick[];
+}
+
+function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRenderSnapshot): boolean {
+  if (previous === null) {
+    return false;
+  }
+  if (
+    previous.directory !== next.directory ||
+    previous.error !== next.error ||
+    previous.sending !== next.sending ||
+    previous.quickPicks.length !== next.quickPicks.length
+  ) {
+    return false;
+  }
+  return previous.quickPicks.every((pick, index) => {
+    const candidate = next.quickPicks[index];
+    if (candidate === undefined) {
+      return false;
+    }
+    return (
+      pick.path === candidate.path &&
+      pick.name === candidate.name &&
+      pick.initial === candidate.initial &&
+      pick.selected === candidate.selected
+    );
+  });
+}
+
+const INITIAL_DRAFT_UI: DraftUiState = {
+  draft: null,
+  error: null,
+  sending: false,
+  discardOpen: false,
+  pendingDiscardAction: null,
+  sendButton: null,
+  hint: null,
+  rendered: null,
+};
+const draftUi: DraftUiState = { ...INITIAL_DRAFT_UI };
+
+function applyTheme(mode: ThemeMode): void {
+  currentTheme = mode;
+  const root = document.documentElement;
+  root.dataset['theme'] = mode;
+  root.style.setProperty('color-scheme', mode);
+  for (const [name, value] of Object.entries(cssVariablesFor(mode))) {
+    root.style.setProperty(name, value);
+  }
+  const palette = paletteFor(mode).terminal;
+  for (const terminalView of terminalViews.values()) {
+    terminalView.terminal.options.theme = palette;
+  }
+}
+
+window.pocockpit.onThemeChanged(applyTheme);
+void window.pocockpit.getTheme().then(applyTheme);
 
 function isCopyShortcut(event: KeyboardEvent): boolean {
   return (
@@ -133,185 +223,876 @@ async function pasteClipboard(terminal: Terminal): Promise<void> {
   terminal.focus();
 }
 
-// Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
-function handleClipboardShortcut(event: KeyboardEvent, terminal: Terminal): void {
-  const copy = isCopyShortcut(event);
-  const paste = isPasteShortcut(event);
-  if (!copy && !paste) {
-    return;
-  }
-  event.preventDefault();
-  event.stopPropagation();
-  if (event.type !== 'keydown') {
-    return;
-  }
-  if (copy) {
-    copySelection(terminal);
-  } else {
-    void pasteClipboard(terminal);
-  }
+function focusedSessionId(): string | null {
+  return catalog.focusedSessionId;
 }
 
-function installClipboardHandlers(terminal: Terminal, terminalContainer: HTMLElement): void {
-  const listener = (event: KeyboardEvent): void => {
-    handleClipboardShortcut(event, terminal);
-  };
-  window.addEventListener('keydown', listener, true);
-  window.addEventListener('keypress', listener, true);
-  window.addEventListener('keyup', listener, true);
-
-  terminalContainer.addEventListener('contextmenu', (event) => {
-    event.preventDefault();
-    void pasteClipboard(terminal);
-  });
+function activeTerminalView(): TerminalView | null {
+  const sessionId = focusedSessionId();
+  return sessionId === null ? null : (terminalViews.get(sessionId) ?? null);
 }
 
-// xterm.js 6 has no Kitty keyboard protocol, so Shift+Enter would arrive as legacy input and
-// xterm would emit a plain \r, which pi reads as submit. Send the modifyOtherKeys sequence that
-// pi-tui's matchesKey accepts as shift+enter instead.
-const SHIFT_ENTER_SEQUENCE = '\x1b[27;2;13~';
-
-function isShiftEnter(event: KeyboardEvent): boolean {
-  return (
-    event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey
-  );
-}
-
-function installShiftEnterHandler(terminalContainer: HTMLElement): void {
-  let composing = false;
-  window.addEventListener(
-    'compositionstart',
-    () => {
-      composing = true;
-    },
-    true,
-  );
-  window.addEventListener(
-    'compositionend',
-    () => {
-      composing = false;
-    },
-    true,
-  );
-
-  window.addEventListener(
-    'keydown',
-    (event: KeyboardEvent) => {
-      if (!isShiftEnter(event)) {
-        return;
-      }
-      if (composing || event.isComposing) {
-        return;
-      }
-      if (!terminalContainer.contains(document.activeElement)) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      window.pocockpit.sendTerminalInput(SHIFT_ENTER_SEQUENCE);
-    },
-    true,
-  );
-}
-
-async function startTerminal(): Promise<void> {
-  // Apply the system theme before the terminal opens so pi's initial OSC colour query sees it.
-  const requestedMode = await window.pocockpit.getTheme();
-  const initialMode = currentMode ?? requestedMode;
-  currentMode = initialMode;
-  applyTheme(initialMode, null);
-
+function createTerminalView(sessionId: string): TerminalView {
+  const container = document.createElement('div');
+  container.className = 'terminal-view';
+  container.dataset['sessionId'] = sessionId;
+  container.hidden = true;
+  terminalViewsElement.append(container);
   const terminal = new Terminal({
     cursorBlink: true,
     fontSize: 14,
-    theme: paletteFor(initialMode).terminal,
+    theme: paletteFor(currentTheme).terminal,
   });
-  activeTerminal = terminal;
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);
-  const terminalContainer = getElement('terminal');
-  const runtimeStatus = getElement('runtime-status');
-  const runtimeStatusMessage = getElement('runtime-status-message');
-  const runtimeRestartButton = getButton('runtime-restart');
-  terminal.open(terminalContainer);
-  fitAddon.fit();
-  terminal.focus();
-
-  window.pocockpit.onTerminalOutput((data) => {
-    terminal.write(data);
-  });
+  terminal.open(container);
+  const terminalView: TerminalView = {
+    sessionId,
+    terminal,
+    fitAddon,
+    container,
+    visible: false,
+    ready: false,
+  };
   terminal.onData((data) => {
-    window.pocockpit.sendTerminalInput(data);
+    window.pocockpit.sendTerminalInput(sessionId, data);
   });
-
-  installClipboardHandlers(terminal, terminalContainer);
-  installShiftEnterHandler(terminalContainer);
-
-  let rendererReady = false;
   terminal.onResize(({ cols, rows }) => {
-    if (rendererReady) {
-      window.pocockpit.notifyTerminalResize({ cols, rows });
+    if (terminalView.visible && terminalView.ready && cols > 0 && rows > 0) {
+      window.pocockpit.notifyTerminalResize(sessionId, { cols, rows });
     }
   });
-
-  const showRuntimeStatus = (state: RuntimeState): void => {
-    runtimeStatusMessage.textContent =
-      state.status === 'ended' ? 'Session ended' : `pi stopped unexpectedly: ${state.message}`;
-    terminalContainer.hidden = true;
-    runtimeStatus.hidden = false;
-    runtimeRestartButton.disabled = false;
-    runtimeRestartButton.focus();
-  };
-
-  window.pocockpit.onRuntimeStateChanged(showRuntimeStatus);
-
-  const restartRuntime = async (): Promise<void> => {
-    runtimeRestartButton.disabled = true;
-    let restarted = false;
-    try {
-      restarted = await window.pocockpit.restartRuntime();
-    } catch {
-      restarted = false;
-    }
-    if (!restarted) {
-      runtimeRestartButton.disabled = false;
-      return;
-    }
-    runtimeStatus.hidden = true;
-    terminalContainer.hidden = false;
-    terminal.reset();
-    terminal.clear();
-    fitAddon.fit();
-    terminal.focus();
-    window.pocockpit.notifyTerminalReady({ cols: terminal.cols, rows: terminal.rows });
-  };
-
-  runtimeRestartButton.addEventListener('click', () => {
-    void restartRuntime();
-  });
-
-  fitAddon.fit();
-  terminal.focus();
-  rendererReady = true;
-  window.pocockpit.notifyTerminalReady({ cols: terminal.cols, rows: terminal.rows });
-
-  const resizeObserver = new ResizeObserver(() => {
-    if (runtimeStatus.hidden) {
-      fitAddon.fit();
-    }
-  });
-  resizeObserver.observe(terminalContainer);
-
-  window.addEventListener('focus', () => {
-    if (runtimeStatus.hidden) {
-      terminal.focus();
-    }
-  });
-  terminalContainer.addEventListener('mousedown', () => {
+  container.addEventListener('mousedown', () => {
     terminal.focus();
   });
+  container.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    void pasteClipboard(terminal);
+  });
+  terminalViews.set(sessionId, terminalView);
+  return terminalView;
 }
 
-void startTerminal().catch((error: unknown) => {
-  console.error('[pocockpit] renderer failed to start the terminal', error);
+function fitView(terminalView: TerminalView): { cols: number; rows: number } | null {
+  try {
+    terminalView.fitAddon.fit();
+  } catch {
+    return null;
+  }
+  const cols = terminalView.terminal.cols;
+  const rows = terminalView.terminal.rows;
+  return cols > 0 && rows > 0 ? { cols, rows } : null;
+}
+
+function receiveTerminalOutput(event: SessionTerminalOutput): void {
+  const terminalView = terminalViews.get(event.sessionId) ?? createTerminalView(event.sessionId);
+  terminalView.terminal.write(event.data);
+}
+
+window.pocockpit.onTerminalOutput(receiveTerminalOutput);
+
+// Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
+window.addEventListener(
+  'keydown',
+  (event) => {
+    const terminalView = activeTerminalView();
+    if (terminalView === null) {
+      return;
+    }
+    const copy = isCopyShortcut(event);
+    const paste = isPasteShortcut(event);
+    if (!copy && !paste) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    if (copy) {
+      copySelection(terminalView.terminal);
+    } else {
+      void pasteClipboard(terminalView.terminal);
+    }
+  },
+  true,
+);
+
+// xterm.js has no kitty keyboard protocol; send modifyOtherKeys shift+enter (see docs/agents/pi-terminal-notes.md).
+let composing = false;
+window.addEventListener(
+  'compositionstart',
+  () => {
+    composing = true;
+  },
+  true,
+);
+window.addEventListener(
+  'compositionend',
+  () => {
+    composing = false;
+  },
+  true,
+);
+window.addEventListener(
+  'keydown',
+  (event: KeyboardEvent) => {
+    const shiftEnter =
+      event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey;
+    if (!shiftEnter || composing || event.isComposing) {
+      return;
+    }
+    const active = document.activeElement;
+    const insideTerminal = active instanceof Element && active.closest('.terminal-view') !== null;
+    if (!insideTerminal) {
+      return;
+    }
+    const sessionId = focusedSessionId();
+    if (sessionId === null) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    window.pocockpit.sendTerminalInput(sessionId, SHIFT_ENTER_SEQUENCE);
+  },
+  true,
+);
+
+function syncMainPane(): void {
+  if (draftUi.draft !== null) {
+    for (const terminalView of terminalViews.values()) {
+      terminalView.visible = false;
+      terminalView.container.hidden = true;
+    }
+    idlePane.hidden = true;
+    errorBanner.hidden = true;
+    draftPane.hidden = false;
+    return;
+  }
+  draftPane.hidden = true;
+  const focusedId = catalog.focusedSessionId;
+  for (const terminalView of terminalViews.values()) {
+    terminalView.visible = false;
+    terminalView.container.hidden = true;
+  }
+  if (focusedId === null) {
+    idlePane.hidden = false;
+    errorBanner.hidden = true;
+    return;
+  }
+  idlePane.hidden = true;
+  const terminalView = terminalViews.get(focusedId) ?? createTerminalView(focusedId);
+  terminalView.container.hidden = false;
+  terminalView.visible = true;
+  const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
+  const sessionError = focusedSession?.error;
+  if (sessionError !== undefined && sessionError.length > 0) {
+    errorBanner.hidden = false;
+    errorMessage.textContent = sessionError;
+  } else {
+    errorBanner.hidden = true;
+    errorMessage.textContent = '';
+  }
+
+  const prepare = (): void => {
+    if (!terminalView.visible) {
+      return;
+    }
+    const size = fitView(terminalView);
+    if (size !== null) {
+      terminalView.ready = true;
+      window.pocockpit.notifyTerminalReady(focusedId, size);
+    }
+    terminalView.terminal.focus();
+  };
+  requestAnimationFrame(prepare);
+}
+
+const resizeObserver = new ResizeObserver(() => {
+  const terminalView = activeTerminalView();
+  if (terminalView?.visible !== true || draftUi.draft !== null) {
+    return;
+  }
+  fitView(terminalView);
 });
+resizeObserver.observe(mainPane);
+
+function clearDraft(): void {
+  Object.assign(draftUi, INITIAL_DRAFT_UI);
+}
+
+function openNewSessionDraft(): void {
+  if (draftUi.discardOpen) {
+    return;
+  }
+  if (draftUi.draft === null) {
+    const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+    draftUi.draft = setDraftDirectory(
+      EMPTY_DRAFT,
+      defaultDraftDirectory(view.selectedProject, projection.projects),
+    );
+  }
+  draftUi.error = null;
+  draftUi.discardOpen = false;
+  draftUi.pendingDiscardAction = null;
+  render();
+  focusDraftPrompt();
+}
+
+function focusDraftPrompt(): void {
+  const prompt = document.getElementById('draft-prompt');
+  if (prompt instanceof HTMLTextAreaElement) {
+    prompt.focus();
+  }
+}
+
+function leaveDraftThen(action: () => void): void {
+  if (draftUi.draft === null) {
+    action();
+    return;
+  }
+  if (!shouldConfirmDiscard(draftUi.draft)) {
+    clearDraft();
+    render();
+    action();
+    return;
+  }
+  draftUi.pendingDiscardAction = action;
+  draftUi.discardOpen = true;
+  renderDiscardDialog();
+}
+
+function cancelDraft(): void {
+  if (draftUi.draft === null) {
+    return;
+  }
+  if (!shouldConfirmDiscard(draftUi.draft)) {
+    clearDraft();
+    render();
+    return;
+  }
+  draftUi.pendingDiscardAction = null;
+  draftUi.discardOpen = true;
+  renderDiscardDialog();
+}
+
+function keepEditingDraft(): void {
+  draftUi.discardOpen = false;
+  draftUi.pendingDiscardAction = null;
+  renderDiscardDialog();
+  focusDraftPrompt();
+}
+
+function confirmDiscardDraft(): void {
+  const action = draftUi.pendingDiscardAction;
+  clearDraft();
+  render();
+  if (action !== null) {
+    action();
+  }
+}
+
+function renderDiscardDialog(): void {
+  if (!draftUi.discardOpen) {
+    confirmRoot.replaceChildren();
+    return;
+  }
+  const backdrop = createElement('div', 'modal-backdrop');
+  const dialog = createElement('div', 'confirm-dialog');
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-label', 'Discard Draft Session');
+  dialog.append(
+    createElement('h2', '', 'Discard Draft Session?'),
+    createElement('p', '', 'Your chosen Project and prompt will be lost.'),
+  );
+  const actions = createElement('div', 'confirm-actions');
+  const keep = createButton('Keep editing', 'btn');
+  keep.addEventListener('click', keepEditingDraft);
+  const discard = createButton('Discard', 'btn btn-primary');
+  discard.addEventListener('click', confirmDiscardDraft);
+  actions.append(keep, discard);
+  dialog.append(actions);
+  backdrop.append(dialog);
+  confirmRoot.replaceChildren(backdrop);
+}
+
+function currentDraft(): DraftState | null {
+  return draftUi.draft;
+}
+
+async function chooseProjectForDraft(): Promise<void> {
+  if (draftUi.draft === null) {
+    return;
+  }
+  let chosen: string | null;
+  try {
+    chosen = await window.pocockpit.chooseProject(draftUi.draft.directory);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to open the Project picker:', error);
+    return;
+  }
+  const latest = currentDraft();
+  if (chosen === null || latest === null) {
+    return;
+  }
+  draftUi.draft = setDraftDirectory(latest, chosen);
+  draftUi.error = null;
+  render();
+  focusDraftPrompt();
+}
+
+async function sendDraftFromUi(): Promise<void> {
+  if (draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft)) {
+    return;
+  }
+  const request = { directory: draftUi.draft.directory ?? '', prompt: draftUi.draft.prompt };
+  draftUi.sending = true;
+  draftUi.error = null;
+  renderDraftError();
+  updateDraftSendState();
+  try {
+    const result = await window.pocockpit.sendDraft(request);
+    if (result.ok) {
+      clearDraft();
+      render();
+      return;
+    }
+    draftUi.sending = false;
+    draftUi.error = result.error;
+    updateDraftSendState();
+    renderDraftError();
+  } catch (error: unknown) {
+    draftUi.sending = false;
+    draftUi.error = error instanceof Error ? error.message : 'The Session could not be started.';
+    updateDraftSendState();
+    renderDraftError();
+  }
+}
+
+function renderDraftError(): void {
+  const error = draftPane.querySelector('.draft-error');
+  if (error === null) {
+    if (draftUi.error === null) {
+      return;
+    }
+    const node = createElement('div', 'draft-error', draftUi.error);
+    node.setAttribute('role', 'alert');
+    draftPane.querySelector('.draft-a-inner')?.append(node);
+    return;
+  }
+  if (draftUi.error === null) {
+    error.remove();
+  } else {
+    error.textContent = draftUi.error;
+  }
+}
+
+function updateDraftSendState(): void {
+  if (draftUi.sendButton !== null) {
+    draftUi.sendButton.disabled =
+      draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft);
+  }
+  if (draftUi.hint !== null) {
+    draftUi.hint.textContent = draftUi.sending
+      ? 'Starting the Session…'
+      : 'Choose a Project directory and write a prompt to send.';
+  }
+}
+
+function renderDraftPane(projection: SidebarProjection): void {
+  if (draftUi.draft === null) {
+    draftPane.hidden = true;
+    draftPane.replaceChildren();
+    draftUi.sendButton = null;
+    draftUi.hint = null;
+    draftUi.rendered = null;
+    return;
+  }
+  draftPane.hidden = false;
+  const draftProjection: DraftProjection = projectDraft(draftUi.draft, projection.projects);
+  const renderState: DraftRenderSnapshot = {
+    directory: draftProjection.directory,
+    error: draftUi.error,
+    sending: draftUi.sending,
+    quickPicks: draftProjection.quickPicks,
+  };
+  if (
+    sameDraftRender(draftUi.rendered, renderState) &&
+    draftPane.querySelector('#draft-prompt') !== null
+  ) {
+    updateDraftSendState();
+    return;
+  }
+  draftUi.rendered = renderState;
+  const inner = createElement('div', 'draft-a-inner');
+
+  const head = createElement('div', 'draft-head');
+  const headText = createElement('div');
+  headText.append(
+    createElement('h2', '', 'Draft Session'),
+    createElement(
+      'p',
+      'draft-sub',
+      'Choose the Project directory pi should start in, then write the first prompt.',
+    ),
+  );
+  const cancel = createButton('Cancel', 'btn');
+  cancel.addEventListener('click', cancelDraft);
+  head.append(headText, cancel);
+
+  const dirSelect = createElement('div', 'dir-select');
+  dirSelect.append(createElement('div', 'dir-select-label', 'Project directory'));
+  const chipRow = createElement('div', 'dir-chip-row');
+  const chip = createElement('button', `dir-chip${draftProjection.chosen ? ' chosen' : ''}`);
+  chip.type = 'button';
+  chip.setAttribute('aria-haspopup', 'dialog');
+  chip.title = 'Choose a Project directory';
+  const projectIcon = document.createElementNS(SVG_NS, 'svg');
+  projectIcon.setAttribute('class', 'project-icon');
+  projectIcon.setAttribute('viewBox', '0 0 16 16');
+  projectIcon.setAttribute('width', '14');
+  projectIcon.setAttribute('height', '14');
+  projectIcon.setAttribute('aria-hidden', 'true');
+  projectIcon.setAttribute('focusable', 'false');
+  const projectPath = document.createElementNS(SVG_NS, 'path');
+  projectPath.setAttribute(
+    'd',
+    'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z',
+  );
+  projectPath.setAttribute('fill', 'none');
+  projectPath.setAttribute('stroke', 'currentColor');
+  projectPath.setAttribute('stroke-width', '1.3');
+  projectIcon.append(projectPath);
+  chip.append(projectIcon);
+  if (draftProjection.chosen) {
+    chip.append(createElement('span', 'chip-path', draftProjection.directoryLabel));
+  } else {
+    chip.append(createElement('span', 'chip-placeholder', draftProjection.directoryLabel));
+  }
+  chip.append(
+    createElement(
+      'span',
+      'dir-chip-action',
+      draftProjection.chosen ? 'Change…' : 'Choose Project…',
+    ),
+  );
+  chip.addEventListener('click', () => {
+    void chooseProjectForDraft();
+  });
+  chipRow.append(chip);
+  dirSelect.append(chipRow);
+
+  const quickWrap = createElement('div', 'quick-picks-wrap');
+  quickWrap.append(createElement('span', 'quick-picks-label', 'Existing projects'));
+  const quickPicks = createElement('div', 'quick-picks');
+  quickPicks.setAttribute('role', 'group');
+  quickPicks.setAttribute('aria-label', 'Existing projects');
+  for (const pick of draftProjection.quickPicks) {
+    const button = createElement('button', `quick-pick${pick.selected ? ' selected' : ''}`);
+    button.type = 'button';
+    button.dataset['project'] = pick.path;
+    button.title = pick.path;
+    button.append(
+      createElement('span', 'quick-pick-initial', pick.initial),
+      createElement('span', 'quick-pick-name', pick.name),
+    );
+    if (pick.selected) {
+      button.append(createElement('span', 'choice-check', '✓'));
+    }
+    button.addEventListener('click', () => {
+      if (draftUi.draft === null) {
+        return;
+      }
+      draftUi.draft = setDraftDirectory(draftUi.draft, pick.path);
+      draftUi.error = null;
+      render();
+      focusDraftPrompt();
+    });
+    quickPicks.append(button);
+  }
+  quickWrap.append(quickPicks);
+  dirSelect.append(quickWrap);
+  dirSelect.append(
+    createElement(
+      'div',
+      'dir-note',
+      'Choosing a Project opens the native OS directory picker. It is added to the Sidebar when you send.',
+    ),
+  );
+
+  const prompt = createElement('textarea', 'draft-prompt');
+  prompt.id = 'draft-prompt';
+  prompt.placeholder = 'Describe what pi should do…';
+  prompt.setAttribute('aria-label', 'Prompt');
+  prompt.value = draftProjection.prompt;
+  prompt.addEventListener('input', () => {
+    if (draftUi.draft === null) {
+      return;
+    }
+    draftUi.draft = setDraftPrompt(draftUi.draft, prompt.value);
+    updateDraftSendState();
+  });
+
+  const actions = createElement('div', 'composer-actions');
+  draftUi.hint = createElement(
+    'span',
+    'composer-hint',
+    'Choose a Project directory and write a prompt to send.',
+  );
+  draftUi.sendButton = createButton('Send', 'btn btn-primary');
+  draftUi.sendButton.disabled = draftUi.sending || !draftProjection.canSend;
+  draftUi.sendButton.addEventListener('click', () => {
+    void sendDraftFromUi();
+  });
+  actions.append(draftUi.hint, draftUi.sendButton);
+
+  inner.append(head, dirSelect, prompt, actions);
+  if (draftUi.error !== null) {
+    const error = createElement('div', 'draft-error', draftUi.error);
+    error.setAttribute('role', 'alert');
+    inner.append(error);
+  }
+  draftPane.replaceChildren(inner);
+}
+
+const contextMenu = createContextMenu({
+  sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  activate: (sessionId, archived) => {
+    if (archived) {
+      window.pocockpit.unarchiveSession(sessionId);
+    } else {
+      window.pocockpit.archiveSession(sessionId);
+    }
+  },
+});
+
+function renderArchivedSection(projection: SidebarProjection): HTMLElement | null {
+  const archived = projection.archived;
+  if (archived.count === 0) {
+    return null;
+  }
+  const foot = document.createElement('div');
+  foot.className = 'sidebar-foot';
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'archived-toggle';
+  toggle.setAttribute('aria-expanded', String(archived.expanded));
+  toggle.setAttribute('aria-label', archived.toggleLabel);
+  toggle.title = archived.toggleLabel;
+  const chevron = document.createElement('span');
+  chevron.className = 'chev';
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.textContent = archived.expanded ? '▾' : '▸';
+  const toggleText = document.createElement('span');
+  toggleText.textContent = `Archived (${String(archived.count)})`;
+  toggle.append(chevron, toggleText);
+  toggle.addEventListener('click', () => {
+    view = toggleArchivedSection(view);
+    render();
+  });
+  foot.append(toggle);
+  if (!archived.expanded) {
+    return foot;
+  }
+
+  const list = document.createElement('div');
+  list.className = 'archived-list';
+  list.setAttribute('role', 'list');
+  for (const row of archived.rows) {
+    const rowElement = document.createElement('div');
+    rowElement.className = 'archived-row';
+    rowElement.dataset['sessionId'] = row.id;
+    rowElement.setAttribute('role', 'listitem');
+    rowElement.setAttribute('aria-label', `${row.title} — archived in ${row.projectName}`);
+    rowElement.title = `${row.title} — right-click for actions`;
+    const info = document.createElement('div');
+    info.className = 'archived-info';
+    const rowTitle = document.createElement('span');
+    rowTitle.className = 'archived-title';
+    rowTitle.textContent = row.title;
+    const meta = document.createElement('span');
+    meta.className = 'archived-meta';
+    meta.textContent = `${row.projectName} · archived`;
+    info.append(rowTitle, meta);
+    const unarchive = document.createElement('button');
+    unarchive.type = 'button';
+    unarchive.className = 'mini-btn';
+    unarchive.textContent = 'Unarchive';
+    unarchive.title = `Unarchive ${row.title}`;
+    unarchive.addEventListener('click', () => {
+      window.pocockpit.unarchiveSession(row.id);
+    });
+    rowElement.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      contextMenu.open(row.id, event.clientX, event.clientY);
+    });
+    rowElement.append(info, unarchive);
+    list.append(rowElement);
+  }
+  foot.append(list);
+  return foot;
+}
+
+function renderQueuePanel(): void {
+  if (draftUi.draft !== null) {
+    queuePanel.hidden = true;
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    messageHint.textContent = '';
+    return;
+  }
+  const focusedId = catalog.focusedSessionId;
+  const session =
+    focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
+  if (session === undefined) {
+    queuePanel.hidden = true;
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    messageHint.textContent = '';
+    return;
+  }
+  queuePanel.hidden = false;
+  messageHint.textContent = messageHintFor(session.generating === true);
+  const entries = queueEntries(session.queue);
+  if (entries.length === 0) {
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    return;
+  }
+  queuedTray.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'queued-tray-head';
+  const chip = document.createElement('span');
+  chip.className = 'queued-chip';
+  chip.textContent = entries.length === 1 ? '1 queued' : `${String(entries.length)} queued`;
+  const note = document.createElement('span');
+  note.textContent = 'sends after the current turn finishes';
+  head.append(chip, note);
+
+  const list = document.createElement('ol');
+  list.className = 'queued-list';
+  entries.forEach((entry, displayIndex) => {
+    const item = document.createElement('li');
+    item.className = 'queued-item';
+    const index = document.createElement('span');
+    index.className = 'queued-index';
+    index.textContent = String(displayIndex + 1);
+    const text = document.createElement('span');
+    text.className = 'queued-text';
+    text.textContent = entry.text;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'queued-remove';
+    remove.textContent = '×';
+    remove.title = 'Remove queued message';
+    remove.setAttribute('aria-label', `Remove queued message ${String(displayIndex + 1)}`);
+    remove.addEventListener('click', () => {
+      window.pocockpit.removeQueuedMessage(session.id, entry.kind, entry.index, entry.text);
+      activeTerminalView()?.terminal.focus();
+    });
+    item.append(index, text, remove);
+    list.append(item);
+  });
+  queuedTray.replaceChildren(head, list);
+}
+
+function createToggleButton(label: string, className: string): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-pressed', String(!view.collapsed));
+  button.addEventListener('click', () => {
+    view = toggleSidebar(view);
+    render();
+  });
+  return button;
+}
+
+function renderRail(projection: SidebarProjection): void {
+  const nodes: HTMLElement[] = [];
+  for (const project of projection.projects) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `rail-btn${project.selected ? ' selected' : ''}`;
+    button.dataset['project'] = project.path;
+    const projectState =
+      project.attention === undefined ? '' : ` — ${attentionLabel(project.attention)}`;
+    button.title = `${project.name} — ${project.path}${projectState}`;
+    button.setAttribute(
+      'aria-label',
+      project.attention === undefined
+        ? project.name
+        : `${project.name} (${attentionLabel(project.attention)})`,
+    );
+    if (project.selected) {
+      button.setAttribute('aria-current', 'true');
+    }
+    const initial = document.createElement('span');
+    initial.className = 'rail-initial';
+    initial.textContent = project.initial;
+    button.append(initial);
+    const railDotClass = projectAttentionDotClass(project.attention);
+    if (railDotClass !== null) {
+      const dot = document.createElement('span');
+      dot.className = railDotClass;
+      dot.setAttribute('aria-hidden', 'true');
+      button.append(dot);
+    }
+    button.addEventListener('click', () => {
+      view = selectProjectInSidebar(view, project.path);
+      window.pocockpit.selectProject(project.path);
+      render();
+    });
+    nodes.push(button);
+  }
+
+  const foot = document.createElement('div');
+  foot.className = 'rail-foot';
+  const toggle = createToggleButton(projection.toggleLabel, 'rail-btn rail-toggle');
+  const chevron = document.createElementNS(SVG_NS, 'svg');
+  chevron.setAttribute('viewBox', '0 0 16 16');
+  chevron.setAttribute('width', '16');
+  chevron.setAttribute('height', '16');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.setAttribute('focusable', 'false');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', projection.collapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5');
+  chevron.append(path);
+  toggle.append(chevron);
+  const add = createButton('+', 'rail-btn rail-add');
+  add.title = 'New session';
+  add.setAttribute('aria-label', 'New session');
+  add.addEventListener('click', openNewSessionDraft);
+  foot.append(toggle, add);
+  nodes.push(foot);
+
+  rail.replaceChildren(...nodes);
+}
+
+function renderSessionList(projection: SidebarProjection): void {
+  const model = projection.sessionList;
+  if (model === null) {
+    sessionList.hidden = true;
+    sessionList.replaceChildren();
+    return;
+  }
+  sessionList.hidden = false;
+  const project = model.project;
+  sessionList.setAttribute('aria-label', project ? `Sessions in ${project.name}` : 'Sessions');
+
+  const head = document.createElement('div');
+  head.className = 'session-list-head';
+  const headTop = document.createElement('div');
+  headTop.className = 'session-list-head-top';
+  const headText = document.createElement('div');
+  headText.className = 'session-head-text';
+  const title = document.createElement('div');
+  title.className = 'project-title';
+  title.textContent = project ? project.name : 'No projects yet';
+  const pathLabel = document.createElement('div');
+  pathLabel.className = 'project-path';
+  pathLabel.textContent = project ? project.path : 'Start a session to add one.';
+  headText.append(title, pathLabel);
+  const collapse = createToggleButton(projection.toggleLabel, 'mini-icon-btn');
+  collapse.textContent = '‹';
+  headTop.append(headText, collapse);
+  const newSession = createElement('button', 'new-session-btn');
+  newSession.type = 'button';
+  newSession.append(createElement('span', 'plus', '+'), document.createTextNode(' New session'));
+  newSession.addEventListener('click', openNewSessionDraft);
+  head.append(headTop, newSession);
+
+  const scroll = document.createElement('div');
+  scroll.className = 'session-list-scroll';
+  if (model.rows.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'list-empty';
+    empty.textContent = model.emptyMessage;
+    scroll.append(empty);
+  }
+  for (const row of model.rows) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const classes = ['session-row'];
+    if (row.focused) classes.push('focused');
+    if (row.attention !== undefined) classes.push('attention');
+    if (row.error !== undefined) classes.push('error');
+    button.className = classes.join(' ');
+    button.dataset['sessionId'] = row.id;
+    const metaParts: string[] = [attentionLabel(row.attention)];
+    if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
+    const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
+    button.title = `${baseTitle} — ${metaParts.join(' · ')}`;
+    button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
+    if (row.focused) {
+      button.setAttribute('aria-current', 'true');
+    }
+    const glyph = document.createElement('span');
+    glyph.className = 'row-glyph';
+    const dot = document.createElement('span');
+    dot.className = sessionAttentionDotClass(row.attention);
+    dot.setAttribute('aria-hidden', 'true');
+    glyph.append(dot);
+    const main = document.createElement('span');
+    main.className = 'row-main';
+    const rowTitle = document.createElement('span');
+    rowTitle.className = 'row-title';
+    rowTitle.textContent = row.title;
+    main.append(rowTitle);
+    if (row.queuedCount !== undefined) {
+      const meta = document.createElement('span');
+      meta.className = 'row-meta';
+      const queued = document.createElement('span');
+      queued.className = 'queued-label';
+      queued.textContent = `${String(row.queuedCount)} queued`;
+      meta.append(queued);
+      main.append(meta);
+    }
+    button.append(glyph, main);
+    button.addEventListener('click', () => {
+      leaveDraftThen(() => {
+        const projectPath = model.project?.path ?? null;
+        view = { ...view, selectedProject: projectPath };
+        window.pocockpit.focusSession(row.id);
+        render();
+      });
+    });
+    button.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      contextMenu.open(row.id, event.clientX, event.clientY);
+    });
+    scroll.append(button);
+  }
+
+  const parts: HTMLElement[] = [head, scroll];
+  const archivedFoot = renderArchivedSection(projection);
+  if (archivedFoot !== null) {
+    parts.push(archivedFoot);
+  }
+  sessionList.replaceChildren(...parts);
+}
+
+function render(): void {
+  const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+  renderRail(projection);
+  renderSessionList(projection);
+  renderDraftPane(projection);
+  renderQueuePanel();
+  renderDiscardDialog();
+  contextMenu.render();
+  syncMainPane();
+}
+
+function applyCatalog(snapshot: CatalogSnapshot): void {
+  catalog = snapshot;
+  view = { ...view, selectedProject: snapshot.selectedProject };
+  contextMenu.close();
+  render();
+}
+
+emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
+
+window.pocockpit.onCatalogChanged(applyCatalog);
+void window.pocockpit.getCatalog().then(applyCatalog);

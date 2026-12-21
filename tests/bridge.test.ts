@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EMPTY_CATALOG,
   isClipboardText,
   isPositiveInteger,
+  isProjectPath,
+  isSessionIdentifier,
   isTerminalInput,
   isTerminalOutput,
-  parseRuntimeState,
+  parseCatalogSnapshot,
+  parseChooseProjectRequest,
+  parseDraftSendRequest,
+  parseDraftSendResult,
+  parseProjectPickPath,
+  parseRemoveQueuedMessage,
+  parseSessionTerminalInput,
+  parseSessionTerminalOutput,
+  parseSessionTerminalSize,
   parseTerminalSize,
   parseWindowState,
 } from '../src/shared/bridge';
@@ -97,31 +108,283 @@ describe('parseWindowState', () => {
   });
 });
 
-describe('parseRuntimeState', () => {
-  it('accepts an ended state', () => {
-    expect(parseRuntimeState({ status: 'ended' })).toEqual({ status: 'ended' });
+describe('parseCatalogSnapshot', () => {
+  const session = {
+    id: 'a1',
+    path: '/pi/a1.jsonl',
+    project: '/work/alpha',
+    title: 'Alpha work',
+    modifiedAt: '2025-01-02T00:00:00.000Z',
+    archived: false,
+  };
+
+  it('accepts a valid catalog snapshot', () => {
+    expect(
+      parseCatalogSnapshot({
+        sessions: [session],
+        focusedSessionId: 'a1',
+        selectedProject: '/work/alpha',
+      }),
+    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: '/work/alpha' });
+    expect(parseCatalogSnapshot(EMPTY_CATALOG)).toEqual(EMPTY_CATALOG);
   });
 
-  it('accepts a crashed state with a non-empty message', () => {
-    expect(parseRuntimeState({ status: 'crashed', message: 'pi exited with code 1' })).toEqual({
-      status: 'crashed',
-      message: 'pi exited with code 1',
-    });
+  it('accepts empty focus and selection values', () => {
+    expect(
+      parseCatalogSnapshot({ sessions: [], focusedSessionId: null, selectedProject: null }),
+    ).toEqual({ sessions: [], focusedSessionId: null, selectedProject: null });
   });
 
-  it('rejects crashed states without a message and unknown statuses', () => {
+  it('rejects malformed snapshots and session entries', () => {
+    for (const value of [null, undefined, [], 'catalog', { sessions: 'nope' }, {}]) {
+      expect(parseCatalogSnapshot(value)).toBeNull();
+    }
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, title: '' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, archived: 'no' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({ sessions: [], focusedSessionId: 7, selectedProject: null }),
+    ).toBeNull();
+  });
+
+  it('validates session identifiers and project paths as non-empty strings', () => {
+    expect(isSessionIdentifier('a1')).toBe(true);
+    expect(isSessionIdentifier('')).toBe(false);
+    expect(isSessionIdentifier(7)).toBe(false);
+    expect(isProjectPath('/work')).toBe(true);
+    expect(isProjectPath('')).toBe(false);
+    expect(isProjectPath(null)).toBe(false);
+  });
+});
+
+describe('remove queued message payload', () => {
+  it('accepts a session-scoped queued message target', () => {
+    expect(
+      parseRemoveQueuedMessage({
+        sessionId: 'a1',
+        kind: 'followUp',
+        index: 1,
+        text: 'middle',
+      }),
+    ).toEqual({ sessionId: 'a1', kind: 'followUp', index: 1, text: 'middle' });
+    expect(
+      parseRemoveQueuedMessage({ sessionId: 'a1', kind: 'steering', index: 0, text: 'now' }),
+    ).toEqual({ sessionId: 'a1', kind: 'steering', index: 0, text: 'now' });
+  });
+
+  it('rejects malformed targets', () => {
     for (const value of [
       null,
       undefined,
-      'ended',
       [],
       {},
-      { status: 'running' },
-      { status: 'crashed' },
-      { status: 'crashed', message: '' },
-      { status: 'crashed', message: 7 },
+      { sessionId: '', kind: 'followUp', index: 0, text: 'x' },
+      { sessionId: 'a1', kind: 'other', index: 0, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: -1, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: 1.5, text: 'x' },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: '' },
+      { sessionId: 'a1', kind: 'followUp', index: 0, text: 7 },
     ]) {
-      expect(parseRuntimeState(value)).toBeNull();
+      expect(parseRemoveQueuedMessage(value)).toBeNull();
+    }
+  });
+});
+
+describe('catalog queue snapshot', () => {
+  it('parses a Session queue and rejects malformed queue entries', () => {
+    const session = {
+      id: 'a1',
+      path: '/pi/a1.jsonl',
+      project: '/work/alpha',
+      title: 'Alpha work',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+      running: true,
+      generating: true,
+      queue: { steering: ['now'], followUp: ['later'] },
+    };
+    expect(
+      parseCatalogSnapshot({ sessions: [session], focusedSessionId: 'a1', selectedProject: null }),
+    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: null });
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, queue: { steering: 'nope', followUp: [] } }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('session terminal payload validators', () => {
+  it('parses session-tagged terminal input and output payloads', () => {
+    expect(parseSessionTerminalInput({ sessionId: 'a1', data: 'ls\r' })).toEqual({
+      sessionId: 'a1',
+      data: 'ls\r',
+    });
+    expect(parseSessionTerminalOutput({ sessionId: 'a1', data: '' })).toEqual({
+      sessionId: 'a1',
+      data: '',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'a1',
+      [],
+      {},
+      { sessionId: '', data: 'x' },
+      { sessionId: 'a1', data: '' },
+      { sessionId: 'a1', data: 7 },
+      { sessionId: 7, data: 'x' },
+    ]) {
+      expect(parseSessionTerminalInput(value)).toBeNull();
+    }
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { sessionId: '', data: 'x' },
+      { sessionId: 'a1' },
+      { sessionId: 'a1', data: null },
+    ]) {
+      expect(parseSessionTerminalOutput(value)).toBeNull();
+    }
+  });
+
+  it('parses session-tagged terminal sizes', () => {
+    expect(parseSessionTerminalSize({ sessionId: 'a1', size: { cols: 80, rows: 24 } })).toEqual({
+      sessionId: 'a1',
+      size: { cols: 80, rows: 24 },
+    });
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { sessionId: '', size: { cols: 80, rows: 24 } },
+      { sessionId: 'a1', size: { cols: 0, rows: 24 } },
+      { sessionId: 'a1', size: null },
+      { sessionId: 'a1' },
+    ]) {
+      expect(parseSessionTerminalSize(value)).toBeNull();
+    }
+  });
+
+  it('accepts runtime indicator flags on Session summaries and keeps legacy snapshots valid', () => {
+    const base = {
+      id: 'a1',
+      path: '/pi/a1.jsonl',
+      project: '/work/alpha',
+      title: 'Alpha work',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+    };
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, running: true, generating: true, unread: true, error: 'boom' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      })?.sessions[0],
+    ).toEqual({ ...base, running: true, generating: true, unread: true, error: 'boom' });
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, running: 'yes' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...base, error: 42 }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+  });
+});
+
+describe('Draft Session payload validators', () => {
+  it('validates Project picker requests and chosen paths', () => {
+    expect(parseChooseProjectRequest({})).toEqual({});
+    expect(parseChooseProjectRequest({ defaultPath: '/work/alpha' })).toEqual({
+      defaultPath: '/work/alpha',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'path',
+      [],
+      { defaultPath: '' },
+      { defaultPath: 7 },
+      { defaultPath: null },
+    ]) {
+      expect(parseChooseProjectRequest(value)).toBeNull();
+    }
+
+    expect(parseProjectPickPath('/work/alpha')).toBe('/work/alpha');
+    expect(parseProjectPickPath(null)).toBeNull();
+    for (const value of [undefined, '', 7, {}, ['/work']]) {
+      expect(parseProjectPickPath(value)).toBeNull();
+    }
+  });
+
+  it('rejects Draft sends without a directory or with a whitespace-only prompt', () => {
+    expect(
+      parseDraftSendRequest({ directory: ' /work/new ', prompt: '  Fix the tests  ' }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix the tests' });
+    expect(parseDraftSendRequest({ directory: '/work/new', prompt: 'line one\nline two' })).toEqual(
+      { directory: '/work/new', prompt: 'line one\nline two' },
+    );
+
+    for (const value of [
+      null,
+      undefined,
+      'draft',
+      [],
+      {},
+      { directory: '', prompt: 'Fix it' },
+      { directory: '   ', prompt: 'Fix it' },
+      { directory: '/work/new', prompt: '' },
+      { directory: '/work/new', prompt: '   \n\t ' },
+      { directory: '/work/new', prompt: 7 },
+      { directory: 7, prompt: 'Fix it' },
+    ]) {
+      expect(parseDraftSendRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses Draft send results', () => {
+    expect(parseDraftSendResult({ ok: true, sessionId: 'a1' })).toEqual({
+      ok: true,
+      sessionId: 'a1',
+    });
+    expect(parseDraftSendResult({ ok: false, error: 'missing' })).toEqual({
+      ok: false,
+      error: 'missing',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'ok',
+      [],
+      { ok: true },
+      { ok: true, sessionId: '' },
+      { ok: false },
+      { ok: false, error: '' },
+      { ok: false, error: 7 },
+      { ok: 'yes', sessionId: 'a1' },
+    ]) {
+      expect(parseDraftSendResult(value)).toBeNull();
     }
   });
 });

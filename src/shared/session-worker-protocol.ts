@@ -1,0 +1,181 @@
+import { isQueueIndex, isQueueKind } from './queue';
+import type { QueueKind, SessionQueueState } from './queue';
+
+export interface WorkerTerminalSize {
+  readonly cols: number;
+  readonly rows: number;
+}
+
+export type MainToWorkerMessage =
+  | {
+      readonly type: 'start';
+      readonly cwd: string;
+      readonly resumeFile?: string;
+      readonly sessionId?: string;
+      readonly initialPrompt?: string;
+      readonly cols: number;
+      readonly rows: number;
+    }
+  | { readonly type: 'input'; readonly data: string }
+  | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
+  | {
+      readonly type: 'remove-queued';
+      readonly kind: QueueKind;
+      readonly index: number;
+      readonly text: string;
+    }
+  | { readonly type: 'stop' };
+
+export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
+
+export type WorkerToMainMessage =
+  | { readonly type: 'output'; readonly data: string }
+  | { readonly type: 'ready'; readonly sessionId?: string; readonly sessionFile?: string }
+  | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
+  | { readonly type: 'error'; readonly message: string }
+  | { readonly type: 'exited'; readonly code: number };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function parseSizeFields(
+  record: Record<string, unknown>,
+): { readonly cols: number; readonly rows: number } | null {
+  const cols = record['cols'];
+  const rows = record['rows'];
+  return isPositiveInteger(cols) && isPositiveInteger(rows) ? { cols, rows } : null;
+}
+
+export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const type = value['type'];
+  if (type === 'start') {
+    const cwd = value['cwd'];
+    const resumeFile = value['resumeFile'];
+    const sessionId = value['sessionId'];
+    const initialPrompt = value['initialPrompt'];
+    const size = parseSizeFields(value);
+    if (!isNonEmptyString(cwd) || size === null) {
+      return null;
+    }
+    if (resumeFile !== undefined && !isNonEmptyString(resumeFile)) {
+      return null;
+    }
+    if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
+      return null;
+    }
+    if (initialPrompt !== undefined && !isNonEmptyString(initialPrompt)) {
+      return null;
+    }
+    return {
+      type: 'start',
+      cwd,
+      ...(resumeFile !== undefined ? { resumeFile } : {}),
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(initialPrompt !== undefined ? { initialPrompt } : {}),
+      cols: size.cols,
+      rows: size.rows,
+    };
+  }
+  if (type === 'input') {
+    const data = value['data'];
+    return isNonEmptyString(data) ? { type: 'input', data } : null;
+  }
+  if (type === 'resize') {
+    const size = parseSizeFields(value);
+    return size === null ? null : { type: 'resize', cols: size.cols, rows: size.rows };
+  }
+  if (type === 'remove-queued') {
+    const kind = value['kind'];
+    const index = value['index'];
+    const text = value['text'];
+    if (!isQueueKind(kind) || !isQueueIndex(index) || !isNonEmptyString(text)) {
+      return null;
+    }
+    return { type: 'remove-queued', kind, index, text };
+  }
+  if (type === 'stop') {
+    return { type: 'stop' };
+  }
+  return null;
+}
+
+function parseStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return null;
+    }
+    result.push(entry);
+  }
+  return result;
+}
+
+function parseQueueState(value: unknown): SessionQueueState | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const steering = parseStringList(value['steering']);
+  const followUp = parseStringList(value['followUp']);
+  if (steering === null || followUp === null) {
+    return null;
+  }
+  return { steering, followUp };
+}
+
+export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const type = value['type'];
+  if (type === 'output') {
+    const data = value['data'];
+    return typeof data === 'string' ? { type: 'output', data } : null;
+  }
+  if (type === 'ready') {
+    const sessionId = value['sessionId'];
+    const sessionFile = value['sessionFile'];
+    if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
+      return null;
+    }
+    if (sessionFile !== undefined && !isNonEmptyString(sessionFile)) {
+      return null;
+    }
+    return {
+      type: 'ready',
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(sessionFile !== undefined ? { sessionFile } : {}),
+    };
+  }
+  if (type === 'state') {
+    const generating = value['generating'];
+    const queue = parseQueueState(value['queue']);
+    if (typeof generating !== 'boolean' || queue === null) {
+      return null;
+    }
+    return { type: 'state', generating, queue };
+  }
+  if (type === 'error') {
+    const message = value['message'];
+    return isNonEmptyString(message) ? { type: 'error', message } : null;
+  }
+  if (type === 'exited') {
+    const code = value['code'];
+    return typeof code === 'number' && Number.isInteger(code) ? { type: 'exited', code } : null;
+  }
+  return null;
+}

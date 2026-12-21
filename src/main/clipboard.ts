@@ -1,9 +1,10 @@
 import { clipboard } from 'electron';
-import type { BrowserWindow, IpcMain, WebContents } from 'electron';
+import type { BrowserWindow, IpcMain } from 'electron';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
 
 import { IPC_CHANNELS, isClipboardText } from '../shared/bridge';
+import { isFromWindow } from './ipc-window';
 
 const CLIPBOARD_COMMAND_TIMEOUT_MS = 3000;
 const MAX_CLIPBOARD_BUFFER_BYTES = 8 * 1024 * 1024;
@@ -130,8 +131,4 @@ function runClipboardCommand(
     child.stdin?.on('error', () => undefined);
     child.stdin?.end(input);
   });
-}
-
-function isFromWindow(sender: WebContents, window: BrowserWindow | null): boolean {
-  return window?.webContents === sender;
 }
