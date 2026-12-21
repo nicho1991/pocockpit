@@ -336,3 +336,92 @@ describe('createSessionStore', () => {
     ]);
   });
 });
+
+describe('createSessionStore setTitle', () => {
+  it('updates only the title of the targeted Session in the snapshot', async () => {
+    const directory = tempDirectory();
+    const sessions = [
+      discovered({ id: 'a1', firstMessage: 'Old title' }),
+      discovered({ id: 'b1', firstMessage: 'Other title' }),
+    ];
+    const { store } = createStore(directory, sessions);
+    await store.refresh();
+
+    const renamed = store.setTitle('a1', 'New title');
+
+    expect(renamed.sessions.find((session) => session.id === 'a1')?.title).toBe('New title');
+    expect(store.snapshot().sessions.find((session) => session.id === 'b1')?.title).toBe(
+      'Other title',
+    );
+  });
+
+  it('returns the same catalog for an unknown Session or an unchanged title', async () => {
+    const directory = tempDirectory();
+    const { store } = createStore(directory, [discovered({ id: 'a1', firstMessage: 'Old title' })]);
+    await store.refresh();
+    const before = store.snapshot();
+
+    expect(store.setTitle('missing', 'Whatever')).toBe(before);
+    expect(store.setTitle('a1', 'Old title')).toBe(before);
+    expect(store.snapshot()).toBe(before);
+  });
+
+  it('leaves order, focus, selected Project, and archive state untouched', async () => {
+    const directory = tempDirectory();
+    const sessions = [
+      discovered({ id: 'a1', project: '/work/alpha', modifiedAt: '2025-01-03T00:00:00.000Z' }),
+      discovered({ id: 'a2', project: '/work/alpha', modifiedAt: '2025-01-01T00:00:00.000Z' }),
+      discovered({ id: 'b1', project: '/work/beta', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    ];
+    const { store } = createStore(directory, sessions);
+    await store.refresh();
+    store.setArchived('a2', true);
+    store.focusSession('b1');
+    const before = store.snapshot();
+
+    const renamed = store.setTitle('a1', 'Renamed');
+
+    expect(renamed.sessions.map((session) => session.id)).toEqual(
+      before.sessions.map((session) => session.id),
+    );
+    expect(renamed.focusedSessionId).toBe('b1');
+    expect(renamed.selectedProject).toBe('/work/beta');
+    expect(renamed.sessions.find((session) => session.id === 'a2')?.archived).toBe(true);
+    expect(renamed.sessions.find((session) => session.id === 'a1')).toEqual({
+      ...before.sessions.find((session) => session.id === 'a1'),
+      title: 'Renamed',
+    });
+    expect(renamed.sessions.find((session) => session.id === 'b1')).toEqual(
+      before.sessions.find((session) => session.id === 'b1'),
+    );
+  });
+
+  it('does not write a title into persisted app state', async () => {
+    const directory = tempDirectory();
+    const sessions = [discovered({ id: 'a1', firstMessage: 'Old title' })];
+    const { store, statePath } = createStore(directory, sessions);
+    await store.refresh();
+    const before = readAppState(statePath);
+
+    store.setTitle('a1', 'Renamed');
+
+    const after = readAppState(statePath);
+    expect(after).toEqual(before);
+    expect(after).toEqual({
+      catalog: {
+        sessions: [
+          {
+            id: 'a1',
+            path: '/pi/sessions/a1.jsonl',
+            project: '/work/alpha',
+            archived: false,
+          },
+        ],
+      },
+    });
+
+    const restarted = createStore(directory, sessions);
+    const snapshot = await restarted.store.refresh();
+    expect(snapshot.sessions.find((session) => session.id === 'a1')?.title).toBe('Old title');
+  });
+});

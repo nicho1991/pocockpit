@@ -26,18 +26,30 @@ export function collapseWhitespace(value: string): string {
   return value.replace(/\s+/gu, ' ').trim();
 }
 
+export function normalizeSessionName(value: string): string | null {
+  const normalized = collapseWhitespace(value);
+  if (normalized.length === 0 || normalized.length > SESSION_TITLE_MAX_LENGTH) {
+    return null;
+  }
+  return normalized;
+}
+
 export function deriveSessionTitle(source: SessionTitleSource): string {
   const name = typeof source.name === 'string' ? collapseWhitespace(source.name) : '';
   if (name.length > 0) {
-    return name;
+    return truncateTitle(name);
   }
   const firstMessage =
     typeof source.firstMessage === 'string' ? collapseWhitespace(source.firstMessage) : '';
   if (firstMessage.length === 0 || firstMessage === '(no messages)') {
     return SESSION_TITLE_FALLBACK;
   }
-  if (firstMessage.length <= SESSION_TITLE_MAX_LENGTH) {
-    return firstMessage;
+  return truncateTitle(firstMessage);
+}
+
+function truncateTitle(value: string): string {
+  if (value.length <= SESSION_TITLE_MAX_LENGTH) {
+    return value;
   }
-  return `${firstMessage.slice(0, SESSION_TITLE_MAX_LENGTH - 1)}…`;
+  return `${value.slice(0, SESSION_TITLE_MAX_LENGTH - 1)}…`;
 }
