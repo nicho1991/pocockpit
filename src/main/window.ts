@@ -6,7 +6,14 @@ import { APP_CONFIG } from '../shared/app-config';
 import { IPC_CHANNELS } from '../shared/bridge';
 import { paletteFor } from '../shared/theme';
 import type { AppStateStore } from './app-state';
-import { loadFailureNotice, rendererGoneNotice } from './load-failure';
+import { errorMessage } from './error-message';
+import {
+  loadFailureNotice,
+  loadRejectionNotice,
+  rendererGoneNotice,
+  shouldReportLoadFailure,
+  shouldReportRendererGone,
+} from './load-failure';
 import type { FailureNotice } from './load-failure';
 import { isWaylandSession } from './platform';
 import { systemThemeMode } from './theme';
@@ -118,34 +125,53 @@ export function createMainWindow(options: MainWindowOptions): BrowserWindow {
     event.preventDefault();
   });
 
+  let failureShown = false;
   const showFailure = (notice: FailureNotice): void => {
     console.error(notice.logMessage);
-    if (!window.isDestroyed()) {
-      window.show();
+    if (failureShown || window.isDestroyed()) {
+      return;
     }
+    failureShown = true;
+    window.show();
     dialog.showErrorBox(notice.dialogTitle, notice.dialogMessage);
   };
 
   window.webContents.on(
     'did-fail-load',
     (_event, errorCode, errorDescription, validatedURL, isMainFrame) => {
-      if (!isMainFrame) {
+      if (!shouldReportLoadFailure({ errorCode, isMainFrame })) {
         return;
       }
       showFailure(loadFailureNotice({ url: validatedURL, errorCode, errorDescription }));
     },
   );
   window.webContents.on('render-process-gone', (_event, details) => {
+    if (
+      !shouldReportRendererGone({
+        reason: details.reason,
+        windowDestroyed: window.isDestroyed(),
+      })
+    ) {
+      return;
+    }
     showFailure(rendererGoneNotice({ reason: details.reason, exitCode: details.exitCode }));
   });
 
   const rendererUrl = process.env['ELECTRON_RENDERER_URL'];
+  const rendererFile = join(__dirname, '../renderer/index.html');
   const load =
-    rendererUrl !== undefined
-      ? window.loadURL(rendererUrl)
-      : window.loadFile(join(__dirname, '../renderer/index.html'));
-  // Failures are already surfaced through did-fail-load; avoid an unhandled rejection as well.
-  void load.catch(() => undefined);
+    rendererUrl !== undefined ? window.loadURL(rendererUrl) : window.loadFile(rendererFile);
+  void load.catch((error: unknown) => {
+    if (failureShown) {
+      return;
+    }
+    showFailure(
+      loadRejectionNotice({
+        url: rendererUrl ?? rendererFile,
+        message: errorMessage(error),
+      }),
+    );
+  });
 
   return window;
 }

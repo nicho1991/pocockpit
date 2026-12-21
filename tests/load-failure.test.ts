@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { loadFailureNotice, rendererGoneNotice } from '../src/main/load-failure';
+import {
+  loadFailureNotice,
+  loadRejectionNotice,
+  rendererGoneNotice,
+  shouldReportLoadFailure,
+  shouldReportRendererGone,
+} from '../src/main/load-failure';
 
 describe('loadFailureNotice', () => {
   it('reports the failing URL, error code and description in the log and dialog', () => {
@@ -23,5 +29,46 @@ describe('rendererGoneNotice', () => {
       dialogTitle: 'Pocockpit',
       dialogMessage: "Pocockpit's renderer process stopped (reason: crashed, exit code: 139).",
     });
+  });
+});
+
+describe('loadRejectionNotice', () => {
+  it('reports the target and rejection message in the log and dialog', () => {
+    expect(
+      loadRejectionNotice({ url: 'app://bundle/index.html', message: 'net::ERR_FAILED' }),
+    ).toEqual({
+      logMessage: '[pocockpit] renderer load rejected: app://bundle/index.html (net::ERR_FAILED)',
+      dialogTitle: 'Pocockpit',
+      dialogMessage:
+        'Pocockpit could not load its interface from app://bundle/index.html (net::ERR_FAILED).',
+    });
+  });
+});
+
+describe('shouldReportLoadFailure', () => {
+  it('reports a main frame load failure', () => {
+    expect(shouldReportLoadFailure({ isMainFrame: true, errorCode: -6 })).toBe(true);
+  });
+
+  it('ignores subframe load failures', () => {
+    expect(shouldReportLoadFailure({ isMainFrame: false, errorCode: -6 })).toBe(false);
+  });
+
+  it('ignores aborted navigations', () => {
+    expect(shouldReportLoadFailure({ isMainFrame: true, errorCode: -3 })).toBe(false);
+  });
+});
+
+describe('shouldReportRendererGone', () => {
+  it('reports a crash on a live window', () => {
+    expect(shouldReportRendererGone({ reason: 'crashed', windowDestroyed: false })).toBe(true);
+  });
+
+  it('ignores a clean exit during shutdown', () => {
+    expect(shouldReportRendererGone({ reason: 'clean-exit', windowDestroyed: false })).toBe(false);
+  });
+
+  it('ignores a crash on a destroyed window', () => {
+    expect(shouldReportRendererGone({ reason: 'crashed', windowDestroyed: true })).toBe(false);
   });
 });
