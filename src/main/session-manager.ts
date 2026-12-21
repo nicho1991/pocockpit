@@ -594,6 +594,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const applyRenamedTitle = (sessionId: string, title: string): boolean => {
+    store.setTitle(sessionId, title);
+    notifyCatalog();
+    return true;
+  };
+
   const renameSession = async (sessionId: string, title: string): Promise<boolean> => {
     const normalized = normalizeSessionName(title);
     if (normalized === null) {
@@ -616,20 +622,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       const result = new Promise<boolean>((resolve) => {
         runtime.pendingRenames.set(requestId, resolve);
       });
-      runtime.worker.postMessage({ type: 'rename', requestId, name: normalized });
+      try {
+        runtime.worker.postMessage({ type: 'rename', requestId, name: normalized });
+      } catch {
+        runtime.pendingRenames.delete(requestId);
+        return false;
+      }
       if (!(await result)) {
         return false;
       }
-      store.setTitle(sessionId, normalized);
-      notifyCatalog();
-      return true;
+      return applyRenamedTitle(sessionId, normalized);
     }
     if (!(await appendSessionName(session.path, normalized))) {
       return false;
     }
-    store.setTitle(sessionId, normalized);
-    notifyCatalog();
-    return true;
+    return applyRenamedTitle(sessionId, normalized);
   };
 
   return {

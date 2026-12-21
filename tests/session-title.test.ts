@@ -2,9 +2,20 @@ import { describe, expect, it } from 'vitest';
 
 import {
   SESSION_TITLE_MAX_LENGTH,
+  checkSessionName,
   deriveSessionTitle,
   normalizeSessionName,
 } from '../src/shared/session';
+
+describe('checkSessionName', () => {
+  it('classifies empty, over-limit, and valid names', () => {
+    expect(checkSessionName('  \t\n ')).toEqual({ status: 'empty' });
+    expect(checkSessionName('a'.repeat(SESSION_TITLE_MAX_LENGTH + 1))).toEqual({
+      status: 'too-long',
+    });
+    expect(checkSessionName('  Fix\n sidebar  ')).toEqual({ status: 'valid', name: 'Fix sidebar' });
+  });
+});
 
 describe('normalizeSessionName', () => {
   it('trims and collapses internal whitespace', () => {

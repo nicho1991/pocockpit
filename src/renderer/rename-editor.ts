@@ -1,8 +1,11 @@
 import { SESSION_TITLE_MAX_LENGTH } from '../shared/session';
+import { projectName } from '../shared/sidebar';
+import { findSessionRow, focusSessionRow, wrapIndex } from './dom';
 import {
   RENAME_FAILED_ERROR,
   renameCounterLabel,
-  renameProjectName,
+  renameDismissAllowed,
+  resolveRenameSaveOutcome,
   resolveRenameSubmission,
   validateRenameDraft,
 } from './rename';
@@ -47,18 +50,19 @@ const POPOVER_OFFSET = 16;
 const POINTER_INSET = 14;
 const POPOVER_FALLBACK_WIDTH = 300;
 const POPOVER_FALLBACK_HEIGHT = 150;
-
-function findSessionRow(sessionId: string): HTMLElement | null {
-  for (const row of document.querySelectorAll<HTMLElement>('.session-row, .archived-row')) {
-    if (row.dataset['sessionId'] === sessionId) {
-      return row;
-    }
-  }
-  return null;
-}
+const FOCUSABLE_SELECTOR =
+  'a[href], button, input, select, textarea, [tabindex], [contenteditable="true"]';
 
 function isInsidePopover(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('.rename-popover') !== null;
+}
+
+function isFocusKept(element: Element | null): boolean {
+  return (
+    element instanceof HTMLElement &&
+    element !== document.body &&
+    element.matches(FOCUSABLE_SELECTOR)
+  );
 }
 
 export function createRenameEditor(options: RenameEditorOptions): RenameEditorController {
@@ -69,10 +73,6 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
     elements?.popover.remove();
     elements = null;
     current = null;
-  }
-
-  function focusRow(sessionId: string): void {
-    findSessionRow(sessionId)?.focus({ preventScroll: true });
   }
 
   function position(): void {
@@ -125,12 +125,28 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
   }
 
   function close(): void {
-    if (current === null) {
+    if (current === null || !renameDismissAllowed(current.saving)) {
       return;
     }
     const { sessionId } = current;
     removeEditor();
-    focusRow(sessionId);
+    focusSessionRow(sessionId);
+  }
+
+  function restoreRowFocusAfterOutsideClick(sessionId: string): void {
+    let timer: number | null = null;
+    const restore = (): void => {
+      document.removeEventListener('click', restore, true);
+      if (timer !== null) {
+        window.clearTimeout(timer);
+        timer = null;
+      }
+      if (!isFocusKept(document.activeElement)) {
+        focusSessionRow(sessionId);
+      }
+    };
+    timer = window.setTimeout(restore, 0);
+    document.addEventListener('click', restore, true);
   }
 
   function cycleFocus(backward: boolean): void {
@@ -146,13 +162,13 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       order.push(els.save);
     }
     const activeIndex = order.findIndex((element) => element === document.activeElement);
-    const nextIndex = backward
-      ? activeIndex <= 0
-        ? order.length - 1
-        : activeIndex - 1
-      : activeIndex === -1 || activeIndex >= order.length - 1
-        ? 0
-        : activeIndex + 1;
+    const offset = backward ? -1 : 1;
+    const nextIndex =
+      activeIndex === -1
+        ? backward
+          ? order.length - 1
+          : 0
+        : wrapIndex(activeIndex, order.length, offset);
     order[nextIndex]?.focus();
   }
 
@@ -189,8 +205,16 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       return;
     }
     state.saving = false;
-    if (ok) {
+    const outcome = resolveRenameSaveOutcome(
+      ok,
+      options.sessionById(state.sessionId) !== undefined,
+    );
+    if (outcome === 'close') {
       close();
+      return;
+    }
+    if (outcome === 'discard') {
+      removeEditor();
       return;
     }
     state.failed = true;
@@ -211,7 +235,7 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
     title.textContent = 'Rename session';
     const subtitle = document.createElement('span');
     subtitle.className = 'rename-popover-sub';
-    subtitle.textContent = renameProjectName(project);
+    subtitle.textContent = projectName(project);
     subtitle.title = project;
     head.append(title, subtitle);
 
@@ -271,6 +295,9 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
   }
 
   function open(sessionId: string): void {
+    if (current !== null && !renameDismissAllowed(current.saving)) {
+      return;
+    }
     const session = options.sessionById(sessionId);
     if (session === undefined) {
       return;
@@ -297,16 +324,14 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       return;
     }
     const session = options.sessionById(state.sessionId);
-    if (session === undefined) {
-      removeEditor();
-      return;
-    }
-    if (findSessionRow(state.sessionId) === null) {
-      removeEditor();
+    if (session === undefined || findSessionRow(state.sessionId) === null) {
+      if (renameDismissAllowed(state.saving)) {
+        removeEditor();
+      }
       return;
     }
     if (elements !== null) {
-      elements.subtitle.textContent = renameProjectName(session.project);
+      elements.subtitle.textContent = projectName(session.project);
       elements.subtitle.title = session.project;
     }
     position();
@@ -318,7 +343,12 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       if (current === null || isInsidePopover(event.target)) {
         return;
       }
+      if (!renameDismissAllowed(current.saving)) {
+        return;
+      }
+      const { sessionId } = current;
       close();
+      restoreRowFocusAfterOutsideClick(sessionId);
     },
     true,
   );

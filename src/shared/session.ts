@@ -26,12 +26,25 @@ export function collapseWhitespace(value: string): string {
   return value.replace(/\s+/gu, ' ').trim();
 }
 
-export function normalizeSessionName(value: string): string | null {
+export type SessionNameCheck =
+  | { readonly status: 'valid'; readonly name: string }
+  | { readonly status: 'empty' }
+  | { readonly status: 'too-long' };
+
+export function checkSessionName(value: string): SessionNameCheck {
   const normalized = collapseWhitespace(value);
-  if (normalized.length === 0 || normalized.length > SESSION_TITLE_MAX_LENGTH) {
-    return null;
+  if (normalized.length === 0) {
+    return { status: 'empty' };
   }
-  return normalized;
+  if (normalized.length > SESSION_TITLE_MAX_LENGTH) {
+    return { status: 'too-long' };
+  }
+  return { status: 'valid', name: normalized };
+}
+
+export function normalizeSessionName(value: string): string | null {
+  const check = checkSessionName(value);
+  return check.status === 'valid' ? check.name : null;
 }
 
 export function deriveSessionTitle(source: SessionTitleSource): string {
