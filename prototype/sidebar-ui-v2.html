@@ -949,9 +949,33 @@
       }
 
       .queued-text {
+        flex: 1 1 auto;
         min-width: 0;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+      }
+
+      .queued-remove {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        align-self: center;
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .queued-remove:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+        color: var(--text);
       }
 
       .message-bar {
@@ -2082,7 +2106,7 @@
           const items = queue
             .map(
               (text, index) =>
-                `<li class="queued-item"><span class="queued-index">${index + 1}</span><span class="queued-text">${escapeHtml(text)}</span></li>`,
+                `<li class="queued-item"><span class="queued-index">${index + 1}</span><span class="queued-text">${escapeHtml(text)}</span><button type="button" class="queued-remove" data-action="remove-queued-message" data-id="${session.id}" data-index="${index}" aria-label="Remove queued message ${index + 1}" title="Remove queued message">×</button></li>`,
             )
             .join('');
           return `<div class="queued-tray" aria-label="Queued messages">
@@ -2509,6 +2533,16 @@
           ].join('');
         }
 
+        function removeQueuedMessage(sessionId, index) {
+          const session = state.sessions.find((candidate) => candidate.id === sessionId && !candidate.archived);
+          if (!session) return;
+          const queue = session.queue ?? [];
+          if (!Number.isInteger(index) || index < 0 || index >= queue.length) return;
+          queue.splice(index, 1);
+          session.queue = queue;
+          render();
+        }
+
         function finishTurnWithQueue(session) {
           session.steerNote = null;
           const nextQueued = (session.queue ?? []).shift();
@@ -2807,6 +2841,9 @@
               break;
             case 'send-message':
               sendMessage(target.dataset.id);
+              break;
+            case 'remove-queued-message':
+              removeQueuedMessage(target.dataset.id, Number(target.dataset.index));
               break;
             case 'select-project':
               selectProject(target.dataset.project);
