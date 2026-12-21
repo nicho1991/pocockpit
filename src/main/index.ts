@@ -1,15 +1,14 @@
 import { app, BrowserWindow, ipcMain, Menu } from 'electron';
-import { mkdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
-import type { AppStateStore } from './app-state';
 import { registerClipboardBridge } from './clipboard';
-import { startPiSession } from './pi-runtime';
+import { discoverPiSessions } from './session-discovery';
+import { registerSessionBridge } from './session-bridge';
+import { createSessionStore } from './session-store';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
-import { registerTerminalBridge } from './terminal-bridge';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
@@ -52,22 +51,6 @@ function focusMainWindow(): void {
   mainWindow.focus();
 }
 
-function resolveStartDirectory(store: AppStateStore): string {
-  const lastProject = store.getLastProject();
-  if (lastProject !== null && isExistingDirectory(lastProject)) {
-    return lastProject;
-  }
-  return homedir();
-}
-
-function isExistingDirectory(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
 if (!hasSingleInstanceLock) {
@@ -80,19 +63,12 @@ if (!hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
-    const bridge = registerTerminalBridge(ipcMain, () => mainWindow, {
-      resolveStartDirectory: () => resolveStartDirectory(stateStore),
-      recordLastProject: (cwd) => {
-        stateStore.saveLastProject(cwd);
-      },
-      startSession: startPiSession,
+    const sessionStore = createSessionStore({
+      appState: stateStore,
+      discover: discoverPiSessions,
     });
-    const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
-      onThemeChanged: (mode) => {
-        bridge.notifyThemeChanged(mode);
-      },
-    });
-    registerShutdownHook(() => bridge.shutdown());
+    const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, sessionStore);
+    const themeBridge = registerThemeBridge(ipcMain, () => mainWindow);
     registerShutdownHook(() => {
       themeBridge.dispose();
     });
@@ -111,6 +87,15 @@ if (!hasSingleInstanceLock) {
     window.on('closed', () => {
       mainWindow = null;
     });
+
+    void sessionStore.refresh().then(
+      () => {
+        catalogBridge.notifyCatalogChanged();
+      },
+      (error: unknown) => {
+        console.error('[pocockpit] failed to refresh the Session catalog:', error);
+      },
+    );
   });
 
   app.on('before-quit', (event) => {

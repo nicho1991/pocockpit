@@ -1,15 +1,25 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
 import {
+  EMPTY_CATALOG,
   IPC_CHANNELS,
   isClipboardText,
+  isProjectPath,
+  isSessionIdentifier,
   isTerminalInput,
   isTerminalOutput,
+  parseCatalogSnapshot,
   parseRuntimeState,
   parseTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
-import type { PocockpitBridge, RuntimeState, TerminalSize, WindowState } from '../shared/bridge';
+import type {
+  CatalogSnapshot,
+  PocockpitBridge,
+  RuntimeState,
+  TerminalSize,
+  WindowState,
+} from '../shared/bridge';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -99,6 +109,34 @@ const bridge: PocockpitBridge = {
         listener(mode);
       }
     });
+  },
+  async getCatalog(): Promise<CatalogSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogGet);
+      return parseCatalogSnapshot(payload) ?? EMPTY_CATALOG;
+    } catch {
+      return EMPTY_CATALOG;
+    }
+  },
+  onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void {
+    ipcRenderer.on(IPC_CHANNELS.catalogChanged, (_event, payload: unknown) => {
+      const snapshot = parseCatalogSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  focusSession(sessionId: string): void {
+    if (!isSessionIdentifier(sessionId)) {
+      throw new Error('Refused to send an invalid session identifier');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogFocusSession, sessionId);
+  },
+  selectProject(projectPath: string): void {
+    if (!isProjectPath(projectPath)) {
+      throw new Error('Refused to send an invalid project path');
+    }
+    ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectPath);
   },
 };
 

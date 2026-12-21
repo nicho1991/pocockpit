@@ -50,11 +50,20 @@
         </button>
       </div>
     </header>
-    <div id="terminal"></div>
-    <section id="runtime-status" class="runtime-status" role="status" aria-live="polite" hidden>
-      <p id="runtime-status-message" class="runtime-status-message"></p>
-      <button id="runtime-restart" class="runtime-restart" type="button">Restart</button>
-    </section>
+    <div id="app-body" class="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects"></nav>
+      <aside id="session-list" class="session-list" aria-label="Sessions"></aside>
+      <main id="main-pane" class="main-pane">
+        <div id="idle-pane" class="empty-state">
+          <div class="empty-mark" aria-hidden="true">pi</div>
+          <h2>No terminal yet</h2>
+          <p>
+            Find a Session in the Sidebar to get started. No pi runtime is running while pocockpit
+            is idle.
+          </p>
+        </div>
+      </main>
+    </div>
     <script type="module" src="./renderer.ts"></script>
   </body>
 </html>

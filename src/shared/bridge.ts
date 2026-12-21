@@ -1,3 +1,4 @@
+import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 
 export const IPC_CHANNELS = {
@@ -16,6 +17,10 @@ export const IPC_CHANNELS = {
   windowStateChanged: 'window:state-changed',
   themeGet: 'theme:get',
   themeChanged: 'theme:changed',
+  catalogGet: 'catalog:get',
+  catalogChanged: 'catalog:changed',
+  catalogFocusSession: 'catalog:focus-session',
+  catalogSelectProject: 'catalog:select-project',
 } as const;
 
 export interface TerminalSize {
@@ -30,6 +35,18 @@ export interface WindowState {
 
 export type RuntimeState =
   { readonly status: 'ended' } | { readonly status: 'crashed'; readonly message: string };
+
+export interface CatalogSnapshot {
+  readonly sessions: readonly SessionSummary[];
+  readonly focusedSessionId: string | null;
+  readonly selectedProject: string | null;
+}
+
+export const EMPTY_CATALOG: CatalogSnapshot = {
+  sessions: [],
+  focusedSessionId: null,
+  selectedProject: null,
+};
 
 export interface PocockpitBridge {
   sendTerminalInput(data: string): void;
@@ -47,6 +64,10 @@ export interface PocockpitBridge {
   onWindowStateChanged(listener: (state: WindowState) => void): void;
   getTheme(): Promise<ThemeMode>;
   onThemeChanged(listener: (mode: ThemeMode) => void): void;
+  getCatalog(): Promise<CatalogSnapshot>;
+  onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
+  focusSession(sessionId: string): void;
+  selectProject(projectPath: string): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -93,6 +114,70 @@ export function parseWindowState(value: unknown): WindowState | null {
   }
 
   return { maximized, minimized };
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0;
+}
+
+export function isSessionIdentifier(value: unknown): value is string {
+  return isNonEmptyString(value);
+}
+
+export function isProjectPath(value: unknown): value is string {
+  return isNonEmptyString(value);
+}
+
+function parseSessionSummary(value: unknown): SessionSummary | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const id = record['id'];
+  const sessionPath = record['path'];
+  const project = record['project'];
+  const title = record['title'];
+  const modifiedAt = record['modifiedAt'];
+  const archived = record['archived'];
+  if (
+    !isNonEmptyString(id) ||
+    !isNonEmptyString(sessionPath) ||
+    !isNonEmptyString(project) ||
+    !isNonEmptyString(title) ||
+    !isNonEmptyString(modifiedAt) ||
+    typeof archived !== 'boolean'
+  ) {
+    return null;
+  }
+  return { id, path: sessionPath, project, title, modifiedAt, archived };
+}
+
+export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const rawSessions = record['sessions'];
+  const focusedSessionId = record['focusedSessionId'];
+  const selectedProject = record['selectedProject'];
+  if (!Array.isArray(rawSessions)) {
+    return null;
+  }
+  const sessions: SessionSummary[] = [];
+  for (const entry of rawSessions) {
+    const session = parseSessionSummary(entry);
+    if (session === null) {
+      return null;
+    }
+    sessions.push(session);
+  }
+  if (focusedSessionId !== null && !isNonEmptyString(focusedSessionId)) {
+    return null;
+  }
+  if (selectedProject !== null && !isNonEmptyString(selectedProject)) {
+    return null;
+  }
+  return { sessions, focusedSessionId, selectedProject };
 }
 
 export function parseRuntimeState(value: unknown): RuntimeState | null {

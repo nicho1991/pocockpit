@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EMPTY_CATALOG,
   isClipboardText,
   isPositiveInteger,
+  isProjectPath,
+  isSessionIdentifier,
   isTerminalInput,
   isTerminalOutput,
+  parseCatalogSnapshot,
   parseRuntimeState,
   parseTerminalSize,
   parseWindowState,
@@ -123,5 +127,65 @@ describe('parseRuntimeState', () => {
     ]) {
       expect(parseRuntimeState(value)).toBeNull();
     }
+  });
+});
+
+describe('parseCatalogSnapshot', () => {
+  const session = {
+    id: 'a1',
+    path: '/pi/a1.jsonl',
+    project: '/work/alpha',
+    title: 'Alpha work',
+    modifiedAt: '2025-01-02T00:00:00.000Z',
+    archived: false,
+  };
+
+  it('accepts a valid catalog snapshot', () => {
+    expect(
+      parseCatalogSnapshot({
+        sessions: [session],
+        focusedSessionId: 'a1',
+        selectedProject: '/work/alpha',
+      }),
+    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: '/work/alpha' });
+    expect(parseCatalogSnapshot(EMPTY_CATALOG)).toEqual(EMPTY_CATALOG);
+  });
+
+  it('accepts empty focus and selection values', () => {
+    expect(
+      parseCatalogSnapshot({ sessions: [], focusedSessionId: null, selectedProject: null }),
+    ).toEqual({ sessions: [], focusedSessionId: null, selectedProject: null });
+  });
+
+  it('rejects malformed snapshots and session entries', () => {
+    for (const value of [null, undefined, [], 'catalog', { sessions: 'nope' }, {}]) {
+      expect(parseCatalogSnapshot(value)).toBeNull();
+    }
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, title: '' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({
+        sessions: [{ ...session, archived: 'no' }],
+        focusedSessionId: null,
+        selectedProject: null,
+      }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({ sessions: [], focusedSessionId: 7, selectedProject: null }),
+    ).toBeNull();
+  });
+
+  it('validates session identifiers and project paths as non-empty strings', () => {
+    expect(isSessionIdentifier('a1')).toBe(true);
+    expect(isSessionIdentifier('')).toBe(false);
+    expect(isSessionIdentifier(7)).toBe(false);
+    expect(isProjectPath('/work')).toBe(true);
+    expect(isProjectPath('')).toBe(false);
+    expect(isProjectPath(null)).toBe(false);
   });
 });

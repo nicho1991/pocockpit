@@ -11,7 +11,12 @@ import {
   readAppState,
   writeAppState,
 } from '../src/main/app-state';
-import type { AppState, StateErrorLogger } from '../src/main/app-state';
+import type {
+  AppState,
+  CatalogState,
+  RememberedSession,
+  StateErrorLogger,
+} from '../src/main/app-state';
 
 const cleanups: (() => void)[] = [];
 
@@ -43,27 +48,73 @@ function collectLogs(): { messages: string[]; log: StateErrorLogger } {
   };
 }
 
+const rememberedSession: RememberedSession = {
+  id: 'sess-1',
+  path: '/home/user/.pi/agent/sessions/--work--/sess-1.jsonl',
+  project: '/work',
+  archived: false,
+};
+
+const catalog: CatalogState = {
+  sessions: [rememberedSession],
+  focusedSessionId: 'sess-1',
+  selectedProject: '/work',
+};
+
 describe('parseAppState', () => {
-  it('keeps a valid window geometry and last project', () => {
+  it('keeps a valid window geometry and catalog', () => {
     expect(
       parseAppState({
         window: { width: 900, height: 600, x: 10, y: 20 },
-        lastProject: '/home/user/project',
+        catalog,
       }),
     ).toEqual({
       window: { width: 900, height: 600, x: 10, y: 20 },
-      lastProject: '/home/user/project',
+      catalog,
     });
   });
 
+  it('drops the legacy lastProject field while preserving window geometry', () => {
+    expect(
+      parseAppState({
+        window: { width: 900, height: 600 },
+        lastProject: '/home/user/stale-project',
+      }),
+    ).toEqual({ window: { width: 900, height: 600 } });
+    expect(parseAppState({ lastProject: '/home/user/stale-project' })).toEqual({});
+  });
+
   it('drops invalid fields independently', () => {
-    expect(parseAppState({ window: { width: -1, height: 600 }, lastProject: 'repo' })).toEqual({
-      lastProject: 'repo',
-    });
-    expect(parseAppState({ window: { width: 800, height: 600 }, lastProject: '' })).toEqual({
+    expect(parseAppState({ window: { width: -1, height: 600 }, catalog })).toEqual({ catalog });
+    expect(parseAppState({ window: { width: 800, height: 600 }, catalog: 'nope' })).toEqual({
       window: { width: 800, height: 600 },
     });
-    expect(parseAppState({ lastProject: 42 })).toEqual({});
+  });
+
+  it('sanitises catalog entries and drops malformed ones', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          sessions: [
+            rememberedSession,
+            { id: 'missing-project', path: '/x.jsonl' },
+            { id: '', path: '/y.jsonl', project: '/work', archived: false },
+            { id: 'archived-ok', path: '/z.jsonl', project: '/work', archived: true },
+            { id: 'bad-flag', path: '/w.jsonl', project: '/work', archived: 'yes' },
+            'not-an-entry',
+          ],
+          focusedSessionId: '',
+          selectedProject: 42,
+        },
+      }),
+    ).toEqual({
+      catalog: {
+        sessions: [
+          rememberedSession,
+          { id: 'archived-ok', path: '/z.jsonl', project: '/work', archived: true },
+        ],
+      },
+    });
   });
 
   it('returns an empty state for an object without known fields', () => {
@@ -79,38 +130,30 @@ describe('parseAppState', () => {
 });
 
 describe('mergeAppState', () => {
-  it('merges a window patch into an existing state without losing the last project', () => {
-    const current: AppState = { window: { width: 800, height: 600 }, lastProject: '/old' };
+  it('merges a window patch without losing the catalog', () => {
+    const current: AppState = { window: { width: 800, height: 600 }, catalog };
     const next = mergeAppState(current, { window: { width: 1000, height: 700, x: 1, y: 2 } });
 
     expect(next).toEqual({
       window: { width: 1000, height: 700, x: 1, y: 2 },
-      lastProject: '/old',
+      catalog,
     });
     expect(current.window).toEqual({ width: 800, height: 600 });
   });
 
-  it('merges a last-project patch into an existing state without losing the window', () => {
-    const current: AppState = { window: { width: 800, height: 600 }, lastProject: '/old' };
+  it('merges a catalog patch without losing the window', () => {
+    const current: AppState = { window: { width: 800, height: 600 }, catalog };
+    const nextCatalog: CatalogState = { sessions: [] };
 
-    expect(mergeAppState(current, { lastProject: '/new' })).toEqual({
+    expect(mergeAppState(current, { catalog: nextCatalog })).toEqual({
       window: { width: 800, height: 600 },
-      lastProject: '/new',
+      catalog: nextCatalog,
     });
   });
 
   it('starts from an empty state when the current state is missing', () => {
-    expect(mergeAppState(null, { lastProject: '/first' })).toEqual({ lastProject: '/first' });
+    expect(mergeAppState(null, { catalog })).toEqual({ catalog });
     expect(mergeAppState(null, {})).toEqual({});
-  });
-
-  it('updates both fields when both are patched', () => {
-    expect(
-      mergeAppState(
-        { lastProject: '/old' },
-        { window: { width: 640, height: 480 }, lastProject: '/new' },
-      ),
-    ).toEqual({ window: { width: 640, height: 480 }, lastProject: '/new' });
   });
 });
 
@@ -118,7 +161,7 @@ describe('readAppState and writeAppState', () => {
   it('writes pretty JSON with a trailing newline and reads it back', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
-    const state: AppState = { window: { width: 1024, height: 768 }, lastProject: '/repo' };
+    const state: AppState = { window: { width: 1024, height: 768 }, catalog };
 
     expect(writeAppState(statePath, state)).toBe(true);
     expect(readFileSync(statePath, 'utf8')).toBe(`${JSON.stringify(state, null, 2)}\n`);
@@ -129,7 +172,7 @@ describe('readAppState and writeAppState', () => {
     const directory = tempDirectory();
     const statePath = path.join(directory, 'nested', 'deeper', APP_STATE_FILENAME);
 
-    expect(writeAppState(statePath, { lastProject: '/repo' })).toBe(true);
+    expect(writeAppState(statePath, { catalog })).toBe(true);
     expect(existsSync(statePath)).toBe(true);
   });
 
@@ -171,56 +214,80 @@ describe('readAppState and writeAppState', () => {
     writeFileSync(blocker, 'not a directory', 'utf8');
     const { messages, log } = collectLogs();
 
-    expect(
-      writeAppState(path.join(blocker, APP_STATE_FILENAME), { lastProject: '/repo' }, log),
-    ).toBe(false);
+    expect(writeAppState(path.join(blocker, APP_STATE_FILENAME), { catalog }, log)).toBe(false);
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('failed to write');
   });
 });
 
 describe('createStateStore', () => {
-  it('persists the window geometry and last project together', () => {
+  it('persists the window geometry and catalog together', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     const store = createStateStore(statePath);
 
     expect(store.getWindowGeometry()).toBeNull();
-    expect(store.getLastProject()).toBeNull();
+    expect(store.getCatalog()).toBeNull();
 
     expect(store.saveWindowGeometry({ width: 1200, height: 800, x: 5, y: 6 })).toBe(true);
-    expect(store.saveLastProject('/home/user/project')).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
 
     expect(store.getWindowGeometry()).toEqual({ width: 1200, height: 800, x: 5, y: 6 });
-    expect(store.getLastProject()).toBe('/home/user/project');
+    expect(store.getCatalog()).toEqual(catalog);
     expect(readAppState(statePath)).toEqual({
       window: { width: 1200, height: 800, x: 5, y: 6 },
-      lastProject: '/home/user/project',
+      catalog,
     });
   });
 
-  it('keeps the last project when the window geometry changes afterwards', () => {
+  it('keeps the catalog when the window geometry changes afterwards', () => {
     const directory = tempDirectory();
     const store = createStateStore(statePathIn(directory));
 
-    expect(store.saveLastProject('/repo')).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
     expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(true);
 
-    expect(store.getLastProject()).toBe('/repo');
+    expect(store.getCatalog()).toEqual(catalog);
     expect(store.getWindowGeometry()).toEqual({ width: 800, height: 600 });
   });
 
-  it('keeps the window geometry when the last project changes afterwards', () => {
+  it('keeps the window geometry when the catalog changes afterwards', () => {
     const directory = tempDirectory();
     const store = createStateStore(statePathIn(directory));
 
     expect(store.saveWindowGeometry({ width: 700, height: 500 })).toBe(true);
-    expect(store.saveLastProject('/repo')).toBe(true);
+    expect(store.saveCatalog({ sessions: [] })).toBe(true);
 
     expect(store.readState()).toEqual({
       window: { width: 700, height: 500 },
-      lastProject: '/repo',
+      catalog: { sessions: [] },
     });
+  });
+
+  it('migrates a legacy state file without losing window geometry or keeping lastProject', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    mkdirSync(path.dirname(statePath), { recursive: true });
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        window: { width: 900, height: 600, x: 40, y: 50 },
+        lastProject: '/home/user/stale-project',
+      }),
+      'utf8',
+    );
+    const store = createStateStore(statePath);
+
+    expect(store.getWindowGeometry()).toEqual({ width: 900, height: 600, x: 40, y: 50 });
+    expect(store.getCatalog()).toBeNull();
+    expect(store.saveCatalog(catalog)).toBe(true);
+
+    const saved = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>;
+    expect(saved).toEqual({
+      window: { width: 900, height: 600, x: 40, y: 50 },
+      catalog,
+    });
+    expect(saved).not.toHaveProperty('lastProject');
   });
 
   it('replaces an unreadable state file with a valid one on the next save', () => {
@@ -231,11 +298,9 @@ describe('createStateStore', () => {
     const { messages, log } = collectLogs();
     const store = createStateStore(statePath, log);
 
-    expect(store.getLastProject()).toBeNull();
-    expect(store.saveLastProject('/repo')).toBe(true);
-    expect(readFileSync(statePath, 'utf8')).toBe(
-      `${JSON.stringify({ lastProject: '/repo' }, null, 2)}\n`,
-    );
+    expect(store.getCatalog()).toBeNull();
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(readFileSync(statePath, 'utf8')).toBe(`${JSON.stringify({ catalog }, null, 2)}\n`);
     expect(messages.some((message) => message.includes('failed to parse'))).toBe(true);
   });
 
@@ -246,7 +311,7 @@ describe('createStateStore', () => {
     const { messages, log } = collectLogs();
     const store = createStateStore(path.join(blocker, APP_STATE_FILENAME), log);
 
-    expect(store.saveLastProject('/repo')).toBe(false);
+    expect(store.saveCatalog(catalog)).toBe(false);
     expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(false);
     expect(messages.filter((message) => message.includes('failed to read'))).toHaveLength(2);
     expect(messages.filter((message) => message.includes('failed to write'))).toHaveLength(2);
