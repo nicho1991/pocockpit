@@ -174,42 +174,6 @@
         color: var(--titlebar-fg);
       }
 
-      .titlebar-btn {
-        display: grid;
-        place-items: center;
-        width: 28px;
-        height: 26px;
-        padding: 0;
-        border: 0;
-        border-radius: 4px;
-        background: transparent;
-        color: var(--titlebar-muted);
-        cursor: pointer;
-        -webkit-app-region: no-drag;
-      }
-
-      .titlebar-btn svg {
-        fill: none;
-        stroke: currentColor;
-        stroke-width: 1.5;
-        stroke-linecap: round;
-        stroke-linejoin: round;
-      }
-
-      .titlebar-btn:hover {
-        background: var(--titlebar-hover);
-        color: var(--titlebar-fg);
-      }
-
-      .titlebar-btn:active {
-        background: var(--titlebar-active);
-      }
-
-      .titlebar-btn:focus-visible {
-        outline: 2px solid var(--focus-ring);
-        outline-offset: -2px;
-      }
-
       .window-controls {
         justify-self: end;
         display: flex;
@@ -376,6 +340,11 @@
 
       .running-label {
         color: var(--green);
+        font-weight: 600;
+      }
+
+      .queued-label {
+        color: var(--amber);
         font-weight: 600;
       }
 
@@ -925,7 +894,66 @@
         }
       }
 
-      /* Idle message bar */
+      /* Message bar (idle send, running queue) */
+      .queued-tray {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 7px 14px;
+        border-top: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      .queued-tray-head {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .queued-chip {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 7px;
+        border: 1px solid var(--amber);
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+        color: var(--amber);
+      }
+
+      .queued-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .queued-item {
+        display: flex;
+        align-items: baseline;
+        gap: 7px;
+        font-size: 12px;
+        line-height: 1.35;
+      }
+
+      .queued-index {
+        flex: 0 0 auto;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .queued-text {
+        min-width: 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
       .message-bar {
         flex: 0 0 auto;
         display: flex;
@@ -1538,19 +1566,6 @@
             />
             <line x1="28" y1="39" x2="47" y2="39" stroke="#fcfcfc" stroke-width="3.5" stroke-linecap="round" />
           </svg>
-          <button
-            id="sidebar-toggle"
-            class="titlebar-btn"
-            type="button"
-            aria-label="Collapse sidebar"
-            title="Collapse sidebar"
-            aria-pressed="true"
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-              <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
-              <path d="M6 2.5v11" />
-            </svg>
-          </button>
         </div>
         <h1 class="app-title">Pocockpit</h1>
         <div class="window-controls">
@@ -1594,6 +1609,10 @@
           stripe_tax: '/home/nicholas/workspace/stripe_tax',
           desktop_timer: '/home/nicholas/workspace/desktop_timer',
         };
+
+        const REPLY_DELAY_MS = 1200;
+        const SEEDED_STREAM_TURN_MS = 30000;
+        const SEEDED_STREAM_QUEUE_GRACE_MS = 4000;
 
         const INITIAL_PROJECTS = [
           { name: 'pocockpit', path: PATH.pocockpit, initial: 'P' },
@@ -1728,6 +1747,7 @@
               title: 'Add Stripe payout CSV export',
               age: '18m',
               running: true,
+              seededStreaming: true,
               unread: false,
               archived: false,
               terminal: [
@@ -1868,7 +1888,7 @@
           focusFolderInput: false,
           scrollTerminal: true,
           projects: INITIAL_PROJECTS.map((project) => ({ ...project })),
-          sessions: initialSessions(),
+          sessions: initialSessions().map((session) => ({ queue: [], ...session })),
           nextId: 9,
         };
 
@@ -1959,6 +1979,9 @@
           const meta = [];
           if (session.running) meta.push('<span class="running-label">Running</span>');
           if (session.unread) meta.push('<span class="unread-label">Unread</span>');
+          if (session.queue.length > 0) {
+            meta.push(`<span class="queued-label">${session.queue.length} queued</span>`);
+          }
           meta.push(`<span>${escapeHtml(session.age)}</span>`);
           const metaHtml = meta.join('<span class="meta-sep">·</span>');
           return `<button type="button" class="session-row ${focused ? 'focused' : ''} ${session.unread ? 'unread' : ''}" data-action="focus-session" data-id="${session.id}" data-session-id="${session.id}" ${focused ? 'aria-current="true"' : ''} title="${escapeHtml(session.title)}">
@@ -1994,11 +2017,37 @@
           </div>`;
         }
 
+        function renderQueuedTray(session) {
+          const queue = session.queue ?? [];
+          if (queue.length === 0) return '';
+          const label = queue.length === 1 ? '1 queued' : `${queue.length} queued`;
+          const items = queue
+            .map(
+              (text, index) =>
+                `<li class="queued-item"><span class="queued-index">${index + 1}</span><span class="queued-text">${escapeHtml(text)}</span></li>`,
+            )
+            .join('');
+          return `<div class="queued-tray" aria-label="Queued messages">
+            <div class="queued-tray-head">
+              <span class="queued-chip">${label}</span>
+              <span>sends after the current turn finishes</span>
+            </div>
+            <ol class="queued-list">${items}</ol>
+          </div>`;
+        }
+
         function renderMessageBar(session) {
           const value = state.messageDrafts[session.id] ?? '';
+          const running = session.running;
+          const actionLabel = running ? 'Queue' : 'Send';
+          const placeholder = running ? 'Queue a message…' : 'Send a message…';
+          const ariaLabel = running ? 'Queue a message for pi' : 'Send a message to pi';
+          const title = running
+            ? 'Running turn — Enter to queue · Shift+Enter for a new line'
+            : 'Enter to send · Shift+Enter for a new line';
           return `<div class="message-bar">
-            <textarea id="session-message" class="message-input" rows="1" placeholder="Send a message…" aria-label="Send a message to pi" data-message-session="${session.id}" title="Enter to send · Shift+Enter for a new line">${escapeHtml(value)}</textarea>
-            <button type="button" class="btn btn-primary message-send" data-action="send-message" data-id="${session.id}" ${value.trim() ? '' : 'disabled'}>Send</button>
+            <textarea id="session-message" class="message-input" rows="1" placeholder="${placeholder}" aria-label="${ariaLabel}" data-message-session="${session.id}" title="${title}">${escapeHtml(value)}</textarea>
+            <button type="button" class="btn btn-primary message-send" data-action="send-message" data-id="${session.id}" ${value.trim() ? '' : 'disabled'}>${actionLabel}</button>
           </div>`;
         }
 
@@ -2026,7 +2075,8 @@
             <div class="terminal" tabindex="0" aria-label="Terminal output for ${escapeHtml(session.title)}">
               <div class="term-inner">${session.terminal}${stream}</div>
             </div>
-            ${running ? '' : renderMessageBar(session)}
+            ${renderQueuedTray(session)}
+            ${renderMessageBar(session)}
           </div>`;
         }
 
@@ -2219,6 +2269,7 @@
           if (!session) {
             return renderEmptyMain(`No sessions in ${project.name}`, `Start a pi session in ${project.path}.`);
           }
+          scheduleSeededStreamCompletion(session);
           return renderTerminalView(session);
         }
 
@@ -2234,13 +2285,8 @@
           state.scrollTerminal = false;
         }
 
-        function renderTitlebarState() {
+        function renderTheme() {
           document.documentElement.dataset.theme = state.theme;
-          const toggle = document.getElementById('sidebar-toggle');
-          const label = state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
-          toggle.title = label;
-          toggle.setAttribute('aria-label', label);
-          toggle.setAttribute('aria-pressed', String(!state.sidebarCollapsed));
         }
 
         function renderProtoBar() {
@@ -2252,7 +2298,7 @@
         }
 
         function render() {
-          renderTitlebarState();
+          renderTheme();
           renderProtoBar();
           renderApp();
           if (state.focusPrompt) {
@@ -2374,19 +2420,48 @@
           ].join('');
         }
 
+        function finishTurnWithQueue(session) {
+          const nextQueued = (session.queue ?? []).shift();
+          if (nextQueued !== undefined) {
+            session.terminal += userLine(nextQueued);
+            session.running = true;
+            scheduleReply(session.id, nextQueued);
+          } else {
+            session.running = false;
+          }
+          session.age = 'now';
+          if (state.focusedSessionId === session.id && !state.draftOpen) {
+            state.scrollTerminal = true;
+            state.focusMessage = true;
+          }
+          render();
+        }
+
         function scheduleReply(sessionId, prompt) {
           window.setTimeout(() => {
             const session = state.sessions.find((candidate) => candidate.id === sessionId);
             if (!session || session.archived) return;
             session.terminal += buildAssistantReply(prompt);
-            session.running = false;
-            session.age = 'now';
-            if (state.focusedSessionId === sessionId && !state.draftOpen) {
-              state.scrollTerminal = true;
-              state.focusMessage = true;
-            }
-            render();
-          }, 1000);
+            finishTurnWithQueue(session);
+          }, REPLY_DELAY_MS);
+        }
+
+        function scheduleSeededStreamCompletion(session, delay) {
+          if (!session.seededStreaming || !session.running) return;
+          if (session.streamTimer && delay === undefined) return;
+          if (session.streamTimer) window.clearTimeout(session.streamTimer);
+          session.streamTimer = window.setTimeout(() => {
+            session.streamTimer = null;
+            const current = state.sessions.find((candidate) => candidate.id === session.id);
+            if (!current || current.archived || !current.running) return;
+            current.terminal += [
+              toolLine('<span class="t-blue">Run</span> bin/rails test test/controllers/payouts_controller_test.rb'),
+              outLine('<span class="t-green">  9 runs, 30 assertions, 0 failures</span>'),
+              outLine('<span class="t-dim">CSV export is wired into the reconciliation header and the controller tests pass.</span>'),
+            ].join('');
+            current.seededStreaming = false;
+            finishTurnWithQueue(current);
+          }, delay ?? SEEDED_STREAM_TURN_MS);
         }
 
         function sendDraft() {
@@ -2403,6 +2478,7 @@
             running: true,
             unread: false,
             archived: false,
+            queue: [],
             terminal: [
               termHeader(projectPath),
               userLine(prompt),
@@ -2427,14 +2503,26 @@
 
         function sendMessage(sessionId) {
           const session = state.sessions.find((candidate) => candidate.id === sessionId && !candidate.archived);
-          if (!session || session.running) return;
+          if (!session) return;
           const text = (state.messageDrafts[session.id] ?? '').trim();
           if (!text) return;
-          session.terminal += userLine(text);
+          session.queue = session.queue ?? [];
           state.messageDrafts[session.id] = '';
+          state.contextMenu = null;
+          if (session.running) {
+            session.queue.push(text);
+            session.age = 'now';
+            scheduleSeededStreamCompletion(session, SEEDED_STREAM_QUEUE_GRACE_MS);
+            if (state.focusedSessionId === session.id) {
+              state.focusMessage = true;
+              state.scrollTerminal = true;
+            }
+            render();
+            return;
+          }
+          session.terminal += userLine(text);
           session.running = true;
           session.age = 'now';
-          state.contextMenu = null;
           state.scrollTerminal = true;
           render();
           scheduleReply(session.id, text);
@@ -2478,6 +2566,10 @@
           session.archived = true;
           session.running = false;
           session.unread = false;
+          if (session.streamTimer) {
+            window.clearTimeout(session.streamTimer);
+            session.streamTimer = null;
+          }
           state.contextMenu = null;
           if (state.focusedSessionId === session.id) {
             const remaining = activeSessions();
@@ -2682,10 +2774,6 @@
             default:
               break;
           }
-        });
-
-        document.getElementById('sidebar-toggle').addEventListener('click', () => {
-          toggleSidebar();
         });
 
         document.addEventListener('click', (event) => {
