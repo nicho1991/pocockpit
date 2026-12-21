@@ -137,6 +137,7 @@ let discardDialogOpen = false;
 let pendingDiscardAction: (() => void) | null = null;
 let draftSendButton: HTMLButtonElement | null = null;
 let draftHint: HTMLElement | null = null;
+let renderedDraftSignature: string | null = null;
 
 function applyTheme(mode: ThemeMode): void {
   currentTheme = mode;
@@ -402,6 +403,7 @@ function clearDraft(): void {
   pendingDiscardAction = null;
   draftSendButton = null;
   draftHint = null;
+  renderedDraftSignature = null;
 }
 
 function openNewSessionDraft(): void {
@@ -526,6 +528,7 @@ async function sendDraftFromUi(): Promise<void> {
   const request = { directory: draft.directory ?? '', prompt: draft.prompt };
   sendingDraft = true;
   draftError = null;
+  renderDraftError();
   updateDraftSendState();
   try {
     const result = await window.pocockpit.sendDraft(request);
@@ -581,10 +584,22 @@ function renderDraftPane(projection: SidebarProjection): void {
     draftPane.replaceChildren();
     draftSendButton = null;
     draftHint = null;
+    renderedDraftSignature = null;
     return;
   }
   draftPane.hidden = false;
   const draftProjection: DraftProjection = projectDraft(draft, projection.projects);
+  const signature = JSON.stringify([
+    draftProjection.directory,
+    draftError,
+    sendingDraft,
+    draftProjection.quickPicks.map((pick) => [pick.path, pick.name, pick.initial, pick.selected]),
+  ]);
+  if (signature === renderedDraftSignature && draftPane.querySelector('#draft-prompt') !== null) {
+    updateDraftSendState();
+    return;
+  }
+  renderedDraftSignature = signature;
   const inner = createElement('div', 'draft-a-inner');
 
   const head = createElement('div', 'draft-head');
