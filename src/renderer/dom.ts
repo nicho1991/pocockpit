@@ -49,8 +49,13 @@ export function findSessionRow(sessionId: string): HTMLElement | null {
   return null;
 }
 
-export function focusSessionRow(sessionId: string): void {
-  findSessionRow(sessionId)?.focus({ preventScroll: true });
+export function focusSessionRow(sessionId: string): boolean {
+  const row = findSessionRow(sessionId);
+  if (row === null) {
+    return false;
+  }
+  row.focus({ preventScroll: true });
+  return true;
 }
 
 export function focusedSessionRowId(): string | null {
