@@ -12,19 +12,41 @@ export interface SidebarViewState {
 export interface SidebarProject extends ProjectIdentity {
   readonly selected: boolean;
   readonly sessionCount: number;
-  readonly running?: boolean;
+  readonly attention?: SidebarAttention;
 }
+
+export type SidebarAttention = 'generating' | 'unread';
 
 export interface SidebarSessionRow {
   readonly id: string;
   readonly title: string;
   readonly focused: boolean;
   readonly modifiedAt: string;
-  readonly running?: boolean;
-  readonly generating?: boolean;
-  readonly unread?: boolean;
+  readonly attention?: SidebarAttention;
   readonly queuedCount?: number;
   readonly error?: string;
+}
+
+export function attentionLabel(attention: SidebarAttention | undefined): string {
+  if (attention === 'generating') {
+    return 'Generating reply';
+  }
+  if (attention === 'unread') {
+    return 'Unread reply';
+  }
+  return 'Idle';
+}
+
+export function sessionAttentionDotClass(
+  attention: SidebarAttention | undefined,
+): 'attention-dot' | 'plain-dot' {
+  return attention === undefined ? 'plain-dot' : 'attention-dot';
+}
+
+export function projectAttentionDotClass(
+  attention: SidebarAttention | undefined,
+): 'rail-attention' | null {
+  return attention === undefined ? null : 'rail-attention';
 }
 
 export interface SidebarSessionList {
@@ -176,6 +198,29 @@ function groupByProject(sessions: readonly VisibleSession[]): readonly ProjectGr
   );
 }
 
+function sessionAttention(session: SessionSummary, focused: boolean): SidebarAttention | undefined {
+  if (session.generating === true) {
+    return 'generating';
+  }
+  if (session.unread === true && !focused) {
+    return 'unread';
+  }
+  return undefined;
+}
+
+function projectAttention(
+  sessions: readonly SessionSummary[],
+  focusedSessionId: string | null,
+): SidebarAttention | undefined {
+  const attentions = sessions.map((session) =>
+    sessionAttention(session, session.id === focusedSessionId),
+  );
+  if (attentions.includes('generating')) {
+    return 'generating';
+  }
+  return attentions.includes('unread') ? 'unread' : undefined;
+}
+
 function findVisibleProject(
   groups: readonly ProjectGroup[],
   path: string | null,
@@ -205,14 +250,17 @@ export function projectSidebar(
     null;
 
   const takenInitials = new Set<string>();
-  const projects: SidebarProject[] = groups.map((group) => ({
-    path: group.path,
-    name: group.name,
-    initial: uniqueInitial(group.name, takenInitials),
-    selected: group === selectedGroup,
-    sessionCount: group.sessions.length,
-    ...(group.sessions.some((session) => session.running === true) ? { running: true } : {}),
-  }));
+  const projects: SidebarProject[] = groups.map((group) => {
+    const attention = projectAttention(group.sessions, focusedSessionId);
+    return {
+      path: group.path,
+      name: group.name,
+      initial: uniqueInitial(group.name, takenInitials),
+      selected: group === selectedGroup,
+      sessionCount: group.sessions.length,
+      ...(attention !== undefined ? { attention } : {}),
+    };
+  });
 
   const sessionList: SidebarSessionList | null = view.collapsed
     ? null
@@ -222,14 +270,13 @@ export function projectSidebar(
           selectedGroup?.sessions.map((session) => {
             const focused = session.id === focusedSessionId;
             const queuedCount = queuedMessageCount(session.queue);
+            const attention = sessionAttention(session, focused);
             return {
               id: session.id,
               title: session.title,
               focused,
               modifiedAt: session.modifiedAt,
-              ...(session.running === true ? { running: true } : {}),
-              ...(session.generating === true ? { generating: true } : {}),
-              ...(session.unread === true && !focused ? { unread: true } : {}),
+              ...(attention !== undefined ? { attention } : {}),
               ...(queuedCount > 0 ? { queuedCount } : {}),
               ...(session.error !== undefined ? { error: session.error } : {}),
             };

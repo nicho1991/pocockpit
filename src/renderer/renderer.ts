@@ -9,8 +9,9 @@ import { EMPTY_CATALOG } from '../shared/bridge';
 import type { CatalogSnapshot, SessionTerminalOutput, WindowState } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
+  EMPTY_DRAFT,
   canSendDraft,
-  openDraft,
+  defaultDraftDirectory,
   projectDraft,
   setDraftDirectory,
   setDraftPrompt,
@@ -18,8 +19,11 @@ import {
 } from '../shared/draft';
 import type { DraftProjection, DraftQuickPick, DraftState } from '../shared/draft';
 import {
+  attentionLabel,
+  projectAttentionDotClass,
   projectSidebar,
   selectProjectInSidebar,
+  sessionAttentionDotClass,
   toggleArchivedSection,
   toggleSidebar,
 } from '../shared/sidebar';
@@ -418,7 +422,13 @@ function openNewSessionDraft(): void {
   if (draftUi.discardOpen) {
     return;
   }
-  draftUi.draft = openDraft(draftUi.draft);
+  if (draftUi.draft === null) {
+    const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+    draftUi.draft = setDraftDirectory(
+      EMPTY_DRAFT,
+      defaultDraftDirectory(view.selectedProject, projection.projects),
+    );
+  }
   draftUi.error = null;
   draftUi.discardOpen = false;
   draftUi.pendingDiscardAction = null;
@@ -904,12 +914,17 @@ function renderRail(projection: SidebarProjection): void {
   for (const project of projection.projects) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `rail-btn${project.selected ? ' selected' : ''}${
-      project.running === true ? ' running' : ''
-    }`;
+    button.className = `rail-btn${project.selected ? ' selected' : ''}`;
     button.dataset['project'] = project.path;
-    button.title = `${project.name} — ${project.path}${project.running === true ? ' (running)' : ''}`;
-    button.setAttribute('aria-label', project.name);
+    const projectState =
+      project.attention === undefined ? '' : ` — ${attentionLabel(project.attention)}`;
+    button.title = `${project.name} — ${project.path}${projectState}`;
+    button.setAttribute(
+      'aria-label',
+      project.attention === undefined
+        ? project.name
+        : `${project.name} (${attentionLabel(project.attention)})`,
+    );
     if (project.selected) {
       button.setAttribute('aria-current', 'true');
     }
@@ -917,11 +932,12 @@ function renderRail(projection: SidebarProjection): void {
     initial.className = 'rail-initial';
     initial.textContent = project.initial;
     button.append(initial);
-    if (project.running === true) {
-      const running = document.createElement('span');
-      running.className = 'rail-running';
-      running.setAttribute('aria-hidden', 'true');
-      button.append(running);
+    const railDotClass = projectAttentionDotClass(project.attention);
+    if (railDotClass !== null) {
+      const dot = document.createElement('span');
+      dot.className = railDotClass;
+      dot.setAttribute('aria-hidden', 'true');
+      button.append(dot);
     }
     button.addEventListener('click', () => {
       view = selectProjectInSidebar(view, project.path);
@@ -1000,33 +1016,23 @@ function renderSessionList(projection: SidebarProjection): void {
     button.type = 'button';
     const classes = ['session-row'];
     if (row.focused) classes.push('focused');
-    if (row.running === true) classes.push('running');
-    if (row.unread === true) classes.push('unread');
+    if (row.attention !== undefined) classes.push('attention');
     if (row.error !== undefined) classes.push('error');
     button.className = classes.join(' ');
     button.dataset['sessionId'] = row.id;
-    const metaParts: string[] = [];
-    if (row.running === true) metaParts.push('running');
+    const metaParts: string[] = [attentionLabel(row.attention)];
     if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
-    if (row.unread === true) metaParts.push('unread');
     const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
-    button.title = metaParts.length > 0 ? `${baseTitle} — ${metaParts.join(' · ')}` : baseTitle;
+    button.title = `${baseTitle} — ${metaParts.join(' · ')}`;
+    button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
     if (row.focused) {
       button.setAttribute('aria-current', 'true');
-    }
-    if (metaParts.length > 0) {
-      button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
     }
     const glyph = document.createElement('span');
     glyph.className = 'row-glyph';
     const dot = document.createElement('span');
-    if (row.unread === true) {
-      dot.className = 'unread-dot';
-    } else if (row.running === true) {
-      dot.className = row.generating === true ? 'running-dot generating' : 'running-dot';
-    } else {
-      dot.className = 'plain-dot';
-    }
+    dot.className = sessionAttentionDotClass(row.attention);
+    dot.setAttribute('aria-hidden', 'true');
     glyph.append(dot);
     const main = document.createElement('span');
     main.className = 'row-main';
