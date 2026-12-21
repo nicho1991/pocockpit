@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow, IpcMain } from 'electron';
@@ -16,6 +16,7 @@ import {
   parseSessionTerminalOutput,
 } from '../src/shared/bridge';
 import type { MainToWorkerMessage } from '../src/shared/session-worker-protocol';
+import { writePiTranscript } from './helpers/pi-transcript';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -172,19 +173,6 @@ function requireHandle(fakeIpc: FakeIpc, channel: string): EventListener {
     throw new Error(`no IPC handler registered for ${channel}`);
   }
   return listener;
-}
-
-function writePiTranscript(filePath: string, sessionId: string, cwd: string): void {
-  writeFileSync(
-    filePath,
-    `${JSON.stringify({
-      type: 'session',
-      version: 3,
-      id: sessionId,
-      timestamp: '2025-01-01T00:00:00.000Z',
-      cwd,
-    })}\n`,
-  );
 }
 
 function createTranscriptHarness(): Harness {

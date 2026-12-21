@@ -18,6 +18,11 @@ export interface WorkerMessagePort {
   subscribe(listener: (message: unknown) => void): void;
 }
 
+const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = new Set([
+  'exited',
+  'rename-result',
+]);
+
 export type SessionStarter = (options: StartPiSessionOptions) => Promise<PiSessionHandle>;
 
 export interface SessionWorkerOptions {
@@ -48,7 +53,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let renameOps: Promise<void> = Promise.resolve();
 
   const post = (message: WorkerToMainMessage): void => {
-    if (finished && message.type !== 'exited' && message.type !== 'rename-result') {
+    if (finished && !DELIVERABLE_AFTER_EXIT_TYPES.has(message.type)) {
       return;
     }
     try {

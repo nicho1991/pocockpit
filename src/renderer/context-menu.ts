@@ -1,3 +1,5 @@
+import { wrapIndex } from './dom';
+
 export interface ContextMenuSession {
   readonly id: string;
   readonly archived: boolean;
@@ -40,7 +42,7 @@ function focusMenuItem(menu: HTMLElement, offset: number): void {
     return;
   }
   const activeIndex = items.findIndex((item) => item === document.activeElement);
-  const nextIndex = activeIndex === -1 ? 0 : (activeIndex + offset + items.length) % items.length;
+  const nextIndex = activeIndex === -1 ? 0 : wrapIndex(activeIndex, items.length, offset);
   items[nextIndex]?.focus();
 }
 

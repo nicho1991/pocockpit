@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { SessionManager as PiSessionManager } from '@earendil-works/pi-coding-agent';
@@ -20,11 +20,13 @@ import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
+import { writePiTranscript } from './helpers/pi-transcript';
 
 interface FakeWorker extends SessionWorker {
   readonly sent: MainToWorkerMessage[];
   killed: boolean;
   autoExitOnStop: boolean;
+  failRenamePost: boolean;
   emit(message: WorkerToMainMessage): void;
   emitExit(code: number): void;
 }
@@ -57,7 +59,11 @@ class FakeWorkers {
       sent,
       killed: false,
       autoExitOnStop: this.autoExitOnStop,
+      failRenamePost: false,
       postMessage(message) {
+        if (worker.failRenamePost && message.type === 'rename') {
+          throw new Error('worker channel is closed');
+        }
         sent.push(message);
         if (message.type === 'stop' && worker.autoExitOnStop) {
           queueMicrotask(() => {
@@ -138,20 +144,6 @@ function tempDirectory(): string {
     rmSync(directory, { recursive: true, force: true });
   });
   return directory;
-}
-
-function writePiTranscript(filePath: string, sessionId: string, cwd: string): void {
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(
-    filePath,
-    `${JSON.stringify({
-      type: 'session',
-      version: 3,
-      id: sessionId,
-      timestamp: '2025-01-01T00:00:00.000Z',
-      cwd,
-    })}\n`,
-  );
 }
 
 function createHarness(
@@ -1270,6 +1262,33 @@ describe('Session Manager Running Session rename', () => {
     await expect(pending).resolves.toBe(false);
     expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
     expect(sessionOf(harness, 'a1')?.error).toBe('transcript write failed');
+  });
+
+  it('resolves false without a pending rename when posting to the worker throws', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    if (alpha === undefined) {
+      throw new Error('expected a worker');
+    }
+    alpha.failRenamePost = true;
+    const notifications = harness.notifyCount();
+
+    await expect(harness.manager.renameSession('a1', 'Release notes')).resolves.toBe(false);
+
+    expect(sessionOf(harness, 'a1')?.title).toBe('Alpha work');
+    expect(harness.notifyCount()).toBe(notifications);
+
+    alpha.failRenamePost = false;
+    const retry = harness.manager.renameSession('a1', 'Release notes');
+    await Promise.resolve();
+    const request = alpha.sent.find((message) => message.type === 'rename');
+    if (request?.type !== 'rename') {
+      throw new Error('expected a rename request');
+    }
+    alpha.emit({ type: 'rename-result', requestId: request.requestId, ok: true });
+    await expect(retry).resolves.toBe(true);
   });
 
   it('resolves a pending rename false when the worker exits', async () => {

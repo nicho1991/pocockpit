@@ -1,6 +1,6 @@
 import {
   SESSION_TITLE_MAX_LENGTH,
-  collapseWhitespace,
+  checkSessionName,
   normalizeSessionName,
 } from '../shared/session';
 
@@ -14,12 +14,14 @@ export interface RenameDraftValidation {
 }
 
 export function validateRenameDraft(draft: string): RenameDraftValidation {
-  const normalized = normalizeSessionName(draft);
-  const empty = collapseWhitespace(draft).length === 0;
+  const check = checkSessionName(draft);
+  if (check.status === 'valid') {
+    return { normalized: check.name, canSave: true, error: null };
+  }
   return {
-    normalized,
-    canSave: normalized !== null,
-    error: empty ? RENAME_EMPTY_ERROR : null,
+    normalized: null,
+    canSave: false,
+    error: check.status === 'empty' ? RENAME_EMPTY_ERROR : null,
   };
 }
 
@@ -43,10 +45,15 @@ export function resolveRenameSubmission(draft: string, currentTitle: string): Re
   return { kind: 'submit', title: normalized };
 }
 
-export function renameProjectName(path: string): string {
-  if (path === '/') {
-    return 'root';
+export function renameDismissAllowed(saving: boolean): boolean {
+  return !saving;
+}
+
+export type RenameSaveOutcome = 'close' | 'error' | 'discard';
+
+export function resolveRenameSaveOutcome(ok: boolean, targetAvailable: boolean): RenameSaveOutcome {
+  if (ok) {
+    return 'close';
   }
-  const parts = path.split('/').filter((part) => part.length > 0);
-  return parts[parts.length - 1] ?? 'root';
+  return targetAvailable ? 'error' : 'discard';
 }

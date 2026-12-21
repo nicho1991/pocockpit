@@ -4,7 +4,8 @@ import {
   RENAME_EMPTY_ERROR,
   RENAME_FAILED_ERROR,
   renameCounterLabel,
-  renameProjectName,
+  renameDismissAllowed,
+  resolveRenameSaveOutcome,
   resolveRenameSubmission,
   validateRenameDraft,
 } from '../src/renderer/rename';
@@ -84,13 +85,24 @@ describe('resolveRenameSubmission', () => {
   });
 });
 
-describe('renameProjectName', () => {
-  it('uses the last Project path segment as the subtitle', () => {
-    expect(renameProjectName('/home/user/pocockpit')).toBe('pocockpit');
-    expect(renameProjectName('/home/user/pocockpit/')).toBe('pocockpit');
+describe('renameDismissAllowed', () => {
+  it('blocks dismissing the editor while a save is in flight', () => {
+    expect(renameDismissAllowed(true)).toBe(false);
+    expect(renameDismissAllowed(false)).toBe(true);
+  });
+});
+
+describe('resolveRenameSaveOutcome', () => {
+  it('closes the editor when the save succeeds', () => {
+    expect(resolveRenameSaveOutcome(true, true)).toBe('close');
+    expect(resolveRenameSaveOutcome(true, false)).toBe('close');
   });
 
-  it('falls back to root for the filesystem root', () => {
-    expect(renameProjectName('/')).toBe('root');
+  it('keeps the editor open with an error when the save fails for a present target', () => {
+    expect(resolveRenameSaveOutcome(false, true)).toBe('error');
+  });
+
+  it('discards the editor when the save fails after the target disappears', () => {
+    expect(resolveRenameSaveOutcome(false, false)).toBe('discard');
   });
 });

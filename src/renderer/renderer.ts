@@ -40,7 +40,15 @@ import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { createRenameEditor } from './rename-editor';
-import { SVG_NS, createButton, createElement, getButton, getElement } from './dom';
+import {
+  SVG_NS,
+  createButton,
+  createElement,
+  focusSessionRow,
+  focusedSessionRowId,
+  getButton,
+  getElement,
+} from './dom';
 
 const appIcon = getElement('app-icon');
 if (appIcon instanceof HTMLImageElement) {
@@ -418,7 +426,6 @@ function syncMainPane(): void {
     errorMessage.textContent = '';
   }
 
-  const focusTerminal = !renameEditor.isOpen();
   const prepare = (): void => {
     if (!terminalView.visible) {
       return;
@@ -428,7 +435,7 @@ function syncMainPane(): void {
       terminalView.ready = true;
       window.pocockpit.notifyTerminalReady(focusedId, size);
     }
-    if (focusTerminal && !renameEditor.isOpen()) {
+    if (!renameEditor.isOpen()) {
       terminalView.terminal.focus();
     }
   };
@@ -1380,26 +1387,6 @@ function renderRail(projection: SidebarProjection): void {
   rail.replaceChildren(...nodes);
 }
 
-function focusedSessionRowId(): string | null {
-  const active = document.activeElement;
-  if (!(active instanceof HTMLElement)) {
-    return null;
-  }
-  if (!active.classList.contains('session-row') && !active.classList.contains('archived-row')) {
-    return null;
-  }
-  return active.dataset['sessionId'] ?? null;
-}
-
-function focusSessionRowElement(sessionId: string): void {
-  for (const row of document.querySelectorAll<HTMLElement>('.session-row, .archived-row')) {
-    if (row.dataset['sessionId'] === sessionId) {
-      row.focus({ preventScroll: true });
-      return;
-    }
-  }
-}
-
 function renderSessionList(projection: SidebarProjection): void {
   const model = projection.sessionList;
   if (model === null) {
@@ -1504,7 +1491,7 @@ function renderSessionList(projection: SidebarProjection): void {
   const activeRowId = focusedSessionRowId();
   sessionList.replaceChildren(...parts);
   if (activeRowId !== null) {
-    focusSessionRowElement(activeRowId);
+    focusSessionRow(activeRowId);
   }
 }
 
