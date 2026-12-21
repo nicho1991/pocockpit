@@ -12,6 +12,7 @@ interface FakeSession {
   streaming: boolean;
   queue: { steering: string[]; followUp: string[] };
   queueCalls: string[];
+  renamed: string[];
   emit(event: { readonly type: string; [key: string]: unknown }): void;
 }
 
@@ -176,6 +177,7 @@ function createFakeSession(
     streaming: false,
     queue: { steering: [...initialQueue.steering], followUp: [...initialQueue.followUp] },
     queueCalls: [],
+    renamed: [],
     emit(event) {
       for (const listener of listeners) {
         listener(event);
@@ -215,6 +217,9 @@ function createFakeSession(
       session.queueCalls.push(`followUp:${text}`);
       emitQueue();
       return Promise.resolve('queued');
+    },
+    setSessionName: (name: string) => {
+      session.renamed.push(name);
     },
     subscribe: (listener: (event: { readonly type: string }) => void) => {
       listeners.push(listener);
@@ -630,6 +635,42 @@ describe('startPiSession', () => {
     expect(fakeSession.queue).toEqual({ steering: ['now'], followUp: ['first', 'last'] });
 
     await session.stop();
+  });
+
+  it('renames the live pi session through pi session naming API', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+
+    session.setSessionName('Release notes');
+
+    expect(fakeSession.renamed).toEqual(['Release notes']);
+
+    await session.stop();
+  });
+
+  it('fails to rename when the live pi runtime exposes no session', async () => {
+    const session = await startSession();
+
+    expect(() => {
+      session.setSessionName('Release notes');
+    }).toThrow('Pi session is unavailable');
+
+    await session.stop();
+  });
+
+  it('fails to rename after the pi session stops', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const session = await startPiSession({ cwd: projectDirectory, terminal: terminalStub });
+    activeSessions.push(session);
+    await session.stop();
+
+    expect(() => {
+      session.setSessionName('Release notes');
+    }).toThrow('Pi session is unavailable');
+    expect(fakeSession.renamed).toEqual([]);
   });
 
   it('removes only the targeted queued message through pi clear and ordered re-enqueue', async () => {
