@@ -14,6 +14,8 @@ import type {
   SessionTerminalOutput,
   WindowState,
 } from '../shared/bridge';
+import { mainTabState } from '../shared/main-tabs';
+import type { MainTab } from '../shared/main-tabs';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -119,7 +121,7 @@ interface TerminalView {
 
 const terminalViews = new Map<string, TerminalView>();
 const sessionArtifacts = new Map<string, readonly Artifact[]>();
-let activeMainTab: 'terminal' | 'artifacts' = 'terminal';
+let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 interface RenderedArtifacts {
   readonly error: string | null;
@@ -453,10 +455,9 @@ function syncMainPane(focusTerminal = true): void {
   }
   idlePane.hidden = true;
   const artifacts = sessionArtifacts.get(focusedId) ?? [];
-  const hasArtifacts = artifacts.length > 0;
-  const activeTab = hasArtifacts ? activeMainTab : 'terminal';
-  mainTabs.hidden = !hasArtifacts;
-  artifactCount.textContent = String(artifacts.length);
+  const { activeTab, artifactCount: count } = mainTabState(activeMainTab, artifacts);
+  mainTabs.hidden = false;
+  artifactCount.textContent = String(count);
   terminalTab.classList.toggle('active', activeTab === 'terminal');
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
@@ -637,11 +638,21 @@ function renderArtifactsPane(artifacts: readonly Artifact[]): void {
     error.setAttribute('role', 'alert');
     inner.append(error);
   }
-  const grid = createElement('div', 'artifacts-grid');
-  for (const artifact of artifacts) {
-    grid.append(renderArtifactCard(artifact));
+  if (artifacts.length === 0) {
+    inner.append(
+      createElement(
+        'div',
+        'artifacts-empty',
+        'No Artifacts yet. Ask the agent to present a link, image, or file; new Artifacts appear here.',
+      ),
+    );
+  } else {
+    const grid = createElement('div', 'artifacts-grid');
+    for (const artifact of artifacts) {
+      grid.append(renderArtifactCard(artifact));
+    }
+    inner.append(grid);
   }
-  inner.append(grid);
   artifactsPane.replaceChildren(inner);
 }
 

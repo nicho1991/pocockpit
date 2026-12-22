@@ -739,6 +739,16 @@ button:focus-visible {
   line-height: 1.4;
 }
 
+.artifacts-empty {
+  padding: 18px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: center;
+}
+
 .artifacts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
