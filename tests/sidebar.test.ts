@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   attentionLabel,
   projectAttentionDotClass,
+  projectName,
   projectSidebar,
   selectProjectInSidebar,
   sessionAttentionDotClass,
@@ -31,6 +32,17 @@ const expanded: SidebarViewState = {
   selectedProject: null,
   collapsed: false,
 };
+
+describe('projectName', () => {
+  it('uses the last Project path segment', () => {
+    expect(projectName('/home/user/pocockpit')).toBe('pocockpit');
+    expect(projectName('/home/user/pocockpit/')).toBe('pocockpit');
+  });
+
+  it('falls back to root for the filesystem root', () => {
+    expect(projectName('/')).toBe('root');
+  });
+});
 
 describe('projectSidebar grouping', () => {
   const sessions: SessionSummary[] = [

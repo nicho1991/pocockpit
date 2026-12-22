@@ -36,6 +36,7 @@ export interface SessionStore {
   focusSession(sessionId: string): SessionCatalog;
   selectProject(projectPath: string): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
+  setTitle(sessionId: string, title: string): SessionCatalog;
   addSession(session: NewSessionRecord): SessionCatalog;
 }
 
@@ -268,6 +269,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
           : catalog.selectedProject
         : target.project;
       return apply({ sessions, focusedSessionId, selectedProject }, true);
+    },
+    setTitle(sessionId: string, title: string): SessionCatalog {
+      const target = catalog.sessions.find((session) => session.id === sessionId);
+      if (target === undefined || target.title === title) {
+        return catalog;
+      }
+      const sessions = catalog.sessions.map((session) =>
+        session.id === sessionId ? { ...session, title } : session,
+      );
+      return apply({ ...catalog, sessions }, false);
     },
   };
 }

@@ -16,6 +16,7 @@ import {
   parseSessionTerminalOutput,
 } from '../src/shared/bridge';
 import type { MainToWorkerMessage } from '../src/shared/session-worker-protocol';
+import { writePiTranscript } from './helpers/pi-transcript';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -105,7 +106,9 @@ function createFakeWorker(workers: FakeWorker[]): SessionWorker {
   return worker;
 }
 
-function createHarness(): Harness {
+function createHarness(
+  options: { readonly discovered?: (directory: string) => readonly DiscoveredSession[] } = {},
+): Harness {
   const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-bridge-'));
   cleanups.push(() => {
     rmSync(directory, { recursive: true, force: true });
@@ -114,7 +117,7 @@ function createHarness(): Harness {
   const appState = createStateStore(statePath, () => undefined);
   const sessionStore = createSessionStore({
     appState,
-    discover: () => Promise.resolve(discoveredSessions),
+    discover: () => Promise.resolve(options.discovered?.(directory) ?? discoveredSessions),
     logError: () => undefined,
   });
   const workers: FakeWorker[] = [];
@@ -170,6 +173,24 @@ function requireHandle(fakeIpc: FakeIpc, channel: string): EventListener {
     throw new Error(`no IPC handler registered for ${channel}`);
   }
   return listener;
+}
+
+function createTranscriptHarness(): Harness {
+  return createHarness({
+    discovered: (directory) => {
+      const transcript = path.join(directory, 'a1.jsonl');
+      writePiTranscript(transcript, 'a1', '/work/alpha');
+      return [
+        {
+          id: 'a1',
+          path: transcript,
+          project: '/work/alpha',
+          name: 'Alpha work',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ];
+    },
+  });
 }
 
 describe('session bridge', () => {
@@ -322,6 +343,72 @@ describe('session bridge', () => {
     expect(worker?.sent.filter((message) => message.type === 'remove-queued')).toHaveLength(
       before ?? 0,
     );
+  });
+
+  it('renames a Session through IPC and broadcasts the updated catalog', async () => {
+    const harness = createTranscriptHarness();
+    await harness.refresh();
+    const handler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameSession);
+
+    const result = await handler(
+      { sender: harness.sender },
+      { sessionId: 'a1', title: '  Release   notes  ' },
+    );
+
+    expect(result).toBe(true);
+    const broadcast = harness.sender.sent.at(-1);
+    expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
+    expect(
+      parseCatalogSnapshot(broadcast?.payload)?.sessions.map((session) => session.title),
+    ).toEqual(['Release notes']);
+    const snapshot = parseCatalogSnapshot(
+      await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(snapshot?.sessions.map((session) => session.title)).toEqual(['Release notes']);
+  });
+
+  it('ignores foreign senders and invalid rename payloads without broadcasting', async () => {
+    const harness = createTranscriptHarness();
+    await harness.refresh();
+    const handler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameSession);
+
+    const foreign = await handler(
+      { sender: harness.foreignSender },
+      { sessionId: 'a1', title: 'Release notes' },
+    );
+    expect(foreign).toBe(false);
+    for (const payload of [
+      null,
+      undefined,
+      'a1',
+      {},
+      { sessionId: '', title: 'Release notes' },
+      { sessionId: 'a1', title: '   ' },
+      { sessionId: 'a1', title: 7 },
+      { sessionId: 'a1', title: 'x'.repeat(61) },
+    ]) {
+      expect(await handler({ sender: harness.sender }, payload)).toBe(false);
+    }
+
+    expect(harness.sender.sent).toEqual([]);
+    const snapshot = parseCatalogSnapshot(
+      await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(snapshot?.sessions.map((session) => session.title)).toEqual(['Alpha work']);
+  });
+
+  it('returns false without broadcasting when the manager cannot rename', async () => {
+    const harness = createHarness();
+    await harness.refresh();
+    const handler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameSession);
+
+    const result = await handler(
+      { sender: harness.sender },
+      { sessionId: 'a1', title: 'Release notes' },
+    );
+
+    expect(result).toBe(false);
+    expect(harness.sender.sent).toEqual([]);
   });
 
   it('archives and unarchives Sessions through IPC', async () => {

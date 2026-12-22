@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 
 import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
@@ -8,7 +8,7 @@ import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/pr
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
-import { deriveSessionTitle } from '../shared/session';
+import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
@@ -63,6 +63,7 @@ export interface SessionManager {
   selectProject(projectPath: string): void;
   archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
+  renameSession(sessionId: string, title: string): Promise<boolean>;
   handleTerminalReady(sessionId: string, size: TerminalSize): void;
   handleTerminalResize(sessionId: string, size: TerminalSize): void;
   handleTerminalInput(sessionId: string, data: string): void;
@@ -96,6 +97,7 @@ interface SessionRuntime {
   commands: readonly DraftCommand[];
   generating: boolean;
   queue: SessionQueueState;
+  readonly pendingRenames: Map<number, (ok: boolean) => void>;
   stopping: boolean;
   exited: boolean;
   killTimer: ReturnType<typeof setTimeout> | null;
@@ -104,6 +106,19 @@ interface SessionRuntime {
 function defaultDirectoryExists(projectPath: string): boolean {
   try {
     return statSync(projectPath).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+async function appendSessionName(filePath: string, name: string): Promise<boolean> {
+  if (!existsSync(filePath)) {
+    return false;
+  }
+  try {
+    const pi = await import('@earendil-works/pi-coding-agent');
+    pi.SessionManager.open(filePath).appendSessionInfo(name);
+    return true;
   } catch {
     return false;
   }
@@ -120,6 +135,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
+  let nextRenameRequestId = 1;
   const sizes = new Map<string, TerminalSize>();
   let draftRuntime: {
     readonly sessionId: string;
@@ -172,6 +188,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
   };
 
+  const failPendingRenames = (runtime: SessionRuntime): void => {
+    const pending = [...runtime.pendingRenames.values()];
+    runtime.pendingRenames.clear();
+    for (const resolve of pending) {
+      resolve(false);
+    }
+  };
+
   const finishRuntime = (
     sessionId: string,
     runtime: SessionRuntime,
@@ -181,6 +205,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return;
     }
     runtime.exited = true;
+    failPendingRenames(runtime);
     if (runtime.killTimer !== null) {
       clearTimeout(runtime.killTimer);
       runtime.killTimer = null;
@@ -282,7 +307,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
         return;
       }
+      if (message.type === 'rename-result') {
+        const resolve = runtime.pendingRenames.get(message.requestId);
+        if (resolve !== undefined) {
+          runtime.pendingRenames.delete(message.requestId);
+          resolve(message.ok);
+        }
+        return;
+      }
       if (message.type === 'error') {
+        failPendingRenames(runtime);
         if (runtime.draft) {
           const error = new Error(message.message);
           if (!runtime.readySettled) {
@@ -363,6 +397,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       commands: EMPTY_DRAFT_COMMANDS,
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
+      pendingRenames: new Map(),
       stopping: false,
       exited: false,
       killTimer: null,
@@ -559,6 +594,51 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const applyRenamedTitle = (sessionId: string, title: string): boolean => {
+    store.setTitle(sessionId, title);
+    notifyCatalog();
+    return true;
+  };
+
+  const renameSession = async (sessionId: string, title: string): Promise<boolean> => {
+    const normalized = normalizeSessionName(title);
+    if (normalized === null) {
+      return false;
+    }
+    const session = findSession(sessionId);
+    if (session === undefined) {
+      return false;
+    }
+    if (session.title === normalized) {
+      return true;
+    }
+    const runtime = runtimes.get(sessionId);
+    if (runtime !== undefined) {
+      if (runtime.exited || runtime.stopping || runtime.draft) {
+        return false;
+      }
+      const requestId = nextRenameRequestId;
+      nextRenameRequestId += 1;
+      const result = new Promise<boolean>((resolve) => {
+        runtime.pendingRenames.set(requestId, resolve);
+      });
+      try {
+        runtime.worker.postMessage({ type: 'rename', requestId, name: normalized });
+      } catch {
+        runtime.pendingRenames.delete(requestId);
+        return false;
+      }
+      if (!(await result)) {
+        return false;
+      }
+      return applyRenamedTitle(sessionId, normalized);
+    }
+    if (!(await appendSessionName(session.path, normalized))) {
+      return false;
+    }
+    return applyRenamedTitle(sessionId, normalized);
+  };
+
   return {
     snapshot,
     focusSession,
@@ -685,6 +765,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     },
     archiveSession,
+    renameSession,
     unarchiveSession(sessionId: string): void {
       store.setArchived(sessionId, false);
       notifyCatalog();

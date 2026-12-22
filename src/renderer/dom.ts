@@ -37,3 +37,38 @@ export function createButton(label: string, className: string): HTMLButtonElemen
   button.textContent = label;
   return button;
 }
+
+const SESSION_ROW_SELECTOR = '.session-row, .archived-row';
+
+export function findSessionRow(sessionId: string): HTMLElement | null {
+  for (const row of document.querySelectorAll<HTMLElement>(SESSION_ROW_SELECTOR)) {
+    if (row.dataset['sessionId'] === sessionId) {
+      return row;
+    }
+  }
+  return null;
+}
+
+export function focusSessionRow(sessionId: string): boolean {
+  const row = findSessionRow(sessionId);
+  if (row === null) {
+    return false;
+  }
+  row.focus({ preventScroll: true });
+  return true;
+}
+
+export function focusedSessionRowId(): string | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) {
+    return null;
+  }
+  if (!active.classList.contains('session-row') && !active.classList.contains('archived-row')) {
+    return null;
+  }
+  return active.dataset['sessionId'] ?? null;
+}
+
+export function wrapIndex(index: number, length: number, offset: number): number {
+  return (index + offset + length) % length;
+}
