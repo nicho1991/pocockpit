@@ -95,7 +95,7 @@ interface ProjectGroup {
   readonly name: string;
 }
 
-function projectName(path: string): string {
+export function projectName(path: string): string {
   if (path === '/') {
     return 'root';
   }

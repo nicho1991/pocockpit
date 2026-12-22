@@ -53,6 +53,7 @@ export interface StartPiSessionOptions {
 export interface PiSessionHandle {
   readonly done: Promise<void>;
   submitPrompt(text: string): Promise<void>;
+  setSessionName(name: string): void;
   stop(): Promise<void>;
   removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
@@ -248,6 +249,16 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       }
       adapter.submitPrompt(normalizeDraftCommandAlias(normalized, commandCatalog));
     },
+    setSessionName(name: string): void {
+      if (stopping || runtimeDisposed || failed) {
+        throw new Error('Pi session is unavailable');
+      }
+      const session = (runtime as unknown as { readonly session?: SessionNamingApi }).session;
+      if (typeof session?.setSessionName !== 'function') {
+        throw new Error('Pi session is unavailable');
+      }
+      session.setSessionName(name);
+    },
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
       const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;
       if (session === undefined) {
@@ -360,6 +371,10 @@ function sessionFileOf(session: SessionEventSource): string | undefined {
 
 function sessionIdOf(session: SessionEventSource): string {
   return session.getSessionId?.() ?? session.sessionManager?.getSessionId?.() ?? '';
+}
+
+interface SessionNamingApi {
+  setSessionName?: (name: string) => void;
 }
 
 interface SessionQueueApi extends SessionEventSource {

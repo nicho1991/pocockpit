@@ -44,6 +44,7 @@ interface FakeSession {
   readonly handle: PiSessionHandle;
   readonly removed: { readonly kind: string; readonly index: number; readonly text: string }[];
   readonly submitted: string[];
+  readonly renamed: string[];
   stopped: boolean;
   resolveDone(): void;
   rejectDone(error: Error): void;
@@ -55,6 +56,7 @@ function createStarter(
     readonly autoStart?: boolean;
     readonly onRemove?: (session: FakeSession) => Promise<boolean>;
     readonly onSubmitPrompt?: (text: string) => Promise<void>;
+    readonly onSetSessionName?: (name: string) => void;
   } = {},
 ): { readonly startSession: SessionStarter; readonly sessions: FakeSession[] } {
   const sessions: FakeSession[] = [];
@@ -71,6 +73,7 @@ function createStarter(
     void done.catch(() => undefined);
     const removed: { readonly kind: string; readonly index: number; readonly text: string }[] = [];
     const submitted: string[] = [];
+    const renamed: string[] = [];
     const session: FakeSession = {
       terminal: startOptions.terminal,
       options: startOptions,
@@ -87,6 +90,10 @@ function createStarter(
             ? options.onSubmitPrompt(text)
             : Promise.resolve();
         },
+        setSessionName: (name) => {
+          renamed.push(name);
+          options.onSetSessionName?.(name);
+        },
         removeQueuedMessage: (kind, index, text) => {
           removed.push({ kind, index, text });
           return options.onRemove !== undefined ? options.onRemove(session) : Promise.resolve(true);
@@ -94,6 +101,7 @@ function createStarter(
       },
       removed,
       submitted,
+      renamed,
       stopped: false,
       resolveDone: () => {
         resolveDone();
@@ -299,6 +307,7 @@ describe('Session Worker wrapper', () => {
       return Promise.resolve({
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -338,6 +347,7 @@ describe('Session Worker wrapper', () => {
       return Promise.resolve({
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -414,6 +424,166 @@ describe('Session Worker wrapper', () => {
     port.emit({ type: 'remove-queued', kind: 'followUp', index: 9, text: 'missing' });
     await tick();
 
+    expect(port.sent).toEqual([]);
+  });
+
+  it('renames the running pi session and reports success against the request id', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    port.emit({ type: 'rename', requestId: 7, name: 'Release notes' });
+    await tick();
+
+    expect(sessions[0]?.renamed).toEqual(['Release notes']);
+    expect(port.sent).toEqual([{ type: 'rename-result', requestId: 7, ok: true }]);
+  });
+
+  it('reports rename failures against the request id without a generic worker error', async () => {
+    const port = createFakePort();
+    const { startSession } = createStarter({
+      onSetSessionName: () => {
+        throw new Error('session is read-only');
+      },
+    });
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    port.emit({ type: 'rename', requestId: 9, name: 'Release notes' });
+    await tick();
+
+    expect(port.sent).toEqual([
+      { type: 'rename-result', requestId: 9, ok: false, error: 'session is read-only' },
+    ]);
+  });
+
+  it('waits for startup before renaming a session', async () => {
+    const port = createFakePort();
+    let releaseStart: () => void = () => undefined;
+    const { startSession, sessions } = createStarter();
+    const deferredStart: SessionStarter = (options) => {
+      const handlePromise = startSession(options);
+      const gate = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      return gate.then(() => handlePromise);
+    };
+    runSessionWorker({ port, startSession: deferredStart, exitProcess: () => undefined });
+    port.emit(startMessage());
+    port.emit({ type: 'rename', requestId: 11, name: 'Release notes' });
+    await tick();
+    expect(sessions[0]?.renamed).toEqual([]);
+
+    releaseStart();
+    await tick();
+    expect(sessions[0]?.renamed).toEqual(['Release notes']);
+    expect(port.sent).toContainEqual({ type: 'rename-result', requestId: 11, ok: true });
+  });
+
+  it('replies with a failed rename when no session handle can be acquired', async () => {
+    const port = createFakePort();
+    const { startSession } = createStarter({ failWith: new Error('missing cwd') });
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    port.emit({ type: 'rename', requestId: 13, name: 'Release notes' });
+    await tick();
+
+    expect(port.sent).toContainEqual({
+      type: 'rename-result',
+      requestId: 13,
+      ok: false,
+      error: 'Pi session is unavailable',
+    });
+  });
+
+  it('replies with a failed rename when no session was started', async () => {
+    const port = createFakePort();
+    const { startSession } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+
+    port.emit({ type: 'rename', requestId: 14, name: 'Release notes' });
+    await tick();
+
+    expect(port.sent).toEqual([
+      { type: 'rename-result', requestId: 14, ok: false, error: 'Pi session is unavailable' },
+    ]);
+  });
+
+  it('replies with a failed rename after the worker has finished', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    port.emit({ type: 'stop' });
+    await tick();
+    port.sent.length = 0;
+
+    port.emit({ type: 'rename', requestId: 15, name: 'Release notes' });
+    await tick();
+
+    expect(sessions[0]?.renamed).toEqual([]);
+    expect(port.sent).toEqual([
+      { type: 'rename-result', requestId: 15, ok: false, error: 'Pi session is unavailable' },
+    ]);
+    expect(exits).toEqual([0]);
+  });
+
+  it('completes a stop cleanly while a rename waits for startup', async () => {
+    const port = createFakePort();
+    let releaseStart: () => void = () => undefined;
+    const { startSession, sessions } = createStarter();
+    const deferredStart: SessionStarter = (options) => {
+      const handlePromise = startSession(options);
+      const gate = new Promise<void>((resolve) => {
+        releaseStart = resolve;
+      });
+      return gate.then(() => handlePromise);
+    };
+    const exits: number[] = [];
+    runSessionWorker({
+      port,
+      startSession: deferredStart,
+      exitProcess: (code) => exits.push(code),
+    });
+    port.emit(startMessage());
+    port.emit({ type: 'rename', requestId: 17, name: 'Release notes' });
+    port.emit({ type: 'stop' });
+    await tick();
+
+    releaseStart();
+    await tick();
+
+    expect(sessions[0]?.renamed).toEqual(['Release notes']);
+    expect(sessions[0]?.stopped).toBe(true);
+    expect(port.sent).toContainEqual({ type: 'rename-result', requestId: 17, ok: true });
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+    expect(exits).toEqual([0]);
+  });
+
+  it('ignores invalid rename payloads', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    port.emit({
+      type: 'rename',
+      requestId: 0,
+      name: 'Release notes',
+    } as unknown as MainToWorkerMessage);
+    port.emit({ type: 'rename', requestId: 2, name: '' } as unknown as MainToWorkerMessage);
+    await tick();
+
+    expect(sessions[0]?.renamed).toEqual([]);
     expect(port.sent).toEqual([]);
   });
 

@@ -48,7 +48,17 @@ import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
-import { SVG_NS, createButton, createElement, getButton, getElement } from './dom';
+import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
+import { createRenameEditor } from './rename-editor';
+import {
+  SVG_NS,
+  createButton,
+  createElement,
+  focusSessionRow,
+  focusedSessionRowId,
+  getButton,
+  getElement,
+} from './dom';
 
 const appIcon = getElement('app-icon');
 if (appIcon instanceof HTMLImageElement) {
@@ -494,7 +504,13 @@ function syncMainPane(focusTerminal = true): void {
       terminalView.ready = true;
       window.pocockpit.notifyTerminalReady(focusedId, size);
     }
-    if (focusTerminal) {
+    if (
+      focusTerminal &&
+      shouldAutoFocusTerminal({
+        renameEditorOpen: renameEditor.isOpen(),
+        rowFocusRestoredSessionId,
+      })
+    ) {
       terminalView.terminal.focus();
     }
   };
@@ -1402,6 +1418,30 @@ function renderDraftPane(projection: SidebarProjection): void {
   updateSlashMenu();
 }
 
+let rowFocusRestoredSessionId: string | null = null;
+
+const renameEditor = createRenameEditor({
+  sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  renameSession: (sessionId, title) => window.pocockpit.renameSession(sessionId, title),
+  onRowFocusRestored: (sessionId) => {
+    rowFocusRestoredSessionId = sessionId;
+  },
+});
+
+document.addEventListener('focusin', (event) => {
+  if (rowFocusRestoredSessionId === null) {
+    return;
+  }
+  const target = event.target instanceof HTMLElement ? event.target : null;
+  const isSessionRow =
+    target !== null &&
+    (target.classList.contains('session-row') || target.classList.contains('archived-row'));
+  rowFocusRestoredSessionId = resolveRowFocusRestoreClaim(rowFocusRestoredSessionId, {
+    sessionId: target?.dataset['sessionId'] ?? null,
+    isSessionRow,
+  });
+});
+
 const contextMenu = createContextMenu({
   sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
   activate: (sessionId, archived) => {
@@ -1410,6 +1450,9 @@ const contextMenu = createContextMenu({
     } else {
       window.pocockpit.archiveSession(sessionId);
     }
+  },
+  rename: (sessionId) => {
+    renameEditor.open(sessionId);
   },
 });
 
@@ -1450,6 +1493,7 @@ function renderArchivedSection(projection: SidebarProjection): HTMLElement | nul
     rowElement.className = 'archived-row';
     rowElement.dataset['sessionId'] = row.id;
     rowElement.setAttribute('role', 'listitem');
+    rowElement.tabIndex = -1;
     rowElement.setAttribute('aria-label', `${row.title} — archived in ${row.projectName}`);
     rowElement.title = `${row.title} — right-click for actions`;
     const info = document.createElement('div');
@@ -1700,6 +1744,7 @@ function renderSessionList(projection: SidebarProjection): void {
     }
     button.append(glyph, main);
     button.addEventListener('click', () => {
+      rowFocusRestoredSessionId = null;
       leaveDraftThen(() => {
         const projectPath = model.project?.path ?? null;
         view = { ...view, selectedProject: projectPath };
@@ -1720,7 +1765,11 @@ function renderSessionList(projection: SidebarProjection): void {
   if (archivedFoot !== null) {
     parts.push(archivedFoot);
   }
+  const activeRowId = focusedSessionRowId();
   sessionList.replaceChildren(...parts);
+  if (activeRowId !== null) {
+    focusSessionRow(activeRowId);
+  }
 }
 
 function render(focusTerminal = true): void {
@@ -1731,6 +1780,7 @@ function render(focusTerminal = true): void {
   renderQueuePanel();
   renderDiscardDialog();
   contextMenu.render();
+  renameEditor.render();
   syncMainPane(focusTerminal);
 }
 

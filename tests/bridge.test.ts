@@ -19,6 +19,7 @@ import {
   parseProjectPickPath,
   parseRemoveQueuedMessage,
   parseSessionArtifact,
+  parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
@@ -202,6 +203,38 @@ describe('remove queued message payload', () => {
       { sessionId: 'a1', kind: 'followUp', index: 0, text: 7 },
     ]) {
       expect(parseRemoveQueuedMessage(value)).toBeNull();
+    }
+  });
+});
+
+describe('session rename payload', () => {
+  it('normalizes the title of a valid rename request', () => {
+    expect(parseSessionRenameRequest({ sessionId: 'a1', title: '  Release   notes  ' })).toEqual({
+      sessionId: 'a1',
+      title: 'Release notes',
+    });
+    const limitName = 'x'.repeat(60);
+    expect(parseSessionRenameRequest({ sessionId: 'a1', title: limitName })?.title).toBe(limitName);
+  });
+
+  it('rejects malformed, empty and over-limit rename requests', () => {
+    for (const value of [
+      null,
+      undefined,
+      'a1',
+      42,
+      [],
+      {},
+      { sessionId: '', title: 'Valid name' },
+      { sessionId: 7, title: 'Valid name' },
+      { title: 'Valid name' },
+      { sessionId: 'a1' },
+      { sessionId: 'a1', title: '' },
+      { sessionId: 'a1', title: '   \n\t ' },
+      { sessionId: 'a1', title: 7 },
+      { sessionId: 'a1', title: 'x'.repeat(61) },
+    ]) {
+      expect(parseSessionRenameRequest(value)).toBeNull();
     }
   });
 });

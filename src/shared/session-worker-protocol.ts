@@ -28,6 +28,7 @@ export type MainToWorkerMessage =
       readonly index: number;
       readonly text: string;
     }
+  | { readonly type: 'rename'; readonly requestId: number; readonly name: string }
   | { readonly type: 'stop' };
 
 export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
@@ -39,6 +40,13 @@ export type WorkerToMainMessage =
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'error'; readonly message: string }
+  | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
+  | {
+      readonly type: 'rename-result';
+      readonly requestId: number;
+      readonly ok: false;
+      readonly error: string;
+    }
   | { readonly type: 'exited'; readonly code: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -112,6 +120,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       return null;
     }
     return { type: 'remove-queued', kind, index, text };
+  }
+  if (type === 'rename') {
+    const requestId = value['requestId'];
+    const name = value['name'];
+    if (!isPositiveInteger(requestId) || !isNonEmptyString(name)) {
+      return null;
+    }
+    return { type: 'rename', requestId, name };
   }
   if (type === 'stop') {
     return { type: 'stop' };
@@ -188,6 +204,18 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'error') {
     const message = value['message'];
     return isNonEmptyString(message) ? { type: 'error', message } : null;
+  }
+  if (type === 'rename-result') {
+    const requestId = value['requestId'];
+    const ok = value['ok'];
+    const error = value['error'];
+    if (!isPositiveInteger(requestId) || typeof ok !== 'boolean') {
+      return null;
+    }
+    if (ok) {
+      return error === undefined ? { type: 'rename-result', requestId, ok: true } : null;
+    }
+    return isNonEmptyString(error) ? { type: 'rename-result', requestId, ok: false, error } : null;
   }
   if (type === 'exited') {
     const code = value['code'];

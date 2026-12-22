@@ -67,6 +67,13 @@ describe('parseMainToWorkerMessage', () => {
         text: 'middle',
       }),
     ).toEqual({ type: 'remove-queued', kind: 'followUp', index: 1, text: 'middle' });
+    expect(
+      parseMainToWorkerMessage({ type: 'rename', requestId: 3, name: 'Release notes' }),
+    ).toEqual({
+      type: 'rename',
+      requestId: 3,
+      name: 'Release notes',
+    });
   });
 
   it('rejects malformed messages', () => {
@@ -106,6 +113,14 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'remove-queued', kind: 'followUp', index: -1, text: 'x' },
       { type: 'remove-queued', kind: 'followUp', index: 0, text: '' },
       { type: 'remove-queued', kind: 'followUp', index: 0, text: 7 },
+      { type: 'rename', name: 'Release notes' },
+      { type: 'rename', requestId: 0, name: 'Release notes' },
+      { type: 'rename', requestId: -1, name: 'Release notes' },
+      { type: 'rename', requestId: 1.5, name: 'Release notes' },
+      { type: 'rename', requestId: '3', name: 'Release notes' },
+      { type: 'rename', requestId: 3 },
+      { type: 'rename', requestId: 3, name: '' },
+      { type: 'rename', requestId: 3, name: 7 },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }
@@ -191,6 +206,24 @@ describe('parseWorkerToMainMessage', () => {
       type: 'artifact',
       artifact: { kind: 'image', title: 'Hero screenshot', ref: '/work/alpha/hero.png' },
     });
+    expect(parseWorkerToMainMessage({ type: 'rename-result', requestId: 4, ok: true })).toEqual({
+      type: 'rename-result',
+      requestId: 4,
+      ok: true,
+    });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'rename-result',
+        requestId: 5,
+        ok: false,
+        error: 'Pi session is unavailable',
+      }),
+    ).toEqual({
+      type: 'rename-result',
+      requestId: 5,
+      ok: false,
+      error: 'Pi session is unavailable',
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -216,6 +249,17 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'artifact', artifact: { kind: 'file', title: 'Report', ref: 'reports/report.csv' } },
       { type: 'artifact', artifact: { kind: 'link', title: 'Preview', ref: '/work/preview.html' } },
       { type: 'artifact', artifact: { kind: 'file', title: '', ref: '/work/report.csv' } },
+      { type: 'rename-result', ok: true },
+      { type: 'rename-result', requestId: 0, ok: true },
+      { type: 'rename-result', requestId: -2, ok: true },
+      { type: 'rename-result', requestId: 1.5, ok: true },
+      { type: 'rename-result', requestId: '1', ok: true },
+      { type: 'rename-result', requestId: 1, ok: 'yes' },
+      { type: 'rename-result', requestId: 1 },
+      { type: 'rename-result', requestId: 1, ok: false },
+      { type: 'rename-result', requestId: 1, ok: false, error: '' },
+      { type: 'rename-result', requestId: 1, ok: false, error: 7 },
+      { type: 'rename-result', requestId: 1, ok: true, error: 'stale failure' },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

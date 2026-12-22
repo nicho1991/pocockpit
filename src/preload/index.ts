@@ -17,6 +17,7 @@ import {
   parseProjectPickPath,
   parseRemoveQueuedMessage,
   parseSessionArtifact,
+  parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
@@ -153,6 +154,14 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid session identifier');
     }
     ipcRenderer.send(IPC_CHANNELS.catalogUnarchiveSession, sessionId);
+  },
+  async renameSession(sessionId: string, title: string): Promise<boolean> {
+    const parsed = parseSessionRenameRequest({ sessionId, title });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Session rename payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogRenameSession, parsed);
+    return payload === true;
   },
   async chooseProject(defaultPath?: string | null): Promise<string | null> {
     const parsed = parseChooseProjectRequest(
