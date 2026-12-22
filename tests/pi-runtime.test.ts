@@ -1,11 +1,36 @@
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { ExtensionAPI, ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+import type { Artifact } from '../src/shared/artifact';
+import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
+import { createFakeExtensionApi } from './fake-extension-api';
+import type { FakeExtensionApi } from './fake-extension-api';
+
+function artifactExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'artifactExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('artifact extension factory was not registered');
+  }
+  return factory;
+}
+
+async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
+  await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+}
+
+function artifactCustomEntry(artifact: Artifact): unknown {
+  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
+}
 
 interface FakeSession {
   file: string | undefined;
@@ -41,6 +66,12 @@ interface PiMockState {
   editorTexts: string[];
   editorSubmits: number;
   providerCommands: unknown;
+  resourceLoaderOptions: ResourceLoaderOptionsCapture | null;
+}
+
+interface ResourceLoaderOptionsCapture {
+  readonly extensionFactories?: readonly unknown[];
+  readonly appendSystemPrompt?: readonly string[];
 }
 
 const piState = vi.hoisted((): PiMockState => ({
@@ -60,6 +91,7 @@ const piState = vi.hoisted((): PiMockState => ({
   editorTexts: [],
   editorSubmits: 0,
   providerCommands: [],
+  resourceLoaderOptions: null,
 }));
 
 vi.mock('@earendil-works/pi-coding-agent', () => {
@@ -125,14 +157,21 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
     createCodemodeExtension: () => ({}),
     createToolSearchExtension: () => ({}),
     createMcpExtension: () => ({}),
-    createAgentSessionServices: () =>
-      Promise.resolve({
+    createAgentSessionServices: (options: {
+      readonly resourceLoaderOptions?: ResourceLoaderOptionsCapture;
+    }) => {
+      piState.resourceLoaderOptions = options.resourceLoaderOptions ?? null;
+      return Promise.resolve({
         settingsManager: { applyOverrides: () => undefined },
         diagnostics: [],
-      }),
+      });
+    },
     createAgentSessionFromServices: () => Promise.resolve({}),
     createAgentSessionRuntime: (
-      _createRuntime: unknown,
+      createRuntime: (args: {
+        readonly cwd: string;
+        readonly agentDir: string;
+      }) => Promise<unknown>,
       options: { readonly cwd: string; readonly agentDir: string },
     ): Promise<FakeRuntime> => {
       piState.runtimeOptions = options;
@@ -140,7 +179,7 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       if (runtime === null) {
         return Promise.reject(new Error('fake pi runtime is not configured'));
       }
-      return Promise.resolve(runtime);
+      return createRuntime({ cwd: options.cwd, agentDir: options.agentDir }).then(() => runtime);
     },
     InteractiveMode,
   };
@@ -297,6 +336,7 @@ beforeEach(() => {
   piState.editorTexts = [];
   piState.editorSubmits = 0;
   piState.providerCommands = [];
+  piState.resourceLoaderOptions = null;
 });
 
 afterEach(async () => {
@@ -372,6 +412,92 @@ describe('startPiSession', () => {
     expect(options['startupDiagnostics']).toEqual(['startup diagnostic']);
     expect(options['modelFallbackMessage']).toBe('fallback model');
 
+    await session.stop();
+  });
+
+  it('registers the Artifact extension and harness note in the resource loader', async () => {
+    const session = await startSession();
+
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
+    const artifactFactory = artifactExtensionFactory();
+    const fakePi = createFakeExtensionApi();
+    await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
+    expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
+
+    await session.stop();
+  });
+
+  it('forwards published Artifacts through Session events and appends a custom entry', async () => {
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    const fakePi = createFakeExtensionApi();
+    await runArtifactFactory(fakePi);
+    const tool = fakePi.registered[0];
+    if (tool === undefined) {
+      throw new Error('present_artifact tool was not registered');
+    }
+    const params = { kind: 'file', title: 'Report', ref: 'reports/report.csv' };
+    await tool.execute(
+      'call-1',
+      params,
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+
+    const expected: Artifact = {
+      kind: 'file',
+      title: 'Report',
+      ref: '/home/user/pi-project/reports/report.csv',
+    };
+    expect(events).toContainEqual({ type: 'artifact', artifact: expected });
+    expect(fakePi.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: expected }]);
+    await session.stop();
+  });
+
+  it('forwards replayed Artifacts through Session events on session_start', async () => {
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    const fakePi = createFakeExtensionApi();
+    await runArtifactFactory(fakePi);
+    const older: Artifact = {
+      kind: 'image',
+      title: 'Hero screenshot',
+      ref: '/home/user/pi-project/shots/hero.png',
+    };
+    const newer: Artifact = {
+      kind: 'link',
+      title: 'Prototype',
+      ref: 'http://localhost:5173/checkout',
+    };
+
+    fakePi.startHandler?.(
+      { type: 'session_start', reason: 'resume' },
+      {
+        sessionManager: {
+          getBranch: () => [
+            { type: 'custom', customType: 'unknown.extension', data: {} },
+            artifactCustomEntry(older),
+            artifactCustomEntry(newer),
+          ],
+        },
+      },
+    );
+
+    expect(events.filter((event) => event.type === 'artifact')).toEqual([
+      { type: 'artifact', artifact: older },
+      { type: 'artifact', artifact: newer },
+    ]);
     await session.stop();
   });
 

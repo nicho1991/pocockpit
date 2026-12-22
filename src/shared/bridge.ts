@@ -1,3 +1,5 @@
+import { isArtifactKind, isArtifactRef, parseArtifact } from './artifact';
+import type { Artifact, ArtifactKind } from './artifact';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
@@ -35,6 +37,8 @@ export const IPC_CHANNELS = {
   draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
+  artifactPublished: 'artifact:published',
+  artifactOpen: 'artifact:open',
 } as const;
 
 export interface TerminalSize {
@@ -68,6 +72,19 @@ export interface SessionTerminalSize {
   readonly sessionId: string;
   readonly size: TerminalSize;
 }
+
+export interface SessionArtifact {
+  readonly sessionId: string;
+  readonly artifact: Artifact;
+}
+
+export interface OpenArtifactRequest {
+  readonly kind: ArtifactKind;
+  readonly ref: string;
+}
+
+export type OpenArtifactResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
 
 export interface WindowState {
   readonly maximized: boolean;
@@ -128,6 +145,8 @@ export interface PocockpitBridge {
   prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
+  onArtifactPublished(listener: (event: SessionArtifact) => void): void;
+  openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult>;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -199,6 +218,48 @@ export function parseRemoveQueuedMessage(value: unknown): RemoveQueuedMessage | 
     return null;
   }
   return { sessionId, kind, index, text };
+}
+
+export function parseSessionArtifact(value: unknown): SessionArtifact | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const sessionId = record['sessionId'];
+  const artifact = parseArtifact(record['artifact']);
+  if (!isNonEmptyString(sessionId) || artifact === null) {
+    return null;
+  }
+  return { sessionId, artifact };
+}
+
+export function parseOpenArtifactRequest(value: unknown): OpenArtifactRequest | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const kind = record['kind'];
+  const ref = record['ref'];
+  if (!isArtifactKind(kind) || !isArtifactRef(kind, ref)) {
+    return null;
+  }
+  return { kind, ref };
+}
+
+export function parseOpenArtifactResult(value: unknown): OpenArtifactResult | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  const record = value as Record<string, unknown>;
+  const ok = record['ok'];
+  if (ok === true) {
+    return { ok: true };
+  }
+  if (ok === false) {
+    const error = record['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
 }
 
 export function parseSessionTerminalSize(value: unknown): SessionTerminalSize | null {

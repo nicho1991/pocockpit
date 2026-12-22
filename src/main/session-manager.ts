@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 
-import type { DraftSendRequest, DraftSendResult, TerminalSize } from '../shared/bridge';
+import type {
+  DraftSendRequest,
+  DraftSendResult,
+  SessionArtifact,
+  TerminalSize,
+} from '../shared/bridge';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/project';
@@ -73,6 +78,7 @@ export interface SessionManager {
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
+  onArtifactPublished(listener: (event: SessionArtifact) => void): () => void;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -147,6 +153,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const errors = new Map<string, string>();
   const catalogListeners = new Set<(catalog: SessionCatalog) => void>();
   const outputListeners = new Set<(event: TerminalOutputEvent) => void>();
+  const artifactListeners = new Set<(event: SessionArtifact) => void>();
   let lastSize: TerminalSize = DEFAULT_TERMINAL_SIZE;
   let shuttingDown = false;
 
@@ -177,6 +184,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
   const emitOutput = (event: TerminalOutputEvent): void => {
     for (const listener of outputListeners) {
+      listener(event);
+    }
+  };
+
+  const emitArtifact = (event: SessionArtifact): void => {
+    for (const listener of artifactListeners) {
       listener(event);
     }
   };
@@ -281,6 +294,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (!runtime.commandsSettled) {
           runtime.commandsSettled = true;
           runtime.resolveCommands(message.commands);
+        }
+        return;
+      }
+      if (message.type === 'artifact') {
+        if (isCurrent() && !runtime.draft) {
+          emitArtifact({ sessionId, artifact: message.artifact });
         }
         return;
       }
@@ -846,6 +865,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       outputListeners.add(listener);
       return () => {
         outputListeners.delete(listener);
+      };
+    },
+    onArtifactPublished(listener) {
+      artifactListeners.add(listener);
+      return () => {
+        artifactListeners.delete(listener);
       };
     },
   };

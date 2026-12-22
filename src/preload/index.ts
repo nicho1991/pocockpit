@@ -12,20 +12,25 @@ import {
   parseDraftPrepareRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseOpenArtifactRequest,
+  parseOpenArtifactResult,
   parseProjectPickPath,
   parseRemoveQueuedMessage,
+  parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseWindowState,
 } from '../shared/bridge';
+import type { ArtifactKind } from '../shared/artifact';
 import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
   DraftCommand,
   DraftSendRequest,
   DraftSendResult,
+  OpenArtifactResult,
   PocockpitBridge,
   TerminalSize,
   WindowState,
@@ -195,6 +200,27 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid queued message target');
     }
     ipcRenderer.send(IPC_CHANNELS.catalogRemoveQueuedMessage, parsed);
+  },
+  onArtifactPublished(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.artifactPublished, (_event, payload: unknown) => {
+      const event = parseSessionArtifact(payload);
+      if (event !== null) {
+        listener(event);
+      }
+    });
+  },
+  async openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult> {
+    const parsed = parseOpenArtifactRequest({ kind, ref });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Artifact open request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.artifactOpen, parsed);
+    return (
+      parseOpenArtifactResult(payload) ?? {
+        ok: false,
+        error: 'The Artifact could not be opened.',
+      }
+    );
   },
 };
 

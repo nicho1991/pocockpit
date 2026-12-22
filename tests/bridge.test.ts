@@ -14,8 +14,11 @@ import {
   parseDraftPrepareRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseOpenArtifactRequest,
+  parseOpenArtifactResult,
   parseProjectPickPath,
   parseRemoveQueuedMessage,
+  parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -435,6 +438,100 @@ describe('Draft Session payload validators', () => {
       { ok: 'yes', sessionId: 'a1' },
     ]) {
       expect(parseDraftSendResult(value)).toBeNull();
+    }
+  });
+});
+
+describe('Artifact payload validators', () => {
+  const artifact = {
+    kind: 'link',
+    title: 'Checkout flow prototype',
+    ref: 'http://localhost:5173/checkout',
+    description: 'Local prototype',
+  };
+
+  it('accepts a session-scoped published Artifact', () => {
+    expect(parseSessionArtifact({ sessionId: 'a1', artifact })).toEqual({
+      sessionId: 'a1',
+      artifact,
+    });
+    expect(
+      parseSessionArtifact({
+        sessionId: 'b1',
+        artifact: { kind: 'file', title: 'Report', ref: '/work/beta/report.csv' },
+      }),
+    ).toEqual({
+      sessionId: 'b1',
+      artifact: { kind: 'file', title: 'Report', ref: '/work/beta/report.csv' },
+    });
+  });
+
+  it('rejects malformed published Artifact payloads', () => {
+    for (const value of [
+      null,
+      undefined,
+      'artifact',
+      [],
+      {},
+      { sessionId: '', artifact },
+      { sessionId: 'a1' },
+      { sessionId: 'a1', artifact: { ...artifact, kind: 'video' } },
+      { sessionId: 'a1', artifact: { ...artifact, ref: 'reports/report.csv' } },
+      { sessionId: 'a1', artifact: { ...artifact, title: '' } },
+    ]) {
+      expect(parseSessionArtifact(value)).toBeNull();
+    }
+  });
+
+  it('validates open-Artifact requests per kind', () => {
+    expect(parseOpenArtifactRequest({ kind: 'link', ref: 'https://example.dev/pr-1' })).toEqual({
+      kind: 'link',
+      ref: 'https://example.dev/pr-1',
+    });
+    expect(parseOpenArtifactRequest({ kind: 'image', ref: '/work/alpha/hero.png' })).toEqual({
+      kind: 'image',
+      ref: '/work/alpha/hero.png',
+    });
+    expect(parseOpenArtifactRequest({ kind: 'file', ref: '/work/alpha/report.csv' })).toEqual({
+      kind: 'file',
+      ref: '/work/alpha/report.csv',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'open',
+      [],
+      {},
+      { kind: 'video', ref: '/work/clip.mp4' },
+      { kind: 'link', ref: '/work/preview.html' },
+      { kind: 'link', ref: 'file:///work/preview.html' },
+      { kind: 'file', ref: 'reports/report.csv' },
+      { kind: 'image', ref: 'https://example.dev/hero.png' },
+      { kind: 'file', ref: '' },
+      { kind: 'file', ref: 7 },
+    ]) {
+      expect(parseOpenArtifactRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses open-Artifact results', () => {
+    expect(parseOpenArtifactResult({ ok: true })).toEqual({ ok: true });
+    expect(parseOpenArtifactResult({ ok: true, error: 'ignored' })).toEqual({ ok: true });
+    expect(parseOpenArtifactResult({ ok: false, error: 'file not found' })).toEqual({
+      ok: false,
+      error: 'file not found',
+    });
+    for (const value of [
+      null,
+      undefined,
+      'ok',
+      [],
+      { ok: false },
+      { ok: false, error: '' },
+      { ok: false, error: 7 },
+      { ok: 'yes' },
+    ]) {
+      expect(parseOpenArtifactResult(value)).toBeNull();
     }
   });
 });

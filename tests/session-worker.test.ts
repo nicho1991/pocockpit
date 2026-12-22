@@ -274,6 +274,24 @@ describe('Session Worker wrapper', () => {
     });
   });
 
+  it('forwards Artifact publications to the main process', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const artifact = {
+      kind: 'link' as const,
+      title: 'Checkout flow prototype',
+      ref: 'http://localhost:5173/checkout',
+    };
+
+    sessions[0]?.onEvent?.({ type: 'artifact', artifact });
+
+    expect(port.sent).toEqual([{ type: 'artifact', artifact }]);
+  });
+
   it('routes terminal input and resize to the running pi terminal', async () => {
     const port = createFakePort();
     const inputs: string[] = [];

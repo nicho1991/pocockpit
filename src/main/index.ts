@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain, Menu } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
+import { registerArtifactBridge } from './artifact-bridge';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
@@ -117,6 +118,10 @@ if (!hasSingleInstanceLock) {
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
+    registerArtifactBridge(ipcMain, () => mainWindow, manager, {
+      openExternal: (url) => shell.openExternal(url),
+      openPath: (target) => shell.openPath(target),
+    });
     const projectPicker = createProjectPicker((window, options) =>
       showOpenDialogForWindow(window, options),
     );

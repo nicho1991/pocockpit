@@ -1,3 +1,5 @@
+import { parseArtifact } from './artifact';
+import type { Artifact } from './artifact';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
@@ -36,6 +38,7 @@ export type WorkerToMainMessage =
   | { readonly type: 'ready'; readonly sessionId?: string; readonly sessionFile?: string }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
+  | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
   | {
@@ -193,6 +196,10 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       return null;
     }
     return { type: 'state', generating, queue };
+  }
+  if (type === 'artifact') {
+    const artifact = parseArtifact(value['artifact']);
+    return artifact === null ? null : { type: 'artifact', artifact };
   }
   if (type === 'error') {
     const message = value['message'];
