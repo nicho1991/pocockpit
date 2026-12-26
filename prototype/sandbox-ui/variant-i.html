@@ -2078,10 +2078,7 @@
         <div id="idle-pane" class="empty-state" hidden>
           <div class="empty-mark" aria-hidden="true">pi</div>
           <h2>No sessions yet</h2>
-          <p>
-            Choose a Project directory and write the first prompt to start a pi Session. The
-            Sandboxes tab stays available here, so unlinked Sandboxes can always be found.
-          </p>
+          <p>Choose a Project directory and write the first prompt to start a pi Session.</p>
           <button id="empty-new-session" class="btn btn-primary" type="button">New session</button>
         </div>
       </main>
@@ -2468,6 +2465,9 @@
             state.sessions.forEach(function (session) {
               if (session.sandboxId === id) session.sandboxId = null;
             });
+            if (state.filter === 'live' && state.sandboxes.every(function (entry) { return entry.state !== 'running'; })) {
+              state.filter = 'all';
+            }
             if (state.filter === 'unlinked' && state.sandboxes.every(function (entry) { return !isDangling(entry); })) {
               state.filter = 'all';
             }
@@ -2994,7 +2994,7 @@
         function sandboxActionButtons(sbx) {
           var buttons = [];
           if (sbx.state === 'terminating') {
-            buttons.push(el('span', 'sbx-status-note', 'Terminating — paths will disappear'));
+            buttons.push(el('span', 'sbx-status-note', 'Terminating…'));
             return buttons;
           }
           var linked = isDangling(sbx) ? null : getSession(sbx.sessionId);
@@ -3018,7 +3018,7 @@
             });
             buttons.push(start);
           } else if (sbx.state === 'stopped' && linked && !linked.running) {
-            buttons.push(el('span', 'sbx-status-note', 'Resume the Session to restart'));
+            buttons.push(el('span', 'sbx-status-note', 'Session not running'));
           }
           var emphasize = sbx.state === 'failed' || isDangling(sbx);
           var term = el(
@@ -3052,10 +3052,8 @@
           appendBadges(badges, sbx);
           head.append(badges);
           body.append(head);
-          if (sbx.note) {
-            body.append(
-              el('div', 'sbx-note' + (sbx.state === 'failed' ? ' sbx-error' : ''), sbx.note),
-            );
+          if (sbx.note && sbx.state === 'failed') {
+            body.append(el('div', 'sbx-note sbx-error', sbx.note));
           }
           var facts = el('dl', 'sbx-facts');
           addFact(facts, 'State', info.label + (dangling ? ' · unlinked' : ''));
@@ -3166,7 +3164,7 @@
               el(
                 'div',
                 'sbx-detail-empty',
-                'No Sandboxes match this filter. Choose “All” to see every Harness-managed Sandbox on this machine.',
+                'No Sandboxes match this filter.',
               ),
             );
             return detail;
@@ -3211,10 +3209,8 @@
           addFact(facts, 'Sandbox Path', sbx.path);
           detail.append(facts);
 
-          if (sbx.note) {
-            detail.append(
-              el('div', 'sbx-note' + (sbx.state === 'failed' ? ' sbx-error' : ''), sbx.note),
-            );
+          if (sbx.note && sbx.state === 'failed') {
+            detail.append(el('div', 'sbx-note sbx-error', sbx.note));
           }
 
           var actions = el('div', 'sbx-actions');
@@ -3226,6 +3222,7 @@
         }
 
         function matchesFilter(sbx) {
+          if (state.filter === 'live') return sbx.state === 'running';
           if (state.filter === 'linked') return !isDangling(sbx);
           if (state.filter === 'unlinked') return isDangling(sbx);
           if (state.filter === 'failed') return sbx.state === 'failed';
@@ -3268,7 +3265,7 @@
               el(
                 'div',
                 '',
-                'No Session focused. Focus a Session to see its linked Sandbox here; All Sandboxes below always lists every Harness-managed Sandbox on this machine.',
+                'No Session focused.',
               ),
             );
             section.append(empty);
@@ -3286,9 +3283,7 @@
             el(
               'div',
               '',
-              session.running
-                ? 'No Sandbox linked to this Session. Start a Sandbox to run pi against an isolated Repo Mount at /work; outputs land in the Outbox.'
-                : 'No Sandbox linked to this Session. This Session is not running; resume it to start a Sandbox.',
+              'No Sandbox linked to this Session.',
             ),
           );
           if (session.running) {
@@ -3309,6 +3304,7 @@
         function trayFilterButtons(counts) {
           var filterDefs = [
             ['all', 'All'],
+            ['live', 'Live'],
             ['linked', 'Linked'],
             ['unlinked', 'Unlinked'],
             ['failed', 'Start failed'],
@@ -3448,18 +3444,13 @@
             el(
               'div',
               'artifacts-page-sub',
-              String(count) +
-                ' Harness-managed ' +
-                (count === 1 ? 'Sandbox' : 'Sandboxes') +
-                ' on this machine. “This Session” tracks the focused Session; All Sandboxes is folded into the bar at the bottom and opens as a tray. Terminating a Sandbox discards its working tree.',
+              String(count) + ' ' + (count === 1 ? 'Sandbox' : 'Sandboxes') + ' on this machine.',
             ),
           );
 
           if (state.draftOpen) {
             var note = el('div', 'draft-open-note');
-            note.append(
-              el('span', '', 'Draft Session is still open — the Sandboxes tab stays reachable while you draft.'),
-            );
+            note.append(el('span', '', 'Draft Session open.'));
             var back = el('button', 'btn btn-small', 'Return to Draft');
             back.type = 'button';
             back.id = 'return-to-draft';
@@ -3615,11 +3606,7 @@
           optinTitle.append(el('span', 'optin-tag', 'opt-in'));
           optinText.append(
             optinTitle,
-            el(
-              'span',
-              'optin-sub',
-              'Harness-managed Sandbox with the Project mounted at /work and an Outbox for agent outputs. Leave off to run directly in the Project directory.',
-            ),
+            el('span', 'optin-sub', 'Runs the Session in a Harness Sandbox.'),
           );
           optin.append(checkbox, optinText);
           inner.append(optin);
@@ -3660,14 +3647,9 @@
           dialog.setAttribute('aria-modal', 'true');
           dialog.setAttribute('aria-label', 'Terminate Sandbox');
           dialog.append(el('h2', '', 'Terminate Sandbox ' + sbx.id + '?'));
-          var body =
-            'Terminating discards the working tree and anything under /work and the Outbox (' +
-            sbx.outbox +
-            '). This cannot be undone.';
-          if (dangling) {
-            body = 'This Sandbox is unlinked — no Session references it. ' + body;
-          } else if (linked) {
-            body = 'Its Session “' + linked.title + '” will be unlinked and lose this Sandbox. ' + body;
+          var body = 'Discards /work and the Outbox (' + sbx.outbox + '). Cannot be undone.';
+          if (linked) {
+            body = 'Unlinks “' + linked.title + '”. ' + body;
           }
           dialog.append(el('p', '', body));
           var actions = el('div', 'confirm-actions');
