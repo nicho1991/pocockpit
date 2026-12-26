@@ -1,0 +1,4390 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit — Sandbox UI prototype (Variant F)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --titlebar-active: rgba(255, 255, 255, 0.16);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --rail-width: 56px;
+        --session-list-width: 220px;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --titlebar-bg: #e9ecf1;
+          --titlebar-border: #c7ccd6;
+          --titlebar-fg: #1d232c;
+          --titlebar-muted: #454d5a;
+          --titlebar-hover: rgba(0, 0, 0, 0.07);
+          --titlebar-active: rgba(0, 0, 0, 0.13);
+          --focus-ring: #1d74b8;
+          --app-bg: #f6f7f9;
+          --surface: #ffffff;
+          --surface-2: #eef1f5;
+          --border: #c7ccd6;
+          --border-strong: #aeb5c2;
+          --text: #1d232c;
+          --text-muted: #5c6573;
+          --hover: rgba(0, 0, 0, 0.05);
+          --selected: rgba(29, 116, 184, 0.12);
+          --accent: #1d74b8;
+          --accent-hover: #175f96;
+          --accent-fg: #ffffff;
+          --green: #2e7d32;
+          --amber: #8a6100;
+          --red: #b3261e;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      .mono {
+        font-family: var(--mono);
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ---------------- Titlebar ---------------- */
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        padding-left: 10px;
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+      }
+
+      .titlebar-left {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .app-icon {
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        border: 1px solid var(--titlebar-border);
+        border-radius: 5px;
+        color: var(--titlebar-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+        flex: 0 0 auto;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      /* Top-level view switch: the single first-class affordance for Sandboxes. */
+      .view-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border: 1px solid var(--titlebar-border);
+        border-radius: 8px;
+        background: var(--app-bg);
+      }
+
+      .view-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 11px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--titlebar-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .view-tab:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .view-tab.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .view-tab .tab-count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 16px;
+        height: 15px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+      }
+
+      .view-tab.selected .tab-count {
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .tab-alert {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+      }
+
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--titlebar-muted);
+        cursor: pointer;
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .window-control:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .window-control-close:hover {
+        background: var(--close-hover);
+        color: #ffffff;
+      }
+
+      /* ---------------- Shell ---------------- */
+      .app-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 var(--rail-width);
+        width: var(--rail-width);
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        overflow-y: auto;
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-sbx-icon {
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      .rail-badge {
+        position: absolute;
+        right: -3px;
+        top: -3px;
+        display: grid;
+        place-items: center;
+        min-width: 15px;
+        height: 15px;
+        padding: 0 3px;
+        border-radius: 999px;
+        background: var(--accent);
+        color: var(--accent-fg);
+        font-family: var(--mono);
+        font-size: 9.5px;
+        box-shadow: 0 0 0 2px var(--surface);
+      }
+
+      .rail-badge.alert {
+        background: var(--amber);
+        color: #1a1206;
+      }
+
+      .rail-generating {
+        position: absolute;
+        right: 4px;
+        bottom: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 2px var(--surface);
+        animation: pulse 1s ease-in-out infinite;
+      }
+
+      .rail-foot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        margin-top: auto;
+      }
+
+      .rail-add {
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .rail-generating,
+        .dot.pulse {
+          animation: none;
+        }
+      }
+
+      /* ---------------- Session list ---------------- */
+      .session-list {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 var(--session-list-width);
+        width: var(--session-list-width);
+        min-height: 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-list-head {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .session-list-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 28px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 14px;
+        line-height: 1;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      .session-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .row-glyph {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 12px;
+        height: 16px;
+        flex: 0 0 12px;
+      }
+
+      .plain-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .generating-dot {
+        display: block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        animation: pulse 1s ease-in-out infinite;
+      }
+
+      .row-main {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .row-title {
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title {
+        font-weight: 600;
+      }
+
+      .row-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      /* Sandbox linkage pill: shown on every Session row so link state is never implicit. */
+      .sbx-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 1px 7px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10.5px;
+        line-height: 1.5;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .sbx-pill code {
+        font-family: var(--mono);
+        font-size: 10px;
+        color: var(--text);
+      }
+
+      .sbx-pill.linked {
+        border-color: var(--green);
+        color: var(--green);
+      }
+
+      .sbx-pill.linked code {
+        color: var(--text);
+      }
+
+      .sbx-pill.stopped {
+        border-color: var(--border-strong);
+        color: var(--text-muted);
+      }
+
+      .sbx-pill.failed {
+        border-color: var(--red);
+        color: var(--red);
+      }
+
+      .sbx-pill.none {
+        border-style: dashed;
+        border-color: var(--border);
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .sbx-pill.starting {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .dot {
+        display: inline-block;
+        flex: 0 0 auto;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .dot.running {
+        background: var(--green);
+      }
+
+      .dot.stopped {
+        background: var(--border-strong);
+      }
+
+      .dot.dangling {
+        background: var(--amber);
+      }
+
+      .dot.failed {
+        background: var(--red);
+      }
+
+      .dot.starting,
+      .dot.terminating {
+        background: var(--accent);
+        animation: pulse 0.9s ease-in-out infinite;
+      }
+
+      .sidebar-foot {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 auto;
+        max-height: 45%;
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .archived-toggle {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        width: 100%;
+        padding: 8px 10px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .archived-toggle:hover {
+        background: var(--hover);
+        color: var(--text);
+      }
+
+      .archived-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        overflow: auto;
+        padding: 0 6px 6px;
+      }
+
+      .archived-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 6px;
+        border-radius: 5px;
+      }
+
+      .archived-title {
+        font-size: 11.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* ---------------- Main pane ---------------- */
+      .main-pane {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--app-bg);
+      }
+
+      .view {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      /* Focused Session header */
+      .session-header {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        flex: 0 0 auto;
+        padding: 9px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-head-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+        margin-right: auto;
+      }
+
+      .session-head-title-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .session-head-title {
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .running-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 1px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .session-head-sub {
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-head-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .header-sbx-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        padding: 0 10px;
+        border: 1px solid var(--green);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--green);
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .header-sbx-pill:hover {
+        background: var(--hover);
+      }
+
+      .header-sbx-pill code {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+      }
+
+      .header-sbx-pill.stopped {
+        border-color: var(--border-strong);
+        color: var(--text-muted);
+      }
+
+      .header-sbx-pill.failed {
+        border-color: var(--red);
+        color: var(--red);
+      }
+
+      .header-sbx-pill.starting {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .header-sbx-pill .pill-state {
+        font-weight: 500;
+        color: var(--text-muted);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--hover);
+      }
+
+      .btn-primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      .btn-sm {
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 5px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .btn-danger {
+        border-color: var(--red);
+        background: transparent;
+        color: var(--red);
+      }
+
+      .btn-danger:hover {
+        background: rgba(224, 108, 117, 0.14);
+      }
+
+      .btn-danger.solid {
+        background: var(--red);
+        border-color: var(--red);
+        color: #1a0a0c;
+      }
+
+      .btn-danger.solid:hover {
+        background: #ef7d86;
+      }
+
+      .not-running-hint {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      /* Terminal mock */
+      .terminal-view {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 10px 14px;
+        overflow: auto;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+      }
+
+      @media (prefers-color-scheme: light) {
+        .terminal-view {
+          background: var(--surface-2);
+        }
+      }
+
+      .term-line {
+        margin: 0 0 2px;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.5;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        color: var(--text);
+      }
+
+      .term-dim {
+        color: var(--text-muted);
+      }
+
+      .term-green {
+        color: var(--green);
+      }
+
+      .term-accent {
+        color: var(--accent);
+      }
+
+      .term-red {
+        color: var(--red);
+      }
+
+      .term-prompt {
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      /* ---------------- Draft Session ---------------- */
+      .draft-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 24px 28px;
+        background: var(--app-bg);
+      }
+
+      .draft-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      .draft-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .draft-sub {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .field-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .quick-picks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .quick-pick {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px 3px 4px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+
+      .quick-pick:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .quick-pick.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .quick-pick-initial {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 9.5px;
+        font-weight: 700;
+      }
+
+      .draft-prompt {
+        width: 100%;
+        min-height: 110px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.45;
+        resize: vertical;
+      }
+
+      .draft-prompt::placeholder {
+        color: var(--text-muted);
+        opacity: 1;
+      }
+
+      .draft-prompt:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+        border-color: var(--accent);
+      }
+
+      /* Explicit Sandbox row in the Draft composer */
+      .draft-sbx-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+      }
+
+      .draft-sbx-row.on {
+        border-color: var(--accent);
+        background: var(--surface-2);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+
+      .sbx-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        height: 24px;
+        padding: 0 10px 0 3px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .sbx-switch .knob {
+        position: relative;
+        display: inline-block;
+        width: 30px;
+        height: 18px;
+        border-radius: 999px;
+        background: var(--border-strong);
+      }
+
+      .sbx-switch .knob::after {
+        content: '';
+        position: absolute;
+        top: 2px;
+        left: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--surface);
+        transition: transform 90ms ease-out;
+      }
+
+      .sbx-switch[aria-checked='true'] {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .sbx-switch[aria-checked='true'] .knob {
+        background: var(--accent);
+      }
+
+      .sbx-switch[aria-checked='true'] .knob::after {
+        transform: translateX(12px);
+      }
+
+      .draft-sbx-text {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .draft-sbx-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .draft-sbx-desc {
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .draft-sbx-desc code {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+      }
+
+      .composer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .composer-hint {
+        margin-right: auto;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Sandbox inventory view ---------------- */
+      .inventory-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        flex: 0 0 auto;
+        padding: 12px 14px 10px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .inventory-title-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .inventory-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .inventory-sub {
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .inventory-sub code {
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+
+      .inventory-tools {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .filter-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+        flex: 0 0 auto;
+        padding: 7px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .filter-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .filter-chip:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+
+      .filter-chip.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .filter-chip .n {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        font-weight: 500;
+        opacity: 0.85;
+      }
+
+      .inventory-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+      }
+
+      .sbx-table {
+        width: 100%;
+        min-width: 880px;
+        border-collapse: collapse;
+        table-layout: fixed;
+      }
+
+      .sbx-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-align: left;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+
+      .sbx-table tbody td {
+        padding: 7px 10px;
+        border-bottom: 1px solid var(--border);
+        vertical-align: middle;
+        font-size: 12px;
+      }
+
+      .sbx-row:hover td {
+        background: var(--hover);
+      }
+
+      .sbx-row.terminating td,
+      .sbx-row.starting td {
+        background: var(--selected);
+      }
+
+      .cell-state {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .cell-state.running {
+        color: var(--green);
+      }
+
+      .cell-state.stopped {
+        color: var(--text-muted);
+      }
+
+      .cell-state.dangling {
+        color: var(--amber);
+      }
+
+      .cell-state.failed {
+        color: var(--red);
+      }
+
+      .cell-state.starting,
+      .cell-state.terminating {
+        color: var(--accent);
+      }
+
+      .cell-id {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .cell-id code {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .cell-id .cell-sub {
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .link-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 1px 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 11.5px;
+        cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .link-pill:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .link-pill .glyph {
+        color: var(--accent);
+        font-size: 10px;
+      }
+
+      .link-none {
+        font-size: 11.5px;
+        color: var(--amber);
+        white-space: nowrap;
+      }
+
+      .cell-path {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .cell-age {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .cell-actions {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        justify-content: flex-end;
+      }
+
+      .detail-row td {
+        padding: 0 10px 8px 32px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .detail-row.dangling td {
+        color: var(--amber);
+      }
+
+      .detail-row.failed td {
+        color: var(--red);
+      }
+
+      .detail-row .detail-hint {
+        color: var(--text-muted);
+      }
+
+      .detail-row code {
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+
+      .table-empty {
+        padding: 26px 16px;
+        color: var(--text-muted);
+        font-size: 12.5px;
+        text-align: center;
+      }
+
+      .inventory-foot {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        padding: 6px 14px;
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .inventory-foot .legend {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+
+      .inventory-foot .spacer {
+        margin-left: auto;
+        font-family: var(--mono);
+        font-size: 10.5px;
+      }
+
+
+      /* ---------------- Main-pane tab bar (Terminal | Artifacts) ----------------
+         Matches current renderer structure. Sandbox controls live in the Session
+         header above this row and the workspace switch in the titlebar, so the
+         Artifacts tab keeps its exact placement from main. */
+      .main-tab-bar {
+        display: flex;
+        align-items: stretch;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .main-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .main-tab:hover {
+        color: var(--text);
+      }
+
+      .main-tab.active {
+        color: var(--text);
+      }
+
+      .main-tab.active::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px 2px 0 0;
+        background: var(--accent);
+      }
+
+      .main-tab .tab-count {
+        display: inline-flex;
+        align-items: center;
+        height: 16px;
+        padding: 0 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .main-tab.active .tab-count {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      /* ---------------- Artifacts pane ---------------- */
+      .artifacts-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px 18px 22px;
+        background: var(--app-bg);
+      }
+
+      .artifacts-page-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      .artifacts-page-sub {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .artifacts-empty {
+        padding: 18px 14px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        color: var(--text-muted);
+        font-size: 12.5px;
+        line-height: 1.45;
+        text-align: center;
+      }
+
+      .artifacts-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 8px;
+      }
+
+      .artifact-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .artifact-card:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .artifact-glyph {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 24px;
+        height: 24px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .artifact-glyph-link {
+        color: var(--accent);
+      }
+
+      .artifact-glyph-image {
+        color: var(--amber);
+      }
+
+      .artifact-glyph-file {
+        color: var(--green);
+      }
+
+      .artifact-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .artifact-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-ref {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.35;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-description {
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-open {
+        flex: 0 0 auto;
+        align-self: flex-start;
+        color: var(--text-muted);
+        font-size: 11px;
+        opacity: 0.7;
+      }
+
+      .artifact-card:hover .artifact-open {
+        color: var(--accent);
+        opacity: 1;
+      }
+
+      /* ---------------- Sandbox paths cells ---------------- */
+      .sbx-table {
+        min-width: 1080px;
+      }
+
+      .cell-path-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .cell-path-stack code {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .cell-path-stack .cell-sub {
+        font-size: 10.5px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* ---------------- Session context menu + rename popover ---------------- */
+      .context-menu {
+        position: fixed;
+        z-index: 110;
+        display: flex;
+        flex-direction: column;
+        min-width: 158px;
+        padding: 4px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      }
+
+      .context-item {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding: 6px 9px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .context-item:hover,
+      .context-item:focus-visible {
+        background: var(--hover);
+        outline: none;
+      }
+
+      .rename-popover {
+        position: fixed;
+        z-index: 115;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        width: 300px;
+        padding: 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      }
+
+      .rename-popover-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .rename-popover-title {
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .rename-popover-sub {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .rename-popover-input {
+        width: 100%;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--app-bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+      }
+
+      .rename-popover-input:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+        border-color: var(--accent);
+      }
+
+      .rename-popover-input.invalid {
+        border-color: var(--red);
+      }
+
+      .rename-popover-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 14px;
+      }
+
+      .rename-error {
+        font-size: 11px;
+        color: var(--red);
+      }
+
+      .rename-counter {
+        margin-left: auto;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .rename-popover-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+
+      .rename-popover-actions .btn {
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 5px;
+        font-size: 11.5px;
+      }
+
+      .artifact-hint {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Toasts ---------------- */
+      #toast-root {
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        z-index: 95;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        align-items: flex-end;
+        pointer-events: none;
+      }
+
+      .toast {
+        max-width: 420px;
+        padding: 8px 11px;
+        border: 1px solid var(--border-strong);
+        border-left: 3px solid var(--accent);
+        border-radius: 7px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.35;
+      }
+
+      .toast.danger {
+        border-left-color: var(--red);
+      }
+
+      .toast.warn {
+        border-left-color: var(--amber);
+      }
+      /* ================= Variant F additions ================= */
+      .titlebar-divider {
+        width: 1px;
+        height: 16px;
+        margin: 0 2px;
+        background: var(--titlebar-border);
+        flex: 0 0 auto;
+      }
+
+      .global-sbx-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--titlebar-border);
+        border-radius: 7px;
+        background: transparent;
+        color: var(--titlebar-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .global-sbx-btn:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .global-sbx-btn.active {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .global-sbx-btn .tab-count {
+        display: inline-grid;
+        place-items: center;
+        min-width: 16px;
+        height: 15px;
+        padding: 0 4px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+      }
+
+      .global-sbx-btn.active .tab-count {
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .global-sbx-glyph {
+        font-size: 11px;
+        line-height: 1;
+      }
+
+      .global-sbx-alert {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+      }
+
+      .running-dot {
+        display: block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+      }
+
+      .dot.stopping {
+        background: var(--accent);
+        animation: pulse 0.9s ease-in-out infinite;
+      }
+
+      .row-sbx {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        max-width: 100%;
+        padding: 1px 5px 1px 4px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10px;
+        line-height: 1.25;
+      }
+
+      .row-sbx code {
+        font-family: var(--mono);
+        font-size: 9.5px;
+        color: inherit;
+      }
+
+      .row-sbx.running {
+        border-color: rgba(152, 195, 121, 0.45);
+        color: var(--green);
+      }
+
+      .row-sbx.stopped {
+        color: var(--text-muted);
+      }
+
+      .row-sbx.starting,
+      .row-sbx.stopping,
+      .row-sbx.terminating {
+        border-color: rgba(61, 174, 233, 0.5);
+        color: var(--accent);
+      }
+
+      .row-sbx.failed {
+        border-color: rgba(224, 108, 117, 0.55);
+        color: var(--red);
+      }
+
+      .row-sbx.dangling {
+        border-color: rgba(229, 192, 123, 0.5);
+        color: var(--amber);
+      }
+
+      .row-sbx.none {
+        border-style: dashed;
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 34px 24px;
+        text-align: center;
+      }
+
+      .empty-mark {
+        display: grid;
+        place-items: center;
+        width: 38px;
+        height: 38px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+
+      .empty-state h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .empty-state p {
+        margin: 0;
+        max-width: 380px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 7px;
+        margin-top: 2px;
+      }
+
+      .empty-hint {
+        color: var(--text-muted);
+        font-size: 11px;
+      }
+
+      .main-tab .tab-count.attention {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .sbx-page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .sbx-page-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+      }
+
+      .sbx-page-actions .btn {
+        height: 26px;
+        padding: 0 10px;
+        font-size: 11.5px;
+      }
+
+      .action-flash {
+        padding: 6px 9px;
+        border: 1px solid var(--border);
+        border-left: 3px solid var(--accent);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+
+      .action-flash.ok {
+        border-left-color: var(--green);
+        color: var(--text);
+      }
+
+      .action-flash.warn {
+        border-left-color: var(--amber);
+        color: var(--text);
+      }
+
+      .action-flash.danger {
+        border-left-color: var(--red);
+        color: var(--text);
+      }
+
+      .action-flash .flash-label {
+        margin-right: 5px;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+
+      .sbx-grid {
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      }
+
+      .sbx-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 10px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text);
+        min-width: 0;
+      }
+
+      .sbx-card:hover {
+        border-color: var(--border-strong);
+      }
+
+      .sbx-card.running {
+        border-left: 3px solid var(--green);
+      }
+
+      .sbx-card.stopped {
+        border-left: 3px solid var(--border-strong);
+      }
+
+      .sbx-card.dangling {
+        border-left: 3px solid var(--amber);
+      }
+
+      .sbx-card.failed {
+        border-left: 3px solid var(--red);
+      }
+
+      .sbx-card.starting,
+      .sbx-card.stopping,
+      .sbx-card.terminating {
+        border-left: 3px solid var(--accent);
+      }
+
+      .sbx-card-top {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .sbx-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      .sbx-glyph {
+        border: 1px solid var(--border) !important;
+        background: var(--surface) !important;
+        color: var(--text-muted) !important;
+      }
+
+      .sbx-state-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .sbx-state-badge.running {
+        border-color: rgba(152, 195, 121, 0.45);
+        color: var(--green);
+      }
+
+      .sbx-state-badge.stopped {
+        color: var(--text-muted);
+      }
+
+      .sbx-state-badge.dangling {
+        border-color: rgba(229, 192, 123, 0.5);
+        color: var(--amber);
+      }
+
+      .sbx-state-badge.failed {
+        border-color: rgba(224, 108, 117, 0.55);
+        color: var(--red);
+      }
+
+      .sbx-state-badge.starting,
+      .sbx-state-badge.stopping,
+      .sbx-state-badge.terminating {
+        border-color: rgba(61, 174, 233, 0.5);
+        color: var(--accent);
+      }
+
+      .sbx-kv {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        margin: 0;
+        padding-top: 7px;
+        border-top: 1px dashed var(--border);
+      }
+
+      .sbx-kv > div {
+        display: grid;
+        grid-template-columns: 84px 1fr;
+        gap: 6px;
+        align-items: baseline;
+      }
+
+      .sbx-kv dt {
+        color: var(--text-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+
+      .sbx-kv dd {
+        margin: 0;
+        min-width: 0;
+        font-size: 11px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+      }
+
+      .sbx-kv code {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        color: var(--text);
+      }
+
+      .sbx-latest-row {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 6px 7px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+
+      .sbx-latest-label {
+        color: var(--text-muted);
+        font-size: 9.5px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
+
+      .sbx-card-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: auto;
+        padding-top: 2px;
+      }
+
+      .sbx-card-actions .btn {
+        height: 24px;
+        padding: 0 8px;
+        font-size: 11px;
+      }
+
+      .sbx-wide {
+        grid-column: 1 / -1;
+      }
+
+      .sbx-events {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        margin: 2px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .sbx-events li {
+        display: flex;
+        gap: 7px;
+        color: var(--text-muted);
+        font-size: 11px;
+        line-height: 1.35;
+      }
+
+      .sbx-events .when {
+        flex: 0 0 88px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+      }
+
+      .sbx-empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 24px 16px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        text-align: center;
+      }
+
+      .sbx-empty h3 {
+        margin: 0;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .sbx-empty p {
+        margin: 0;
+        max-width: 480px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      .sbx-empty-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        margin-top: 4px;
+      }
+
+      .sbx-empty-icon {
+        display: grid;
+        place-items: center;
+        width: 30px;
+        height: 30px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 13px;
+      }
+
+      .inventory-inner {
+        max-width: 1060px !important;
+      }
+
+      .inventory-page-head .inventory-title-row {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+      }
+
+      .inventory-inner .filter-row {
+        padding: 0;
+        border-bottom: 0;
+        background: transparent;
+      }
+
+      .inventory-inner .inventory-foot {
+        margin-top: 2px;
+        padding: 6px 0;
+        border-top: 1px dashed var(--border);
+        background: transparent;
+      }
+
+      .inventory-page-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .inventory-title-row h2 {
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .inventory-title-row .inventory-sub {
+        display: block;
+        margin-top: 3px;
+      }
+
+      .sbx-session-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        max-width: 100%;
+        padding: 2px 7px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+
+      .sbx-session-link:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .sbx-session-link .glyph {
+        color: var(--accent);
+        font-size: 9px;
+      }
+
+      .sbx-session-link span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .sbx-unlinked {
+        color: var(--amber);
+        font-size: 11px;
+      }
+
+      .sbx-card.none-sbx {
+        border-style: dashed;
+      }
+
+      .sbx-state-note {
+        color: var(--text-muted);
+        font-size: 10.5px;
+      }
+    </style>
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="titlebar-left">
+        <div class="app-icon" aria-hidden="true">pi</div>
+        <h1 class="app-title">Pocockpit</h1>
+        <span class="titlebar-divider" aria-hidden="true"></span>
+        <button
+          id="global-sbx-btn"
+          class="global-sbx-btn"
+          type="button"
+          data-act="toggle-inventory"
+          aria-pressed="false"
+          title="Open the global Sandbox inventory (all Projects, even with no focused Session)"
+        >
+          <span class="global-sbx-glyph" aria-hidden="true">▣</span>
+          <span>Sandboxes</span>
+          <span class="tab-count" id="global-sbx-count">0</span>
+          <span class="global-sbx-alert" id="global-sbx-alert" hidden></span>
+        </button>
+      </div>
+      <div></div>
+      <div class="window-controls">
+        <button class="window-control" type="button" aria-label="Minimise" title="Minimise (mock)">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+          </svg>
+        </button>
+        <button class="window-control" type="button" aria-label="Maximise" title="Maximise (mock)">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+          </svg>
+        </button>
+        <button class="window-control window-control-close" type="button" aria-label="Close" title="Close (mock)">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects"></nav>
+      <aside id="session-list" class="session-list" aria-label="Sessions"></aside>
+
+      <main id="main-pane" class="main-pane">
+        <header class="session-header" id="session-header"></header>
+
+        <div id="main-tabs" class="main-tab-bar" role="tablist" aria-label="Main pane view" hidden>
+          <button
+            id="tab-terminal"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="terminal-view"
+            data-act="main-tab"
+            data-tab="terminal"
+          >
+            Terminal
+          </button>
+          <button
+            id="tab-artifacts"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="artifacts-pane"
+            data-act="main-tab"
+            data-tab="artifacts"
+          >
+            Artifacts <span id="artifact-count" class="tab-count">0</span>
+          </button>
+          <button
+            id="tab-sandbox"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="sandbox-pane"
+            data-act="main-tab"
+            data-tab="sandbox"
+          >
+            Sandbox <span id="sandbox-count" class="tab-count">0</span>
+          </button>
+        </div>
+
+        <div id="terminal-view" class="terminal-view" hidden></div>
+
+        <section
+          id="artifacts-pane"
+          class="artifacts-pane"
+          role="tabpanel"
+          aria-label="Artifacts"
+          hidden
+        ></section>
+
+        <section
+          id="sandbox-pane"
+          class="artifacts-pane sandbox-pane"
+          role="tabpanel"
+          aria-label="Sandbox"
+          hidden
+        ></section>
+
+        <section
+          id="inventory-pane"
+          class="artifacts-pane inventory-pane"
+          role="tabpanel"
+          aria-label="Global Sandbox inventory"
+          hidden
+        ></section>
+
+        <div class="draft-pane" id="draft-pane" aria-label="Draft Session" hidden>
+          <div class="draft-inner">
+            <div class="draft-head">
+              <h2>Draft Session</h2>
+              <p class="draft-sub">Nothing is created until the first message is sent.</p>
+            </div>
+            <div class="field">
+              <span class="field-label">Project</span>
+              <div class="quick-picks" id="draft-projects"></div>
+            </div>
+            <div class="field">
+              <span class="field-label">Prompt</span>
+              <textarea
+                class="draft-prompt"
+                id="draft-prompt"
+                placeholder="Describe the change you want the pi Session to make…"
+                spellcheck="false"
+              ></textarea>
+            </div>
+            <div class="draft-sbx-row" id="draft-sbx-row">
+              <button
+                class="sbx-switch"
+                type="button"
+                role="switch"
+                aria-checked="false"
+                id="draft-sbx-switch"
+                data-act="toggle-draft-sandbox"
+              >
+                <span class="knob" aria-hidden="true"></span>
+                <span id="draft-sbx-switch-label">Sandbox: off</span>
+              </button>
+              <div class="draft-sbx-text">
+                <div class="draft-sbx-title">Sandbox opt-in</div>
+                <div class="draft-sbx-desc" id="draft-sbx-desc"></div>
+              </div>
+            </div>
+            <div class="composer-actions">
+              <span class="composer-hint" id="draft-hint"></span>
+              <button class="btn" type="button" data-act="cancel-draft">Cancel</button>
+              <button class="btn btn-primary" type="button" id="draft-send" data-act="send-draft">Send</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="empty-state" id="empty-pane" hidden>
+          <div class="empty-mark" aria-hidden="true">pi</div>
+          <h2 id="empty-title">No focused Session</h2>
+          <p id="empty-desc">Select a Session in the sidebar or start a new one.</p>
+          <div class="empty-actions">
+            <button id="empty-new-session" class="btn btn-primary" type="button" data-act="new-session">
+              New session
+            </button>
+            <button class="btn" type="button" data-act="toggle-inventory">
+              Open Sandboxes <span class="tab-count" id="empty-sbx-count">0</span>
+            </button>
+          </div>
+          <span class="empty-hint">The global Sandbox inventory is always available, even with no focused Session.</span>
+        </div>
+      </main>
+    </div>
+
+    <div class="context-menu" id="context-menu" role="menu" aria-label="Session actions" hidden>
+      <button class="context-item" type="button" role="menuitem" data-act="ctx-rename">Rename</button>
+      <button class="context-item" type="button" role="menuitem" data-act="ctx-archive">Archive</button>
+    </div>
+
+    <div class="rename-popover" id="rename-popover" role="dialog" aria-label="Rename session" hidden>
+      <div class="rename-popover-head">
+        <span class="rename-popover-title">Rename session</span>
+        <span class="rename-popover-sub" id="rename-sub"></span>
+      </div>
+      <input
+        class="rename-popover-input"
+        id="rename-input"
+        type="text"
+        maxlength="80"
+        aria-label="Session name"
+        spellcheck="false"
+        autocomplete="off"
+      />
+      <div class="rename-popover-foot">
+        <span class="rename-error" id="rename-error" hidden></span>
+        <span class="rename-counter" id="rename-counter"></span>
+      </div>
+      <div class="rename-popover-actions">
+        <button class="btn" type="button" data-act="rename-cancel">Cancel</button>
+        <button class="btn btn-primary" type="button" data-act="rename-save">Save</button>
+      </div>
+    </div>
+
+    <div id="toast-root" aria-live="polite"></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        // ---------- Mock data ----------
+        var projects = [
+          { id: 'p1', name: 'pocockpit', initials: 'po', path: '/home/nicholas/workspace/pocockpit' },
+          { id: 'p2', name: 'kairo', initials: 'ka', path: '/home/nicholas/workspace/kairo' },
+          { id: 'p3', name: 'notes-site', initials: 'ns', path: '/home/nicholas/workspace/notes-site' },
+          { id: 'p4', name: 'scratch', initials: 'sc', path: '/home/nicholas/workspace/scratch' },
+        ];
+
+        var sessions = [
+          { id: 's1', projectId: 'p1', title: 'Fix draft slash command focus', running: true, generating: true },
+          { id: 's2', projectId: 'p1', title: 'Add session error banner', running: true, generating: false },
+          { id: 's3', projectId: 'p1', title: 'Write release checklist', running: true, generating: false },
+          { id: 's4', projectId: 'p2', title: 'Rework project rail hover', running: true, generating: false },
+          { id: 's5', projectId: 'p2', title: 'Trim allocation retry loop', running: true, generating: true },
+          { id: 's6', projectId: 'p3', title: 'Draft deployment notes', running: false, generating: false },
+        ];
+
+        var archived = [
+          { id: 'a1', projectId: 'p3', title: 'Compare static site generators' },
+          { id: 'a2', projectId: 'p1', title: 'Spike: xterm addon fit' },
+        ];
+
+        // States: running (live) | stopped (exited) | dangling (unlinked) | failed (start failed) | starting/stopping/terminating (transient)
+        var sandboxes = [
+          {
+            id: 'sbx_7fd31c',
+            state: 'running',
+            sessionId: 's1',
+            projectId: 'p1',
+            age: '2h 14m',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: '/home/nicholas/workspace/pocockpit',
+            outbox: '~/.local/share/harness/outbox/sbx_7fd31c',
+            latest: 'Live and attached to this Session; last heartbeat 4s ago.',
+            events: [
+              { when: '4s ago', text: 'Last heartbeat received from Sandbox.' },
+              { when: '18m ago', text: 'Agent published Artifact “PR #76 — draft slash command focus”.' },
+              { when: '2h 14m ago', text: 'Sandbox started and attached to the Session.' },
+            ],
+          },
+          {
+            id: 'sbx_a41d77',
+            state: 'stopped',
+            sessionId: 's4',
+            projectId: 'p2',
+            age: 'exited 12m ago',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: '/home/nicholas/workspace/kairo',
+            outbox: '~/.local/share/harness/outbox/sbx_a41d77',
+            latest: 'Exited cleanly with code 0 after the Session turn finished. Session remains linked.',
+            events: [
+              { when: '12m ago', text: 'Exited cleanly with code 0.' },
+              { when: '1h 05m ago', text: 'Sandbox started and attached to the Session.' },
+            ],
+          },
+          {
+            id: 'sbx_d10b02',
+            state: 'starting',
+            sessionId: 's5',
+            projectId: 'p2',
+            age: 'just now',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: '/home/nicholas/workspace/kairo',
+            outbox: '~/.local/share/harness/outbox/sbx_d10b02',
+            latest: 'Starting… pulling image harness/pi-node:0.9.4 (layers 3/4). The Session attaches when the Sandbox is live.',
+            events: [
+              { when: 'just now', text: 'Pulling image layers (3/4).' },
+              { when: 'just now', text: 'Start requested for Running Session “Trim allocation retry loop”.' },
+            ],
+          },
+          {
+            id: 'sbx_f00d21',
+            state: 'failed',
+            sessionId: 's3',
+            projectId: 'p1',
+            age: 'failed 3m ago',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: '/home/nicholas/workspace/pocockpit',
+            outbox: '~/.local/share/harness/outbox/sbx_f00d21',
+            latest: 'Start failed: image pull ghcr.io/harness/pi-node:0.9.4 — manifest unknown. The Session never attached.',
+            events: [
+              { when: '3m ago', text: 'Start failed: image pull ghcr.io/harness/pi-node:0.9.4 — manifest unknown.' },
+              { when: '3m ago', text: 'Start requested for Running Session “Write release checklist”.' },
+            ],
+          },
+          {
+            id: 'sbx_9c02f4',
+            state: 'dangling',
+            sessionId: null,
+            projectId: 'p3',
+            age: '3d 4h',
+            image: 'harness/pi-node:0.9.2',
+            repoMount: '/home/nicholas/workspace/notes-site',
+            outbox: '~/.local/share/harness/outbox/sbx_9c02f4',
+            latest: 'Owner Session “Compare static site generators” was archived 3 days ago; this Sandbox was left running and is unlinked.',
+            events: [
+              { when: '3d ago', text: 'Owner Session archived; Sandbox became unlinked.' },
+              { when: '3d 4h ago', text: 'Sandbox started for Session “Compare static site generators”.' },
+            ],
+          },
+          {
+            id: 'sbx_c5ee18',
+            state: 'dangling',
+            sessionId: null,
+            projectId: 'p2',
+            age: '6h 12m',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: '/home/nicholas/workspace/kairo',
+            outbox: '~/.local/share/harness/outbox/sbx_c5ee18',
+            latest: 'Started outside Pocockpit with `harness sandbox start`; no Session ever claimed it.',
+            events: [
+              { when: '6h 12m ago', text: 'Started outside Pocockpit; no Session claim.' },
+            ],
+          },
+        ];
+
+        var draft = { open: false, projectId: 'p1', sandbox: false, prompt: '' };
+
+        // Artifacts published into a Session (same shape as src/shared/artifact.ts).
+        var sessionArtifacts = {
+          s1: [
+            {
+              kind: 'link',
+              title: 'PR #76 — draft slash command focus',
+              ref: 'https://github.com/nicho1991/pocockpit/pull/76',
+              description: 'Focus stays on the composer after a slash command completes.',
+            },
+          ],
+          s2: [
+            {
+              kind: 'link',
+              title: 'CI run — lint, typecheck, vitest',
+              ref: 'https://github.com/nicho1991/pocockpit/actions/runs/9128461',
+              description: 'Green across all three jobs.',
+            },
+            {
+              kind: 'file',
+              title: 'session-error-banner.md',
+              ref: '/home/nicholas/workspace/pocockpit/outbox/session-error-banner.md',
+              description: 'Notes for the error banner copy and retry hint.',
+            },
+          ],
+          s6: [
+            {
+              kind: 'image',
+              title: 'notes-site-hero.png',
+              ref: '/home/nicholas/workspace/notes-site/outbox/notes-site-hero.png',
+              description: 'Draft deployment hero image.',
+            },
+          ],
+        };
+
+        var state = {
+          projectId: 'p1',
+          focusedSessionId: 's1',
+          activeTab: 'sandbox',
+          inventoryOpen: false,
+          filter: 'all',
+          archivedOpen: false,
+          lastAction: null,
+        };
+
+        var menuState = null;
+        var renameState = null;
+
+        var terminalLines = {
+          s1: [
+            ['pi v0.42.1 · session 8b1f3c · /home/nicholas/workspace/pocockpit · sandbox sbx_7fd31c', 'term-dim'],
+            ['> focus stays on the prompt after a slash command completes', 'term-accent'],
+            ['● Read src/shared/draft-command.ts', ''],
+            ['● Edit src/renderer/renderer.ts (+26 -4)', ''],
+            ['● Bash npm test -- tests/draft-command.test.ts', ''],
+            ['  ✓ completed slash command keeps composer focus (12 ms)', 'term-green'],
+            ['  ✓ escaped command closes the menu (4 ms)', 'term-green'],
+            ['● Waiting for the next message…', 'term-dim'],
+          ],
+          s2: [
+            ['pi v0.42.1 · session 4a9c10 · /home/nicholas/workspace/pocockpit', 'term-dim'],
+            ['> add a session error banner above the terminal and retry on reselect', 'term-accent'],
+            ['● Read src/renderer/index.html', ''],
+            ['● Edit src/renderer/style.css (+22 -0)', ''],
+            ['● Bash npm run check', ''],
+            ['  ✓ lint, typecheck, vitest (9 files) passed', 'term-green'],
+            ['● Done. This Session has no Sandbox — start one from the Sandbox tab.', 'term-dim'],
+          ],
+          s3: [
+            ['pi v0.42.1 · session 71d0ee · /home/nicholas/workspace/pocockpit · sandbox sbx_f00d21', 'term-dim'],
+            ['> write the release checklist for 0.4', 'term-accent'],
+            ['✗ harness: sandbox sbx_f00d21 failed to start', 'term-red'],
+            ['  image pull ghcr.io/harness/pi-node:0.9.4 — manifest unknown', 'term-red'],
+            ['● Session still running on host. Retry the Sandbox from the Sandbox tab.', 'term-dim'],
+          ],
+          s4: [
+            ['pi v0.42.1 · session 2f88b1 · /home/nicholas/workspace/kairo · sandbox sbx_a41d77', 'term-dim'],
+            ['> soften the project rail hover and add a selected ring', 'term-accent'],
+            ['● Edit src/ui/rail.css (+14 -6)', ''],
+            ['● Sandbox sbx_a41d77 exited cleanly with code 0', 'term-dim'],
+            ['● Waiting for the next message…', 'term-dim'],
+          ],
+          s5: [
+            ['pi v0.42.1 · session 9c31aa · /home/nicholas/workspace/kairo · sandbox sbx_d10b02', 'term-dim'],
+            ['> trim the allocation retry loop to three attempts', 'term-accent'],
+            ['● Read src/alloc/retry.ts', ''],
+            ['◌ Starting Sandbox sbx_d10b02… pulling image layers (3/4)', 'term-dim'],
+          ],
+          s6: [
+            ['pi v0.42.1 · session 5e7b02 · /home/nicholas/workspace/notes-site', 'term-dim'],
+            ['> draft deployment notes for the static site', 'term-accent'],
+            ['● Read README.md', ''],
+            ['● Session is not running. Select the Session again to resume.', 'term-dim'],
+          ],
+        };
+
+        // ---------- Helpers ----------
+        function $(sel) {
+          return document.querySelector(sel);
+        }
+
+        function esc(text) {
+          return String(text)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        }
+
+        function projectById(id) {
+          for (var i = 0; i < projects.length; i++) if (projects[i].id === id) return projects[i];
+          return null;
+        }
+
+        function sessionById(id) {
+          for (var i = 0; i < sessions.length; i++) if (sessions[i].id === id) return sessions[i];
+          return null;
+        }
+
+        function sandboxForSession(sessionId) {
+          for (var i = 0; i < sandboxes.length; i++) {
+            if (sandboxes[i].sessionId === sessionId) return sandboxes[i];
+          }
+          return null;
+        }
+
+        function sandboxById(id) {
+          for (var i = 0; i < sandboxes.length; i++) if (sandboxes[i].id === id) return sandboxes[i];
+          return null;
+        }
+
+        function randomId() {
+          var chars = '0123456789abcdef';
+          var out = 'sbx_';
+          for (var i = 0; i < 6; i++) out += chars[Math.floor(Math.random() * 16)];
+          return out;
+        }
+
+        function truncate(text, max) {
+          if (text.length <= max) return text;
+          return text.slice(0, max - 1) + '…';
+        }
+
+        function stateLabel(sb) {
+          switch (sb.state) {
+            case 'running':
+              return 'Live';
+            case 'stopped':
+              return 'Exited';
+            case 'dangling':
+              return 'Dangling — unlinked';
+            case 'failed':
+              return 'Start failed';
+            case 'starting':
+              return 'Starting…';
+            case 'stopping':
+              return 'Stopping…';
+            case 'terminating':
+              return 'Terminating…';
+            default:
+              return sb.state;
+          }
+        }
+
+        function stateBucket(sb) {
+          if (sb.state === 'running') return 'live';
+          if (sb.state === 'stopped') return 'exited';
+          if (sb.state === 'dangling') return 'dangling';
+          if (sb.state === 'failed') return 'failed';
+          return 'transient';
+        }
+
+        var STATE_ORDER = { dangling: 0, failed: 1, starting: 2, running: 3, stopping: 4, terminating: 5, stopped: 6 };
+
+        function addEvent(sb, when, text) {
+          if (!sb.events) sb.events = [];
+          sb.events.unshift({ when: when, text: text });
+          if (sb.events.length > 7) sb.events.length = 7;
+        }
+
+        function setAction(text, kind) {
+          state.lastAction = { text: text, kind: kind || 'info' };
+        }
+
+        function flashHtml(id) {
+          if (!state.lastAction) {
+            return (
+              '<div class="action-flash" id="' +
+              id +
+              '" role="status"><span class="flash-label">Last action</span>No action yet — the current Sandbox state is shown below.</div>'
+            );
+          }
+          return (
+            '<div class="action-flash ' +
+            state.lastAction.kind +
+            '" id="' +
+            id +
+            '" role="status"><span class="flash-label">Last action</span>' +
+            esc(state.lastAction.text) +
+            '</div>'
+          );
+        }
+
+        // ---------- Toasts ----------
+        function toast(message, kind) {
+          var root = $('#toast-root');
+          var el = document.createElement('div');
+          el.className = 'toast' + (kind ? ' ' + kind : '');
+          el.textContent = message;
+          root.appendChild(el);
+          window.setTimeout(function () {
+            if (el.parentNode) el.parentNode.removeChild(el);
+          }, 4200);
+        }
+
+        // ---------- Render: titlebar global Sandboxes entry ----------
+        function renderChrome() {
+          var count = sandboxes.length;
+          var attention = sandboxes.filter(function (sb) {
+            return sb.state === 'dangling' || sb.state === 'failed';
+          }).length;
+          $('#global-sbx-count').textContent = String(count);
+          var btn = $('#global-sbx-btn');
+          btn.classList.toggle('active', state.inventoryOpen);
+          btn.setAttribute('aria-pressed', state.inventoryOpen ? 'true' : 'false');
+          btn.title =
+            'Global Sandbox inventory: ' +
+            count +
+            ' total' +
+            (attention ? ', ' + attention + ' need attention' : '') +
+            ' — always available, even with no focused Session';
+          var alert = $('#global-sbx-alert');
+          alert.hidden = attention === 0;
+          alert.title = attention ? attention + ' dangling or failed Sandbox needs attention' : '';
+          $('#empty-sbx-count').textContent = String(count);
+        }
+
+        // ---------- Render: project rail ----------
+        function renderRail() {
+          var html = '';
+          projects.forEach(function (p) {
+            var selected = p.id === state.projectId;
+            html +=
+              '<button class="rail-btn' +
+              (selected ? ' selected' : '') +
+              '" type="button" data-act="select-project" data-id="' +
+              p.id +
+              '" title="' +
+              esc(p.path) +
+              '" aria-label="Project ' +
+              esc(p.name) +
+              '">' +
+              esc(p.initials) +
+              '</button>';
+          });
+          $('#project-rail').innerHTML = html;
+        }
+
+        // ---------- Render: Session list ----------
+        function rowSbxPill(session) {
+          var sb = sandboxForSession(session.id);
+          if (!sb) {
+            return '<span class="row-sbx none" title="No Sandbox linked to this Session">○ no sandbox</span>';
+          }
+          return (
+            '<span class="row-sbx ' +
+            sb.state +
+            '" title="Linked Sandbox ' +
+            esc(sb.id) +
+            ' · ' +
+            esc(stateLabel(sb)) +
+            '"><span class="dot ' +
+            sb.state +
+            '"></span><code>' +
+            esc(sb.id) +
+            '</code></span>'
+          );
+        }
+
+        function renderSessionList() {
+          var project = projectById(state.projectId);
+          var listSessions = sessions.filter(function (s) {
+            return s.projectId === state.projectId;
+          });
+          var listArchived = archived.filter(function (a) {
+            return a.projectId === state.projectId;
+          });
+
+          var html =
+            '<div class="session-list-head">' +
+            '<div class="session-list-head-top">' +
+            '<div class="session-head-text"><div class="project-title">' +
+            esc(project.name) +
+            '</div><div class="project-path">' +
+            esc(project.path) +
+            '</div></div>' +
+            '</div>' +
+            '<button class="new-session-btn" type="button" data-act="new-session"><span class="plus">+</span> New session</button>' +
+            '</div>' +
+            '<div class="session-list-scroll">';
+
+          if (listSessions.length === 0) {
+            html += '<div class="list-empty">No Sessions in this Project yet. The global Sandbox inventory is still available from the titlebar.</div>';
+          }
+
+          listSessions.forEach(function (s) {
+            var focused = s.id === state.focusedSessionId && !draft.open && !state.inventoryOpen;
+            var glyph;
+            if (s.running) {
+              glyph = s.generating
+                ? '<span class="generating-dot"></span>'
+                : '<span class="running-dot"></span>';
+            } else {
+              glyph = '<span class="plain-dot"></span>';
+            }
+            html +=
+              '<button class="session-row' +
+              (focused ? ' focused' : '') +
+              '" type="button" data-act="focus-session" data-id="' +
+              s.id +
+              '" title="' +
+              esc(s.title) +
+              ' — right-click to Rename or Archive">' +
+              '<span class="row-glyph">' +
+              glyph +
+              '</span>' +
+              '<span class="row-main">' +
+              '<span class="row-title">' +
+              esc(s.title) +
+              '</span>' +
+              '<span class="row-meta">' +
+              rowSbxPill(s) +
+              '</span>' +
+              '</span>' +
+              '</button>';
+          });
+
+          html += '</div>';
+
+          if (listArchived.length) {
+            html +=
+              '<div class="sidebar-foot">' +
+              '<button class="archived-toggle" type="button" data-act="toggle-archived"><span class="chev">' +
+              (state.archivedOpen ? '▾' : '▸') +
+              '</span>Archived (' +
+              listArchived.length +
+              ')</button>';
+            if (state.archivedOpen) {
+              html += '<div class="archived-list">';
+              listArchived.forEach(function (a) {
+                html +=
+                  '<div class="archived-row"><span class="plain-dot"></span><span class="archived-title">' +
+                  esc(a.title) +
+                  '</span></div>';
+              });
+              html += '</div>';
+            }
+            html += '</div>';
+          }
+          $('#session-list').innerHTML = html;
+        }
+
+        // ---------- Render: focused Session header ----------
+        function renderSessionHeader(session) {
+          var header = $('#session-header');
+          if (!session) {
+            header.innerHTML = '';
+            return;
+          }
+          var project = projectById(session.projectId);
+          var sb = sandboxForSession(session.id);
+          var pillHtml;
+          if (sb) {
+            var cls =
+              sb.state === 'running'
+                ? ''
+                : sb.state === 'failed'
+                  ? ' failed'
+                  : sb.state === 'starting' || sb.state === 'stopping' || sb.state === 'terminating'
+                    ? ' starting'
+                    : ' stopped';
+            pillHtml =
+              '<button class="header-sbx-pill' +
+              cls +
+              '" type="button" data-act="open-sandbox-tab" title="Open the Sandbox tab for this Session"><span class="dot ' +
+              sb.state +
+              '"></span>Sandbox <code>' +
+              esc(sb.id) +
+              '</code><span class="pill-state">· ' +
+              esc(stateLabel(sb)) +
+              '</span></button>';
+          } else {
+            pillHtml = '<span class="sbx-pill none" title="This Session has no linked Sandbox">no sandbox</span>';
+          }
+
+          header.innerHTML =
+            '<div class="session-head-main">' +
+            '<div class="session-head-title-row">' +
+            '<span class="session-head-title">' +
+            esc(session.title) +
+            '</span>' +
+            '<span class="running-chip">' +
+            (session.running ? '<span class="dot running"></span>Running' : '<span class="dot stopped"></span>Not running') +
+            '</span>' +
+            '<button class="mini-btn" type="button" data-act="header-rename" data-id="' +
+            session.id +
+            '" title="Rename this Session">Rename</button>' +
+            '</div>' +
+            '<span class="session-head-sub">Focused Session · ' +
+            esc(project.name) +
+            ' · <span class="mono">' +
+            esc(project.path) +
+            '</span> · right-click a Session row to Rename or Archive</span>' +
+            '</div>' +
+            '<div class="session-head-actions">' +
+            pillHtml +
+            '</div>';
+        }
+
+        // ---------- Render: Terminal tab ----------
+        function renderTerminal(session) {
+          var term = $('#terminal-view');
+          if (!session) {
+            term.innerHTML = '';
+            return;
+          }
+          var lines = terminalLines[session.id] || [];
+          term.innerHTML = lines
+            .map(function (pair) {
+              return '<p class="term-line ' + (pair[1] || '') + '">' + esc(pair[0]) + '</p>';
+            })
+            .join('');
+        }
+
+        // ---------- Render: Artifacts tab (absorbed Artifacts surface) ----------
+        function artifactsFor(sessionId) {
+          return (sessionId && sessionArtifacts[sessionId]) || [];
+        }
+
+        function renderArtifactsPane(session) {
+          var pane = $('#artifacts-pane');
+          if (!session) {
+            pane.innerHTML = '';
+            return;
+          }
+          var artifacts = artifactsFor(session.id);
+          var count = artifacts.length;
+          var inner =
+            '<div class="artifacts-page-inner">' +
+            '<div class="artifacts-page-sub">' +
+            count +
+            (count === 1 ? ' artifact' : ' artifacts') +
+            ' for this Session only. The transcript stays on the Terminal tab.</div>';
+
+          if (count === 0) {
+            inner +=
+              '<div class="artifacts-empty">No Artifacts yet. Ask the agent to present a link, image, or file; new Artifacts appear here.</div>';
+          } else {
+            inner += '<div class="artifacts-grid">';
+            artifacts.forEach(function (a) {
+              var glyph = a.kind === 'link' ? '↗' : a.kind === 'image' ? '▧' : '▤';
+              inner +=
+                '<button class="artifact-card" type="button" data-act="open-artifact" data-ref="' +
+                esc(a.ref) +
+                '" data-kind="' +
+                esc(a.kind) +
+                '" data-title="' +
+                esc(a.title) +
+                '" title="Open externally — ' +
+                esc(a.ref) +
+                '">' +
+                '<span class="artifact-glyph artifact-glyph-' +
+                esc(a.kind) +
+                '">' +
+                glyph +
+                '</span>' +
+                '<span class="artifact-body">' +
+                '<span class="artifact-title">' +
+                esc(a.title) +
+                '</span>' +
+                '<span class="artifact-ref">' +
+                esc(a.ref) +
+                '</span>' +
+                (a.description
+                  ? '<span class="artifact-description">' + esc(a.description) + '</span>'
+                  : '') +
+                '</span>' +
+                '<span class="artifact-open" aria-hidden="true">↗</span>' +
+                '</button>';
+            });
+            inner += '</div>';
+          }
+          inner += '</div>';
+          pane.innerHTML = inner;
+        }
+
+        // ---------- Render: per-Session Sandbox tab ----------
+        function linkedActions(sb, session) {
+          if (sb.state === 'running') {
+            return (
+              '<button class="btn" type="button" data-act="stop-sandbox" data-id="' +
+              sb.id +
+              '" title="Stop this Sandbox (Session stays linked)">Stop Sandbox</button>'
+            );
+          }
+          if (sb.state === 'stopped') {
+            var disabled = session.running ? '' : ' disabled';
+            var hint = session.running
+              ? ''
+              : '<span class="not-running-hint">Session is not running</span>';
+            return (
+              '<button class="btn btn-primary" type="button" data-act="restart-sandbox" data-id="' +
+              sb.id +
+              '" data-verb="start"' +
+              disabled +
+              '>Start Sandbox</button>' +
+              hint +
+              '<button class="btn btn-danger" type="button" data-act="terminate" data-id="' +
+              sb.id +
+              '">Terminate</button>'
+            );
+          }
+          if (sb.state === 'failed') {
+            return (
+              '<button class="btn btn-primary" type="button" data-act="retry-sandbox" data-id="' +
+              sb.id +
+              '">Retry start</button>' +
+              '<button class="btn btn-danger" type="button" data-act="terminate" data-id="' +
+              sb.id +
+              '">Terminate &amp; unlink</button>'
+            );
+          }
+          if (sb.state === 'stopping') {
+            return '<button class="btn btn-primary" type="button" disabled>Stopping…</button>';
+          }
+          if (sb.state === 'terminating') {
+            return '<button class="btn btn-danger" type="button" disabled>Terminating…</button>';
+          }
+          return '<button class="btn btn-primary" type="button" disabled>Starting…</button>';
+        }
+
+        function renderSandboxPane(session) {
+          var pane = $('#sandbox-pane');
+          if (!session) {
+            pane.innerHTML = '';
+            return;
+          }
+          var sb = sandboxForSession(session.id);
+          var inner = '<div class="artifacts-page-inner sandbox-page">';
+
+          var headActions = '';
+          if (sb) {
+            headActions = linkedActions(sb, session);
+          }
+          headActions +=
+            '<button class="btn" type="button" data-act="toggle-inventory" title="Open the global Sandbox inventory">All Sandboxes</button>';
+
+          inner +=
+            '<div class="sbx-page-head">' +
+            '<div class="artifacts-page-sub">' +
+            (sb
+              ? '1 Sandbox linked to this Session only. Other Sessions and the global Sandbox inventory are unaffected.'
+              : 'This Session has no linked Sandbox. A Sandbox isolates this Session’s pi process inside a Harness Sandbox.') +
+            '</div>' +
+            '<div class="sbx-page-actions">' +
+            headActions +
+            '</div>' +
+            '</div>';
+
+          inner += flashHtml('session-sbx-flash');
+
+          if (!sb) {
+            var emptyActions;
+            if (session.running) {
+              emptyActions =
+                '<button class="btn btn-primary" type="button" data-act="start-sandbox" data-id="' +
+                session.id +
+                '">Start Sandbox</button>' +
+                '<button class="btn" type="button" data-act="toggle-inventory">Open Sandboxes <span class="tab-count">' +
+                sandboxes.length +
+                '</span></button>';
+            } else {
+              emptyActions =
+                '<button class="btn btn-primary" type="button" disabled title="Only a Running Session can start a Sandbox">Start Sandbox</button>' +
+                '<span class="not-running-hint">Only a Running Session can start a Sandbox. Resume this Session first.</span>' +
+                '<button class="btn" type="button" data-act="toggle-inventory">Open Sandboxes <span class="tab-count">' +
+                sandboxes.length +
+                '</span></button>';
+            }
+            inner +=
+              '<div class="artifacts-empty sbx-empty">' +
+              '<span class="sbx-empty-icon" aria-hidden="true">▣</span>' +
+              '<h3>No Sandbox linked to this Session</h3>' +
+              '<p>Starting a Sandbox runs this Session’s pi process in an isolated Harness Sandbox with the Project mounted at <code>/work</code> and its Outbox at <code>/out</code>. Published Artifacts still land in this Session’s Artifacts tab.</p>' +
+              '<div class="sbx-empty-actions">' +
+              emptyActions +
+              '</div>' +
+              '</div>';
+          } else {
+            inner += '<div class="artifacts-grid sbx-grid">';
+
+            // State card
+            var stateDesc;
+            if (sb.state === 'running') stateDesc = 'Running and attached to this Session.';
+            else if (sb.state === 'failed') stateDesc = 'Start failed — the Session never attached.';
+            else if (sb.state === 'stopped') stateDesc = 'Exited cleanly; still linked to this Session.';
+            else if (sb.state === 'starting') stateDesc = 'Starting — the Session attaches when live.';
+            else if (sb.state === 'stopping') stateDesc = 'Stopping — waiting for the Session process to exit.';
+            else if (sb.state === 'terminating') stateDesc = 'Terminating — resources are being reclaimed.';
+            else stateDesc = 'Unlinked Sandbox.';
+
+            inner +=
+              '<div class="sbx-card ' +
+              sb.state +
+              '">' +
+              '<div class="sbx-card-top">' +
+              '<span class="artifact-glyph sbx-glyph" aria-hidden="true"><span class="dot ' +
+              sb.state +
+              '"></span></span>' +
+              '<span class="artifact-body">' +
+              '<span class="sbx-card-head"><span class="artifact-title">State</span><span class="sbx-state-badge ' +
+              sb.state +
+              '"><span class="dot ' +
+              sb.state +
+              '"></span>' +
+              esc(stateLabel(sb)) +
+              '</span></span>' +
+              '<span class="artifact-ref">' +
+              esc(sb.age) +
+              '</span>' +
+              '<span class="artifact-description">' +
+              esc(stateDesc) +
+              '</span>' +
+              '</span>' +
+              '</div>' +
+              '</div>';
+
+            // Name card
+            inner +=
+              '<div class="sbx-card ' +
+              sb.state +
+              '">' +
+              '<div class="sbx-card-top">' +
+              '<span class="artifact-glyph sbx-glyph" aria-hidden="true">▣</span>' +
+              '<span class="artifact-body">' +
+              '<span class="sbx-card-head"><span class="artifact-title mono">' +
+              esc(sb.id) +
+              '</span><span class="sbx-state-badge">Name</span></span>' +
+              '<span class="artifact-ref">' +
+              esc(sb.image) +
+              '</span>' +
+              '<span class="artifact-description">Harness-managed Sandbox owned by this Session.</span>' +
+              '</span>' +
+              '</div>' +
+              '</div>';
+
+            // Repo Mount card
+            inner +=
+              '<div class="sbx-card ' +
+              sb.state +
+              '">' +
+              '<div class="sbx-card-top">' +
+              '<span class="artifact-glyph sbx-glyph" aria-hidden="true">⌂</span>' +
+              '<span class="artifact-body">' +
+              '<span class="sbx-card-head"><span class="artifact-title">Repo Mount · <span class="mono">/work</span></span></span>' +
+              '<span class="artifact-ref">' +
+              esc(sb.repoMount) +
+              '</span>' +
+              '<span class="artifact-description">The Project directory is mounted read-write at /work; paths in the transcript resolve there.</span>' +
+              '</span>' +
+              '</div>' +
+              '</div>';
+
+            // Outbox card
+            inner +=
+              '<div class="sbx-card ' +
+              sb.state +
+              '">' +
+              '<div class="sbx-card-top">' +
+              '<span class="artifact-glyph sbx-glyph" aria-hidden="true">⇥</span>' +
+              '<span class="artifact-body">' +
+              '<span class="sbx-card-head"><span class="artifact-title">Outbox · <span class="mono">/out</span></span></span>' +
+              '<span class="artifact-ref">' +
+              esc(sb.outbox) +
+              '</span>' +
+              '<span class="artifact-description">Files the agent writes to /out are collected here and survive after the Sandbox stops.</span>' +
+              '</span>' +
+              '</div>' +
+              '</div>';
+
+            // Latest status card (wide)
+            var eventsHtml = '';
+            (sb.events || []).slice(0, 5).forEach(function (ev) {
+              eventsHtml +=
+                '<li><span class="when">' + esc(ev.when) + '</span><span>' + esc(ev.text) + '</span></li>';
+            });
+            inner +=
+              '<div class="sbx-card sbx-wide ' +
+              sb.state +
+              '">' +
+              '<div class="sbx-card-top">' +
+              '<span class="artifact-glyph sbx-glyph" aria-hidden="true">≡</span>' +
+              '<span class="artifact-body">' +
+              '<span class="sbx-card-head"><span class="artifact-title">Latest status</span><span class="sbx-state-badge ' +
+              sb.state +
+              '"><span class="dot ' +
+              sb.state +
+              '"></span>' +
+              esc(stateLabel(sb)) +
+              '</span></span>' +
+              '<span class="artifact-ref">' +
+              esc(sb.age) +
+              '</span>' +
+              '<span class="artifact-description">' +
+              esc(sb.latest) +
+              '</span>' +
+              '<ul class="sbx-events">' +
+              eventsHtml +
+              '</ul>' +
+              '</span>' +
+              '</div>' +
+              '</div>';
+
+            inner += '</div>';
+          }
+          inner += '</div>';
+          pane.innerHTML = inner;
+        }
+
+        // ---------- Render: global Sandbox inventory (Artifacts grammar) ----------
+        function orderedSandboxes() {
+          return sandboxes.slice().sort(function (a, b) {
+            return STATE_ORDER[a.state] - STATE_ORDER[b.state];
+          });
+        }
+
+        function inventoryActions(sb, session) {
+          var id = esc(sb.id);
+          if (sb.state === 'running') {
+            var open = session
+              ? '<button class="btn btn-sm" type="button" data-act="goto-session" data-id="' +
+                session.id +
+                '">Open Session</button>'
+              : '';
+            return (
+              open +
+              '<button class="btn btn-sm" type="button" data-act="stop-sandbox" data-id="' +
+              id +
+              '">Stop</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-act="terminate" data-id="' +
+              id +
+              '">Terminate</button>'
+            );
+          }
+          if (sb.state === 'stopped') {
+            var startDisabled = session && session.running ? '' : ' disabled';
+            var startTitle = session && session.running ? '' : ' title="Only a Running Session can start a Sandbox"';
+            return (
+              '<button class="btn btn-sm btn-primary" type="button" data-act="restart-sandbox" data-id="' +
+              id +
+              '" data-verb="start"' +
+              startDisabled +
+              startTitle +
+              '>Start</button>' +
+              '<button class="btn btn-sm btn-danger" type="button" data-act="terminate" data-id="' +
+              id +
+              '">Terminate</button>'
+            );
+          }
+          if (sb.state === 'failed') {
+            return (
+              '<button class="btn btn-sm btn-primary" type="button" data-act="retry-sandbox" data-id="' +
+              id +
+              '">Retry start</button>' +
+              '<button class="btn btn-sm btn-danger solid" type="button" data-act="terminate" data-id="' +
+              id +
+              '" title="Terminate this failed Sandbox">Terminate</button>'
+            );
+          }
+          if (sb.state === 'dangling') {
+            return (
+              '<button class="btn btn-sm btn-danger solid" type="button" data-act="terminate" data-id="' +
+              id +
+              '" title="Terminate this unlinked Sandbox and reclaim its resources">Terminate</button>'
+            );
+          }
+          if (sb.state === 'starting') {
+            return '<button class="btn btn-sm" type="button" disabled>Starting…</button><span class="sbx-state-note">Transient</span>';
+          }
+          if (sb.state === 'stopping') {
+            return '<button class="btn btn-sm" type="button" disabled>Stopping…</button><span class="sbx-state-note">Transient</span>';
+          }
+          if (sb.state === 'terminating') {
+            return '<button class="btn btn-sm btn-danger" type="button" disabled>Terminating…</button><span class="sbx-state-note">Transient</span>';
+          }
+          return '';
+        }
+
+        function renderInventory() {
+          var pane = $('#inventory-pane');
+          var n = sandboxes.length;
+          var projectCount = new Set(
+            sandboxes.map(function (sb) {
+              return sb.projectId;
+            })
+          ).size;
+          var live = sandboxes.filter(function (sb) {
+            return sb.state === 'running';
+          }).length;
+          var dangling = sandboxes.filter(function (sb) {
+            return sb.state === 'dangling';
+          }).length;
+          var failed = sandboxes.filter(function (sb) {
+            return sb.state === 'failed';
+          }).length;
+
+          var inner =
+            '<div class="artifacts-page-inner inventory-inner">' +
+            '<div class="inventory-page-head">' +
+            '<div class="inventory-title-row">' +
+            '<h2>Sandboxes</h2>' +
+            '<span class="inventory-sub"><code>' +
+            n +
+            '</code> Harness-managed Sandboxes across <code>' +
+            projectCount +
+            '</code> Projects · <code>' +
+            live +
+            '</code> live' +
+            (dangling ? ' · <code>' + dangling + '</code> dangling' : '') +
+            (failed ? ' · <code>' + failed + '</code> failed' : '') +
+            '</span>' +
+            '</div>' +
+            '<div class="inventory-tools">' +
+            '<button class="btn btn-sm" type="button" data-act="refresh">Refresh</button>' +
+            '<button class="btn btn-sm" type="button" data-act="close-inventory">' +
+            (state.focusedSessionId ? 'Back to Session' : 'Close') +
+            '</button>' +
+            '</div>' +
+            '</div>' +
+            '<div class="artifacts-page-sub">Every Harness-managed Sandbox in every Project, including exited, failed, transient, and dangling Sandboxes with no linked Session. Reachable from the titlebar even when no Session is focused.</div>' +
+            flashHtml('inventory-flash');
+
+          var buckets = { all: n, live: 0, exited: 0, dangling: 0, failed: 0, transient: 0 };
+          sandboxes.forEach(function (sb) {
+            buckets[stateBucket(sb)] += 1;
+          });
+          var chips = [
+            ['all', 'All'],
+            ['live', 'Live'],
+            ['exited', 'Exited'],
+            ['dangling', 'Dangling'],
+            ['failed', 'Start failed'],
+            ['transient', 'Transient'],
+          ];
+          inner += '<div class="filter-row">';
+          chips.forEach(function (chip) {
+            inner +=
+              '<button class="filter-chip' +
+              (state.filter === chip[0] ? ' selected' : '') +
+              '" type="button" data-act="filter" data-filter="' +
+              chip[0] +
+              '">' +
+              chip[1] +
+              ' <span class="n">' +
+              buckets[chip[0]] +
+              '</span></button>';
+          });
+          inner += '</div>';
+
+          var rows = orderedSandboxes().filter(function (sb) {
+            return state.filter === 'all' || stateBucket(sb) === state.filter;
+          });
+
+          if (rows.length === 0) {
+            inner +=
+              '<div class="artifacts-empty">' +
+              (n === 0
+                ? 'No Sandboxes exist. Start one from a Session’s Sandbox tab, or opt in from the Draft Session composer.'
+                : 'No Sandboxes match this filter.') +
+              '</div>';
+          } else {
+            inner += '<div class="artifacts-grid sbx-grid">';
+            rows.forEach(function (sb) {
+              var session = sb.sessionId ? sessionById(sb.sessionId) : null;
+              var linkedHtml = session
+                ? '<button class="sbx-session-link" type="button" data-act="goto-session" data-id="' +
+                  session.id +
+                  '" title="Focus this Session"><span class="glyph">◉</span><span>' +
+                  esc(truncate(session.title, 36)) +
+                  '</span></button>'
+                : '<span class="sbx-unlinked">Unlinked — no Session</span>';
+              var latestLabel = 'Latest status';
+              inner +=
+                '<div class="sbx-card ' +
+                sb.state +
+                '">' +
+                '<div class="sbx-card-top">' +
+                '<span class="artifact-glyph sbx-glyph" aria-hidden="true"><span class="dot ' +
+                sb.state +
+                '"></span></span>' +
+                '<span class="artifact-body">' +
+                '<span class="sbx-card-head"><span class="artifact-title mono">' +
+                esc(sb.id) +
+                '</span><span class="sbx-state-badge ' +
+                sb.state +
+                '"><span class="dot ' +
+                sb.state +
+                '"></span>' +
+                esc(stateLabel(sb)) +
+                '</span></span>' +
+                '<span class="artifact-ref">' +
+                esc(sb.image) +
+                ' · ' +
+                esc(sb.age) +
+                '</span>' +
+                '</span>' +
+                '</div>' +
+                '<dl class="sbx-kv">' +
+                '<div><dt>Linked</dt><dd>' +
+                linkedHtml +
+                '</dd></div>' +
+                '<div><dt>Repo Mount</dt><dd><code>/work</code> ← <code>' +
+                esc(sb.repoMount) +
+                '</code></dd></div>' +
+                '<div><dt>Outbox</dt><dd><code>' +
+                esc(sb.outbox) +
+                '</code> → <code>/out</code></dd></div>' +
+                '</dl>' +
+                '<div class="sbx-latest-row"><span class="sbx-latest-label">' +
+                latestLabel +
+                '</span><span>' +
+                esc(sb.latest) +
+                '</span></div>' +
+                '<div class="sbx-card-actions">' +
+                inventoryActions(sb, session) +
+                '</div>' +
+                '</div>';
+            });
+            inner += '</div>';
+          }
+
+          inner +=
+            '<div class="inventory-foot">' +
+            '<span class="legend"><span class="dot running"></span> live</span>' +
+            '<span class="legend"><span class="dot stopped"></span> exited</span>' +
+            '<span class="legend"><span class="dot dangling"></span> dangling · unlinked</span>' +
+            '<span class="legend"><span class="dot failed"></span> start failed</span>' +
+            '<span class="legend"><span class="dot starting"></span> transient</span>' +
+            '<span class="spacer">mock Harness · in-memory state · no backend</span>' +
+            '</div>';
+
+          inner += '</div>';
+          pane.innerHTML = inner;
+        }
+
+        // ---------- Render: Draft Session composer ----------
+        function renderDraft() {
+          var chips = projects
+            .map(function (p) {
+              return (
+                '<button class="quick-pick' +
+                (p.id === draft.projectId ? ' selected' : '') +
+                '" type="button" data-act="draft-project" data-id="' +
+                p.id +
+                '"><span class="quick-pick-initial">' +
+                esc(p.initials) +
+                '</span><span>' +
+                esc(p.name) +
+                '</span>' +
+                (p.id === draft.projectId ? '<span class="choice-check">✓</span>' : '') +
+                '</button>'
+              );
+            })
+            .join('');
+          $('#draft-projects').innerHTML = chips;
+
+          var row = $('#draft-sbx-row');
+          var sw = $('#draft-sbx-switch');
+          row.classList.toggle('on', draft.sandbox);
+          sw.setAttribute('aria-checked', draft.sandbox ? 'true' : 'false');
+          $('#draft-sbx-switch-label').textContent = draft.sandbox ? 'Sandbox: on' : 'Sandbox: off';
+
+          $('#draft-sbx-desc').innerHTML = draft.sandbox
+            ? 'Send creates the Session, starts a Harness Sandbox (<code>harness/pi-node:0.9.4</code>), and links it. The agent runs inside the Sandbox with this Project mounted at <code>/work</code> and its Outbox at <code>/out</code>; Artifacts still land in the Session’s Artifacts tab.'
+            : 'Send creates the Session running on the host in the Project directory. No Sandbox is created or linked. You can still start one later from the Session’s Sandbox tab.';
+
+          var promptEl = $('#draft-prompt');
+          if (promptEl.value !== draft.prompt) promptEl.value = draft.prompt;
+          var hasPrompt = promptEl.value.trim().length > 0;
+          var send = $('#draft-send');
+          send.disabled = !hasPrompt;
+          send.textContent = draft.sandbox ? 'Send · start Sandbox' : 'Send';
+          $('#draft-hint').textContent = hasPrompt
+            ? draft.sandbox
+              ? 'Send creates the Session and starts its Sandbox.'
+              : 'Send creates the Session without a Sandbox.'
+            : 'Write a prompt to send.';
+        }
+
+        // ---------- Render: main tabs + visibility ----------
+        function renderMainTabs(session) {
+          var tabs = $('#main-tabs');
+          if (!session || draft.open || state.inventoryOpen) {
+            tabs.hidden = true;
+            return;
+          }
+          tabs.hidden = false;
+          $('#artifact-count').textContent = String(artifactsFor(session.id).length);
+          var sb = sandboxForSession(session.id);
+          $('#sandbox-count').textContent = sb ? '1' : '0';
+          $('#sandbox-count').classList.toggle('attention', !!(sb && (sb.state === 'failed' || sb.state === 'dangling')));
+          var tabBtn = $('#tab-sandbox');
+          tabBtn.title = sb ? 'Sandbox ' + sb.id + ' · ' + stateLabel(sb) : 'No Sandbox linked to this Session';
+
+          var tab =
+            state.activeTab === 'artifacts' || state.activeTab === 'sandbox' ? state.activeTab : 'terminal';
+          var ids = { terminal: '#tab-terminal', artifacts: '#tab-artifacts', sandbox: '#tab-sandbox' };
+          Object.keys(ids).forEach(function (key) {
+            var el = $(ids[key]);
+            el.classList.toggle('active', key === tab);
+            el.setAttribute('aria-selected', key === tab ? 'true' : 'false');
+          });
+        }
+
+        function renderEmptyState() {
+          var project = projectById(state.projectId);
+          var projectSessions = sessions.filter(function (s) {
+            return s.projectId === state.projectId;
+          });
+          if (project && projectSessions.length === 0) {
+            $('#empty-title').textContent = 'No Sessions in this Project yet';
+            $('#empty-desc').textContent =
+              'Write the first prompt for ' +
+              project.name +
+              ' to start a pi Session. The global Sandbox inventory stays available below even with no focused Session.';
+          } else {
+            $('#empty-title').textContent = 'No focused Session';
+            $('#empty-desc').textContent =
+              'Select a Session in the sidebar or start a new one. Sandboxes from archived or external Sessions stay visible in the global inventory.';
+          }
+        }
+
+        function renderViews(session) {
+          var inventoryPane = $('#inventory-pane');
+          var draftPane = $('#draft-pane');
+          var emptyPane = $('#empty-pane');
+
+          if (state.inventoryOpen) {
+            inventoryPane.hidden = false;
+            draftPane.hidden = true;
+            emptyPane.hidden = true;
+            $('#session-header').hidden = true;
+            $('#main-tabs').hidden = true;
+            $('#terminal-view').hidden = true;
+            $('#artifacts-pane').hidden = true;
+            $('#sandbox-pane').hidden = true;
+            return;
+          }
+          inventoryPane.hidden = true;
+
+          if (draft.open) {
+            draftPane.hidden = false;
+            emptyPane.hidden = true;
+            $('#session-header').hidden = true;
+            $('#main-tabs').hidden = true;
+            $('#terminal-view').hidden = true;
+            $('#artifacts-pane').hidden = true;
+            $('#sandbox-pane').hidden = true;
+            return;
+          }
+          draftPane.hidden = true;
+
+          if (!session) {
+            emptyPane.hidden = false;
+            renderEmptyState();
+            $('#session-header').hidden = true;
+            $('#main-tabs').hidden = true;
+            $('#terminal-view').hidden = true;
+            $('#artifacts-pane').hidden = true;
+            $('#sandbox-pane').hidden = true;
+            return;
+          }
+
+          emptyPane.hidden = true;
+          $('#session-header').hidden = false;
+          $('#main-tabs').hidden = false;
+          var tab =
+            state.activeTab === 'artifacts' || state.activeTab === 'sandbox' ? state.activeTab : 'terminal';
+          $('#terminal-view').hidden = tab !== 'terminal';
+          $('#artifacts-pane').hidden = tab !== 'artifacts';
+          $('#sandbox-pane').hidden = tab !== 'sandbox';
+        }
+
+        function renderAll() {
+          renderChrome();
+          renderRail();
+          renderSessionList();
+          var session = draft.open || state.inventoryOpen ? null : sessionById(state.focusedSessionId);
+          renderSessionHeader(session);
+          renderMainTabs(session);
+          if (session) {
+            renderTerminal(session);
+            renderArtifactsPane(session);
+            renderSandboxPane(session);
+          } else {
+            $('#terminal-view').innerHTML = '';
+            $('#artifacts-pane').innerHTML = '';
+            $('#sandbox-pane').innerHTML = '';
+          }
+          if (state.inventoryOpen) renderInventory();
+          renderDraft();
+          renderViews(session);
+        }
+
+        // ---------- Actions ----------
+        function focusSession(id) {
+          var session = sessionById(id);
+          if (!session) return;
+          state.focusedSessionId = id;
+          state.projectId = session.projectId;
+          state.inventoryOpen = false;
+          draft.open = false;
+          closeContextMenu();
+          closeRename();
+          renderAll();
+        }
+
+        function openDraft() {
+          draft.open = true;
+          draft.projectId = state.projectId;
+          state.inventoryOpen = false;
+          closeContextMenu();
+          closeRename();
+          renderAll();
+          var promptEl = $('#draft-prompt');
+          promptEl.value = draft.prompt;
+          promptEl.focus();
+          renderDraft();
+        }
+
+        function createSandboxFor(session) {
+          var project = projectById(session.projectId);
+          var sb = {
+            id: randomId(),
+            state: 'starting',
+            sessionId: session.id,
+            projectId: session.projectId,
+            age: 'just now',
+            image: 'harness/pi-node:0.9.4',
+            repoMount: project.path,
+            outbox: '~/.local/share/harness/outbox/' + randomId(),
+            latest: 'Starting… pulling image harness/pi-node:0.9.4 (layers 1/4). The Session attaches when the Sandbox is live.',
+            events: [{ when: 'just now', text: 'Start requested for Session “' + session.title + '”.' }],
+          };
+          return sb;
+        }
+
+        function settleStarting(sb, session, successText) {
+          if (sandboxById(sb.id) && sb.state === 'starting') {
+            sb.state = 'running';
+            sb.age = 'just now';
+            sb.latest = 'Live and attached to this Session; last heartbeat just now.';
+            addEvent(sb, 'just now', 'Sandbox live and attached to Session.');
+            setAction(successText, 'ok');
+            renderAll();
+            toast(successText);
+          }
+        }
+
+        function startSandboxForSession(sessionId) {
+          var session = sessionById(sessionId);
+          if (!session || !session.running) return;
+          if (sandboxForSession(sessionId)) return;
+          var sb = createSandboxFor(session);
+          sandboxes.unshift(sb);
+          setAction('Starting Sandbox ' + sb.id + ' for “' + truncate(session.title, 32) + '”…', 'info');
+          renderAll();
+          toast('Starting Sandbox ' + sb.id + ' for “' + truncate(session.title, 32) + '”…');
+          window.setTimeout(function () {
+            settleStarting(sb, session, 'Sandbox ' + sb.id + ' is live and linked to “' + truncate(session.title, 30) + '”.');
+          }, 1100);
+        }
+
+        function restartSandbox(id, verb) {
+          var sb = sandboxById(id);
+          if (!sb) return;
+          if (sb.state === 'starting' || sb.state === 'stopping' || sb.state === 'terminating') return;
+          if (sb.sessionId) {
+            var linked = sessionById(sb.sessionId);
+            if (!linked || !linked.running) {
+              toast('Only a Running Session can start a Sandbox.', 'warn');
+              return;
+            }
+          }
+          sb.state = 'starting';
+          sb.age = 'just now';
+          sb.latest =
+            (verb === 'retry' ? 'Retrying start' : 'Starting') +
+            '… pulling image harness/pi-node:0.9.4 (layers 1/4). The Session attaches when the Sandbox is live.';
+          addEvent(sb, 'just now', verb === 'retry' ? 'Retry start requested.' : 'Start requested.');
+          var label = verb === 'retry' ? 'Retrying start of Sandbox ' : 'Starting Sandbox ';
+          setAction(label + sb.id + '…', 'info');
+          renderAll();
+          toast(label + sb.id + '…');
+          window.setTimeout(function () {
+            var session = sb.sessionId ? sessionById(sb.sessionId) : null;
+            settleStarting(
+              sb,
+              session,
+              'Sandbox ' + sb.id + ' is live' + (session ? ' and linked to “' + truncate(session.title, 28) + '”' : '') + '.'
+            );
+          }, 1100);
+        }
+
+        function stopSandbox(id) {
+          var sb = sandboxById(id);
+          if (!sb || sb.state !== 'running') return;
+          sb.state = 'stopping';
+          sb.latest = 'Stopping… draining the Session process and flushing the Outbox.';
+          addEvent(sb, 'just now', 'Stop requested.');
+          setAction('Stopping Sandbox ' + sb.id + '…', 'warn');
+          renderAll();
+          toast('Stopping Sandbox ' + sb.id + '…', 'warn');
+          window.setTimeout(function () {
+            if (sandboxById(sb.id) && sb.state === 'stopping') {
+              sb.state = 'stopped';
+              sb.age = 'exited just now';
+              sb.latest = 'Exited cleanly with code 0 after the stop request. The Session remains linked and can start a new Sandbox.';
+              addEvent(sb, 'just now', 'Exited cleanly with code 0.');
+              setAction('Sandbox ' + sb.id + ' stopped — state Exited; Session remains linked.', 'warn');
+              renderAll();
+              toast('Sandbox ' + sb.id + ' stopped — state Exited.', 'warn');
+            }
+          }, 800);
+        }
+
+        function terminateSandbox(id) {
+          var sb = sandboxById(id);
+          if (!sb || sb.state === 'terminating') return;
+          var linked = sb.sessionId ? sessionById(sb.sessionId) : null;
+          var wasUnlinked = !linked || sb.state === 'dangling';
+          sb.state = 'terminating';
+          sb.latest = 'Terminating… reclaiming Sandbox resources and Outbox.';
+          addEvent(sb, 'just now', 'Terminate requested.');
+          setAction('Terminating Sandbox ' + sb.id + '…', 'danger');
+          renderAll();
+          toast('Terminating Sandbox ' + sb.id + '…', 'warn');
+          window.setTimeout(function () {
+            var index = sandboxes.indexOf(sb);
+            if (index >= 0) sandboxes.splice(index, 1);
+            if (wasUnlinked) {
+              setAction('Terminated dangling Sandbox ' + sb.id + ' — removed; Harness resources reclaimed.', 'warn');
+              toast('Dangling Sandbox ' + sb.id + ' terminated. Harness resources reclaimed.', 'warn');
+            } else if (linked) {
+              setAction(
+                'Terminated Sandbox ' +
+                  sb.id +
+                  ' — Session “' +
+                  truncate(linked.title, 28) +
+                  '” is now unlinked and its Sandbox tab shows Start Sandbox.',
+                'danger'
+              );
+              toast(
+                'Sandbox ' + sb.id + ' terminated. Session “' + truncate(linked.title, 28) + '” is now unlinked.',
+                'warn'
+              );
+            } else {
+              setAction('Terminated Sandbox ' + sb.id + ' — removed.', 'warn');
+              toast('Sandbox ' + sb.id + ' terminated.', 'warn');
+            }
+            renderAll();
+          }, 750);
+        }
+
+        function sendDraft() {
+          var text = draft.prompt.trim();
+          if (text.length === 0) return;
+          var title = truncate(text.split('\n')[0], 48);
+          var id = 's' + Math.floor(Math.random() * 9000 + 1000);
+          var session = {
+            id: id,
+            projectId: draft.projectId,
+            title: title,
+            running: true,
+            generating: false,
+          };
+          sessions.unshift(session);
+          terminalLines[id] = [
+            ['pi v0.42.1 · session ' + id + ' · ' + projectById(session.projectId).path, 'term-dim'],
+            ['> ' + text, 'term-accent'],
+            ['● Session created.', ''],
+            [draft.sandbox ? '◌ Starting Harness Sandbox…' : '● Running on the host (no Sandbox).', 'term-dim'],
+          ];
+          sessionArtifacts[id] = [];
+          var sb = null;
+          if (draft.sandbox) {
+            sb = createSandboxFor(session);
+            sandboxes.unshift(sb);
+          }
+          draft.open = false;
+          draft.prompt = '';
+          draft.sandbox = false;
+          $('#draft-prompt').value = '';
+          state.focusedSessionId = session.id;
+          state.projectId = session.projectId;
+          state.inventoryOpen = false;
+          state.activeTab = sb ? 'sandbox' : 'terminal';
+          if (sb) {
+            setAction(
+              'Send created Session “' +
+                truncate(title, 34) +
+                '” and is starting Sandbox ' +
+                sb.id +
+                '. The Session’s Sandbox tab is showing.',
+              'info'
+            );
+          } else {
+            setAction(
+              'Send created Session “' + truncate(title, 34) + '” running on the host with no Sandbox linked.',
+              'ok'
+            );
+          }
+          renderAll();
+          if (sb) {
+            toast('Session started. Sandbox ' + sb.id + ' is starting and linked to it.');
+            window.setTimeout(function () {
+              settleStarting(
+                sb,
+                session,
+                'Sandbox ' + sb.id + ' is live for the new Session “' + truncate(title, 28) + '”.'
+              );
+            }, 1300);
+          } else {
+            toast('Session started without a Sandbox.');
+          }
+        }
+
+        function archiveSession(sessionId) {
+          var session = sessionById(sessionId);
+          if (!session) return;
+          var index = sessions.indexOf(session);
+          if (index >= 0) sessions.splice(index, 1);
+          archived.unshift({ id: session.id, projectId: session.projectId, title: session.title });
+          var sb = sandboxForSession(session.id);
+          if (sb) {
+            sb.sessionId = null;
+            sb.state = 'dangling';
+            sb.age = 'just now';
+            sb.latest =
+              'Owner Session “' +
+              session.title +
+              '” was archived; this Sandbox is now unlinked and dangling until terminated.';
+            addEvent(sb, 'just now', 'Owner Session archived; Sandbox unlinked.');
+            setAction(
+              'Archived “' +
+                truncate(session.title, 28) +
+                '”. Sandbox ' +
+                sb.id +
+                ' is now dangling — terminate it from the global Sandboxes inventory.',
+              'warn'
+            );
+            toast(
+              'Archived “' +
+                truncate(session.title, 26) +
+                '”. Sandbox ' +
+                sb.id +
+                ' is now dangling — visible in the global inventory.',
+              'warn'
+            );
+          } else {
+            setAction('Archived Session “' + truncate(session.title, 32) + '”. No Sandbox was linked.', 'warn');
+            toast('Archived “' + truncate(session.title, 26) + '”.');
+          }
+          if (state.focusedSessionId === sessionId) {
+            var next = sessions.filter(function (s) {
+              return s.projectId === state.projectId;
+            })[0];
+            state.focusedSessionId = next ? next.id : null;
+          }
+          renderAll();
+        }
+
+        document.addEventListener('click', function (event) {
+          var target = event.target.closest && event.target.closest('[data-act]');
+          if (!target) return;
+          var act = target.dataset.act;
+          var id = target.dataset.id;
+          switch (act) {
+            case 'toggle-inventory':
+              state.inventoryOpen = !state.inventoryOpen;
+              closeContextMenu();
+              closeRename();
+              if (state.inventoryOpen) renderInventory();
+              renderAll();
+              break;
+            case 'close-inventory':
+              state.inventoryOpen = false;
+              renderAll();
+              break;
+            case 'main-tab':
+              state.activeTab =
+                target.dataset.tab === 'artifacts' || target.dataset.tab === 'sandbox'
+                  ? target.dataset.tab
+                  : 'terminal';
+              renderAll();
+              break;
+            case 'open-sandbox-tab':
+              state.activeTab = 'sandbox';
+              state.inventoryOpen = false;
+              renderAll();
+              break;
+            case 'open-artifact':
+              toast(
+                'Opening ' +
+                  target.dataset.kind +
+                  ' artifact externally (mock): ' +
+                  (target.dataset.title || target.dataset.ref)
+              );
+              break;
+            case 'header-rename':
+              openRename(id);
+              break;
+            case 'ctx-rename':
+              if (menuState) {
+                var renameId = menuState.sessionId;
+                closeContextMenu();
+                openRename(renameId);
+              }
+              break;
+            case 'ctx-archive':
+              if (menuState) {
+                var archiveId = menuState.sessionId;
+                closeContextMenu();
+                archiveSession(archiveId);
+              }
+              break;
+            case 'rename-cancel':
+              closeRename();
+              break;
+            case 'rename-save':
+              commitRename();
+              break;
+            case 'select-project': {
+              state.projectId = id;
+              state.inventoryOpen = false;
+              draft.open = false;
+              closeContextMenu();
+              closeRename();
+              var firstSession = sessions.filter(function (s) {
+                return s.projectId === id;
+              })[0];
+              state.focusedSessionId = firstSession ? firstSession.id : null;
+              renderAll();
+              break;
+            }
+            case 'focus-session':
+              focusSession(id);
+              break;
+            case 'goto-session':
+              if (id) focusSession(id);
+              break;
+            case 'new-session':
+              openDraft();
+              break;
+            case 'cancel-draft':
+              draft.open = false;
+              draft.prompt = $('#draft-prompt').value;
+              renderAll();
+              break;
+            case 'send-draft':
+              sendDraft();
+              break;
+            case 'draft-project':
+              draft.projectId = id;
+              renderDraft();
+              break;
+            case 'toggle-draft-sandbox':
+              draft.sandbox = !draft.sandbox;
+              renderDraft();
+              break;
+            case 'start-sandbox':
+              startSandboxForSession(id);
+              break;
+            case 'stop-sandbox':
+              stopSandbox(id);
+              break;
+            case 'restart-sandbox':
+              restartSandbox(id, target.dataset.verb || 'start');
+              break;
+            case 'retry-sandbox':
+              restartSandbox(id, 'retry');
+              break;
+            case 'terminate':
+              terminateSandbox(id);
+              break;
+            case 'filter':
+              state.filter = target.dataset.filter;
+              renderInventory();
+              break;
+            case 'refresh':
+              setAction('Refreshed the global Sandbox inventory from the Harness (mock).', 'ok');
+              renderAll();
+              toast('Sandbox inventory refreshed from the Harness (mock).');
+              break;
+            case 'toggle-archived':
+              state.archivedOpen = !state.archivedOpen;
+              renderSessionList();
+              break;
+            default:
+              break;
+          }
+        });
+
+        $('#draft-prompt').addEventListener('input', function () {
+          draft.prompt = $('#draft-prompt').value;
+          renderDraft();
+        });
+
+        // ---------- Session rename + context menu (mirrors current main) ----------
+        function openContextMenu(sessionId, x, y) {
+          var menu = $('#context-menu');
+          menuState = { sessionId: sessionId, x: x, y: y };
+          menu.hidden = false;
+          var width = 158;
+          var height = 84;
+          menu.style.left = Math.min(Math.max(8, x), Math.max(8, window.innerWidth - width - 8)) + 'px';
+          menu.style.top = Math.min(Math.max(8, y), Math.max(8, window.innerHeight - height - 8)) + 'px';
+          var first = menu.querySelector('.context-item');
+          if (first) first.focus();
+        }
+
+        function closeContextMenu() {
+          var menu = $('#context-menu');
+          if (menu) menu.hidden = true;
+          menuState = null;
+        }
+
+        function openRename(sessionId) {
+          var session = sessionById(sessionId);
+          if (!session) return;
+          closeContextMenu();
+          renameState = { sessionId: sessionId, draft: session.title };
+          var popover = $('#rename-popover');
+          var project = projectById(session.projectId);
+          $('#rename-sub').textContent = project ? project.name : '';
+          var input = $('#rename-input');
+          input.value = session.title;
+          input.classList.remove('invalid');
+          $('#rename-error').hidden = true;
+          $('#rename-error').textContent = '';
+          updateRenameCounter();
+          popover.hidden = false;
+          var row = document.querySelector('.session-row[data-id="' + sessionId + '"]');
+          var rect = row ? row.getBoundingClientRect() : { right: 250, top: 200, height: 30 };
+          var left = Math.min(Math.max(8, rect.right + 14), Math.max(8, window.innerWidth - 308));
+          var top = Math.min(Math.max(8, rect.top - 12), Math.max(8, window.innerHeight - 170));
+          popover.style.left = left + 'px';
+          popover.style.top = top + 'px';
+          input.focus();
+          input.select();
+        }
+
+        function closeRename() {
+          var popover = $('#rename-popover');
+          if (popover) popover.hidden = true;
+          renameState = null;
+        }
+
+        function updateRenameCounter() {
+          if (!renameState) return;
+          var len = renameState.draft.length;
+          $('#rename-counter').textContent = len + ' / 80';
+          var err = $('#rename-error');
+          var input = $('#rename-input');
+          if (len > 0 && renameState.draft.trim().length === 0) {
+            err.hidden = false;
+            err.textContent = 'Enter a name.';
+            input.classList.add('invalid');
+          } else {
+            err.hidden = true;
+            err.textContent = '';
+            input.classList.remove('invalid');
+          }
+        }
+
+        function commitRename() {
+          if (!renameState) return;
+          var title = renameState.draft.trim();
+          var input = $('#rename-input');
+          if (title.length === 0) {
+            $('#rename-error').hidden = false;
+            $('#rename-error').textContent = 'Enter a name.';
+            input.classList.add('invalid');
+            input.focus();
+            return;
+          }
+          var session = sessionById(renameState.sessionId);
+          if (!session) {
+            closeRename();
+            return;
+          }
+          var oldTitle = session.title;
+          if (title === oldTitle) {
+            closeRename();
+            return;
+          }
+          session.title = title;
+          closeRename();
+          renderAll();
+          toast('Renamed Session “' + truncate(oldTitle, 26) + '” → “' + truncate(title, 26) + '”');
+        }
+
+        $('#rename-input').addEventListener('input', function () {
+          if (!renameState) return;
+          renameState.draft = this.value;
+          updateRenameCounter();
+        });
+        $('#rename-input').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commitRename();
+          } else if (e.key === 'Escape') {
+            e.preventDefault();
+            closeRename();
+          }
+        });
+
+        document.addEventListener('contextmenu', function (e) {
+          var row = e.target.closest && e.target.closest('.session-row');
+          if (!row) return;
+          e.preventDefault();
+          openContextMenu(row.dataset.id, e.clientX, e.clientY);
+        });
+
+        document.addEventListener('pointerdown', function (e) {
+          if (menuState && !(e.target.closest && e.target.closest('#context-menu'))) closeContextMenu();
+          if (renameState && !(e.target.closest && e.target.closest('#rename-popover'))) closeRename();
+        });
+
+        document.addEventListener('keydown', function (e) {
+          if (e.key === 'Escape') {
+            if (menuState || renameState) {
+              closeContextMenu();
+              closeRename();
+              return;
+            }
+            if (state.inventoryOpen) {
+              state.inventoryOpen = false;
+              renderAll();
+            }
+          }
+        });
+
+        // ---------- Boot ----------
+        renderAll();
+      })();
+    </script>
+    <script>
+      // Prototype key bridge: notify the wrapper of ArrowLeft/ArrowRight for variant navigation.
+      window.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        var t = event.target;
+        if (t && t.nodeType === 1) {
+          if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable) return;
+        } else if (t && t.nodeType === 3) {
+          var host = t.parentElement;
+          if (host && (host.tagName === 'INPUT' || host.tagName === 'TEXTAREA' || host.isContentEditable)) return;
+        }
+        if (window.parent) {
+          window.parent.postMessage({ type: 'prototype-key', key: event.key }, '*');
+        }
+      });
+    </script>
+  </body>
+</html>
