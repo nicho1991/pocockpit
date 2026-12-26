@@ -44,8 +44,16 @@ _Avoid_: deleted session, closed session
 The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
 
+**Harness**:
+The KDE Sandbox host toolset that starts, stops, and inspects **Sandboxes**.
+_Avoid_: kde-sandbox, session runner
+
+**Sandbox**:
+One isolated KDE desktop managed by the **Harness** that a **Session** can drive for live testing.
+_Avoid_: session, environment, machine, container
+
 **Sandbox Attachment**:
-The link between one **Sandbox** and one **Session** or open **Draft Session**. At most one per Session or Draft, and independent of the Sandbox's live state.
+The relationship between one **Sandbox** and one **Session** or open **Draft Session**. At most one per Session or Draft, and independent of the Sandbox's live state.
 _Avoid_: sandbox link, sandbox binding
 
 **Unlinked Sandbox**:
