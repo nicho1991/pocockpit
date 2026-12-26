@@ -1,5 +1,7 @@
 # Artifacts are published by an agent tool and persisted with the Session
 
+_Persistence and replay are superseded by ADR-0004: Session attachments now live in the shared app-state store._
+
 Pocockpit's terminal pane cannot show images and its hyperlinks are inert, so anything an agent generates for the human must reach the app structurally instead of as terminal text. A pocockpit-owned pi extension registers a `present_artifact` tool in every **Session**; publications travel extension → worker protocol → main → validated IPC → renderer and are persisted as pi session `custom` entries that replay when the Session opens. Every Session also receives a code-owned harness note through `resourceLoaderOptions.appendSystemPrompt` explaining the tool, and **Artifacts** open externally only.
 
 **Considered Options**

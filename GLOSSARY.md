@@ -43,3 +43,11 @@ _Avoid_: deleted session, closed session
 **Sidebar**:
 The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
+
+**Sandbox Attachment**:
+The link between one **Sandbox** and one **Session** or open **Draft Session**. At most one per Session or Draft, and independent of the Sandbox's live state.
+_Avoid_: sandbox link, sandbox binding
+
+**Unlinked Sandbox**:
+A **Sandbox** with no **Sandbox Attachment** — started outside Pocockpit, left behind by a discarded **Draft Session**, or detached when its **Session** was archived.
+_Avoid_: dangling sandbox
