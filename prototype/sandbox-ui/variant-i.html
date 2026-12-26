@@ -1,0 +1,3982 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit — Sandbox UI Variant I (Sandboxes tab + folded All Sandboxes tray)</title>
+    <style>
+      /* ------------------------------------------------------------------
+         Variant I — Variant D (Sandboxes as the third main-pane tab) with the
+         All Sandboxes area folded into a bottom bar that opens as a
+         master-detail tray.
+         Palette, type and shell geometry mirror src/renderer/style.css.
+         Prototype only: all state is in memory.
+         ------------------------------------------------------------------ */
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --titlebar-active: rgba(255, 255, 255, 0.16);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --danger-fg: #1b0f11;
+        --term-green: #98c379;
+        --term-magenta: #c678dd;
+        --term-cyan: #56b6c2;
+        --rail-width: 56px;
+        --session-list-width: 220px;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --titlebar-bg: #e9ecf1;
+          --titlebar-border: #c7ccd6;
+          --titlebar-fg: #1d232c;
+          --titlebar-muted: #454d5a;
+          --titlebar-hover: rgba(0, 0, 0, 0.07);
+          --titlebar-active: rgba(0, 0, 0, 0.13);
+          --focus-ring: #1d74b8;
+          --app-bg: #f6f7f9;
+          --surface: #ffffff;
+          --surface-2: #eef1f5;
+          --border: #c7ccd6;
+          --border-strong: #aeb5c2;
+          --text: #1d232c;
+          --text-muted: #5c6573;
+          --hover: rgba(0, 0, 0, 0.05);
+          --selected: rgba(29, 116, 184, 0.12);
+          --accent: #1d74b8;
+          --accent-hover: #175f96;
+          --accent-fg: #ffffff;
+          --green: #2e7d32;
+          --amber: #8a6100;
+          --red: #b3261e;
+          --danger-fg: #ffffff;
+          --term-green: #2e7d32;
+          --term-magenta: #8e3fa8;
+          --term-cyan: #0e7490;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ---------------- Titlebar ---------------- */
+
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+      }
+
+      .app-icon {
+        justify-self: start;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-left: 10px;
+        border: 1px dashed var(--titlebar-border);
+        border-radius: 5px;
+        color: var(--titlebar-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--titlebar-muted);
+        cursor: pointer;
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .window-control:hover {
+        background: var(--titlebar-hover);
+        color: var(--titlebar-fg);
+      }
+
+      .window-control:active {
+        background: var(--titlebar-active);
+      }
+
+      .window-control-close:hover {
+        background: var(--close-hover);
+        color: #ffffff;
+      }
+
+      .window-control-close:active {
+        background: var(--close-active);
+      }
+
+      /* ---------------- Shell ---------------- */
+
+      .app-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 var(--rail-width);
+        width: var(--rail-width);
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        overflow-y: auto;
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-generating {
+        position: absolute;
+        right: 4px;
+        bottom: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        box-shadow: 0 0 0 2px var(--surface);
+        animation: generating-pulse 1s ease-in-out infinite;
+      }
+
+      .rail-foot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        margin-top: auto;
+      }
+
+      .rail-toggle {
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .rail-toggle:hover {
+        color: var(--text);
+      }
+
+      .rail-toggle svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .rail-add {
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      /* ---------------- Session list ---------------- */
+
+      .session-list {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 var(--session-list-width);
+        width: var(--session-list-width);
+        min-height: 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-list-head {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .session-list-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .session-head-text {
+        min-width: 0;
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .mini-icon-btn {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .mini-icon-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 30px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      .list-empty {
+        padding: 14px 8px;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .session-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .row-glyph {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 12px;
+        height: 16px;
+        flex: 0 0 12px;
+      }
+
+      .plain-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .generating-dot {
+        display: block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        animation: generating-pulse 1s ease-in-out infinite;
+      }
+
+      @keyframes generating-pulse {
+        0%,
+        100% {
+          opacity: 1;
+        }
+
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .generating-dot,
+        .rail-generating {
+          animation: none;
+        }
+      }
+
+      .row-main {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .row-title {
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title {
+        font-weight: 600;
+      }
+
+      .row-meta {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        min-width: 0;
+        overflow: hidden;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .mini-btn {
+        flex: 0 0 auto;
+        padding: 2px 7px;
+        border: 1px solid var(--border-strong);
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 10.5px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .mini-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+        color: var(--text);
+      }
+
+      .row-nosbx {
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      /* Compact linked-Sandbox indicator inside a Session row. */
+      .sbx-row-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        min-width: 0;
+        max-width: 100%;
+        padding: 1px 5px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: transparent;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 9.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+
+      .sbx-row-chip:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+        color: var(--text);
+      }
+
+      .sbx-row-chip.live {
+        color: var(--green);
+      }
+
+      .sbx-row-chip.failed {
+        color: var(--red);
+      }
+
+      .sbx-row-chip.starting {
+        color: var(--accent);
+      }
+
+      .sbx-row-chip.terminating {
+        color: var(--amber);
+      }
+
+      .sbx-row-chip.exited {
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Main pane + tabs ---------------- */
+
+      .main-pane {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--app-bg);
+      }
+
+      .main-tab-bar {
+        display: flex;
+        align-items: stretch;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .main-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .main-tab:hover {
+        color: var(--text);
+      }
+
+      .main-tab.active {
+        color: var(--text);
+      }
+
+      .main-tab:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      .main-tab:disabled:hover {
+        color: var(--text-muted);
+      }
+
+      .main-tab.active::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px 2px 0 0;
+        background: var(--accent);
+      }
+
+      .tab-count {
+        display: inline-flex;
+        align-items: center;
+        height: 16px;
+        padding: 0 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .main-tab.active .tab-count {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .tab-attention {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--amber);
+      }
+
+      .main-tab.active .tab-attention {
+        box-shadow: 0 0 0 2px var(--surface);
+      }
+
+      /* ---------------- Terminal (mock) ---------------- */
+
+      .terminal-views {
+        display: flex;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+      }
+
+      .terminal-mock {
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        margin: 6px 8px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: #0c0f14;
+        color: #d7dce5;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+
+      .term-line {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .term-cmd {
+        color: #e6e9ef;
+        font-weight: 600;
+      }
+
+      .term-dim {
+        color: #7f8a9c;
+      }
+
+      .term-err {
+        color: #e06c75;
+      }
+
+      .term-amber {
+        color: #e5c07b;
+      }
+
+      /* ---------------- Artifacts + Sandboxes panes (twins) ---------------- */
+
+      .artifacts-pane,
+      .sandboxes-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px 18px 22px;
+        background: var(--app-bg);
+      }
+
+      /* Variant I: the Sandboxes page owns its own vertical split so the folded
+         All Sandboxes bar can sit at the bottom and grow into a tray. */
+      .sandboxes-pane {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+        overflow: hidden;
+      }
+
+      .sbx-top-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 16px 18px 16px;
+      }
+
+      .artifacts-page-inner,
+      .sandboxes-page-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        max-width: 880px;
+        margin: 0 auto;
+      }
+
+      .artifacts-page-sub {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .artifacts-empty {
+        padding: 18px 14px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        color: var(--text-muted);
+        font-size: 12.5px;
+        line-height: 1.45;
+        text-align: center;
+      }
+
+      .artifacts-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+        gap: 8px;
+      }
+
+      .artifact-card {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        width: 100%;
+        padding: 8px 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .artifact-card:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .artifact-card:active {
+        border-color: var(--accent);
+        background: var(--selected);
+      }
+
+      .artifact-glyph {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 24px;
+        height: 24px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .artifact-glyph-link {
+        color: var(--term-cyan);
+      }
+
+      .artifact-glyph-image {
+        color: var(--term-magenta);
+      }
+
+      .artifact-glyph-file {
+        color: var(--term-green);
+      }
+
+      .artifact-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .artifact-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.3;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-ref {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.35;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-description {
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .artifact-open {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        align-self: flex-start;
+        height: 24px;
+        color: var(--text-muted);
+        opacity: 0.7;
+        font-size: 12px;
+      }
+
+      .artifact-card:hover .artifact-open {
+        color: var(--accent);
+        opacity: 1;
+      }
+
+      /* ---------------- Sandboxes page ---------------- */
+
+      .draft-open-note {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 7px 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+
+      .draft-open-note .btn {
+        flex: 0 0 auto;
+      }
+
+      .sandbox-section {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .sandbox-section + .sandbox-section {
+        margin-top: 2px;
+        padding-top: 12px;
+        border-top: 1px solid var(--border);
+      }
+
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .section-title {
+        margin: 0;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .section-meta {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .sandbox-filters {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .filter-count {
+        font-family: var(--mono);
+        font-size: 9.5px;
+        color: var(--text-muted);
+      }
+
+      .quick-pick.selected .filter-count {
+        color: var(--accent);
+      }
+
+      /* ---------------- All Sandboxes bottom tray (Variant I) ---------------- */
+
+      .sbx-tray {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 auto;
+        min-height: 0;
+        border-top: 1px solid var(--border-strong);
+        background: var(--surface);
+        box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.22);
+      }
+
+      .sbx-tray-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        width: 100%;
+        min-height: 40px;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .sbx-tray-bar:hover {
+        background: var(--hover);
+      }
+
+      .sbx-tray-chevron {
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        width: 16px;
+        color: var(--text-muted);
+        font-size: 11px;
+        line-height: 1;
+        transition: transform 0.12s ease;
+      }
+
+      .sbx-tray.open .sbx-tray-chevron {
+        transform: rotate(180deg);
+        color: var(--accent);
+      }
+
+      .sbx-tray-title {
+        flex: 0 0 auto;
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .sbx-tray-count {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        height: 16px;
+        padding: 0 6px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-size: 10.5px;
+        font-weight: 600;
+      }
+
+      .sbx-tray-summary {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        color: var(--text-muted);
+        font-size: 11px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .sbx-tray-alert {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 18px;
+        padding: 0 6px;
+        border: 1px solid var(--amber);
+        border-radius: 999px;
+        color: var(--amber);
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .sbx-tray-hint {
+        flex: 0 0 auto;
+        color: var(--text-muted);
+        font-size: 10.5px;
+        white-space: nowrap;
+      }
+
+      .sbx-tray-panel {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 auto;
+        min-height: 0;
+        max-height: 46vh;
+        border-top: 1px solid var(--border);
+        background: var(--app-bg);
+      }
+
+      .sbx-tray-panel-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .sbx-tray-panel-head .sandbox-filters {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .sbx-tray-panel-head .btn {
+        flex: 0 0 auto;
+      }
+
+      .sbx-tray-body {
+        display: grid;
+        grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .sbx-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-height: 0;
+        max-height: 100%;
+        overflow: auto;
+        padding: 4px;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .sbx-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 7px;
+        width: 100%;
+        padding: 6px 7px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .sbx-row:hover {
+        background: var(--hover);
+      }
+
+      .sbx-row.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+      }
+
+      .sbx-row.dangling {
+        box-shadow: inset 2px 0 0 var(--amber);
+      }
+
+      .sbx-row-glyph {
+        flex: 0 0 auto;
+        width: 12px;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.5;
+      }
+
+      .sbx-row-body {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .sbx-row-name {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.3;
+        overflow-wrap: anywhere;
+      }
+
+      .sbx-row-meta {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        font-size: 10.5px;
+        line-height: 1.35;
+        color: var(--text-muted);
+      }
+
+      .sbx-detail {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        min-width: 0;
+        min-height: 0;
+        overflow: auto;
+        padding: 10px 12px 12px;
+        background: var(--app-bg);
+      }
+
+      .sbx-detail-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .sbx-detail-empty {
+        padding: 14px 12px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        color: var(--text-muted);
+        font-size: 12px;
+        line-height: 1.45;
+      }
+
+      /* Sandbox cards reuse the Artifacts card geometry, but are not buttons. */
+      .sandbox-card {
+        align-items: flex-start;
+        cursor: default;
+      }
+
+      .sandbox-card:hover {
+        border-color: var(--border);
+        background: var(--surface-2);
+      }
+
+      .sandbox-card:active {
+        border-color: var(--border);
+        background: var(--surface-2);
+      }
+
+      .this-session-card,
+      .this-session-card:hover {
+        border-color: var(--accent);
+      }
+
+      .dangling-card,
+      .dangling-card:hover {
+        box-shadow: inset 2px 0 0 var(--amber);
+      }
+
+      .sbx-glyph {
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .sbx-glyph.live {
+        color: var(--green);
+      }
+
+      .sbx-glyph.exited {
+        color: var(--text-muted);
+      }
+
+      .sbx-glyph.failed {
+        color: var(--red);
+      }
+
+      .sbx-glyph.starting {
+        color: var(--accent);
+      }
+
+      .sbx-glyph.terminating {
+        color: var(--amber);
+      }
+
+      .sbx-card-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px 6px;
+      }
+
+      .sbx-name {
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 700;
+        line-height: 1.3;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      .sbx-badges {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+
+      .state-badge {
+        display: inline-flex;
+        align-items: center;
+        height: 16px;
+        padding: 0 5px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        font-size: 9.5px;
+        font-weight: 600;
+        line-height: 1;
+        white-space: nowrap;
+        color: var(--text-muted);
+      }
+
+      .state-badge.live {
+        border-color: var(--green);
+        color: var(--green);
+      }
+
+      .state-badge.exited {
+        color: var(--text-muted);
+      }
+
+      .state-badge.failed {
+        border-color: var(--red);
+        color: var(--red);
+      }
+
+      .state-badge.starting {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .state-badge.terminating {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .state-badge.dangling {
+        border-style: dashed;
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .sbx-link-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 4px;
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .sbx-link-prefix {
+        flex: 0 0 auto;
+      }
+
+      .link-btn {
+        padding: 0;
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        font: inherit;
+        font-size: 11px;
+        font-weight: 600;
+        text-align: left;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        overflow-wrap: anywhere;
+        cursor: pointer;
+      }
+
+      .link-btn:hover {
+        color: var(--accent-hover);
+      }
+
+      .sbx-linked-warn {
+        color: var(--amber);
+        font-weight: 600;
+      }
+
+      .sbx-facts {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        margin: 3px 0 0;
+        padding: 0;
+      }
+
+      .fact {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        font-size: 11px;
+        line-height: 1.35;
+      }
+
+      .fact-k {
+        flex: 0 0 86px;
+        color: var(--text-muted);
+        font-size: 10.5px;
+      }
+
+      .fact-v {
+        margin: 0;
+        min-width: 0;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      .fact-v.mono {
+        font-family: var(--mono);
+        font-size: 10.5px;
+      }
+
+      .sbx-note {
+        font-size: 10.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .sbx-error {
+        color: var(--red);
+      }
+
+      .sbx-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-top: 5px;
+      }
+
+      .sbx-status-note {
+        font-size: 10.5px;
+        color: var(--amber);
+      }
+
+      /* ---------------- Buttons ---------------- */
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .btn:hover {
+        background: var(--hover);
+      }
+
+      .btn-primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: var(--accent-fg);
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      .btn-small {
+        height: 26px;
+        padding: 0 9px;
+        border-radius: 5px;
+        font-size: 11.5px;
+      }
+
+      .btn-danger {
+        border-color: var(--red);
+        background: transparent;
+        color: var(--red);
+      }
+
+      .btn-danger:hover {
+        background: rgba(224, 108, 117, 0.12);
+      }
+
+      .btn-danger-solid {
+        border-color: var(--red);
+        background: var(--red);
+        color: var(--danger-fg);
+      }
+
+      .btn-danger-solid:hover {
+        background: #c95560;
+      }
+
+      /* ---------------- Draft Session composer ---------------- */
+
+      .draft-pane {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 26px 28px 24px;
+        background: var(--app-bg);
+      }
+
+      .draft-a-inner {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      .draft-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .draft-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .draft-sub {
+        margin: 3px 0 0;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .dir-select {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+
+      .dir-select-label {
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .dir-chip-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .dir-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 100%;
+        height: 34px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12.5px;
+        cursor: pointer;
+      }
+
+      .dir-chip:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .dir-chip.chosen {
+        border-color: var(--accent);
+      }
+
+      .dir-chip .project-icon {
+        flex: 0 0 auto;
+        color: var(--accent);
+      }
+
+      .chip-path {
+        font-family: var(--mono);
+        font-size: 12px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .chip-placeholder {
+        color: var(--text-muted);
+      }
+
+      .dir-chip-action {
+        padding-left: 8px;
+        border-left: 1px solid var(--border);
+        color: var(--accent);
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .quick-picks-wrap {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .quick-picks-label {
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .quick-picks {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .quick-pick {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px 3px 4px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+
+      .quick-pick:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .quick-pick.selected {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .quick-pick-initial {
+        display: grid;
+        place-items: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 50%;
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 9.5px;
+        font-weight: 700;
+      }
+
+      .quick-pick-name {
+        font-weight: 600;
+      }
+
+      .choice-check {
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .dir-note {
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .draft-prompt {
+        width: 100%;
+        min-height: 120px;
+        padding: 10px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+        font-size: 13px;
+        line-height: 1.45;
+        resize: vertical;
+      }
+
+      .draft-prompt::placeholder {
+        color: var(--text-muted);
+        opacity: 1;
+      }
+
+      .draft-prompt:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: 1px;
+        border-color: var(--accent);
+      }
+
+      .draft-composer {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .composer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .composer-hint {
+        margin-right: auto;
+        font-size: 11.5px;
+        color: var(--text-muted);
+      }
+
+      .sandbox-optin {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        padding: 9px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        cursor: pointer;
+      }
+
+      .sandbox-optin:hover {
+        border-color: var(--border-strong);
+        background: var(--hover);
+      }
+
+      .sandbox-optin.checked {
+        border-color: var(--accent);
+        background: var(--selected);
+      }
+
+      .sandbox-optin input {
+        flex: 0 0 auto;
+        width: 14px;
+        height: 14px;
+        margin: 2px 0 0;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+
+      .optin-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        min-width: 0;
+      }
+
+      .optin-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .optin-tag {
+        display: inline-flex;
+        align-items: center;
+        height: 15px;
+        margin-left: 5px;
+        padding: 0 5px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+        font-weight: 600;
+        vertical-align: 1px;
+      }
+
+      .sandbox-optin.checked .optin-tag {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .optin-sub {
+        font-size: 11.5px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Empty / idle ---------------- */
+
+      .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        flex: 1 1 auto;
+        padding: 32px 24px 24px;
+        text-align: center;
+      }
+
+      .empty-mark {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 4px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 12px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 15px;
+      }
+
+      .empty-state h2 {
+        margin: 0;
+        font-size: 18px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .empty-state p {
+        max-width: 360px;
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--text-muted);
+      }
+
+      /* ---------------- Overlays ---------------- */
+
+      .context-menu {
+        position: fixed;
+        z-index: 80;
+        min-width: 150px;
+        padding: 4px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+      }
+
+      .context-item {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        padding: 7px 9px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12.5px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .context-item:hover,
+      .context-item:focus-visible {
+        background: var(--hover);
+      }
+
+      .rename-popover {
+        position: fixed;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        width: 300px;
+        padding: 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.38);
+      }
+
+      .rename-popover-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .rename-popover-title {
+        font-size: 11.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
+      .rename-popover-sub {
+        min-width: 0;
+        overflow: hidden;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .rename-popover-input {
+        width: 100%;
+        height: 30px;
+        padding: 0 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--app-bg);
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+      }
+
+      .rename-popover-input:focus {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -1px;
+        border-color: var(--accent);
+      }
+
+      .rename-popover-input.invalid {
+        border-color: var(--red);
+      }
+
+      .rename-popover-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        min-height: 14px;
+      }
+
+      .rename-error {
+        min-width: 0;
+        color: var(--red);
+        font-size: 11px;
+        font-weight: 600;
+      }
+
+      .rename-counter {
+        margin-left: auto;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10.5px;
+        white-space: nowrap;
+      }
+
+      .rename-popover-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 6px;
+      }
+
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 90;
+        display: grid;
+        place-items: center;
+        padding: 20px;
+        background: rgba(0, 0, 0, 0.5);
+      }
+
+      .confirm-dialog {
+        width: min(430px, 100%);
+        padding: 16px 18px;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        background: var(--surface);
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+      }
+
+      .confirm-dialog h2 {
+        margin: 0 0 6px;
+        font-size: 15px;
+        font-weight: 600;
+      }
+
+      .confirm-dialog p {
+        margin: 0 0 14px;
+        font-size: 12.5px;
+        line-height: 1.45;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .confirm-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+
+      .toast {
+        position: fixed;
+        right: 14px;
+        bottom: 14px;
+        z-index: 120;
+        max-width: 340px;
+        padding: 8px 11px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 12px;
+        line-height: 1.4;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        opacity: 0;
+        transform: translateY(6px);
+        pointer-events: none;
+        transition:
+          opacity 0.15s ease,
+          transform 0.15s ease;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    </style>
+  </head>
+  <body>
+    <header class="titlebar">
+      <div class="app-icon" aria-hidden="true">pi</div>
+      <h1 class="app-title">Pocockpit</h1>
+      <div class="window-controls">
+        <button class="window-control" type="button" aria-label="Minimise" title="Minimise">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+          </svg>
+        </button>
+        <button class="window-control" type="button" aria-label="Maximise" title="Maximise">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+          </svg>
+        </button>
+        <button
+          class="window-control window-control-close"
+          type="button"
+          aria-label="Close"
+          title="Close"
+        >
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="app-body" id="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects"></nav>
+      <aside id="session-list" class="session-list" aria-label="Sessions"></aside>
+
+      <main id="main-pane" class="main-pane">
+        <!-- Variant D proposition, kept by Variant I: the main tab row is always
+             present. Terminal is the home view (Session / Draft / idle), Artifacts
+             is Session-scoped and disabled without a focused Session, Sandboxes is
+             machine-scoped and always enabled. -->
+        <div id="main-tabs" class="main-tab-bar" role="tablist" aria-label="Main pane view">
+          <button
+            id="tab-terminal"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="terminal-views"
+          >
+            Terminal
+          </button>
+          <button
+            id="tab-artifacts"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="artifacts-pane"
+          >
+            Artifacts <span id="artifact-count" class="tab-count">0</span>
+          </button>
+          <button
+            id="tab-sandboxes"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="sandboxes-pane"
+          >
+            Sandboxes <span id="sandbox-count" class="tab-count">0</span>
+            <span id="sandbox-attention" class="tab-attention" aria-hidden="true" hidden></span>
+          </button>
+        </div>
+
+        <div
+          id="terminal-views"
+          class="terminal-views"
+          role="tabpanel"
+          aria-label="Terminal"
+          hidden
+        ></div>
+
+        <section
+          id="artifacts-pane"
+          class="artifacts-pane"
+          role="tabpanel"
+          aria-label="Artifacts"
+          hidden
+        ></section>
+
+        <section
+          id="sandboxes-pane"
+          class="sandboxes-pane"
+          role="tabpanel"
+          aria-label="Sandboxes"
+          hidden
+        ></section>
+
+        <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>
+
+        <div id="idle-pane" class="empty-state" hidden>
+          <div class="empty-mark" aria-hidden="true">pi</div>
+          <h2>No sessions yet</h2>
+          <p>
+            Choose a Project directory and write the first prompt to start a pi Session. The
+            Sandboxes tab stays available here, so unlinked Sandboxes can always be found.
+          </p>
+          <button id="empty-new-session" class="btn btn-primary" type="button">New session</button>
+        </div>
+      </main>
+    </div>
+
+    <div id="confirm-root"></div>
+    <div id="menu-root"></div>
+    <div id="rename-root"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        /* ------------------------------------------------------------------
+           Mock state (in memory only)
+           ------------------------------------------------------------------ */
+        var nextSessionNumber = 6;
+
+        var state = {
+          activeTab: 'sandboxes',
+          selectedProject: 'pocockpit',
+          focusedSessionId: 's1',
+          prevFocus: 's1',
+          draftOpen: false,
+          sidebarCollapsed: false,
+          filter: 'all',
+          /* Variant I: All Sandboxes starts folded and opens as a tray. */
+          trayOpen: false,
+          selectedSandboxId: null,
+          pendingTerminateId: null,
+          contextMenu: null,
+          rename: null,
+          toastTimer: null,
+          projects: [
+            { id: 'pocockpit', name: 'pocockpit', path: '~/workspace/pocockpit', initial: 'P' },
+            { id: 'pi-harness', name: 'pi-harness', path: '~/workspace/pi-harness', initial: 'h' },
+            { id: 'scratch', name: 'scratch', path: '~/workspace/scratch', initial: 's' },
+          ],
+          sessions: [
+            {
+              id: 's1',
+              project: 'pocockpit',
+              title: 'Fix draft slash command race',
+              running: true,
+              generating: true,
+              sandboxId: 'sbx-7f2a',
+              queued: 0,
+            },
+            {
+              id: 's2',
+              project: 'pocockpit',
+              title: 'Audit Harness terminate path',
+              running: true,
+              generating: false,
+              sandboxId: null,
+              queued: 0,
+            },
+            {
+              id: 's3',
+              project: 'pocockpit',
+              title: 'Artifacts panel spike',
+              running: false,
+              generating: false,
+              sandboxId: 'sbx-1c90',
+              queued: 0,
+            },
+            {
+              id: 's4',
+              project: 'pocockpit',
+              title: 'Trim install script output',
+              running: true,
+              generating: false,
+              sandboxId: 'sbx-3b6e',
+              queued: 0,
+            },
+            {
+              id: 's5',
+              project: 'pi-harness',
+              title: 'Review bundled pi runtime',
+              running: true,
+              generating: false,
+              sandboxId: null,
+              queued: 0,
+            },
+            {
+              id: 's6',
+              project: 'pi-harness',
+              title: 'Document observation build',
+              running: false,
+              generating: false,
+              sandboxId: null,
+              queued: 0,
+            },
+          ],
+          sandboxes: [
+            {
+              id: 'sbx-7f2a',
+              state: 'running',
+              sessionId: 's1',
+              path: '/tmp/harness/sbx-7f2a',
+              repoMount: '/work',
+              outbox: '/tmp/harness/sbx-7f2a/outbox',
+              started: '12m ago',
+              uptime: '12m',
+              note: 'live — Repo mounted at /work, 3 files in the Outbox',
+            },
+            {
+              id: 'sbx-1c90',
+              state: 'stopped',
+              sessionId: 's3',
+              path: '/tmp/harness/sbx-1c90',
+              repoMount: '/work',
+              outbox: '/tmp/harness/sbx-1c90/outbox',
+              started: '34m ago',
+              uptime: '8m',
+              note: 'exited 0 after 8m · working tree kept under /work',
+            },
+            {
+              id: 'sbx-3b6e',
+              state: 'failed',
+              sessionId: 's4',
+              path: '/tmp/harness/sbx-3b6e',
+              repoMount: '/work',
+              outbox: '/tmp/harness/sbx-3b6e/outbox',
+              started: '2m ago',
+              uptime: '—',
+              note: 'harness exited with code 1 — ENOENT /usr/local/bin/harness-sandbox',
+            },
+            {
+              id: 'sbx-d41b',
+              state: 'running',
+              sessionId: null,
+              path: '/tmp/harness/sbx-d41b',
+              repoMount: '/work',
+              outbox: '/tmp/harness/sbx-d41b/outbox',
+              started: '2h ago',
+              uptime: '2h 5m',
+              note: 'still running after its Session was archived 2h ago',
+            },
+            {
+              id: 'sbx-6e12',
+              state: 'stopped',
+              sessionId: null,
+              path: '/tmp/harness/sbx-6e12',
+              repoMount: '/work',
+              outbox: '/tmp/harness/sbx-6e12/outbox',
+              started: '1d ago',
+              uptime: '4m',
+              note: 'no Session references it · last seen 1d ago',
+            },
+          ],
+          artifacts: {
+            s1: [
+              {
+                kind: 'link',
+                title: 'PR #79 — Artifacts tab',
+                ref: 'https://github.com/nicho1991/pocockpit/pull/79',
+                description: 'Adds the Artifacts main tab and the present_artifact flow.',
+              },
+              {
+                kind: 'image',
+                title: 'Draft composer screenshot',
+                ref: '~/workspace/pocockpit/docs/img/draft-composer.png',
+                description: 'Draft pane before the Sandbox opt-in was added.',
+              },
+              {
+                kind: 'file',
+                title: 'Sandbox context notes',
+                ref: '/tmp/harness/sbx-7f2a/outbox/notes.md',
+                description: 'Agent notes exported through the Outbox.',
+              },
+            ],
+            s3: [
+              {
+                kind: 'file',
+                title: 'Harness audit log',
+                ref: '/tmp/harness/sbx-1c90/outbox/audit.log',
+                description: 'Exit log from the stopped Sandbox.',
+              },
+            ],
+          },
+          draft: {
+            prompt: '',
+            directory: '~/workspace/pocockpit',
+            sandboxOptIn: false,
+          },
+        };
+
+        /* ------------------------------------------------------------------
+           DOM handles + tiny helpers
+           ------------------------------------------------------------------ */
+        var rail = document.getElementById('project-rail');
+        var sessionList = document.getElementById('session-list');
+        var mainTabs = document.getElementById('main-tabs');
+        var terminalTab = document.getElementById('tab-terminal');
+        var artifactsTab = document.getElementById('tab-artifacts');
+        var sandboxesTab = document.getElementById('tab-sandboxes');
+        var artifactCount = document.getElementById('artifact-count');
+        var sandboxCount = document.getElementById('sandbox-count');
+        var sandboxAttention = document.getElementById('sandbox-attention');
+        var terminalViews = document.getElementById('terminal-views');
+        var artifactsPane = document.getElementById('artifacts-pane');
+        var sandboxesPane = document.getElementById('sandboxes-pane');
+        var draftPane = document.getElementById('draft-pane');
+        var idlePane = document.getElementById('idle-pane');
+        var confirmRoot = document.getElementById('confirm-root');
+        var menuRoot = document.getElementById('menu-root');
+        var renameRoot = document.getElementById('rename-root');
+        var toastNode = document.getElementById('toast');
+
+        function el(tag, className, text) {
+          var node = document.createElement(tag);
+          if (className) node.className = className;
+          if (text !== undefined) node.textContent = text;
+          return node;
+        }
+
+        function getProject(id) {
+          for (var i = 0; i < state.projects.length; i++) {
+            if (state.projects[i].id === id) return state.projects[i];
+          }
+          return null;
+        }
+
+        function getSession(id) {
+          if (id === null || id === undefined) return null;
+          for (var i = 0; i < state.sessions.length; i++) {
+            if (state.sessions[i].id === id) return state.sessions[i];
+          }
+          return null;
+        }
+
+        function getSandbox(id) {
+          if (id === null || id === undefined) return null;
+          for (var i = 0; i < state.sandboxes.length; i++) {
+            if (state.sandboxes[i].id === id) return state.sandboxes[i];
+          }
+          return null;
+        }
+
+        function linkedSandboxOf(session) {
+          if (!session || !session.sandboxId) return null;
+          return getSandbox(session.sandboxId);
+        }
+
+        function isDangling(sbx) {
+          return !sbx.sessionId || getSession(sbx.sessionId) === null;
+        }
+
+        function sandboxStateInfo(sbx) {
+          switch (sbx.state) {
+            case 'running':
+              return { label: 'live', cls: 'live', glyph: '▶' };
+            case 'stopped':
+              return { label: 'exited', cls: 'exited', glyph: '■' };
+            case 'failed':
+              return { label: 'start failed', cls: 'failed', glyph: '!' };
+            case 'starting':
+              return { label: 'starting…', cls: 'starting', glyph: '…' };
+            case 'terminating':
+              return { label: 'terminating…', cls: 'terminating', glyph: '×' };
+            default:
+              return { label: sbx.state, cls: 'exited', glyph: '·' };
+          }
+        }
+
+        function projectForDraft() {
+          for (var i = 0; i < state.projects.length; i++) {
+            if (state.projects[i].path === state.draft.directory) return state.projects[i];
+          }
+          return getProject(state.selectedProject) || state.projects[0];
+        }
+
+        function newSandboxId() {
+          var hex = '0123456789abcdef';
+          var out = 'sbx-';
+          for (var i = 0; i < 4; i++) out += hex[Math.floor(Math.random() * 16)];
+          if (getSandbox(out)) return newSandboxId();
+          return out;
+        }
+
+        function toast(message) {
+          toastNode.textContent = message;
+          toastNode.classList.add('show');
+          if (state.toastTimer) clearTimeout(state.toastTimer);
+          state.toastTimer = setTimeout(function () {
+            toastNode.classList.remove('show');
+          }, 2300);
+        }
+
+        /* ------------------------------------------------------------------
+           Sandbox actions (all in memory)
+           ------------------------------------------------------------------ */
+        function scheduleSandboxLive(id, delay) {
+          setTimeout(function () {
+            var sbx = getSandbox(id);
+            if (!sbx || sbx.state !== 'starting') return;
+            sbx.state = 'running';
+            sbx.started = 'just now';
+            sbx.uptime = '0m';
+            sbx.note = 'live — Repo mounted at ' + sbx.repoMount + ', Outbox ready';
+            render();
+            toast('Sandbox ' + id + ' is live');
+          }, delay);
+        }
+
+        function createSandboxForSession(sessionId) {
+          var session = getSession(sessionId);
+          if (!session || !session.running) return null;
+          if (linkedSandboxOf(session)) return null;
+          var id = newSandboxId();
+          var sbx = {
+            id: id,
+            state: 'starting',
+            sessionId: session.id,
+            path: '/tmp/harness/' + id,
+            repoMount: '/work',
+            outbox: '/tmp/harness/' + id + '/outbox',
+            started: 'just now',
+            uptime: '—',
+            note: 'provisioning Harness Sandbox…',
+          };
+          state.sandboxes.push(sbx);
+          session.sandboxId = id;
+          return sbx;
+        }
+
+        function startSandboxForSession(sessionId) {
+          var sbx = createSandboxForSession(sessionId);
+          if (!sbx) return;
+          render();
+          toast('Starting Sandbox ' + sbx.id + '…');
+          scheduleSandboxLive(sbx.id, 750);
+        }
+
+        function restartSandbox(sandboxId) {
+          var sbx = getSandbox(sandboxId);
+          if (!sbx || (sbx.state !== 'failed' && sbx.state !== 'stopped')) return;
+          var retrying = sbx.state === 'failed';
+          sbx.state = 'starting';
+          sbx.started = 'just now';
+          sbx.uptime = '—';
+          sbx.note = retrying ? 'restarting Harness Sandbox after failure…' : 'starting Harness Sandbox…';
+          render();
+          toast((retrying ? 'Retrying' : 'Starting') + ' Sandbox ' + sbx.id + '…');
+          scheduleSandboxLive(sbx.id, 750);
+        }
+
+        function requestTerminate(sandboxId) {
+          var sbx = getSandbox(sandboxId);
+          if (!sbx || sbx.state === 'terminating') return;
+          state.pendingTerminateId = sandboxId;
+          state.contextMenu = null;
+          state.rename = null;
+          render();
+        }
+
+        function cancelTerminate() {
+          state.pendingTerminateId = null;
+          render();
+        }
+
+        function confirmTerminate() {
+          var id = state.pendingTerminateId;
+          state.pendingTerminateId = null;
+          var sbx = getSandbox(id);
+          if (!sbx || sbx.state === 'terminating') {
+            render();
+            return;
+          }
+          var linked = isDangling(sbx) ? null : getSession(sbx.sessionId);
+          var linkedTitle = linked ? linked.title : null;
+          sbx.state = 'terminating';
+          sbx.note = 'terminating — discarding working tree…';
+          render();
+          toast('Terminating Sandbox ' + id + '…');
+          setTimeout(function () {
+            var live = getSandbox(id);
+            if (!live) return;
+            state.sandboxes = state.sandboxes.filter(function (entry) {
+              return entry.id !== id;
+            });
+            state.sessions.forEach(function (session) {
+              if (session.sandboxId === id) session.sandboxId = null;
+            });
+            if (state.filter === 'unlinked' && state.sandboxes.every(function (entry) { return !isDangling(entry); })) {
+              state.filter = 'all';
+            }
+            if (state.filter === 'failed' && state.sandboxes.every(function (entry) { return entry.state !== 'failed'; })) {
+              state.filter = 'all';
+            }
+            if (state.selectedSandboxId === id) state.selectedSandboxId = null;
+            render();
+            toast(
+              linkedTitle
+                ? 'Sandbox ' + id + ' terminated — “' + linkedTitle + '” is now unlinked'
+                : 'Dangling Sandbox ' + id + ' terminated',
+            );
+          }, 600);
+        }
+
+        /* ------------------------------------------------------------------
+           Navigation / focus actions
+           ------------------------------------------------------------------ */
+        function focusSession(sessionId, options) {
+          var session = getSession(sessionId);
+          if (!session) return;
+          state.draftOpen = false;
+          state.draft.prompt = '';
+          state.draft.sandboxOptIn = false;
+          state.focusedSessionId = session.id;
+          state.selectedProject = session.project;
+          state.contextMenu = null;
+          state.rename = null;
+          if (options && options.tab) state.activeTab = options.tab;
+          render();
+        }
+
+        function selectProject(projectId) {
+          var project = getProject(projectId);
+          if (!project) return;
+          state.selectedProject = projectId;
+          state.contextMenu = null;
+          state.rename = null;
+          if (state.draftOpen) {
+            state.draft.directory = project.path;
+            render();
+            return;
+          }
+          var focused = getSession(state.focusedSessionId);
+          if (!focused || focused.project !== projectId) {
+            var first = null;
+            for (var i = 0; i < state.sessions.length; i++) {
+              if (state.sessions[i].project === projectId) {
+                first = state.sessions[i];
+                break;
+              }
+            }
+            state.focusedSessionId = first ? first.id : null;
+          }
+          render();
+        }
+
+        function openDraft() {
+          state.prevFocus = state.focusedSessionId;
+          state.draftOpen = true;
+          state.focusedSessionId = null;
+          state.activeTab = 'terminal';
+          state.contextMenu = null;
+          state.rename = null;
+          state.draft.prompt = '';
+          state.draft.sandboxOptIn = false;
+          state.draft.directory = (getProject(state.selectedProject) || state.projects[0]).path;
+          render();
+          focusDraftPrompt();
+        }
+
+        function cancelDraft() {
+          state.draftOpen = false;
+          state.draft.prompt = '';
+          state.draft.sandboxOptIn = false;
+          var previous = getSession(state.prevFocus);
+          if (previous && previous.project === state.selectedProject) {
+            state.focusedSessionId = previous.id;
+          } else {
+            var first = null;
+            for (var i = 0; i < state.sessions.length; i++) {
+              if (state.sessions[i].project === state.selectedProject) {
+                first = state.sessions[i];
+                break;
+              }
+            }
+            state.focusedSessionId = first ? first.id : null;
+          }
+          state.activeTab = 'terminal';
+          render();
+        }
+
+        function sendDraft() {
+          if (!state.draftOpen) return;
+          var raw = state.draft.prompt.trim();
+          if (raw.length === 0) return;
+          var title = raw.split('\n')[0].trim() || 'Untitled Session';
+          if (title.length > 46) title = title.slice(0, 45) + '…';
+          var project = projectForDraft();
+          var id = 's' + nextSessionNumber++;
+          var session = {
+            id: id,
+            project: project.id,
+            title: title,
+            running: true,
+            generating: true,
+            sandboxId: null,
+            queued: 0,
+          };
+          state.sessions.unshift(session);
+          var optIn = state.draft.sandboxOptIn;
+          state.draftOpen = false;
+          state.draft.prompt = '';
+          state.draft.sandboxOptIn = false;
+          state.focusedSessionId = id;
+          state.selectedProject = project.id;
+          state.filter = 'all';
+          if (optIn) {
+            var sbx = createSandboxForSession(id);
+            state.activeTab = 'sandboxes';
+            render();
+            if (sbx) {
+              toast('Session started — Sandbox ' + sbx.id + ' is starting');
+              scheduleSandboxLive(sbx.id, 800);
+            }
+          } else {
+            state.activeTab = 'terminal';
+            render();
+            toast('Session started without a Sandbox — start one from the Session row');
+          }
+        }
+
+        function cycleDraftProject() {
+          var current = projectForDraft();
+          var index = state.projects.indexOf(current);
+          var next = state.projects[(index + 1) % state.projects.length];
+          state.draft.directory = next.path;
+          render();
+          focusDraftPrompt();
+        }
+
+        function focusDraftPrompt() {
+          var prompt = document.getElementById('draft-prompt');
+          if (!prompt) return;
+          prompt.focus();
+          try {
+            prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+          } catch (error) {
+            /* ignore */
+          }
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: rail + session list
+           ------------------------------------------------------------------ */
+        function renderRail() {
+          var nodes = [];
+          state.projects.forEach(function (project) {
+            var button = el('button', 'rail-btn' + (project.id === state.selectedProject ? ' selected' : ''));
+            button.type = 'button';
+            button.dataset.project = project.id;
+            button.title = project.name + ' — ' + project.path;
+            button.setAttribute('aria-label', project.name);
+            if (project.id === state.selectedProject) button.setAttribute('aria-current', 'true');
+            button.append(el('span', 'rail-initial', project.initial));
+            var generating = state.sessions.some(function (session) {
+              return session.project === project.id && session.generating;
+            });
+            if (generating) {
+              var dot = el('span', 'rail-generating');
+              dot.setAttribute('aria-hidden', 'true');
+              button.append(dot);
+            }
+            button.addEventListener('click', function () {
+              selectProject(project.id);
+            });
+            nodes.push(button);
+          });
+
+          var foot = el('div', 'rail-foot');
+          var toggle = el('button', 'rail-btn rail-toggle');
+          toggle.type = 'button';
+          toggle.title = state.sidebarCollapsed ? 'Show Sessions sidebar' : 'Hide Sessions sidebar';
+          toggle.setAttribute('aria-label', toggle.title);
+          toggle.setAttribute('aria-pressed', String(!state.sidebarCollapsed));
+          toggle.innerHTML =
+            '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false"><path d="' +
+            (state.sidebarCollapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5') +
+            '"/></svg>';
+          toggle.addEventListener('click', function () {
+            state.sidebarCollapsed = !state.sidebarCollapsed;
+            render();
+          });
+          var add = el('button', 'rail-btn rail-add', '+');
+          add.type = 'button';
+          add.title = 'New session';
+          add.setAttribute('aria-label', 'New session');
+          add.addEventListener('click', openDraft);
+          foot.append(toggle, add);
+          nodes.push(foot);
+          rail.replaceChildren.apply(rail, nodes);
+        }
+
+        function renderSessionList() {
+          sessionList.hidden = state.sidebarCollapsed;
+          if (state.sidebarCollapsed) {
+            sessionList.replaceChildren();
+            return;
+          }
+          var project = getProject(state.selectedProject);
+          var projectSessions = state.sessions.filter(function (session) {
+            return session.project === state.selectedProject;
+          });
+
+          var head = el('div', 'session-list-head');
+          var headTop = el('div', 'session-list-head-top');
+          var headText = el('div', 'session-head-text');
+          headText.append(
+            el('div', 'project-title', project ? project.name : 'No projects yet'),
+            el('div', 'project-path', project ? project.path : 'Start a session to add one.'),
+          );
+          var collapse = el('button', 'mini-icon-btn', '‹');
+          collapse.type = 'button';
+          collapse.title = 'Hide Sessions sidebar';
+          collapse.setAttribute('aria-label', 'Hide Sessions sidebar');
+          collapse.addEventListener('click', function () {
+            state.sidebarCollapsed = true;
+            render();
+          });
+          headTop.append(headText, collapse);
+          var newSession = el('button', 'new-session-btn');
+          newSession.type = 'button';
+          newSession.append(el('span', 'plus', '+'), document.createTextNode(' New session'));
+          newSession.addEventListener('click', openDraft);
+          head.append(headTop, newSession);
+
+          var scroll = el('div', 'session-list-scroll');
+          if (projectSessions.length === 0) {
+            scroll.append(el('div', 'list-empty', 'No Sessions in this Project yet. Write the first prompt.'));
+          }
+          projectSessions.forEach(function (session) {
+            scroll.append(renderSessionRow(session));
+          });
+
+          sessionList.replaceChildren(head, scroll);
+        }
+
+        function renderSessionRow(session) {
+          var focused = session.id === state.focusedSessionId && !state.draftOpen;
+          var row = el('div', 'session-row' + (focused ? ' focused' : ''));
+          row.dataset.sessionId = session.id;
+          row.tabIndex = 0;
+          row.setAttribute('role', 'button');
+          row.setAttribute('aria-label', session.title);
+          if (focused) row.setAttribute('aria-current', 'true');
+
+          var glyph = el('span', 'row-glyph');
+          var dot = el('span', session.generating ? 'generating-dot' : 'plain-dot');
+          dot.setAttribute('aria-hidden', 'true');
+          glyph.append(dot);
+
+          var main = el('span', 'row-main');
+          var title = el('span', 'row-title', session.title);
+          var meta = el('span', 'row-meta');
+
+          var linked = linkedSandboxOf(session);
+          if (linked) {
+            var info = sandboxStateInfo(linked);
+            var chip = el('button', 'sbx-row-chip ' + info.cls);
+            chip.type = 'button';
+            chip.title = 'Linked Sandbox ' + linked.id + ' (' + info.label + ') — open Sandboxes';
+            chip.setAttribute(
+              'aria-label',
+              'Linked Sandbox ' + linked.id + ', ' + info.label + ' — open Sandboxes',
+            );
+            chip.append(
+              el('span', 'sbx-row-chip-glyph', info.glyph),
+              document.createTextNode(linked.id + ' · ' + info.label),
+            );
+            chip.addEventListener('click', function (event) {
+              event.stopPropagation();
+              focusSession(session.id, { tab: 'sandboxes' });
+            });
+            meta.append(chip);
+          } else if (session.running) {
+            var start = el('button', 'mini-btn', 'Start Sandbox');
+            start.type = 'button';
+            start.title = 'Start Sandbox for this Session';
+            start.addEventListener('click', function (event) {
+              event.stopPropagation();
+              startSandboxForSession(session.id);
+            });
+            meta.append(start);
+          } else {
+            meta.append(el('span', 'row-nosbx', 'no Sandbox'));
+          }
+
+          main.append(title, meta);
+          row.append(glyph, main);
+
+          row.addEventListener('click', function (event) {
+            if (event.target instanceof Element && event.target.closest('button')) return;
+            focusSession(session.id);
+          });
+          row.addEventListener('keydown', function (event) {
+            if (event.target !== row) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              focusSession(session.id);
+            }
+          });
+          row.addEventListener('contextmenu', function (event) {
+            event.preventDefault();
+            event.stopPropagation();
+            openContextMenu(session.id, event.clientX, event.clientY);
+          });
+          return row;
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: tabs + terminal + artifacts
+           ------------------------------------------------------------------ */
+        function normalizeTab() {
+          var focused = getSession(state.focusedSessionId);
+          if (state.activeTab === 'artifacts' && (state.draftOpen || !focused)) {
+            state.activeTab = 'terminal';
+          }
+          if (state.activeTab !== 'terminal' && state.activeTab !== 'artifacts' && state.activeTab !== 'sandboxes') {
+            state.activeTab = 'terminal';
+          }
+        }
+
+        function renderTabs() {
+          var focused = !state.draftOpen && getSession(state.focusedSessionId) !== null;
+          var artifacts = focused ? state.artifacts[state.focusedSessionId] || [] : [];
+          var attentionCount = state.sandboxes.filter(function (sbx) {
+            return isDangling(sbx) || sbx.state === 'failed';
+          }).length;
+
+          artifactCount.textContent = String(artifacts.length);
+          sandboxCount.textContent = String(state.sandboxes.length);
+          sandboxAttention.hidden = attentionCount === 0;
+          sandboxAttention.title =
+            attentionCount + (attentionCount === 1 ? ' Sandbox needs attention' : ' Sandboxes need attention');
+
+          artifactsTab.disabled = !focused;
+          artifactsTab.title = focused
+            ? 'Artifacts for this Session'
+            : 'Focus a Session to view its Artifacts';
+          terminalTab.title = state.draftOpen ? 'Draft Session' : focused ? 'Terminal' : 'No Session focused';
+          sandboxesTab.title = 'All Harness-managed Sandboxes on this machine';
+
+          var active = {
+            terminal: state.activeTab === 'terminal',
+            artifacts: state.activeTab === 'artifacts' && focused,
+            sandboxes: state.activeTab === 'sandboxes',
+          };
+          [
+            [terminalTab, active.terminal],
+            [artifactsTab, active.artifacts],
+            [sandboxesTab, active.sandboxes],
+          ].forEach(function (entry) {
+            entry[0].classList.toggle('active', entry[1]);
+            entry[0].setAttribute('aria-selected', String(entry[1]));
+          });
+        }
+
+        function renderTerminal() {
+          var session = getSession(state.focusedSessionId);
+          if (!session || state.draftOpen) {
+            terminalViews.replaceChildren();
+            return;
+          }
+          var project = getProject(session.project);
+          var sbx = linkedSandboxOf(session);
+          var mock = el('div', 'terminal-mock');
+          mock.setAttribute('role', 'log');
+          mock.setAttribute('aria-label', 'Terminal view (mock)');
+
+          function line(text, cls) {
+            mock.append(el('div', 'term-line' + (cls ? ' ' + cls : ''), text));
+          }
+
+          line('$ pi --project ' + (project ? project.path : '~/workspace'), 'term-cmd');
+          if (sbx) {
+            var info = sandboxStateInfo(sbx);
+            line(
+              '[harness] Sandbox ' +
+                sbx.id +
+                ' ' +
+                info.label +
+                ' — Repo Mount ' +
+                sbx.repoMount +
+                ', Outbox ' +
+                sbx.outbox,
+              sbx.state === 'failed' ? 'term-err' : 'term-dim',
+            );
+          } else {
+            line('[harness] No Sandbox linked — terminal runs in ' + (project ? project.path : 'the Project'), 'term-dim');
+          }
+          if (!session.running) {
+            line('Session ended (exit 0). Resume the Session to continue.', 'term-dim');
+          } else if (session.generating) {
+            line('● Working on: ' + session.title);
+            line('  Reading files, running checks…', 'term-dim');
+            line('  (transcript mock)', 'term-dim');
+          } else {
+            line('Session running — waiting for input.', 'term-dim');
+          }
+          if (session.queued > 0) {
+            line(String(session.queued) + ' queued message', 'term-amber');
+          }
+          terminalViews.replaceChildren(mock);
+        }
+
+        function artifactGlyph(kind) {
+          if (kind === 'link') return '↗';
+          if (kind === 'image') return '▧';
+          return '▤';
+        }
+
+        function renderArtifactCard(artifact) {
+          var card = el('button', 'artifact-card');
+          card.type = 'button';
+          card.dataset.ref = artifact.ref;
+          card.dataset.kind = artifact.kind;
+          card.title = 'Open externally — ' + artifact.ref;
+          card.setAttribute(
+            'aria-label',
+            'Open ' + artifact.kind + ' ' + artifact.title + ' externally',
+          );
+          var glyph = el('span', 'artifact-glyph artifact-glyph-' + artifact.kind, artifactGlyph(artifact.kind));
+          glyph.setAttribute('aria-hidden', 'true');
+          var body = el('span', 'artifact-body');
+          body.append(
+            el('span', 'artifact-title', artifact.title),
+            el('span', 'artifact-ref', artifact.ref),
+          );
+          if (artifact.description) {
+            body.append(el('span', 'artifact-description', artifact.description));
+          }
+          var open = el('span', 'artifact-open', '↗');
+          open.setAttribute('aria-hidden', 'true');
+          card.append(glyph, body, open);
+          card.addEventListener('click', function () {
+            toast('Opening Artifact externally: ' + artifact.ref);
+          });
+          return card;
+        }
+
+        function renderArtifacts() {
+          var session = getSession(state.focusedSessionId);
+          if (!session || state.draftOpen) {
+            artifactsPane.replaceChildren();
+            return;
+          }
+          var artifacts = state.artifacts[session.id] || [];
+          var count = artifacts.length;
+          var inner = el('div', 'artifacts-page-inner');
+          inner.append(
+            el(
+              'div',
+              'artifacts-page-sub',
+              String(count) +
+                ' ' +
+                (count === 1 ? 'artifact' : 'artifacts') +
+                ' for this Session only. The transcript stays on the Terminal tab.',
+            ),
+          );
+          if (count === 0) {
+            inner.append(
+              el(
+                'div',
+                'artifacts-empty',
+                'No Artifacts yet. Ask the agent to present a link, image, or file; new Artifacts appear here.',
+              ),
+            );
+          } else {
+            var grid = el('div', 'artifacts-grid');
+            artifacts.forEach(function (artifact) {
+              grid.append(renderArtifactCard(artifact));
+            });
+            inner.append(grid);
+          }
+          artifactsPane.replaceChildren(inner);
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: Sandboxes page (Artifacts twin)
+           ------------------------------------------------------------------ */
+        function appendBadges(parent, sbx) {
+          var info = sandboxStateInfo(sbx);
+          parent.append(el('span', 'state-badge ' + info.cls, info.label));
+          if (isDangling(sbx)) parent.append(el('span', 'state-badge dangling', 'dangling'));
+        }
+
+        function addFact(list, key, value) {
+          var plain =
+            key === 'State' || key === 'Started' || key === 'Uptime' || key === 'Last activity';
+          var row = el('div', 'fact');
+          row.append(
+            el('dt', 'fact-k', key),
+            el('dd', 'fact-v' + (plain || value === '—' ? '' : ' mono'), value),
+          );
+          list.append(row);
+        }
+
+        /* Sandbox-relevant metadata only: age / uptime / state / paths.
+           A Sandbox does not consume model usage; the agent inside it does. */
+        function sandboxStarted(sbx) {
+          return sbx.started || '—';
+        }
+
+        function sandboxUptime(sbx) {
+          if (sbx.state === 'running') return sbx.uptime || '—';
+          if (sbx.state === 'stopped') return (sbx.uptime || '—') + ' (exited)';
+          if (sbx.state === 'failed') return '— (never started)';
+          if (sbx.state === 'starting') return 'starting…';
+          if (sbx.state === 'terminating') return 'terminating…';
+          return sbx.uptime || '—';
+        }
+
+        function sandboxActionButtons(sbx) {
+          var buttons = [];
+          if (sbx.state === 'terminating') {
+            buttons.push(el('span', 'sbx-status-note', 'Terminating — paths will disappear'));
+            return buttons;
+          }
+          var linked = isDangling(sbx) ? null : getSession(sbx.sessionId);
+          var canRestart =
+            (sbx.state === 'failed' || sbx.state === 'stopped') &&
+            linked !== null &&
+            linked.running;
+          if (canRestart) {
+            var start = el(
+              'button',
+              'btn btn-small btn-primary',
+              sbx.state === 'failed' ? 'Retry start' : 'Start Sandbox',
+            );
+            start.type = 'button';
+            start.title =
+              sbx.state === 'failed'
+                ? 'Retry starting Sandbox ' + sbx.id
+                : 'Start Sandbox ' + sbx.id + ' again';
+            start.addEventListener('click', function () {
+              restartSandbox(sbx.id);
+            });
+            buttons.push(start);
+          } else if (sbx.state === 'stopped' && linked && !linked.running) {
+            buttons.push(el('span', 'sbx-status-note', 'Resume the Session to restart'));
+          }
+          var emphasize = sbx.state === 'failed' || isDangling(sbx);
+          var term = el(
+            'button',
+            'btn btn-small ' + (emphasize ? 'btn-danger-solid' : 'btn-danger'),
+            'Terminate',
+          );
+          term.type = 'button';
+          term.title = 'Terminate ' + sbx.id + ' and discard its working tree';
+          term.addEventListener('click', function () {
+            requestTerminate(sbx.id);
+          });
+          buttons.push(term);
+          return buttons;
+        }
+
+        function renderThisSessionCard(sbx) {
+          var info = sandboxStateInfo(sbx);
+          var dangling = isDangling(sbx);
+          var card = el(
+            'article',
+            'artifact-card sandbox-card this-session-card' + (dangling ? ' dangling-card' : ''),
+          );
+          card.dataset.sandboxId = sbx.id;
+          var glyph = el('span', 'artifact-glyph sbx-glyph ' + info.cls, info.glyph);
+          glyph.setAttribute('aria-hidden', 'true');
+          var body = el('div', 'artifact-body');
+          var head = el('div', 'sbx-card-head');
+          head.append(el('span', 'sbx-name', sbx.id));
+          var badges = el('span', 'sbx-badges');
+          appendBadges(badges, sbx);
+          head.append(badges);
+          body.append(head);
+          if (sbx.note) {
+            body.append(
+              el('div', 'sbx-note' + (sbx.state === 'failed' ? ' sbx-error' : ''), sbx.note),
+            );
+          }
+          var facts = el('dl', 'sbx-facts');
+          addFact(facts, 'State', info.label + (dangling ? ' · unlinked' : ''));
+          addFact(facts, 'Sandbox Name', sbx.id);
+          addFact(facts, 'Started', sandboxStarted(sbx));
+          addFact(facts, 'Uptime', sandboxUptime(sbx));
+          addFact(facts, 'Repo Mount', sbx.repoMount);
+          addFact(facts, 'Outbox', sbx.outbox);
+          body.append(facts);
+          var actions = el('div', 'sbx-actions');
+          sandboxActionButtons(sbx).forEach(function (node) {
+            actions.append(node);
+          });
+          body.append(actions);
+          card.append(glyph, body);
+          return card;
+        }
+
+        /* Variant I: All Sandboxes sits in a bottom tray. The bar is always in
+           the DOM (folded by default); the master-detail panel only exists
+           while open, so This Session keeps the top of the page. */
+        function filteredSandboxes() {
+          return sortedSandboxes().filter(matchesFilter);
+        }
+
+        function trayCounts(all) {
+          var unlinked = all.filter(isDangling).length;
+          var failed = all.filter(function (sbx) {
+            return sbx.state === 'failed';
+          }).length;
+          return {
+            all: all.length,
+            linked: all.length - unlinked,
+            unlinked: unlinked,
+            failed: failed,
+            live: all.filter(function (sbx) {
+              return sbx.state === 'running';
+            }).length,
+            attention: unlinked + failed,
+          };
+        }
+
+        function traySummaryText(counts) {
+          var parts = [];
+          if (counts.live > 0) parts.push(counts.live + ' live');
+          parts.push(counts.unlinked + ' unlinked');
+          parts.push(counts.failed + ' start failed');
+          return parts.join(' · ');
+        }
+
+        function selectTraySandbox(id, refocus) {
+          state.selectedSandboxId = id;
+          state.trayOpen = true;
+          render();
+          if (refocus) focusTrayRow();
+        }
+
+        function focusTrayRow() {
+          var row = sandboxesPane.querySelector('.sbx-row.selected');
+          if (row) row.focus();
+        }
+
+        function moveTraySelection(delta) {
+          var list = filteredSandboxes();
+          if (list.length === 0) return;
+          var index = 0;
+          for (var i = 0; i < list.length; i++) {
+            if (list[i].id === state.selectedSandboxId) index = i;
+          }
+          var next = (index + delta + list.length) % list.length;
+          selectTraySandbox(list[next].id, true);
+        }
+
+        function renderTrayRow(sbx, selected) {
+          var info = sandboxStateInfo(sbx);
+          var dangling = isDangling(sbx);
+          var row = el(
+            'button',
+            'sbx-row' + (selected ? ' selected' : '') + (dangling ? ' dangling' : ''),
+          );
+          row.type = 'button';
+          row.dataset.sandboxId = sbx.id;
+          row.setAttribute('role', 'option');
+          row.setAttribute('aria-selected', String(selected));
+          row.tabIndex = selected ? 0 : -1;
+          row.title = sbx.id + ' — ' + info.label + (dangling ? ' · unlinked' : '');
+          var glyph = el('span', 'sbx-row-glyph sbx-glyph ' + info.cls, info.glyph);
+          glyph.setAttribute('aria-hidden', 'true');
+          var body = el('span', 'sbx-row-body');
+          body.append(el('span', 'sbx-row-name', sbx.id));
+          var meta = el('span', 'sbx-row-meta');
+          meta.append(el('span', 'state-badge ' + info.cls, info.label));
+          if (dangling) meta.append(el('span', 'state-badge dangling', 'dangling'));
+          meta.append(el('span', '', 'started ' + sandboxStarted(sbx)));
+          body.append(meta);
+          row.append(glyph, body);
+          row.addEventListener('click', function () {
+            selectTraySandbox(sbx.id, false);
+          });
+          return row;
+        }
+
+        function renderTrayDetail(sbx) {
+          var detail = el('div', 'sbx-detail');
+          detail.setAttribute('aria-live', 'polite');
+          if (!sbx) {
+            detail.append(
+              el(
+                'div',
+                'sbx-detail-empty',
+                'No Sandboxes match this filter. Choose “All” to see every Harness-managed Sandbox on this machine.',
+              ),
+            );
+            return detail;
+          }
+          var info = sandboxStateInfo(sbx);
+          var dangling = isDangling(sbx);
+          var linked = dangling ? null : getSession(sbx.sessionId);
+
+          var head = el('div', 'sbx-detail-head');
+          var glyph = el('span', 'artifact-glyph sbx-glyph ' + info.cls, info.glyph);
+          glyph.setAttribute('aria-hidden', 'true');
+          head.append(glyph, el('span', 'sbx-name', sbx.id));
+          var badges = el('span', 'sbx-badges');
+          appendBadges(badges, sbx);
+          head.append(badges);
+          detail.append(head);
+
+          var linkLine = el('div', 'sbx-link-line');
+          if (linked) {
+            linkLine.append(el('span', 'sbx-link-prefix', 'Session: '));
+            var link = el('button', 'link-btn', linked.title);
+            link.type = 'button';
+            link.title = 'Focus ' + linked.title + ' and keep the Sandboxes tab open';
+            link.addEventListener('click', function () {
+              focusSession(linked.id, { tab: 'sandboxes' });
+            });
+            linkLine.append(link);
+          } else {
+            linkLine.append(
+              el('span', 'sbx-linked-warn', 'Unlinked — no Session references this Sandbox'),
+            );
+          }
+          detail.append(linkLine);
+
+          var facts = el('dl', 'sbx-facts');
+          addFact(facts, 'State', info.label + (dangling ? ' · unlinked' : ''));
+          addFact(facts, 'Started', sandboxStarted(sbx));
+          addFact(facts, 'Uptime', sandboxUptime(sbx));
+          addFact(facts, 'Sandbox Name', sbx.id);
+          addFact(facts, 'Repo Mount', sbx.repoMount);
+          addFact(facts, 'Outbox', sbx.outbox);
+          addFact(facts, 'Sandbox Path', sbx.path);
+          detail.append(facts);
+
+          if (sbx.note) {
+            detail.append(
+              el('div', 'sbx-note' + (sbx.state === 'failed' ? ' sbx-error' : ''), sbx.note),
+            );
+          }
+
+          var actions = el('div', 'sbx-actions');
+          sandboxActionButtons(sbx).forEach(function (node) {
+            actions.append(node);
+          });
+          detail.append(actions);
+          return detail;
+        }
+
+        function matchesFilter(sbx) {
+          if (state.filter === 'linked') return !isDangling(sbx);
+          if (state.filter === 'unlinked') return isDangling(sbx);
+          if (state.filter === 'failed') return sbx.state === 'failed';
+          return true;
+        }
+
+        function sortedSandboxes() {
+          function rank(sbx) {
+            if (sbx.state === 'failed' && isDangling(sbx)) return 0;
+            if (isDangling(sbx)) return 1;
+            if (sbx.state === 'failed') return 2;
+            if (sbx.state === 'starting') return 3;
+            if (sbx.state === 'running') return 4;
+            if (sbx.state === 'terminating') return 5;
+            return 6;
+          }
+          return state.sandboxes.slice().sort(function (a, b) {
+            return rank(a) - rank(b);
+          });
+        }
+
+        function renderThisSessionSection() {
+          var section = el('section', 'sandbox-section');
+          section.setAttribute('aria-label', 'This Session');
+          var head = el('div', 'section-head');
+          var session = state.draftOpen ? null : getSession(state.focusedSessionId);
+          head.append(
+            el('h3', 'section-title', 'This Session'),
+            el(
+              'span',
+              'section-meta',
+              session ? 'Focused Session: ' + session.title : 'No Session focused',
+            ),
+          );
+          section.append(head);
+
+          if (!session) {
+            var empty = el('div', 'artifacts-empty sandbox-empty');
+            empty.append(
+              el(
+                'div',
+                '',
+                'No Session focused. Focus a Session to see its linked Sandbox here; All Sandboxes below always lists every Harness-managed Sandbox on this machine.',
+              ),
+            );
+            section.append(empty);
+            return section;
+          }
+
+          var sbx = linkedSandboxOf(session);
+          if (sbx) {
+            section.append(renderThisSessionCard(sbx));
+            return section;
+          }
+
+          var none = el('div', 'artifacts-empty sandbox-none');
+          none.append(
+            el(
+              'div',
+              '',
+              session.running
+                ? 'No Sandbox linked to this Session. Start a Sandbox to run pi against an isolated Repo Mount at /work; outputs land in the Outbox.'
+                : 'No Sandbox linked to this Session. This Session is not running; resume it to start a Sandbox.',
+            ),
+          );
+          if (session.running) {
+            var actions = el('div', 'empty-actions');
+            var start = el('button', 'btn btn-primary btn-small', 'Start Sandbox');
+            start.type = 'button';
+            start.title = 'Start Sandbox for ' + session.title;
+            start.addEventListener('click', function () {
+              startSandboxForSession(session.id);
+            });
+            actions.append(start);
+            none.append(actions);
+          }
+          section.append(none);
+          return section;
+        }
+
+        function trayFilterButtons(counts) {
+          var filterDefs = [
+            ['all', 'All'],
+            ['linked', 'Linked'],
+            ['unlinked', 'Unlinked'],
+            ['failed', 'Start failed'],
+          ];
+          var filters = el('div', 'sandbox-filters');
+          filters.setAttribute('role', 'group');
+          filters.setAttribute('aria-label', 'Filter Sandboxes');
+          filterDefs.forEach(function (def) {
+            var key = def[0];
+            var selected = state.filter === key;
+            var button = el('button', 'quick-pick' + (selected ? ' selected' : ''));
+            button.type = 'button';
+            button.dataset.filter = key;
+            button.setAttribute('aria-pressed', String(selected));
+            button.append(
+              el('span', 'quick-pick-name', def[1]),
+              el('span', 'filter-count', String(counts[key])),
+            );
+            if (selected) button.append(el('span', 'choice-check', '✓'));
+            button.addEventListener('click', function () {
+              state.filter = key;
+              state.trayOpen = true;
+              render();
+            });
+            filters.append(button);
+          });
+          return filters;
+        }
+
+        function renderAllSandboxesTray() {
+          var all = sortedSandboxes();
+          var counts = trayCounts(all);
+          var tray = el('section', 'sbx-tray' + (state.trayOpen ? ' open' : ''));
+          tray.setAttribute('aria-label', 'All Sandboxes');
+
+          var bar = el('button', 'sbx-tray-bar');
+          bar.type = 'button';
+          bar.id = 'sbx-tray-toggle';
+          bar.setAttribute('aria-expanded', String(state.trayOpen));
+          bar.setAttribute('aria-controls', 'sbx-tray-panel');
+          bar.title = state.trayOpen
+            ? 'Fold All Sandboxes back into the bar'
+            : 'Open All Sandboxes — every Harness-managed Sandbox on this machine';
+          /* Bottom tray: the chevron points up while folded so it reads as
+             “opens upward”, and flips down once the panel is open. */
+          var chevron = el('span', 'sbx-tray-chevron', '▴');
+          chevron.setAttribute('aria-hidden', 'true');
+          bar.append(
+            chevron,
+            el('span', 'sbx-tray-title', 'All Sandboxes'),
+            el('span', 'sbx-tray-count', String(counts.all)),
+            el('span', 'sbx-tray-summary', traySummaryText(counts)),
+          );
+          if (counts.attention > 0) {
+            var alert = el(
+              'span',
+              'sbx-tray-alert',
+              '⚠ ' + counts.attention + ' need' + (counts.attention === 1 ? 's' : '') + ' attention',
+            );
+            alert.title =
+              counts.unlinked +
+              ' unlinked · ' +
+              counts.failed +
+              ' start failed — open All Sandboxes to review';
+            bar.append(alert);
+          }
+          if (!state.trayOpen) bar.append(el('span', 'sbx-tray-hint', 'Open'));
+          bar.addEventListener('click', function () {
+            state.trayOpen = !state.trayOpen;
+            render();
+            if (state.trayOpen) focusTrayRow();
+            else {
+              var toggle = document.getElementById('sbx-tray-toggle');
+              if (toggle) toggle.focus();
+            }
+          });
+          tray.append(bar);
+
+          if (!state.trayOpen) return tray;
+
+          var panel = el('div', 'sbx-tray-panel');
+          panel.id = 'sbx-tray-panel';
+
+          var head = el('div', 'sbx-tray-panel-head');
+          head.append(trayFilterButtons(counts));
+          var fold = el('button', 'btn btn-small', 'Fold');
+          fold.type = 'button';
+          fold.id = 'sbx-tray-fold';
+          fold.title = 'Fold All Sandboxes back into the bottom bar';
+          fold.addEventListener('click', function () {
+            state.trayOpen = false;
+            render();
+            var toggle = document.getElementById('sbx-tray-toggle');
+            if (toggle) toggle.focus();
+          });
+          head.append(fold);
+          panel.append(head);
+
+          var filtered = all.filter(matchesFilter);
+          var selected = null;
+          for (var i = 0; i < filtered.length; i++) {
+            if (filtered[i].id === state.selectedSandboxId) selected = filtered[i];
+          }
+          if (!selected && filtered.length > 0) selected = filtered[0];
+          state.selectedSandboxId = selected ? selected.id : null;
+
+          var body = el('div', 'sbx-tray-body');
+          var list = el('div', 'sbx-list');
+          list.setAttribute('role', 'listbox');
+          list.setAttribute('aria-label', 'All Sandboxes');
+          if (filtered.length === 0) {
+            list.append(el('div', 'list-empty', 'No Sandboxes match this filter.'));
+          } else {
+            filtered.forEach(function (sbx) {
+              list.append(renderTrayRow(sbx, selected !== null && sbx.id === selected.id));
+            });
+          }
+          list.addEventListener('keydown', function (event) {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              moveTraySelection(1);
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              moveTraySelection(-1);
+            }
+          });
+          body.append(list, renderTrayDetail(selected));
+          panel.append(body);
+          tray.append(panel);
+          return tray;
+        }
+
+        function renderSandboxes() {
+          var inner = el('div', 'artifacts-page-inner sandboxes-page-inner');
+          var count = state.sandboxes.length;
+          inner.append(
+            el(
+              'div',
+              'artifacts-page-sub',
+              String(count) +
+                ' Harness-managed ' +
+                (count === 1 ? 'Sandbox' : 'Sandboxes') +
+                ' on this machine. “This Session” tracks the focused Session; All Sandboxes is folded into the bar at the bottom and opens as a tray. Terminating a Sandbox discards its working tree.',
+            ),
+          );
+
+          if (state.draftOpen) {
+            var note = el('div', 'draft-open-note');
+            note.append(
+              el('span', '', 'Draft Session is still open — the Sandboxes tab stays reachable while you draft.'),
+            );
+            var back = el('button', 'btn btn-small', 'Return to Draft');
+            back.type = 'button';
+            back.id = 'return-to-draft';
+            back.addEventListener('click', function () {
+              state.activeTab = 'terminal';
+              render();
+              focusDraftPrompt();
+            });
+            note.append(back);
+            inner.append(note);
+          }
+
+          inner.append(renderThisSessionSection());
+
+          var top = el('div', 'sbx-top-scroll');
+          top.append(inner);
+          sandboxesPane.replaceChildren(top, renderAllSandboxesTray());
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: Draft composer (Sandbox opt-in)
+           ------------------------------------------------------------------ */
+        function folderIcon() {
+          var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('class', 'project-icon');
+          svg.setAttribute('viewBox', '0 0 16 16');
+          svg.setAttribute('width', '14');
+          svg.setAttribute('height', '14');
+          svg.setAttribute('aria-hidden', 'true');
+          svg.setAttribute('focusable', 'false');
+          var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          path.setAttribute(
+            'd',
+            'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z',
+          );
+          path.setAttribute('fill', 'none');
+          path.setAttribute('stroke', 'currentColor');
+          path.setAttribute('stroke-width', '1.3');
+          svg.append(path);
+          return svg;
+        }
+
+        function updateDraftControls() {
+          if (!state.draftOpen) return;
+          var send = document.getElementById('draft-send');
+          var hint = document.getElementById('draft-hint');
+          if (!send || !hint) return;
+          var hasPrompt = state.draft.prompt.trim().length > 0;
+          send.disabled = !hasPrompt;
+          if (!hasPrompt) {
+            hint.textContent = 'Write a prompt to send.';
+          } else if (state.draft.sandboxOptIn) {
+            hint.textContent = 'Sandbox opt-in: a Harness-managed Sandbox will start with this Session on send.';
+          } else {
+            hint.textContent = 'No Sandbox — you can start one later from the Session row.';
+          }
+        }
+
+        function renderDraft() {
+          if (!state.draftOpen) {
+            draftPane.replaceChildren();
+            return;
+          }
+          var inner = el('div', 'draft-a-inner');
+
+          var head = el('div', 'draft-head');
+          var headText = el('div');
+          headText.append(
+            el('h2', '', 'Draft Session'),
+            el(
+              'p',
+              'draft-sub',
+              'Choose the Project directory pi should start in, then write the first prompt.',
+            ),
+          );
+          var cancel = el('button', 'btn', 'Cancel');
+          cancel.type = 'button';
+          cancel.addEventListener('click', cancelDraft);
+          head.append(headText, cancel);
+
+          var dirSelect = el('div', 'dir-select');
+          dirSelect.append(el('div', 'dir-select-label', 'Project directory'));
+          var chipRow = el('div', 'dir-chip-row');
+          var chip = el('button', 'dir-chip chosen');
+          chip.type = 'button';
+          chip.title = 'Change Project (prototype cycles existing projects)';
+          chip.append(folderIcon(), el('span', 'chip-path', state.draft.directory));
+          chip.append(el('span', 'dir-chip-action', 'Change…'));
+          chip.addEventListener('click', cycleDraftProject);
+          chipRow.append(chip);
+          dirSelect.append(chipRow);
+
+          var quickWrap = el('div', 'quick-picks-wrap');
+          quickWrap.append(el('span', 'quick-picks-label', 'Existing projects'));
+          var quickPicks = el('div', 'quick-picks');
+          quickPicks.setAttribute('role', 'group');
+          quickPicks.setAttribute('aria-label', 'Existing projects');
+          state.projects.forEach(function (project) {
+            var selected = project.path === state.draft.directory;
+            var pick = el('button', 'quick-pick' + (selected ? ' selected' : ''));
+            pick.type = 'button';
+            pick.dataset.project = project.path;
+            pick.title = project.path;
+            pick.append(
+              el('span', 'quick-pick-initial', project.initial),
+              el('span', 'quick-pick-name', project.name),
+            );
+            if (selected) pick.append(el('span', 'choice-check', '✓'));
+            pick.addEventListener('click', function () {
+              state.draft.directory = project.path;
+              render();
+              focusDraftPrompt();
+            });
+            quickPicks.append(pick);
+          });
+          quickWrap.append(quickPicks);
+          dirSelect.append(quickWrap);
+          dirSelect.append(
+            el(
+              'div',
+              'dir-note',
+              'Choosing a Project opens the native OS directory picker. It is added to the Sidebar when you send.',
+            ),
+          );
+          inner.append(head, dirSelect);
+
+          var composer = el('div', 'draft-composer');
+          var prompt = el('textarea', 'draft-prompt');
+          prompt.id = 'draft-prompt';
+          prompt.placeholder = 'Describe what pi should do…';
+          prompt.setAttribute('aria-label', 'Prompt');
+          prompt.value = state.draft.prompt;
+          prompt.addEventListener('input', function () {
+            state.draft.prompt = prompt.value;
+            updateDraftControls();
+          });
+          composer.append(prompt);
+          inner.append(composer);
+
+          var optin = el('label', 'sandbox-optin' + (state.draft.sandboxOptIn ? ' checked' : ''));
+          var checkbox = el('input');
+          checkbox.type = 'checkbox';
+          checkbox.id = 'draft-sandbox-optin';
+          checkbox.checked = state.draft.sandboxOptIn;
+          checkbox.setAttribute('aria-label', 'Start a Sandbox for this Session');
+          checkbox.addEventListener('change', function () {
+            state.draft.sandboxOptIn = checkbox.checked;
+            optin.classList.toggle('checked', checkbox.checked);
+            updateDraftControls();
+          });
+          var optinText = el('span', 'optin-text');
+          var optinTitle = el('span', 'optin-title', 'Start a Sandbox for this Session');
+          optinTitle.append(el('span', 'optin-tag', 'opt-in'));
+          optinText.append(
+            optinTitle,
+            el(
+              'span',
+              'optin-sub',
+              'Harness-managed Sandbox with the Project mounted at /work and an Outbox for agent outputs. Leave off to run directly in the Project directory.',
+            ),
+          );
+          optin.append(checkbox, optinText);
+          inner.append(optin);
+
+          var actions = el('div', 'composer-actions');
+          var hint = el('span', 'composer-hint');
+          hint.id = 'draft-hint';
+          var send = el('button', 'btn btn-primary', 'Send');
+          send.type = 'button';
+          send.id = 'draft-send';
+          send.addEventListener('click', sendDraft);
+          actions.append(hint, send);
+          inner.append(actions);
+
+          draftPane.replaceChildren(inner);
+          updateDraftControls();
+        }
+
+        /* ------------------------------------------------------------------
+           Rendering: overlays
+           ------------------------------------------------------------------ */
+        function renderConfirm() {
+          if (state.pendingTerminateId === null) {
+            confirmRoot.replaceChildren();
+            return;
+          }
+          var sbx = getSandbox(state.pendingTerminateId);
+          if (!sbx) {
+            state.pendingTerminateId = null;
+            confirmRoot.replaceChildren();
+            return;
+          }
+          var dangling = isDangling(sbx);
+          var linked = dangling ? null : getSession(sbx.sessionId);
+          var backdrop = el('div', 'modal-backdrop');
+          var dialog = el('div', 'confirm-dialog');
+          dialog.setAttribute('role', 'alertdialog');
+          dialog.setAttribute('aria-modal', 'true');
+          dialog.setAttribute('aria-label', 'Terminate Sandbox');
+          dialog.append(el('h2', '', 'Terminate Sandbox ' + sbx.id + '?'));
+          var body =
+            'Terminating discards the working tree and anything under /work and the Outbox (' +
+            sbx.outbox +
+            '). This cannot be undone.';
+          if (dangling) {
+            body = 'This Sandbox is unlinked — no Session references it. ' + body;
+          } else if (linked) {
+            body = 'Its Session “' + linked.title + '” will be unlinked and lose this Sandbox. ' + body;
+          }
+          dialog.append(el('p', '', body));
+          var actions = el('div', 'confirm-actions');
+          var cancel = el('button', 'btn', 'Cancel');
+          cancel.type = 'button';
+          cancel.addEventListener('click', cancelTerminate);
+          var terminate = el('button', 'btn btn-danger-solid', 'Terminate Sandbox');
+          terminate.type = 'button';
+          terminate.addEventListener('click', confirmTerminate);
+          actions.append(cancel, terminate);
+          dialog.append(actions);
+          backdrop.append(dialog);
+          confirmRoot.replaceChildren(backdrop);
+        }
+
+        function openContextMenu(sessionId, x, y) {
+          state.rename = null;
+          state.pendingTerminateId = null;
+          state.contextMenu = {
+            sessionId: sessionId,
+            x: Math.max(8, Math.min(x, window.innerWidth - 180)),
+            y: Math.max(8, Math.min(y, window.innerHeight - 150)),
+          };
+          render();
+        }
+
+        function renderContextMenu() {
+          if (!state.contextMenu) {
+            menuRoot.replaceChildren();
+            return;
+          }
+          var session = getSession(state.contextMenu.sessionId);
+          if (!session) {
+            state.contextMenu = null;
+            menuRoot.replaceChildren();
+            return;
+          }
+          var menu = el('div', 'context-menu');
+          menu.setAttribute('role', 'menu');
+          var menuX = state.contextMenu.x;
+          var menuY = state.contextMenu.y;
+          menu.style.left = menuX + 'px';
+          menu.style.top = menuY + 'px';
+
+          var rename = el('button', 'context-item', 'Rename Session…');
+          rename.type = 'button';
+          rename.setAttribute('role', 'menuitem');
+          rename.addEventListener('click', function (event) {
+            event.stopPropagation();
+            openRename(session.id, menuX, menuY);
+          });
+          menu.append(rename);
+
+          if (session.running && !linkedSandboxOf(session)) {
+            var start = el('button', 'context-item', 'Start Sandbox');
+            start.type = 'button';
+            start.setAttribute('role', 'menuitem');
+            start.addEventListener('click', function (event) {
+              event.stopPropagation();
+              state.contextMenu = null;
+              startSandboxForSession(session.id);
+            });
+            menu.append(start);
+          }
+
+          var open = el('button', 'context-item', 'Open Sandboxes');
+          open.type = 'button';
+          open.setAttribute('role', 'menuitem');
+          open.addEventListener('click', function (event) {
+            event.stopPropagation();
+            state.contextMenu = null;
+            focusSession(session.id, { tab: 'sandboxes' });
+          });
+          menu.append(open);
+          menuRoot.replaceChildren(menu);
+        }
+
+        function openRename(sessionId, x, y) {
+          var session = getSession(sessionId);
+          if (!session) return;
+          state.contextMenu = null;
+          state.rename = {
+            sessionId: session.id,
+            value: session.title,
+            error: null,
+            x: Math.max(8, Math.min(x, window.innerWidth - 320)),
+            y: Math.max(8, Math.min(y, window.innerHeight - 170)),
+          };
+          render();
+          var input = document.getElementById('rename-input');
+          if (input) {
+            input.focus();
+            input.setSelectionRange(input.value.length, input.value.length);
+          }
+        }
+
+        function cancelRename() {
+          state.rename = null;
+          render();
+        }
+
+        function saveRename() {
+          if (!state.rename) return;
+          var session = getSession(state.rename.sessionId);
+          if (!session) {
+            state.rename = null;
+            render();
+            return;
+          }
+          var value = state.rename.value.trim();
+          if (value.length === 0 || value.length > 60) return;
+          session.title = value;
+          state.rename = null;
+          render();
+          toast('Session renamed');
+        }
+
+        function renderRenamePopover() {
+          if (!state.rename) {
+            renameRoot.replaceChildren();
+            return;
+          }
+          var session = getSession(state.rename.sessionId);
+          if (!session) {
+            state.rename = null;
+            renameRoot.replaceChildren();
+            return;
+          }
+          var pop = el('div', 'rename-popover');
+          pop.style.left = state.rename.x + 'px';
+          pop.style.top = state.rename.y + 'px';
+          pop.setAttribute('role', 'dialog');
+          pop.setAttribute('aria-label', 'Rename Session');
+
+          var head = el('div', 'rename-popover-head');
+          head.append(
+            el('span', 'rename-popover-title', 'Rename Session'),
+            el('span', 'rename-popover-sub', session.id),
+          );
+          var input = el('input', 'rename-popover-input');
+          input.type = 'text';
+          input.id = 'rename-input';
+          input.value = state.rename.value;
+          input.setAttribute('aria-label', 'Session title');
+          var foot = el('div', 'rename-popover-foot');
+          var error = el('span', 'rename-error');
+          error.id = 'rename-error';
+          error.setAttribute('role', 'alert');
+          var counter = el('span', 'rename-counter');
+          counter.id = 'rename-counter';
+          foot.append(error, counter);
+          var actions = el('div', 'rename-popover-actions');
+          var cancel = el('button', 'btn btn-small', 'Cancel');
+          cancel.type = 'button';
+          cancel.addEventListener('click', cancelRename);
+          var save = el('button', 'btn btn-small btn-primary', 'Save');
+          save.type = 'button';
+          save.id = 'rename-save';
+          save.addEventListener('click', function () {
+            if (validateRename(input, error, counter, save)) saveRename();
+          });
+          actions.append(cancel, save);
+
+          input.addEventListener('input', function () {
+            validateRename(input, error, counter, save);
+          });
+          input.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (validateRename(input, error, counter, save)) saveRename();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              cancelRename();
+            }
+          });
+
+          pop.append(head, input, foot, actions);
+          renameRoot.replaceChildren(pop);
+          validateRename(input, error, counter, save);
+        }
+
+        function validateRename(input, error, counter, save) {
+          if (!state.rename) return false;
+          var raw = input.value;
+          state.rename.value = raw;
+          var trimmed = raw.trim();
+          var message = '';
+          if (trimmed.length === 0) message = 'Title cannot be empty.';
+          else if (trimmed.length > 60) message = 'Keep the title to 60 characters or fewer.';
+          state.rename.error = message || null;
+          error.textContent = message;
+          input.classList.toggle('invalid', message.length > 0);
+          counter.textContent = String(raw.length) + '/60';
+          save.disabled = message.length > 0;
+          return message.length === 0;
+        }
+
+        /* ------------------------------------------------------------------
+           Visibility + top-level render
+           ------------------------------------------------------------------ */
+        function renderVisibility() {
+          var onTerminal = state.activeTab === 'terminal';
+          var focused = getSession(state.focusedSessionId);
+          var showingDraft = onTerminal && state.draftOpen;
+          var showingSession = onTerminal && !state.draftOpen && focused !== null;
+          var showingIdle = onTerminal && !state.draftOpen && focused === null;
+
+          terminalViews.hidden = !showingSession;
+          draftPane.hidden = !showingDraft;
+          idlePane.hidden = !showingIdle;
+          artifactsPane.hidden = !(state.activeTab === 'artifacts' && focused !== null && !state.draftOpen);
+          sandboxesPane.hidden = state.activeTab !== 'sandboxes';
+        }
+
+        function render() {
+          normalizeTab();
+          renderRail();
+          renderSessionList();
+          renderTabs();
+          renderTerminal();
+          renderArtifacts();
+          renderDraft();
+          renderSandboxes();
+          renderConfirm();
+          renderContextMenu();
+          renderRenamePopover();
+          renderVisibility();
+        }
+
+        /* ------------------------------------------------------------------
+           Global listeners + wiring
+           ------------------------------------------------------------------ */
+        terminalTab.addEventListener('click', function () {
+          state.activeTab = 'terminal';
+          state.contextMenu = null;
+          render();
+        });
+
+        artifactsTab.addEventListener('click', function () {
+          if (state.draftOpen || !getSession(state.focusedSessionId)) return;
+          state.activeTab = 'artifacts';
+          state.contextMenu = null;
+          render();
+        });
+
+        sandboxesTab.addEventListener('click', function () {
+          state.activeTab = 'sandboxes';
+          state.contextMenu = null;
+          render();
+        });
+
+        document.getElementById('empty-new-session').addEventListener('click', openDraft);
+
+        document.addEventListener('click', function (event) {
+          if (!state.contextMenu) return;
+          if (event.target instanceof Element && event.target.closest('.context-menu')) return;
+          state.contextMenu = null;
+          renderContextMenu();
+        });
+
+        document.addEventListener('contextmenu', function (event) {
+          if (!state.contextMenu) return;
+          if (event.target instanceof Element && event.target.closest('.context-menu')) return;
+          state.contextMenu = null;
+          renderContextMenu();
+        });
+
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape') {
+            if (state.contextMenu) {
+              state.contextMenu = null;
+              renderContextMenu();
+              return;
+            }
+            if (state.rename) {
+              cancelRename();
+              return;
+            }
+            if (state.pendingTerminateId !== null) {
+              cancelTerminate();
+              return;
+            }
+            if (state.trayOpen) {
+              state.trayOpen = false;
+              render();
+              var toggle = document.getElementById('sbx-tray-toggle');
+              if (toggle) toggle.focus();
+            }
+          }
+        });
+
+        render();
+      })();
+    </script>
+
+    <script>
+      /* Keydown bridge for the prototype host: ArrowLeft / ArrowRight switch variants. */
+      window.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        var target = event.target;
+        if (
+          target &&
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        ) {
+          return;
+        }
+        window.parent.postMessage({ type: 'prototype-key', key: event.key }, '*');
+      });
+    </script>
+  </body>
+</html>
