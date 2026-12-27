@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  EMPTY_SANDBOX_SNAPSHOT,
   SANDBOX_DRM_MISSING_REASON,
   SANDBOX_MANAGED_BY_LABEL,
   SANDBOX_MANAGED_BY_VALUE,
@@ -290,6 +291,31 @@ describe('createSandboxObserver', () => {
     expect(second.inventory.sandboxes[0]?.state).toBe('not-ready');
     expect(notifications).toEqual(['live', 'not-ready']);
     expect(second.inventory.sandboxes[0]?.repoMount).toBe('/repo');
+  });
+
+  it('carries Harness availability and pending Draft Sandbox statuses in the snapshot', async () => {
+    const draft = {
+      draftId: 'draft-1',
+      directory: '/home/tester/demo',
+      sandboxName: 'demo-aaaaaa',
+      state: 'starting' as const,
+      building: false,
+      error: null,
+    };
+    const observer = createSandboxObserver({
+      env: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+      runPodman: fakePodman({ containers: [] }),
+      readTextFile: () => Promise.resolve(null),
+      renderNodePresent: () => true,
+      harnessAvailable: () => false,
+      draftSandboxes: () => [draft],
+      now: () => '2026-12-27T10:00:00.000Z',
+    });
+    const snapshot = await observer.refresh();
+    expect(snapshot.harnessAvailable).toBe(false);
+    expect(snapshot.draftSandboxes).toEqual([draft]);
+    expect(EMPTY_SANDBOX_SNAPSHOT.harnessAvailable).toBe(true);
+    expect(EMPTY_SANDBOX_SNAPSHOT.draftSandboxes).toEqual([]);
   });
 
   it('keeps an unavailable snapshot on Podman failure without dropping DRM reporting', async () => {

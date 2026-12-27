@@ -124,6 +124,8 @@ if (!hasSingleInstanceLock) {
         const result = await showMessageBoxForWindow(mainWindow, options);
         return result.response === 1;
       },
+      promoteDraftSandbox: (draftId, sessionId) =>
+        sandboxCoordinator.promoteDraftSandbox(draftId, sessionId),
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
@@ -144,6 +146,12 @@ if (!hasSingleInstanceLock) {
       };
     };
     let sandboxObserver: SandboxObserver | null = null;
+    const harnessPath = (): string | null =>
+      resolveSandboxHarnessPath([
+        join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
+        join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
+        join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
+      ]);
     const sandboxCoordinator = createSandboxCoordinator({
       attachmentStore: attachments,
       sessions: sessionInfo,
@@ -157,16 +165,13 @@ if (!hasSingleInstanceLock) {
       notifyChanged: () => {
         sandboxObserver?.notify();
       },
-      harnessPath: () =>
-        resolveSandboxHarnessPath([
-          join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
-          join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
-          join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
-        ]),
+      harnessPath,
     });
     const observer = createSandboxObserver({
       attachments: () => sandboxCoordinator.attachments(),
       operations: () => sandboxCoordinator.operations(),
+      draftSandboxes: () => sandboxCoordinator.draftSandboxes(),
+      harnessAvailable: () => harnessPath() !== null,
     });
     sandboxObserver = observer;
     const sandboxBridge = registerSandboxBridge(
@@ -182,7 +187,14 @@ if (!hasSingleInstanceLock) {
     const projectPicker = createProjectPicker((window, options) =>
       showOpenDialogForWindow(window, options),
     );
-    registerDraftBridge(ipcMain, () => mainWindow, manager, { pickProject: projectPicker });
+    registerDraftBridge(ipcMain, () => mainWindow, manager, {
+      pickProject: projectPicker,
+      draftSandboxes: {
+        start: (request) => sandboxCoordinator.startDraftSandbox(request),
+        retry: (draftId) => sandboxCoordinator.retryDraftSandbox(draftId),
+        drop: (draftId) => sandboxCoordinator.dropDraftSandbox(draftId),
+      },
+    });
     const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
       onThemeChanged: (mode) => {
         manager.notifyThemeChanged(mode);

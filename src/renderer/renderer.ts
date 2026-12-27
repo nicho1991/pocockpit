@@ -40,6 +40,14 @@ import {
 } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import {
+  DRAFT_SANDBOX_OPT_IN_SUB,
+  DRAFT_SANDBOX_OPT_IN_TITLE,
+  draftComposerHint,
+  draftSandboxGating,
+  draftSandboxStatusFor,
+  draftSandboxView,
+} from '../shared/draft-sandbox';
+import {
   attentionLabel,
   projectAttentionDotClass,
   projectSidebar,
@@ -160,6 +168,9 @@ let view: SidebarViewState = {
 
 interface DraftUiState {
   draft: DraftState | null;
+  draftId: string | null;
+  sandboxOptIn: boolean;
+  sandboxError: string | null;
   error: string | null;
   sending: boolean;
   discardOpen: boolean;
@@ -183,6 +194,14 @@ interface DraftRenderSnapshot {
   readonly error: string | null;
   readonly sending: boolean;
   readonly quickPicks: readonly DraftQuickPick[];
+  readonly sandboxChecked: boolean;
+  readonly sandboxBlocked: boolean;
+  readonly sandboxReasonLine: string | null;
+  readonly sandboxFailureLine: string | null;
+  readonly sandboxTone: string | null;
+  readonly sandboxStatusLine: string | null;
+  readonly sandboxBuildingLine: string | null;
+  readonly sandboxRetry: boolean;
 }
 
 function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRenderSnapshot): boolean {
@@ -193,7 +212,15 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
     previous.directory !== next.directory ||
     previous.error !== next.error ||
     previous.sending !== next.sending ||
-    previous.quickPicks.length !== next.quickPicks.length
+    previous.quickPicks.length !== next.quickPicks.length ||
+    previous.sandboxChecked !== next.sandboxChecked ||
+    previous.sandboxBlocked !== next.sandboxBlocked ||
+    previous.sandboxReasonLine !== next.sandboxReasonLine ||
+    previous.sandboxFailureLine !== next.sandboxFailureLine ||
+    previous.sandboxTone !== next.sandboxTone ||
+    previous.sandboxStatusLine !== next.sandboxStatusLine ||
+    previous.sandboxBuildingLine !== next.sandboxBuildingLine ||
+    previous.sandboxRetry !== next.sandboxRetry
   ) {
     return false;
   }
@@ -213,6 +240,9 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
 
 const INITIAL_DRAFT_UI: DraftUiState = {
   draft: null,
+  draftId: null,
+  sandboxOptIn: false,
+  sandboxError: null,
   error: null,
   sending: false,
   discardOpen: false,
@@ -850,10 +880,35 @@ function pruneTerminalViews(keepSessionId?: string): void {
   }
 }
 
+function createDraftId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `draft-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function dropDraftSandboxFor(draftId: string | null): void {
+  if (draftId === null) {
+    return;
+  }
+  void window.pocockpit.dropDraftSandbox(draftId).catch((error: unknown) => {
+    console.error('[pocockpit] failed to drop the Draft pending Sandbox Attachment:', error);
+  });
+}
+
+function resetDraftSandboxForProjectChange(): void {
+  const draftId = draftUi.draftId;
+  draftUi.sandboxOptIn = false;
+  draftUi.sandboxError = null;
+  dropDraftSandboxFor(draftId);
+}
+
 function clearDraft(keepSessionId?: string): void {
   const nextRequestId = draftUi.commandRequestId + 1;
+  const draftId = draftUi.draftId;
   Object.assign(draftUi, INITIAL_DRAFT_UI);
   draftUi.commandRequestId = nextRequestId;
+  dropDraftSandboxFor(draftId);
   cancelPreparedDraft();
   pruneTerminalViews(keepSessionId);
 }
@@ -972,6 +1027,9 @@ function openNewSessionDraft(): void {
   }
   if (draftUi.draft === null) {
     const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+    draftUi.draftId = createDraftId();
+    draftUi.sandboxOptIn = false;
+    draftUi.sandboxError = null;
     draftUi.draft = setDraftDirectory(
       EMPTY_DRAFT,
       defaultDraftDirectory(view.selectedProject, projection.projects),
@@ -1082,6 +1140,9 @@ async function chooseProjectForDraft(): Promise<void> {
     return;
   }
   const previousDirectory = latest.directory;
+  if (chosen !== previousDirectory) {
+    resetDraftSandboxForProjectChange();
+  }
   draftUi.draft = setDraftDirectory(latest, chosen);
   draftUi.error = null;
   render();
@@ -1316,7 +1377,11 @@ async function sendDraftFromUi(): Promise<void> {
       updateDraftSendState();
       return;
     }
-    const request = { directory: latest.directory ?? '', prompt: resolvedPrompt };
+    const request = {
+      directory: latest.directory ?? '',
+      prompt: resolvedPrompt,
+      draftId: draftUi.draftId,
+    };
     const result = await window.pocockpit.sendDraft(request);
     if (result.ok) {
       clearDraft(result.sessionId);
@@ -1359,9 +1424,10 @@ function updateDraftSendState(): void {
       draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft);
   }
   if (draftUi.hint !== null) {
-    draftUi.hint.textContent = draftUi.sending
-      ? 'Starting the Session…'
-      : 'Choose a Project directory and write a prompt to send.';
+    draftUi.hint.textContent = draftComposerHint({
+      sending: draftUi.sending,
+      optIn: draftUi.draft !== null && draftUi.sandboxOptIn,
+    });
   }
 }
 
@@ -1378,11 +1444,29 @@ function renderDraftPane(projection: SidebarProjection): void {
   }
   draftPane.hidden = false;
   const draftProjection: DraftProjection = projectDraft(draftUi.draft, projection.projects);
+  const sandboxStatus = draftSandboxStatusFor(sandboxSnapshot, draftUi.draftId);
+  const gating = draftSandboxGating(sandboxSnapshot);
+  const sandboxChecked = draftUi.sandboxOptIn;
+  const sandboxView = draftSandboxView(sandboxChecked ? sandboxStatus : null);
+  const sandboxReasonLine = gating.reasonLine;
+  const sandboxFailureLine =
+    sandboxStatus === null && !gating.blocked && draftUi.sandboxError !== null
+      ? `Start failed: ${draftUi.sandboxError}`
+      : null;
+  const showRetry = sandboxView.retry || sandboxFailureLine !== null;
   const renderState: DraftRenderSnapshot = {
     directory: draftProjection.directory,
     error: draftUi.error,
     sending: draftUi.sending,
     quickPicks: draftProjection.quickPicks,
+    sandboxChecked,
+    sandboxBlocked: gating.blocked,
+    sandboxReasonLine,
+    sandboxFailureLine,
+    sandboxTone: sandboxView.tone,
+    sandboxStatusLine: sandboxView.statusLine,
+    sandboxBuildingLine: sandboxView.buildingLine,
+    sandboxRetry: showRetry,
   };
   if (
     sameDraftRender(draftUi.rendered, renderState) &&
@@ -1472,6 +1556,9 @@ function renderDraftPane(projection: SidebarProjection): void {
         return;
       }
       const previousDirectory = draftUi.draft.directory;
+      if (pick.path !== previousDirectory) {
+        resetDraftSandboxForProjectChange();
+      }
       draftUi.draft = setDraftDirectory(draftUi.draft, pick.path);
       draftUi.error = null;
       render();
@@ -1516,6 +1603,134 @@ function renderDraftPane(projection: SidebarProjection): void {
   draftUi.menuElement = menu;
   composer.append(prompt, menu);
 
+  const optIn = createElement(
+    'label',
+    `sandbox-optin${sandboxChecked ? ' checked' : ''}${gating.blocked ? ' disabled' : ''}`,
+  );
+  const checkbox = createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.id = 'draft-sandbox-optin';
+  checkbox.checked = sandboxChecked;
+  checkbox.disabled = gating.blocked;
+  checkbox.setAttribute('aria-label', DRAFT_SANDBOX_OPT_IN_TITLE);
+  if (gating.blocked && gating.reasonLine !== null) {
+    checkbox.title = gating.reasonLine;
+    checkbox.setAttribute('aria-description', gating.reasonLine);
+  }
+  checkbox.addEventListener('change', () => {
+    const draftId = draftUi.draftId;
+    if (draftId === null) {
+      return;
+    }
+    if (!checkbox.checked) {
+      draftUi.sandboxOptIn = false;
+      draftUi.sandboxError = null;
+      dropDraftSandboxFor(draftId);
+      render();
+      return;
+    }
+    if (gating.blocked) {
+      render();
+      return;
+    }
+    draftUi.sandboxOptIn = true;
+    draftUi.sandboxError = null;
+    render();
+    void window.pocockpit
+      .startDraftSandbox({ draftId, directory: draftUi.draft?.directory ?? null })
+      .then((result) => {
+        if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
+          return;
+        }
+        if (result.ok) {
+          draftUi.sandboxError = null;
+        } else {
+          draftUi.sandboxError = result.error;
+        }
+        render();
+      })
+      .catch((error: unknown) => {
+        console.error('[pocockpit] failed to start a Draft Sandbox:', error);
+        if (draftUi.draftId === draftId && draftUi.sandboxOptIn) {
+          draftUi.sandboxError = 'The Sandbox could not be started.';
+          render();
+        }
+      });
+  });
+  const optinText = createElement('span', 'optin-text');
+  optinText.append(
+    createElement('span', 'optin-title', DRAFT_SANDBOX_OPT_IN_TITLE),
+    createElement('span', 'optin-sub', DRAFT_SANDBOX_OPT_IN_SUB),
+  );
+  optIn.append(checkbox, optinText);
+
+  const extra = createElement('div', 'draft-sandbox-extra');
+  if (sandboxReasonLine !== null) {
+    const reason = createElement('div', 'draft-sandbox-reason', sandboxReasonLine);
+    reason.title = sandboxReasonLine;
+    extra.append(reason);
+  }
+  if (sandboxView.statusLine !== null) {
+    const tone =
+      sandboxView.tone === 'live' ? ' live' : sandboxView.tone === 'failed' ? ' failed' : '';
+    const status = createElement('div', `draft-sandbox-status${tone}`, sandboxView.statusLine);
+    status.setAttribute('role', 'status');
+    extra.append(status);
+  } else if (sandboxFailureLine !== null) {
+    const status = createElement('div', 'draft-sandbox-status failed', sandboxFailureLine);
+    status.setAttribute('role', 'status');
+    extra.append(status);
+  }
+  if (sandboxView.buildingLine !== null) {
+    extra.append(createElement('div', 'draft-sandbox-sub', sandboxView.buildingLine));
+  }
+  if (showRetry) {
+    const retry = createButton('Retry', 'btn draft-sandbox-retry');
+    retry.dataset['action'] = 'retry-draft-sandbox';
+    if (gating.blocked) {
+      retry.disabled = true;
+      if (gating.reasonLine !== null) {
+        retry.title = gating.reasonLine;
+        retry.setAttribute('aria-description', gating.reasonLine);
+      }
+    } else {
+      retry.title =
+        sandboxStatus === null
+          ? 'Retry starting the Sandbox'
+          : `Retry starting Sandbox ${sandboxStatus.sandboxName}`;
+    }
+    retry.addEventListener('click', () => {
+      const draftId = draftUi.draftId;
+      if (draftId === null || gating.blocked) {
+        return;
+      }
+      const retryPending = sandboxStatus !== null;
+      void (
+        retryPending
+          ? window.pocockpit.retryDraftSandbox(draftId)
+          : window.pocockpit.startDraftSandbox({
+              draftId,
+              directory: draftUi.draft?.directory ?? null,
+            })
+      )
+        .then((result) => {
+          if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
+            return;
+          }
+          if (result.ok) {
+            draftUi.sandboxError = null;
+          } else {
+            draftUi.sandboxError = result.error;
+          }
+          render();
+        })
+        .catch((error: unknown) => {
+          console.error('[pocockpit] failed to retry a Draft Sandbox start:', error);
+        });
+    });
+    extra.append(retry);
+  }
+
   const actions = createElement('div', 'composer-actions');
   draftUi.hint = createElement(
     'span',
@@ -1529,13 +1744,26 @@ function renderDraftPane(projection: SidebarProjection): void {
   });
   actions.append(draftUi.hint, draftUi.sendButton);
 
-  inner.append(head, dirSelect, composer, actions);
+  inner.append(head, dirSelect, composer, optIn);
+  if (extra.childElementCount > 0) {
+    inner.append(extra);
+  }
+  inner.append(actions);
   if (draftUi.error !== null) {
     const error = createElement('div', 'draft-error', draftUi.error);
     error.setAttribute('role', 'alert');
     inner.append(error);
   }
+  const promptFocused = document.activeElement?.id === 'draft-prompt';
+  const checkboxFocused = document.activeElement?.id === 'draft-sandbox-optin';
   draftPane.replaceChildren(inner);
+  if (promptFocused) {
+    draftUi.promptElement.focus();
+    const end = draftUi.promptElement.value.length;
+    draftUi.promptElement.setSelectionRange(end, end);
+  } else if (checkboxFocused) {
+    draftPane.querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus();
+  }
   updateSlashMenu();
 }
 

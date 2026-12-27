@@ -2,6 +2,8 @@ import { isArtifactKind, isArtifactRef, parseArtifact } from './artifact';
 import type { Artifact, ArtifactKind } from './artifact';
 import { SANDBOX_NAME_PATTERN } from './attachment-store';
 import type { ArtifactSnapshot } from './attachment-store';
+import { isDraftSandboxState } from './draft-sandbox';
+import type { DraftSandboxStatus } from './draft-sandbox';
 import { isRecord } from './record';
 import { SANDBOX_OPERATION_PHASES, isSandboxObservedState } from './sandbox';
 import type {
@@ -46,6 +48,9 @@ export const IPC_CHANNELS = {
   draftChooseProject: 'draft:choose-project',
   draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
+  draftSandboxStart: 'draft:sandbox-start',
+  draftSandboxRetry: 'draft:sandbox-retry',
+  draftSandboxDrop: 'draft:sandbox-drop',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
   artifactPublished: 'artifact:published',
   artifactSnapshot: 'artifact:snapshot',
@@ -123,6 +128,20 @@ export interface DraftPrepareRequest {
 export interface DraftSendRequest {
   readonly directory: string;
   readonly prompt: string;
+  readonly draftId?: string | null;
+}
+
+export interface DraftSandboxStartRequest {
+  readonly draftId: string;
+  readonly directory: string | null;
+}
+
+export interface DraftSandboxRetryRequest {
+  readonly draftId: string;
+}
+
+export interface DraftSandboxDropRequest {
+  readonly draftId: string;
 }
 
 export type DraftSendResult =
@@ -159,6 +178,9 @@ export interface PocockpitBridge {
   chooseProject(defaultPath?: string | null): Promise<string | null>;
   prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
+  startDraftSandbox(request: DraftSandboxStartRequest): Promise<SandboxStartResult>;
+  retryDraftSandbox(draftId: string): Promise<SandboxStartResult>;
+  dropDraftSandbox(draftId: string): Promise<boolean>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): void;
   getArtifactSnapshot(): Promise<ArtifactSnapshot>;
@@ -312,6 +334,48 @@ export function parseOpenArtifactResult(value: unknown): OpenArtifactResult | nu
   return null;
 }
 
+function parseDraftSandboxStatus(value: unknown): DraftSandboxStatus | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  const directory = value['directory'];
+  const sandboxName = value['sandboxName'];
+  const state = value['state'];
+  const building = value['building'];
+  const error = value['error'];
+  if (
+    !isNonEmptyString(draftId) ||
+    !isNonEmptyString(directory) ||
+    typeof sandboxName !== 'string' ||
+    !SANDBOX_NAME_PATTERN.test(sandboxName) ||
+    !isDraftSandboxState(state) ||
+    typeof building !== 'boolean' ||
+    !(error === null || typeof error === 'string')
+  ) {
+    return null;
+  }
+  return { draftId, directory, sandboxName, state, building, error };
+}
+
+function parseDraftSandboxStatuses(value: unknown): readonly DraftSandboxStatus[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const statuses: DraftSandboxStatus[] = [];
+  for (const entry of value) {
+    const parsed = parseDraftSandboxStatus(entry);
+    if (parsed === null) {
+      return null;
+    }
+    statuses.push(parsed);
+  }
+  return statuses;
+}
+
 function parseNullableString(value: unknown): string | null {
   return value === null || value === undefined ? null : isNonEmptyString(value) ? value : null;
 }
@@ -460,12 +524,14 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
   const rawInventory = value['inventory'];
   const drmAvailable = value['drmAvailable'];
   const drmReason = value['drmReason'];
+  const harnessAvailable = value['harnessAvailable'];
   const refreshedAt = value['refreshedAt'];
   if (
     !isRecord(rawInventory) ||
     typeof rawInventory['available'] !== 'boolean' ||
     typeof drmAvailable !== 'boolean' ||
     !(drmReason === null || isNonEmptyString(drmReason)) ||
+    typeof harnessAvailable !== 'boolean' ||
     typeof refreshedAt !== 'string' ||
     !Array.isArray(rawInventory['sandboxes'])
   ) {
@@ -473,7 +539,8 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
   }
   const attachments = parseSandboxAttachments(value['attachments']);
   const operations = parseSandboxOperations(value['operations']);
-  if (attachments === null || operations === null) {
+  const draftSandboxes = parseDraftSandboxStatuses(value['draftSandboxes']);
+  if (attachments === null || operations === null || draftSandboxes === null) {
     return null;
   }
   const sandboxes: SandboxObservation[] = [];
@@ -489,9 +556,11 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
       inventory: { available: true, reason: null, sandboxes },
       drmAvailable,
       drmReason,
+      harnessAvailable,
       refreshedAt,
       attachments,
       operations,
+      draftSandboxes,
     };
   }
   const reason = rawInventory['reason'];
@@ -502,9 +571,11 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
     inventory: { available: false, reason, sandboxes: [] },
     drmAvailable,
     drmReason,
+    harnessAvailable,
     refreshedAt,
     attachments,
     operations,
+    draftSandboxes,
   };
 }
 
@@ -805,7 +876,15 @@ export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
   const record = value as Record<string, unknown>;
   const rawDirectory = record['directory'];
   const rawPrompt = record['prompt'];
+  const rawDraftId = record['draftId'];
   if (typeof rawDirectory !== 'string' || typeof rawPrompt !== 'string') {
+    return null;
+  }
+  if (
+    rawDraftId !== undefined &&
+    rawDraftId !== null &&
+    (typeof rawDraftId !== 'string' || rawDraftId.trim().length === 0)
+  ) {
     return null;
   }
   const directory = normalizeDraftDirectory(rawDirectory);
@@ -813,7 +892,44 @@ export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
   if (directory === null || prompt.length === 0) {
     return null;
   }
-  return { directory, prompt };
+  const draftId = typeof rawDraftId === 'string' ? rawDraftId : null;
+  return {
+    directory,
+    prompt,
+    ...(draftId !== null ? { draftId } : {}),
+  };
+}
+
+export function parseDraftSandboxStartRequest(value: unknown): DraftSandboxStartRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  const rawDirectory = value['directory'];
+  if (typeof draftId !== 'string' || draftId.trim().length === 0) {
+    return null;
+  }
+  if (!(rawDirectory === null || rawDirectory === undefined || typeof rawDirectory === 'string')) {
+    return null;
+  }
+  const directory = typeof rawDirectory === 'string' ? normalizeDraftDirectory(rawDirectory) : null;
+  return { draftId, directory };
+}
+
+export function parseDraftSandboxRetryRequest(value: unknown): DraftSandboxRetryRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  return typeof draftId === 'string' && draftId.trim().length > 0 ? { draftId } : null;
+}
+
+export function parseDraftSandboxDropRequest(value: unknown): DraftSandboxDropRequest | null {
+  return parseDraftSandboxRetryRequest(value);
+}
+
+export function parseDraftSandboxDropResult(value: unknown): boolean {
+  return value === true;
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

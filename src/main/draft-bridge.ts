@@ -4,16 +4,36 @@ import {
   IPC_CHANNELS,
   parseChooseProjectRequest,
   parseDraftPrepareRequest,
+  parseDraftSandboxDropRequest,
+  parseDraftSandboxRetryRequest,
+  parseDraftSandboxStartRequest,
   parseDraftSendRequest,
 } from '../shared/bridge';
-import type { DraftCommand, DraftSendResult } from '../shared/bridge';
+import type {
+  DraftCommand,
+  DraftSandboxStartRequest,
+  DraftSendResult,
+  SandboxStartResult,
+} from '../shared/bridge';
 import { isFromWindow } from './ipc-window';
 import type { ProjectPicker } from './project-picker';
 import type { SessionManager } from './session-manager';
 
+export interface DraftSandboxControl {
+  start(request: DraftSandboxStartRequest): Promise<SandboxStartResult> | SandboxStartResult;
+  retry(draftId: string): Promise<SandboxStartResult> | SandboxStartResult;
+  drop(draftId: string): boolean;
+}
+
 export interface DraftBridgeOptions {
   readonly pickProject: ProjectPicker;
+  readonly draftSandboxes?: DraftSandboxControl;
 }
+
+const REJECTED_START: SandboxStartResult = {
+  ok: false,
+  error: 'The Sandbox request was rejected.',
+};
 
 export function registerDraftBridge(
   ipc: IpcMain,
@@ -71,5 +91,54 @@ export function registerDraftBridge(
       console.error('[pocockpit] failed to send Draft Session:', error);
       return { ok: false, error: 'The Session could not be started.' };
     }
+  });
+
+  ipc.handle(
+    IPC_CHANNELS.draftSandboxStart,
+    async (event, payload: unknown): Promise<SandboxStartResult> => {
+      if (!isFromWindow(event.sender, getWindow())) {
+        return REJECTED_START;
+      }
+      const request = parseDraftSandboxStartRequest(payload);
+      if (request === null || options.draftSandboxes === undefined) {
+        return REJECTED_START;
+      }
+      try {
+        return await options.draftSandboxes.start(request);
+      } catch (error) {
+        console.error('[pocockpit] failed to start a Draft Sandbox:', error);
+        return { ok: false, error: 'The Sandbox could not be started.' };
+      }
+    },
+  );
+
+  ipc.handle(
+    IPC_CHANNELS.draftSandboxRetry,
+    async (event, payload: unknown): Promise<SandboxStartResult> => {
+      if (!isFromWindow(event.sender, getWindow())) {
+        return REJECTED_START;
+      }
+      const request = parseDraftSandboxRetryRequest(payload);
+      if (request === null || options.draftSandboxes === undefined) {
+        return REJECTED_START;
+      }
+      try {
+        return await options.draftSandboxes.retry(request.draftId);
+      } catch (error) {
+        console.error('[pocockpit] failed to retry a Draft Sandbox start:', error);
+        return { ok: false, error: 'The Sandbox could not be started.' };
+      }
+    },
+  );
+
+  ipc.handle(IPC_CHANNELS.draftSandboxDrop, (event, payload: unknown): boolean => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const request = parseDraftSandboxDropRequest(payload);
+    if (request === null || options.draftSandboxes === undefined) {
+      return false;
+    }
+    return options.draftSandboxes.drop(request.draftId);
   });
 }

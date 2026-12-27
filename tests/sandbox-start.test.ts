@@ -159,9 +159,11 @@ function snapshotWith(
     inventory: { available: true, reason: null, sandboxes },
     drmAvailable: true,
     drmReason: null,
+    harnessAvailable: true,
     refreshedAt: '2026-12-27T10:00:00.000Z',
     attachments: [],
     operations: [],
+    draftSandboxes: [],
     ...overrides,
   };
 }
@@ -170,6 +172,7 @@ class FakeChild implements SandboxChild {
   outputListener: ((chunk: string) => void) | null = null;
   exitListener: ((code: number | null) => void) | null = null;
   killed = false;
+  detached = false;
 
   onOutput(listener: (chunk: string) => void): void {
     this.outputListener = listener;
@@ -181,6 +184,10 @@ class FakeChild implements SandboxChild {
 
   kill(): void {
     this.killed = true;
+  }
+
+  detach(): void {
+    this.detached = true;
   }
 
   emit(chunk: string): void {
@@ -528,11 +535,13 @@ describe('Sandbox start orchestration', () => {
     expect(rows[0]?.sessionTitle).toBe('First session');
   });
 
-  it('kills in-flight children and drops operations on dispose', async () => {
+  it('leaves in-flight children running, detaches them and drops operations on dispose', async () => {
     const harness = createHarness();
     await harness.coordinator.startSandbox('s1');
     harness.coordinator.dispose();
-    expect(harness.children[0]?.killed).toBe(true);
+    expect(harness.children[0]?.killed).toBe(false);
+    expect(harness.children[0]?.detached).toBe(true);
+    expect(harness.timers.delays()).toEqual([]);
     expect(harness.coordinator.operations()).toEqual([]);
   });
 });

@@ -61,6 +61,7 @@ export interface SessionManagerOptions {
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
+  readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
 }
 
 export interface SessionManager {
@@ -143,6 +144,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
+  const promoteDraftSandbox =
+    options.promoteDraftSandbox ??
+    ((): boolean => {
+      return false;
+    });
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   let nextRenameRequestId = 1;
@@ -767,6 +773,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           title: deriveSessionTitle({ firstMessage: prompt }),
           modifiedAt: now().toISOString(),
         });
+        if (request.draftId !== undefined && request.draftId !== null) {
+          promoteDraftSandbox(request.draftId, sessionId);
+        }
         notifyCatalog();
         runtime.worker.postMessage({ type: 'submit', text: prompt });
         return { ok: true, sessionId };

@@ -1,4 +1,5 @@
 import { SANDBOX_NAME_PATTERN } from './attachment-store';
+import type { DraftSandboxStatus } from './draft-sandbox';
 import { isRecord } from './record';
 
 export const SANDBOX_MANAGED_BY_LABEL = 'org.kde-sandbox.managed-by';
@@ -161,9 +162,11 @@ export interface SandboxSnapshot {
   readonly inventory: SandboxInventory;
   readonly drmAvailable: boolean;
   readonly drmReason: string | null;
+  readonly harnessAvailable: boolean;
   readonly refreshedAt: string;
   readonly attachments: readonly SessionSandboxAttachment[];
   readonly operations: readonly SandboxOperation[];
+  readonly draftSandboxes: readonly DraftSandboxStatus[];
 }
 
 export function emptySandboxInventory(reason: string): SandboxInventory {
@@ -174,9 +177,11 @@ export const EMPTY_SANDBOX_SNAPSHOT: SandboxSnapshot = {
   inventory: emptySandboxInventory('Sandbox observation is not available.'),
   drmAvailable: true,
   drmReason: null,
+  harnessAvailable: true,
   refreshedAt: '',
   attachments: [],
   operations: [],
+  draftSandboxes: [],
 };
 
 function nonEmptyString(value: unknown): string | null {
