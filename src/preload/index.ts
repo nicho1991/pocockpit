@@ -12,6 +12,7 @@ import {
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
   parseDraftSandboxDropRequest,
+  parseDraftSandboxDropResult,
   parseDraftSandboxRetryRequest,
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
@@ -251,7 +252,7 @@ const bridge: PocockpitBridge = {
     }
     try {
       const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxDrop, parsed);
-      return payload === true;
+      return parseDraftSandboxDropResult(payload);
     } catch {
       return false;
     }

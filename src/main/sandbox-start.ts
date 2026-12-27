@@ -12,6 +12,7 @@ import type { DraftSandboxStatus } from '../shared/draft-sandbox';
 import {
   SANDBOX_HARNESS_UNAVAILABLE_REASON,
   SANDBOX_START_FAILED_ERROR,
+  SANDBOX_STATE_LABELS,
   resolveSandboxEnvironment,
   sandboxesUnavailableBanner,
 } from '../shared/sandbox';
@@ -45,6 +46,7 @@ export interface SandboxChild {
   onOutput(listener: (chunk: string) => void): void;
   onExit(listener: (code: number | null) => void): void;
   kill(): void;
+  detach?(): void;
 }
 
 export type SandboxSpawner = (
@@ -185,6 +187,12 @@ function defaultSpawner(
     kill() {
       child.kill('SIGTERM');
     },
+    detach() {
+      child.stdout.removeAllListeners();
+      child.stderr.removeAllListeners();
+      child.removeAllListeners();
+      child.unref();
+    },
   };
 }
 
@@ -310,6 +318,20 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     ];
   }
 
+  function draftNotLiveError(snapshot: SandboxSnapshot, sandboxName: string): string | null {
+    if (!snapshot.inventory.available) {
+      return sandboxesUnavailableBanner(snapshot.inventory.reason);
+    }
+    const observed = snapshot.inventory.sandboxes.find((sandbox) => sandbox.name === sandboxName);
+    if (observed === undefined) {
+      return `Sandbox ${sandboxName} was not found after start.`;
+    }
+    if (observed.state === 'live') {
+      return null;
+    }
+    return `Sandbox ${sandboxName} is ${SANDBOX_STATE_LABELS[observed.state]}.`;
+  }
+
   function draftStatusFor(pending: PendingDraft): DraftSandboxStatus {
     const state = draftStates.get(pending.draftId);
     const base = {
@@ -333,14 +355,11 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
         error: null,
       };
     }
-    const snapshot = options.currentSnapshot();
-    const observed = snapshot.inventory.available
-      ? snapshot.inventory.sandboxes.find((sandbox) => sandbox.name === pending.sandboxName)
-      : undefined;
-    if (observed?.state === 'live') {
+    const failure = draftNotLiveError(options.currentSnapshot(), pending.sandboxName);
+    if (failure === null) {
       return { ...base, state: 'live', building: false, error: null };
     }
-    return { ...base, state: 'starting', building: false, error: null };
+    return { ...base, state: 'failed', building: false, error: failure };
   }
 
   function attachmentSessionFor(sandboxName: string): string | null {
@@ -377,13 +396,17 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       setOperation(active.sandboxName, active.owner.sessionId, 'failed', error);
       return;
     }
-    if (!active.detached) {
+    if (!active.detached && pendingDrafts.has(active.owner.draftId)) {
       setDraftState(active.owner.draftId, 'failed', error);
     }
   }
 
   async function expire(active: ActiveStart): Promise<void> {
     if (active.settled) {
+      return;
+    }
+    if (active.detached) {
+      active.timer = null;
       return;
     }
     active.settled = true;
@@ -399,10 +422,6 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     const observed = snapshot?.inventory.sandboxes.find(
       (sandbox) => sandbox.name === active.sandboxName,
     );
-    if (active.detached) {
-      options.notifyChanged();
-      return;
-    }
     if (active.owner.kind === 'session') {
       if (observed?.state === 'live') {
         operations.delete(active.sandboxName);
@@ -414,6 +433,8 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
           'The Sandbox start timed out.',
         );
       }
+    } else if (!pendingDrafts.has(active.owner.draftId)) {
+      // Dropped mid-expiry: leave the Sandbox Unlinked with no Draft state.
     } else if (observed?.state === 'live') {
       draftStates.delete(active.owner.draftId);
     } else {
@@ -433,22 +454,31 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       recordStartFailure(active, active.lastLine ?? exitError(code));
       options.notifyChanged();
     }
-    void options
-      .refreshInventory()
-      .catch((error: unknown) => {
+    void (async () => {
+      let refreshed: SandboxSnapshot | null = null;
+      try {
+        refreshed = await options.refreshInventory();
+      } catch (error: unknown) {
         logError('failed to re-inspect Sandboxes after a start', error);
-      })
-      .then(() => {
-        if (code === 0 && !active.detached) {
-          if (active.owner.kind === 'session') {
-            operations.delete(active.sandboxName);
-          } else {
+      }
+      if (code === 0 && !active.detached) {
+        if (active.owner.kind === 'session') {
+          operations.delete(active.sandboxName);
+        } else if (pendingDrafts.has(active.owner.draftId)) {
+          const failure = draftNotLiveError(
+            refreshed ?? options.currentSnapshot(),
+            active.sandboxName,
+          );
+          if (failure === null) {
             draftStates.delete(active.owner.draftId);
+          } else {
+            setDraftState(active.owner.draftId, 'failed', failure);
           }
         }
-        pruneFailedForLiveSandboxes();
-        options.notifyChanged();
-      });
+      }
+      pruneFailedForLiveSandboxes();
+      options.notifyChanged();
+    })();
   }
 
   function launch(owner: StartOwner, repoMount: string, harness: string, name: string): void {
@@ -479,7 +509,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
         } else if (!started.detached) {
           setDraftState(started.owner.draftId, 'building', null);
         }
-        armTimer(started);
+        if (!started.detached) {
+          armTimer(started);
+        }
         options.notifyChanged();
       }
     });
@@ -545,6 +577,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     const active = activeStartFor({ kind: 'draft', draftId });
     if (active !== undefined) {
       active.detached = true;
+      clearTimer(active);
     }
     options.notifyChanged();
     return true;
@@ -565,7 +598,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       if (existing === undefined) {
         return { ok: false, error: 'No Draft Sandbox is waiting to start.' };
       }
-      if (draftStates.get(draftId)?.phase !== 'failed') {
+      if (draftStatusFor(existing).state !== 'failed') {
         return { ok: false, error: 'The Sandbox start is not ready to retry.' };
       }
       directory = existing.directory;
@@ -819,7 +852,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       for (const active of activeStarts.values()) {
         active.settled = true;
         clearTimer(active);
-        active.child.kill();
+        active.child.detach?.();
       }
       activeStarts.clear();
       pendingDrafts.clear();
@@ -827,7 +860,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       for (const active of activeTerminations.values()) {
         active.settled = true;
         clearTerminationTimer(active);
-        active.child.kill();
+        active.child.detach?.();
         active.resolve({ ok: false, error: 'Pocockpit quit before the Sandbox was terminated.' });
       }
       activeTerminations.clear();

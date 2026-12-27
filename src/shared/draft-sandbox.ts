@@ -1,8 +1,4 @@
-import {
-  SANDBOX_DRM_MISSING_REASON,
-  SANDBOX_HARNESS_UNAVAILABLE_REASON,
-  SANDBOX_START_FAILED_ERROR,
-} from './sandbox';
+import { SANDBOX_DRM_MISSING_REASON, SANDBOX_HARNESS_UNAVAILABLE_REASON } from './sandbox';
 import type { SandboxSnapshot } from './sandbox';
 
 export const DRAFT_SANDBOX_OPT_IN_TITLE = 'Start a Sandbox now';
@@ -57,7 +53,6 @@ export function draftSandboxGating(snapshot: SandboxSnapshot): DraftSandboxGatin
 }
 
 export interface DraftSandboxView {
-  readonly checked: boolean;
   readonly tone: DraftSandboxState | null;
   readonly statusLine: string | null;
   readonly buildingLine: string | null;
@@ -65,12 +60,13 @@ export interface DraftSandboxView {
 }
 
 const EMPTY_DRAFT_SANDBOX_VIEW: DraftSandboxView = {
-  checked: false,
   tone: null,
   statusLine: null,
   buildingLine: null,
   retry: false,
 };
+
+const DRAFT_SANDBOX_START_FALLBACK_ERROR = 'The Sandbox could not be started.';
 
 export function draftSandboxView(status: DraftSandboxStatus | null): DraftSandboxView {
   if (status === null) {
@@ -78,7 +74,6 @@ export function draftSandboxView(status: DraftSandboxStatus | null): DraftSandbo
   }
   if (status.state === 'live') {
     return {
-      checked: true,
       tone: 'live',
       statusLine: `Sandbox ${status.sandboxName} is Live — links on send.`,
       buildingLine: null,
@@ -87,15 +82,13 @@ export function draftSandboxView(status: DraftSandboxStatus | null): DraftSandbo
   }
   if (status.state === 'failed') {
     return {
-      checked: true,
       tone: 'failed',
-      statusLine: `Start failed: ${status.error ?? SANDBOX_START_FAILED_ERROR}`,
+      statusLine: `Start failed: ${status.error ?? DRAFT_SANDBOX_START_FALLBACK_ERROR}`,
       buildingLine: null,
       retry: true,
     };
   }
   return {
-    checked: true,
     tone: 'starting',
     statusLine: `Starting Sandbox ${status.sandboxName}…`,
     buildingLine: status.building ? 'Building image…' : null,

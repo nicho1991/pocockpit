@@ -81,7 +81,32 @@ describe('Draft composer Sandbox opt-in', () => {
     expect(preloadSource).toContain('parseDraftSandboxStartRequest');
     expect(preloadSource).toContain('parseDraftSandboxRetryRequest');
     expect(preloadSource).toContain('parseDraftSandboxDropRequest');
+    expect(preloadSource).toContain('parseDraftSandboxDropResult');
+    expect(preloadSource).toContain('return parseDraftSandboxDropResult(payload);');
     expect(preloadSource).toContain('parseSandboxStartResult');
+  });
+
+  it('shows Cannot start only for disabled gating and Start failed for non-gating rejections', () => {
+    const renderer = functionBody(rendererSource, 'renderDraftPane');
+    expect(renderer).toContain('const sandboxReasonLine = gating.reasonLine;');
+    expect(renderer).toContain('const sandboxFailureLine =');
+    expect(renderer).toContain('Start failed: ${draftUi.sandboxError}');
+    expect(renderer).toContain(
+      "createElement('div', 'draft-sandbox-status failed', sandboxFailureLine)",
+    );
+    expect(rendererSource).not.toContain('DRAFT_SANDBOX_REASON_PREFIX');
+    expect(rendererSource).not.toContain('Sandbox link');
+    expect(rendererSource).toContain('retryPending');
+    expect(renderer).toContain('? window.pocockpit.retryDraftSandbox(draftId)');
+    expect(renderer).toContain(': window.pocockpit.startDraftSandbox({');
+  });
+
+  it('preserves checkbox focus across composer rerenders', () => {
+    const renderer = functionBody(rendererSource, 'renderDraftPane');
+    expect(renderer).toContain(
+      "const checkboxFocused = document.activeElement?.id === 'draft-sandbox-optin';",
+    );
+    expect(renderer).toContain("querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus()");
   });
 
   it('updates the composer hint from the shared copy', () => {
@@ -91,7 +116,7 @@ describe('Draft composer Sandbox opt-in', () => {
     expect(update).toContain('optIn: draftUi.draft !== null && draftUi.sandboxOptIn');
   });
 
-  it('drops the pending link on discard, replace and Project change without stopping the Sandbox', () => {
+  it('drops the pending Sandbox Attachment on discard, replace and Project change without stopping the Sandbox', () => {
     const clear = functionBody(rendererSource, 'clearDraft');
     expect(clear).toContain('dropDraftSandboxFor(draftId)');
     const choose = functionBody(rendererSource, 'chooseProjectForDraft');

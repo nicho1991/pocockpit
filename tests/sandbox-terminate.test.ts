@@ -421,6 +421,7 @@ class FakeChild implements SandboxChild {
   outputListener: ((chunk: string) => void) | null = null;
   exitListener: ((code: number | null) => void) | null = null;
   killed = false;
+  detached = false;
 
   onOutput(listener: (chunk: string) => void): void {
     this.outputListener = listener;
@@ -432,6 +433,10 @@ class FakeChild implements SandboxChild {
 
   kill(): void {
     this.killed = true;
+  }
+
+  detach(): void {
+    this.detached = true;
   }
 
   emit(chunk: string): void {
@@ -906,5 +911,7 @@ describe('Terminate orchestration', () => {
     expect(harness.attachments.sandboxNames.get('s1')).toBe('demo-aaaaaa');
     expect(harness.coordinator.operations()).toEqual([]);
     expect(harness.spawns).toHaveLength(1);
+    expect(harness.children[0]?.killed).toBe(false);
+    expect(harness.children[0]?.detached).toBe(true);
   });
 });

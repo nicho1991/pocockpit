@@ -112,42 +112,37 @@ describe('Draft Sandbox copy and gating', () => {
 
   it('projects inline status copy for starting, building, live and failed', () => {
     expect(draftSandboxView(null)).toEqual({
-      checked: false,
       tone: null,
       statusLine: null,
       buildingLine: null,
       retry: false,
     });
     expect(draftSandboxView(STATUS)).toEqual({
-      checked: true,
       tone: 'starting',
       statusLine: 'Starting Sandbox demo-aaaaaa…',
       buildingLine: null,
       retry: false,
     });
     expect(draftSandboxView({ ...STATUS, building: true })).toEqual({
-      checked: true,
       tone: 'starting',
       statusLine: 'Starting Sandbox demo-aaaaaa…',
       buildingLine: 'Building image…',
       retry: false,
     });
     expect(draftSandboxView({ ...STATUS, state: 'live' })).toEqual({
-      checked: true,
       tone: 'live',
       statusLine: 'Sandbox demo-aaaaaa is Live — links on send.',
       buildingLine: null,
       retry: false,
     });
     expect(draftSandboxView({ ...STATUS, state: 'failed', error: 'image build failed' })).toEqual({
-      checked: true,
       tone: 'failed',
       statusLine: 'Start failed: image build failed',
       buildingLine: null,
       retry: true,
     });
     expect(draftSandboxView({ ...STATUS, state: 'failed', error: null }).statusLine).toBe(
-      'Start failed: Start failed.',
+      'Start failed: The Sandbox could not be started.',
     );
   });
 });
@@ -185,6 +180,7 @@ class FakeChild implements SandboxChild {
   outputListener: ((chunk: string) => void) | null = null;
   exitListener: ((code: number | null) => void) | null = null;
   killed = false;
+  detached = false;
 
   onOutput(listener: (chunk: string) => void): void {
     this.outputListener = listener;
@@ -196,6 +192,10 @@ class FakeChild implements SandboxChild {
 
   kill(): void {
     this.killed = true;
+  }
+
+  detach(): void {
+    this.detached = true;
   }
 
   emit(chunk: string): void {
@@ -314,7 +314,7 @@ function createDraftHarness(
   };
 }
 
-describe('Draft Sandbox pending links', () => {
+describe('Draft Sandbox pending attachments', () => {
   it('starts immediately under an auto-generated name without persisting an attachment', () => {
     const harness = createDraftHarness();
     const result = harness.coordinator.startDraftSandbox({
@@ -377,7 +377,7 @@ describe('Draft Sandbox pending links', () => {
     expect(harness.attachments.store.getAttachments()).toEqual({ sessions: {} });
   });
 
-  it('keeps the pending link and surfaces Start failed with the Harness error', async () => {
+  it('keeps the pending Sandbox Attachment and surfaces Start failed with the Harness error', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     harness.children[0]?.emit('cannot create directory /dev/dri: no such device\n');
@@ -417,7 +417,7 @@ describe('Draft Sandbox pending links', () => {
     });
   });
 
-  it('rejects start in pre-flight without creating a pending link', () => {
+  it('rejects start in pre-flight without creating a pending Sandbox Attachment', () => {
     const cases: {
       readonly name: string;
       readonly harness: ReturnType<typeof createDraftHarness>;
@@ -471,16 +471,23 @@ describe('Draft Sandbox pending links', () => {
     expect(missingDirectory.spawns).toEqual([]);
   });
 
-  it('drops the pending link on toggle-off and leaves an in-flight start to finish Unlinked', async () => {
+  it('drops the pending Sandbox Attachment on toggle-off and leaves an in-flight start to finish Unlinked', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     expect(harness.coordinator.dropDraftSandbox('draft-1')).toBe(true);
     expect(harness.coordinator.dropDraftSandbox('draft-1')).toBe(false);
     expect(harness.children[0]?.killed).toBe(false);
     expect(harness.coordinator.draftSandboxes()).toEqual([]);
+    // Detached starts must have no timeout left and ignore later build notices.
+    expect(harness.timers.delays()).toEqual([]);
+    harness.children[0]?.emit(
+      'Building image localhost/kde-sandbox:43 from Containerfile (first start)...\n',
+    );
+    expect(harness.timers.delays()).toEqual([]);
     harness.children[0]?.emit('late failure\n');
     harness.children[0]?.exit(1);
     await flushMicrotasks();
+    expect(harness.children[0]?.killed).toBe(false);
     expect(harness.coordinator.draftSandboxes()).toEqual([]);
     expect(harness.coordinator.operations()).toEqual([]);
     expect(harness.attachments.store.getAttachments()).toEqual({ sessions: {} });
@@ -507,7 +514,7 @@ describe('Draft Sandbox pending links', () => {
     expect(rows.find((row) => row.name === 'demo-aaaaaa')?.sessionId).toBeNull();
   });
 
-  it('drops a stale pending link when a new Draft opts in', () => {
+  it('drops a stale pending Sandbox Attachment when a new Draft opts in', () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     harness.coordinator.startDraftSandbox({ draftId: 'draft-2', directory: DIRECTORY });
@@ -517,7 +524,7 @@ describe('Draft Sandbox pending links', () => {
     expect(harness.children[0]?.killed).toBe(false);
   });
 
-  it('promotes a pending link atomically to a Session id, moving in-flight operations with it', async () => {
+  it('promotes a pending Sandbox Attachment atomically to a Session id, moving in-flight operations with it', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     expect(harness.coordinator.promoteDraftSandbox('draft-1', 's1')).toBe(true);
@@ -536,7 +543,7 @@ describe('Draft Sandbox pending links', () => {
     expect(harness.coordinator.promoteDraftSandbox('draft-1', 's2')).toBe(false);
   });
 
-  it('promotes a failed pending link and keeps the link', async () => {
+  it('promotes a failed pending Sandbox Attachment and keeps the attachment', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     harness.children[0]?.emit('boom\n');
@@ -550,7 +557,7 @@ describe('Draft Sandbox pending links', () => {
     expect(harness.coordinator.draftSandboxes()).toEqual([]);
   });
 
-  it('promotes a Live pending link without creating an operation', async () => {
+  it('promotes a Live pending Sandbox Attachment without creating an operation', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'live')]);
@@ -561,11 +568,60 @@ describe('Draft Sandbox pending links', () => {
     expect(harness.coordinator.operations()).toEqual([]);
   });
 
-  it('drops pending links on dispose without stopping the Sandbox', () => {
+  it('transitions to Start failed when the start exits 0 but never becomes Live', async () => {
     const harness = createDraftHarness();
     harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'not-ready')]);
     harness.children[0]?.exit(0);
+    await flushMicrotasks();
+    expect(harness.coordinator.draftSandboxes()).toEqual([
+      {
+        draftId: 'draft-1',
+        directory: DIRECTORY,
+        sandboxName: 'demo-aaaaaa',
+        state: 'failed',
+        building: false,
+        error: 'Sandbox demo-aaaaaa is Not ready.',
+      },
+    ]);
+    expect(harness.coordinator.retryDraftSandbox('draft-1')).toEqual({
+      ok: true,
+      sandboxName: 'demo-aaaaaa',
+    });
+
+    const missing = createDraftHarness();
+    missing.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    missing.children[0]?.exit(0);
+    await flushMicrotasks();
+    expect(missing.coordinator.draftSandboxes()[0]).toMatchObject({
+      state: 'failed',
+      error: 'Sandbox demo-aaaaaa was not found after start.',
+    });
+  });
+
+  it('leaves an in-flight start untimed and unkilled after drop, including on build notice', async () => {
+    const harness = createDraftHarness();
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    expect(harness.timers.delays()).toEqual([90_000]);
+    harness.coordinator.dropDraftSandbox('draft-1');
+    expect(harness.timers.delays()).toEqual([]);
+    harness.children[0]?.emit(
+      'Building image localhost/kde-sandbox:43 from Containerfile (first start)...\n',
+    );
+    expect(harness.timers.delays()).toEqual([]);
+    harness.children[0]?.exit(0);
+    await flushMicrotasks();
+    expect(harness.children[0]?.killed).toBe(false);
+    expect(harness.coordinator.draftSandboxes()).toEqual([]);
+  });
+
+  it('drops pending Sandbox Attachments on dispose without stopping or killing and detaches children', () => {
+    const harness = createDraftHarness();
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
     harness.coordinator.dispose();
+    expect(harness.children[0]?.killed).toBe(false);
+    expect(harness.children[0]?.detached).toBe(true);
+    expect(harness.timers.delays()).toEqual([]);
     expect(harness.coordinator.draftSandboxes()).toEqual([]);
     expect(harness.attachments.store.getAttachments()).toEqual({ sessions: {} });
   });

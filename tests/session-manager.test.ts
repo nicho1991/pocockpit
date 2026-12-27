@@ -977,7 +977,7 @@ describe('Session Manager Draft sends', () => {
     expect(sessionOf(harness, 'new-1')?.generating).toBe(true);
   });
 
-  it('promotes a pending Draft Sandbox link to the resulting Session before the first turn', async () => {
+  it('promotes a pending Draft Sandbox Attachment to the resulting Session before the first turn', async () => {
     const promotes: string[] = [];
     let submittedBeforePromote = true;
     const harness = createHarness({
