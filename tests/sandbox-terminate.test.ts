@@ -218,20 +218,47 @@ describe('Action matrix', () => {
     ).toEqual(['retry-start', 'terminate']);
   });
 
-  it('matches the Linked-non-running column with Session not running', () => {
-    const stopped = snapshotWith([{ name: 'demo-aaaaaa', state: 'stopped' }], {
-      attachments: [{ ...ATTACHMENT, sessionRunning: false }],
-    });
-    const actions = projectSandboxActions(rowFor(stopped, 'demo-aaaaaa'), context(stopped, false));
-    expect(actions.map((a) => a.kind)).toEqual(['start', 'terminate']);
-    expect(actions[0]?.enabled).toBe(false);
-    expect(actions[0]?.reason).toBe(SANDBOX_SESSION_NOT_RUNNING_REASON);
-    expect(actions[1]?.enabled).toBe(true);
+  it('matches the Linked-non-running column across every derived state', () => {
+    const offline = { ...ATTACHMENT, sessionRunning: false };
+    const actionsFor = (snapshot: SandboxSnapshot) =>
+      projectSandboxActions(rowFor(snapshot, 'demo-aaaaaa'), context(snapshot, false));
 
-    const missing = snapshotWith([], { attachments: [{ ...ATTACHMENT, sessionRunning: false }] });
-    expect(
-      projectSandboxActions(rowFor(missing, 'demo-aaaaaa'), context(missing, false))[0]?.reason,
-    ).toBe('Session not running');
+    const stopped = snapshotWith([{ name: 'demo-aaaaaa', state: 'stopped' }], {
+      attachments: [offline],
+    });
+    const stoppedActions = actionsFor(stopped);
+    expect(stoppedActions.map((a) => a.kind)).toEqual(['start', 'terminate']);
+    expect(stoppedActions[0]?.enabled).toBe(false);
+    expect(stoppedActions[0]?.reason).toBe(SANDBOX_SESSION_NOT_RUNNING_REASON);
+    expect(stoppedActions[1]?.enabled).toBe(true);
+
+    const missing = snapshotWith([], { attachments: [offline] });
+    const missingActions = actionsFor(missing);
+    expect(missingActions.map((a) => a.kind)).toEqual(['start', 'terminate']);
+    expect(missingActions[0]?.label).toBe('Start Sandbox');
+    expect(missingActions[0]?.enabled).toBe(false);
+    expect(missingActions[0]?.reason).toBe('Session not running');
+    expect(missingActions[1]?.enabled).toBe(true);
+
+    const failed = snapshotWith([{ name: 'demo-aaaaaa', state: 'stopped' }], {
+      attachments: [offline],
+      operations: [{ sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'failed', error: 'boom' }],
+    });
+    const failedActions = actionsFor(failed);
+    expect(failedActions.map((a) => a.kind)).toEqual(['retry-start', 'terminate']);
+    expect(failedActions[0]?.label).toBe('Retry start');
+    expect(failedActions[0]?.enabled).toBe(false);
+    expect(failedActions[0]?.reason).toBe('Session not running');
+    expect(failedActions[1]?.enabled).toBe(true);
+
+    const live = snapshotWith([{ name: 'demo-aaaaaa', state: 'live' }], {
+      attachments: [offline],
+    });
+    expect(actionsFor(live).map((a) => a.kind)).toEqual(['terminate']);
+    const notReady = snapshotWith([{ name: 'demo-aaaaaa', state: 'not-ready' }], {
+      attachments: [offline],
+    });
+    expect(actionsFor(notReady).map((a) => a.kind)).toEqual(['terminate']);
   });
 
   it('offers Terminate only for Unlinked rows, never Start or Retry', () => {
@@ -486,12 +513,14 @@ function createHarness(
     project: '/home/tester/demo',
     running: true,
   };
-  const state = { snapshot: options.snapshot ?? snapshotWith([]) };
+  const state: { snapshot: SandboxSnapshot; refreshSnapshot?: SandboxSnapshot } = {
+    snapshot: options.snapshot ?? snapshotWith([]),
+  };
   const coordinator = createSandboxCoordinator({
     attachmentStore: attachments.store,
     sessions: (sessionId) => (sessionId === session.id ? session : null),
     currentSnapshot: () => state.snapshot,
-    refreshInventory: () => Promise.resolve(state.snapshot),
+    refreshInventory: () => Promise.resolve(state.refreshSnapshot ?? state.snapshot),
     notifyChanged: () => {
       notifyCount.value += 1;
     },
@@ -517,6 +546,10 @@ function createHarness(
     notifyCount,
     setSnapshot(snapshot: SandboxSnapshot) {
       state.snapshot = snapshot;
+      delete state.refreshSnapshot;
+    },
+    setRefreshSnapshot(snapshot: SandboxSnapshot) {
+      state.refreshSnapshot = snapshot;
     },
   };
 }
@@ -568,6 +601,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     harness.children[0]?.exit(0);
 
     await expect(pending).resolves.toEqual({
@@ -592,6 +626,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     harness.timers.fire();
 
     await expect(timedOut).resolves.toEqual({
@@ -615,6 +650,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     gone.setSnapshot(snapshotWith([]));
     gone.timers.fire();
 
@@ -635,6 +671,54 @@ describe('Terminate orchestration', () => {
     expect(harness.spawns).toHaveLength(0);
     expect(harness.attachments.sandboxNames.size).toBe(0);
     expect(harness.coordinator.operations()).toEqual([]);
+  });
+
+  it('re-inspects before treating a row as Missing and stops a container the cached snapshot missed', async () => {
+    const harness = createHarness({
+      snapshot: snapshotWith([], { attachments: [ATTACHMENT] }),
+      attachments: [['s1', 'demo-aaaaaa']],
+    });
+    harness.setRefreshSnapshot(
+      snapshotWith([{ name: 'demo-aaaaaa' }], { attachments: [ATTACHMENT] }),
+    );
+
+    const pending = harness.coordinator.terminateSandbox({
+      sandboxName: 'demo-aaaaaa',
+      sessionId: 's1',
+    });
+    await flushMicrotasks();
+
+    expect(harness.spawns).toHaveLength(1);
+    expect(harness.spawns[0]?.args).toEqual(['stop', '--name', 'demo-aaaaaa']);
+    expect(harness.attachments.sandboxNames.get('s1')).toBe('demo-aaaaaa');
+
+    harness.setRefreshSnapshot(snapshotWith([]));
+    harness.children[0]?.exit(0);
+
+    await expect(pending).resolves.toEqual({ ok: true });
+    expect(harness.attachments.sandboxNames.size).toBe(0);
+  });
+
+  it('keeps the link when the Sandbox cannot be re-inspected before terminating', async () => {
+    const harness = createHarness({
+      snapshot: snapshotWith([], { attachments: [ATTACHMENT] }),
+      attachments: [['s1', 'demo-aaaaaa']],
+    });
+    harness.setRefreshSnapshot(
+      snapshotWith([], {
+        attachments: [ATTACHMENT],
+        inventory: { available: false, reason: 'Podman is not installed.', sandboxes: [] },
+      }),
+    );
+
+    await expect(
+      harness.coordinator.terminateSandbox({ sandboxName: 'demo-aaaaaa', sessionId: 's1' }),
+    ).resolves.toEqual({
+      ok: false,
+      error: 'Sandboxes could not be inspected before terminating.',
+    });
+    expect(harness.spawns).toHaveLength(0);
+    expect(harness.attachments.sandboxNames.get('s1')).toBe('demo-aaaaaa');
   });
 
   it('stops an Unlinked Sandbox container and removes its runtime state through the Harness', async () => {
@@ -675,6 +759,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     expect(startChild?.killed).toBe(true);
     expect(harness.coordinator.operations()).toEqual([
       { sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'terminating', error: null },
@@ -698,6 +783,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     harness.children[0]?.emit('Error: container is in use\n');
     harness.children[0]?.exit(2);
 
@@ -714,6 +800,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     await expect(
       harness.coordinator.terminateSandbox({ sandboxName: 'demo-aaaaaa', sessionId: 's1' }),
     ).resolves.toEqual({ ok: false, error: 'A Sandbox termination is already in progress.' });
@@ -736,6 +823,69 @@ describe('Terminate orchestration', () => {
     expect(blocked.attachments.sandboxNames.get('s1')).toBe('demo-aaaaaa');
   });
 
+  it('drops Starting, Terminating and Start failed operations on restart and derives rows from inventory only', () => {
+    const persisted = fakeAttachments([
+      ['s1', 'demo-aaaaaa'],
+      ['s2', 'demo-aaaaab'],
+      ['s3', 'demo-aaaaac'],
+      ['s4', 'demo-aaaadd'],
+    ]);
+    const link = (sessionId: string, title: string, sandboxName: string) => ({
+      sandboxName,
+      sessionId,
+      sessionTitle: title,
+      sessionRunning: true,
+    });
+    const previousRun = snapshotWith(
+      [
+        { name: 'demo-aaaaaa', state: 'live' },
+        { name: 'demo-aaaaab', state: 'not-ready' },
+        { name: 'demo-aaaaac', state: 'stopped' },
+      ],
+      {
+        attachments: [
+          link('s1', 'One', 'demo-aaaaaa'),
+          link('s2', 'Two', 'demo-aaaaab'),
+          link('s3', 'Three', 'demo-aaaaac'),
+          link('s4', 'Four', 'demo-aaaadd'),
+        ],
+        operations: [
+          { sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'starting', error: null },
+          { sandboxName: 'demo-aaaaab', sessionId: 's2', phase: 'terminating', error: null },
+          { sandboxName: 'demo-aaaaac', sessionId: 's3', phase: 'failed', error: 'boom' },
+        ],
+      },
+    );
+    expect(rowFor(previousRun, 'demo-aaaaaa').state).toBe('starting');
+    expect(rowFor(previousRun, 'demo-aaaaab').state).toBe('terminating');
+    expect(rowFor(previousRun, 'demo-aaaaac').state).toBe('failed');
+
+    let fresh: SandboxSnapshot = previousRun;
+    const restarted = createSandboxCoordinator({
+      attachmentStore: persisted.store,
+      sessions: () => null,
+      currentSnapshot: () => fresh,
+      refreshInventory: () => Promise.resolve(fresh),
+      notifyChanged: () => undefined,
+      harnessPath: () => HARNESS,
+      spawn: () => new FakeChild(),
+      timers: fakeTimers().timers,
+      environment: ENV,
+    });
+    expect(restarted.operations()).toEqual([]);
+    fresh = { ...previousRun, operations: restarted.operations() };
+    const rows = projectSandboxRows(fresh);
+    expect(rows.map((row) => [row.name, row.state])).toEqual([
+      ['demo-aaaaaa', 'live'],
+      ['demo-aaaaab', 'not-ready'],
+      ['demo-aaaaac', 'stopped'],
+      ['demo-aaaadd', 'missing'],
+    ]);
+    expect(rows.every((row) => row.sessionId !== null)).toBe(true);
+    expect(rows.every((row) => row.phaseLabel === null)).toBe(true);
+    expect(rows.every((row) => row.error === null && row.terminateError === null)).toBe(true);
+  });
+
   it('leaves attachments untouched when Pocockpit quits mid-termination', async () => {
     const harness = createHarness({
       snapshot: snapshotWith([{ name: 'demo-aaaaaa' }], { attachments: [ATTACHMENT] }),
@@ -745,6 +895,7 @@ describe('Terminate orchestration', () => {
       sandboxName: 'demo-aaaaaa',
       sessionId: 's1',
     });
+    await flushMicrotasks();
     harness.coordinator.dispose();
     await expect(pending).resolves.toEqual({
       ok: false,

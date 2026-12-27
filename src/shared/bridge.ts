@@ -390,16 +390,28 @@ function parseSandboxOperation(value: unknown): SandboxOperation | null {
       sandboxName === null ||
       (typeof sandboxName === 'string' && SANDBOX_NAME_PATTERN.test(sandboxName))
     ) ||
-    !(sessionId === null || isNonEmptyString(sessionId)) ||
     !SANDBOX_OPERATION_PHASES.some((known) => known === phase) ||
     !(error === null || typeof error === 'string') ||
     typeof phase !== 'string'
   ) {
     return null;
   }
+  const needsSession = phase === 'starting' || phase === 'building' || phase === 'failed';
+  let parsedSessionId: string | null;
+  if (needsSession) {
+    if (!isNonEmptyString(sessionId)) {
+      return null;
+    }
+    parsedSessionId = sessionId;
+  } else {
+    if (!(sessionId === null || isNonEmptyString(sessionId))) {
+      return null;
+    }
+    parsedSessionId = sessionId;
+  }
   return {
     sandboxName,
-    sessionId,
+    sessionId: parsedSessionId,
     phase: phase as SandboxOperation['phase'],
     error,
   };

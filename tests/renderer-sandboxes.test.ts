@@ -136,6 +136,22 @@ describe('Sandboxes page surface', () => {
     expect(styleSource).toContain('.btn-danger');
   });
 
+  it('moves focus into the confirmation dialog and restores it on close', () => {
+    expect(sandboxesSource).toContain('focusCancelButton');
+    expect(sandboxesSource).toContain('.sbx-confirm-cancel');
+    expect(sandboxesSource).toContain('restoreTrayFocus');
+    expect(sandboxesSource).toMatch(
+      /requestTerminate\(row: SandboxRow\)[\s\S]*focusCancelButton\(\)/u,
+    );
+  });
+
+  it('renders terminate errors only from the snapshot operation state', () => {
+    expect(sandboxesSource).not.toContain('terminateErrors');
+    expect(rendererSource).not.toContain('sandboxTerminateErrors');
+    expect(sandboxesSource).toContain('appendStatus');
+    expect(sandboxesSource).not.toContain('Terminate failed');
+  });
+
   it('never resets the selected filter when an action empties it', () => {
     expect(sandboxesSource).toContain('state.filter = key;');
     expect(sandboxesSource).not.toMatch(/state\.filter\s*=\s*'all'[^;]*;[^\n]*\n\s*render\(\);/u);

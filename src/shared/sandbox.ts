@@ -786,17 +786,10 @@ export function projectSandboxActions(
   };
   const actions: SandboxAction[] = [];
   const linkable = !isUnlinkedSandbox(row);
-  const startReason = sandboxStartBlockReason(context);
-  if (linkable && !context.sessionRunning) {
-    if (row.state === 'stopped' || row.state === 'missing') {
-      actions.push({
-        kind: 'start',
-        label: 'Start Sandbox',
-        enabled: false,
-        reason: SANDBOX_SESSION_NOT_RUNNING_REASON,
-      });
-    }
-  } else if (linkable && row.state === 'starting') {
+  const startReason = context.sessionRunning
+    ? sandboxStartBlockReason(context)
+    : SANDBOX_SESSION_NOT_RUNNING_REASON;
+  if (linkable && row.state === 'starting') {
     actions.push({
       kind: 'start',
       label: 'Start Sandbox',

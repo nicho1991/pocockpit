@@ -24,6 +24,7 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
+  parseSandboxSnapshot,
   parseSandboxTerminateRequest,
   parseSandboxTerminateResult,
   parseTerminalSize,
@@ -592,5 +593,65 @@ describe('Sandbox terminate contract', () => {
     });
     expect(parseSandboxTerminateResult({ ok: false, error: '' })).toBeNull();
     expect(parseSandboxTerminateResult('nope')).toBeNull();
+  });
+});
+
+describe('Sandbox snapshot operation nullability', () => {
+  const observation = {
+    name: 'demo-aaaaaa',
+    state: 'live',
+    podmanState: 'running',
+    containerId: 'abc123',
+    nestedReady: true,
+    repoMount: '/home/tester/demo',
+    outbox: '/home/tester/.cache/kde-sandbox/demo-aaaaaa/out',
+    size: '1280x800',
+    createdAt: '2026-12-27T10:00:00.000Z',
+    runtimeStateDir: '/run/user/1000/kde-sandbox/demo-aaaaaa',
+  };
+
+  const snapshot = (operations: readonly unknown[]) => ({
+    inventory: { available: true, reason: null, sandboxes: [observation] },
+    drmAvailable: true,
+    drmReason: null,
+    refreshedAt: '2026-12-27T10:00:00.000Z',
+    attachments: [],
+    operations,
+  });
+
+  it('accepts a null Session only for termination operations', () => {
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminating', error: null },
+        ]),
+      )?.operations,
+    ).toEqual([{ sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminating', error: null }]);
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminate-failed', error: 'boom' },
+        ]),
+      )?.operations,
+    ).toEqual([
+      { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminate-failed', error: 'boom' },
+    ]);
+  });
+
+  it('rejects a null Session on start operations', () => {
+    for (const phase of ['starting', 'building', 'failed']) {
+      expect(
+        parseSandboxSnapshot(
+          snapshot([{ sandboxName: 'demo-aaaaaa', sessionId: null, phase, error: null }]),
+        ),
+      ).toBeNull();
+    }
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: '', phase: 'terminating', error: null },
+        ]),
+      ),
+    ).toBeNull();
   });
 });

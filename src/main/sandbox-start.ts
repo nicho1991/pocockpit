@@ -7,7 +7,11 @@ import type {
   SandboxTerminateRequest,
   SandboxTerminateResult,
 } from '../shared/bridge';
-import { resolveSandboxEnvironment, sandboxesUnavailableBanner } from '../shared/sandbox';
+import {
+  SANDBOX_HARNESS_UNAVAILABLE_REASON,
+  resolveSandboxEnvironment,
+  sandboxesUnavailableBanner,
+} from '../shared/sandbox';
 import type {
   SandboxEnvironment,
   SandboxOperation,
@@ -192,6 +196,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
   const operations = new Map<string, SandboxOperation>();
   const activeStarts = new Map<string, ActiveStart>();
   const activeTerminations = new Map<string, ActiveTermination>();
+  const pendingTerminations = new Set<string>();
 
   function setOperation(
     sandboxName: string,
@@ -397,7 +402,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       return { ok: false, error: preflight.reason };
     }
     if (harness === null) {
-      return { ok: false, error: 'Harness is not reachable' };
+      return { ok: false, error: SANDBOX_HARNESS_UNAVAILABLE_REASON };
     }
     const name = existing ?? generateSandboxName(session.project, takenNames(snapshot), random);
     if ([...activeStarts.values()].some((active) => active.sandboxName === name)) {
@@ -463,68 +468,102 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     })();
   }
 
+  async function containerPresent(name: string, cached: SandboxSnapshot): Promise<boolean | null> {
+    if (
+      cached.inventory.available &&
+      cached.inventory.sandboxes.some((sandbox) => sandbox.name === name)
+    ) {
+      return true;
+    }
+    let refreshed = cached;
+    try {
+      refreshed = await options.refreshInventory();
+    } catch (error: unknown) {
+      logError('failed to re-inspect Sandboxes before terminating', error);
+    }
+    if (!refreshed.inventory.available) {
+      return null;
+    }
+    return refreshed.inventory.sandboxes.some((sandbox) => sandbox.name === name);
+  }
+
   function runTerminate(request: SandboxTerminateRequest): Promise<SandboxTerminateResult> {
     const name = request.sandboxName;
-    if (activeTerminations.has(name)) {
+    if (activeTerminations.has(name) || pendingTerminations.has(name)) {
       return Promise.resolve({
         ok: false,
         error: 'A Sandbox termination is already in progress.',
       });
     }
-    const snapshot = options.currentSnapshot();
-    if (!snapshot.inventory.available) {
+    const cached = options.currentSnapshot();
+    if (!cached.inventory.available) {
       return Promise.resolve({
         ok: false,
-        error: sandboxesUnavailableBanner(snapshot.inventory.reason),
+        error: sandboxesUnavailableBanner(cached.inventory.reason),
       });
     }
     const attached = attachmentSessionFor(name);
     const sessionId = attached ?? request.sessionId;
     cancelActiveStartFor(name);
-    const observed = snapshot.inventory.sandboxes.some((sandbox) => sandbox.name === name);
-    if (!observed) {
-      operations.delete(name);
-      detachSandboxByName(name);
-      options.notifyChanged();
-      return Promise.resolve({ ok: true });
-    }
-    const harness = options.harnessPath();
-    if (harness === null) {
-      const error = 'Harness is not reachable';
-      setOperation(name, sessionId, 'terminate-failed', error);
-      options.notifyChanged();
-      return Promise.resolve({ ok: false, error });
-    }
-    setOperation(name, sessionId, 'terminating', null);
-    options.notifyChanged();
+    pendingTerminations.add(name);
     return new Promise<SandboxTerminateResult>((resolve) => {
-      const child = spawner(harness, sandboxTerminateArgs(name), sandboxChildEnv(environment));
-      const active: ActiveTermination = {
-        sandboxName: name,
-        sessionId,
-        child,
-        settled: false,
-        timer: null,
-        lastLine: null,
-        resolve,
-      };
-      activeTerminations.set(name, active);
-      child.onOutput((chunk) => {
-        const line = lastNonEmptyLine(chunk);
-        if (line !== null) {
-          active.lastLine = line;
-        }
-      });
-      child.onExit((code) => {
-        finishTermination(active, code === 0 ? null : (active.lastLine ?? exitError(code)));
-      });
-      active.timer = timers.setTimeout(() => {
-        if (active.settled) {
+      void (async () => {
+        const present = await containerPresent(name, cached);
+        if (present === null) {
+          const error = 'Sandboxes could not be inspected before terminating.';
+          pendingTerminations.delete(name);
+          setOperation(name, sessionId, 'terminate-failed', error);
+          options.notifyChanged();
+          resolve({ ok: false, error });
           return;
         }
-        active.child.kill();
-        finishTermination(active, 'The Sandbox termination timed out.');
-      }, SANDBOX_TERMINATE_TIMEOUT_MS);
+        if (!present) {
+          pendingTerminations.delete(name);
+          operations.delete(name);
+          detachSandboxByName(name);
+          options.notifyChanged();
+          resolve({ ok: true });
+          return;
+        }
+        const harness = options.harnessPath();
+        if (harness === null) {
+          pendingTerminations.delete(name);
+          setOperation(name, sessionId, 'terminate-failed', SANDBOX_HARNESS_UNAVAILABLE_REASON);
+          options.notifyChanged();
+          resolve({ ok: false, error: SANDBOX_HARNESS_UNAVAILABLE_REASON });
+          return;
+        }
+        setOperation(name, sessionId, 'terminating', null);
+        options.notifyChanged();
+        const child = spawner(harness, sandboxTerminateArgs(name), sandboxChildEnv(environment));
+        const active: ActiveTermination = {
+          sandboxName: name,
+          sessionId,
+          child,
+          settled: false,
+          timer: null,
+          lastLine: null,
+          resolve,
+        };
+        activeTerminations.set(name, active);
+        pendingTerminations.delete(name);
+        child.onOutput((chunk) => {
+          const line = lastNonEmptyLine(chunk);
+          if (line !== null) {
+            active.lastLine = line;
+          }
+        });
+        child.onExit((code) => {
+          finishTermination(active, code === 0 ? null : (active.lastLine ?? exitError(code)));
+        });
+        active.timer = timers.setTimeout(() => {
+          if (active.settled) {
+            return;
+          }
+          active.child.kill();
+          finishTermination(active, 'The Sandbox termination timed out.');
+        }, SANDBOX_TERMINATE_TIMEOUT_MS);
+      })();
     });
   }
 
@@ -554,6 +593,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
         active.resolve({ ok: false, error: 'Pocockpit quit before the Sandbox was terminated.' });
       }
       activeTerminations.clear();
+      pendingTerminations.clear();
       operations.clear();
     },
   };

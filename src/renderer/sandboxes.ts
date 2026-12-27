@@ -38,7 +38,6 @@ export interface SandboxesModel {
   readonly focusedSessionTitle: string | null;
   readonly focusedSessionRunning: boolean;
   readonly focusedStartError: string | null;
-  readonly terminateErrors: Readonly<Record<string, string>>;
   readonly startSandbox: (sessionId: string) => void;
   readonly terminateSandbox: (request: SandboxTerminateRequest) => void;
   readonly focusSession: (sessionId: string) => void;
@@ -90,15 +89,14 @@ function appendBadges(parent: HTMLElement, row: SandboxRow): void {
   }
 }
 
-function appendStatus(parent: HTMLElement, row: SandboxRow, error: string | null = null): void {
-  for (const line of [sandboxRowStatusLine(row), error]) {
-    if (line === null) {
-      continue;
-    }
-    const status = el('div', 'sbx-status', line);
-    status.setAttribute('role', 'status');
-    parent.append(status);
+function appendStatus(parent: HTMLElement, row: SandboxRow): void {
+  const line = sandboxRowStatusLine(row);
+  if (line === null) {
+    return;
   }
+  const status = el('div', 'sbx-status', line);
+  status.setAttribute('role', 'status');
+  parent.append(status);
 }
 
 function renderActions(
@@ -184,24 +182,43 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     return currentRows().filter((row) => matchesSandboxFilter(row, state.filter));
   }
 
-  function terminateErrorFor(row: SandboxRow): string | null {
-    const error = lastModel?.terminateErrors[row.name] ?? null;
-    return error === null ? null : `Terminate failed: ${error}`;
+  function focusCancelButton(): void {
+    pane.querySelector<HTMLElement>('.sbx-confirm-cancel')?.focus();
+  }
+
+  function focusSelectedRow(): void {
+    const row = pane.querySelector<HTMLElement>('.sbx-row.selected');
+    if (row !== null) {
+      row.focus();
+      return;
+    }
+    barElement?.focus();
+  }
+
+  function restoreTrayFocus(): void {
+    if (!state.trayOpen) {
+      barElement?.focus();
+      return;
+    }
+    focusSelectedRow();
   }
 
   function requestTerminate(row: SandboxRow): void {
     state.pendingTerminateName = row.name;
     render();
+    focusCancelButton();
   }
 
   function cancelTerminate(): void {
     state.pendingTerminateName = null;
     render();
+    restoreTrayFocus();
   }
 
   function confirmTerminate(row: SandboxRow): void {
     state.pendingTerminateName = null;
     render();
+    restoreTrayFocus();
     lastModel?.terminateSandbox({ sandboxName: row.name, sessionId: row.sessionId });
   }
 
@@ -367,7 +384,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const facts = el('dl', 'sbx-facts');
     appendFacts(facts, row);
     detail.append(facts);
-    appendStatus(detail, row, terminateErrorFor(row));
+    appendStatus(detail, row);
     const actions = renderActions(row, actionContext(row), {
       startSandbox: (sessionId) => lastModel?.startSandbox(sessionId),
       requestTerminate: (target) => {
@@ -439,7 +456,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const facts = el('dl', 'sbx-facts');
     appendFacts(facts, row);
     card.append(facts);
-    appendStatus(card, row, terminateErrorFor(row));
+    appendStatus(card, row);
     const actions = renderActions(row, sandboxActionContext(model.snapshot, row.sessionRunning), {
       startSandbox: (sessionId) => {
         model.startSandbox(sessionId);
@@ -554,11 +571,6 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     } else {
       pane.replaceChildren(page, tray, dialog);
     }
-  }
-
-  function focusSelectedRow(): void {
-    const row = pane.querySelector<HTMLElement>('.sbx-row.selected');
-    row?.focus();
   }
 
   function handleKeydown(event: KeyboardEvent): boolean {
