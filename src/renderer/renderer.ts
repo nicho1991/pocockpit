@@ -511,9 +511,7 @@ function syncMainPane(focusTerminal = true): void {
     sandboxSnapshot.inventory.sandboxes.length,
   );
   mainTabs.hidden = false;
-  terminalTab.disabled = !visibility.terminalEnabled;
   artifactsTab.disabled = !visibility.artifactsEnabled;
-  sandboxesTab.disabled = !visibility.sandboxesEnabled;
   artifactCount.textContent = String(count);
   sandboxCount.textContent = String(totalSandboxes);
   terminalTab.classList.toggle('active', activeTab === 'terminal');

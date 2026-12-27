@@ -204,14 +204,13 @@ export function parsePodmanContainerNames(stdout: string): readonly string[] {
     .filter((line) => line.length > 0);
 }
 
-export function isManagedContainer(container: InspectedContainer): boolean {
-  return (
-    container.labels[SANDBOX_MANAGED_BY_LABEL] === SANDBOX_MANAGED_BY_VALUE &&
-    container.containerName.startsWith(SANDBOX_CONTAINER_PREFIX)
-  );
-}
-
-export function sandboxNameOf(container: InspectedContainer): string | null {
+export function managedSandboxName(container: InspectedContainer): string | null {
+  if (container.labels[SANDBOX_MANAGED_BY_LABEL] !== SANDBOX_MANAGED_BY_VALUE) {
+    return null;
+  }
+  if (!container.containerName.startsWith(SANDBOX_CONTAINER_PREFIX)) {
+    return null;
+  }
   const labelled = container.labels[SANDBOX_NAME_LABEL]?.trim() ?? '';
   if (SANDBOX_NAME_PATTERN.test(labelled)) {
     return labelled;
@@ -276,16 +275,10 @@ export interface SandboxRuntimeFiles {
 
 export function observeSandbox(
   container: InspectedContainer,
+  name: string,
   runtime: SandboxRuntimeFiles,
   environment: SandboxEnvironment,
-): SandboxObservation | null {
-  if (!isManagedContainer(container)) {
-    return null;
-  }
-  const name = sandboxNameOf(container);
-  if (name === null) {
-    return null;
-  }
+): SandboxObservation {
   const stateFile = parseSandboxStateFile(runtime.state);
   const nestedReady = parseNestedReadyFile(runtime.nestedReady);
   const repoMount =
@@ -340,7 +333,6 @@ export interface SandboxRow {
   readonly state: SandboxState;
   readonly sessionId: string | null;
   readonly sessionTitle: string | null;
-  readonly error: string | null;
 }
 
 export interface SandboxLink {
@@ -359,7 +351,6 @@ export function projectSandboxRows(
       state: sandbox.state,
       sessionId: link?.sessionId ?? null,
       sessionTitle: link?.sessionTitle ?? null,
-      error: null,
     };
   });
 }
@@ -484,13 +475,15 @@ export function sandboxesDrmBanner(reason: string | null): string {
 
 export const SANDBOX_COPY = {
   thisSessionTitle: 'This Session',
+  noFocusedSessionMeta: 'No Session focused',
   noFocusedSession: 'No Session focused.',
   noLinkedSandbox: 'No Sandbox linked to this Session.',
   unlinkedLine: 'Unlinked — no Session references this Sandbox',
   noInventory: 'No Sandbox inventory available.',
   noSandboxes: 'No Sandboxes on this machine.',
   noMatches: 'No Sandboxes match this filter.',
-  folderHint: 'Open',
+  trayHint: 'Open',
+  allSandboxesTitle: 'All Sandboxes',
 } as const;
 
 export function sandboxEmptyListCopy(
@@ -516,6 +509,7 @@ export function sandboxFacts(row: SandboxRow): readonly SandboxFact[] {
     mono,
   });
   return [
+    fact('State', SANDBOX_STATE_LABELS[row.state], false),
     fact('Sandbox Name', row.sandbox.name, true),
     fact('Repo Mount', row.sandbox.repoMount, true),
     fact('Outbox', row.sandbox.outbox, true),
@@ -557,7 +551,6 @@ export interface SandboxAction {
 }
 
 export interface SandboxActionContext {
-  readonly controlsEnabled: boolean;
   readonly sessionRunning: boolean;
   readonly inventoryAvailable: boolean;
   readonly unavailableReason: string | null;
@@ -565,20 +558,9 @@ export interface SandboxActionContext {
   readonly drmReason: string | null;
 }
 
-export function readOnlySandboxActions(): SandboxActionContext {
-  return {
-    controlsEnabled: false,
-    sessionRunning: false,
-    inventoryAvailable: true,
-    unavailableReason: null,
-    drmAvailable: true,
-    drmReason: null,
-  };
-}
-
 function startBlockReason(context: SandboxActionContext): string | null {
   if (!context.inventoryAvailable) {
-    return `Sandboxes unavailable — ${context.unavailableReason ?? SANDBOX_HARNESS_UNAVAILABLE_REASON}`;
+    return sandboxesUnavailableBanner(context.unavailableReason);
   }
   if (!context.drmAvailable) {
     return `Cannot start Sandbox — ${context.drmReason ?? SANDBOX_DRM_MISSING_REASON}`;
@@ -590,17 +572,13 @@ export function projectSandboxActions(
   row: SandboxRow,
   context: SandboxActionContext,
 ): readonly SandboxAction[] {
-  if (!context.controlsEnabled) {
-    return [];
-  }
-  const unavailable = !context.inventoryAvailable;
-  const unavailableReason = unavailable
-    ? `Sandboxes unavailable — ${context.unavailableReason ?? SANDBOX_HARNESS_UNAVAILABLE_REASON}`
-    : null;
+  const unavailableReason = context.inventoryAvailable
+    ? null
+    : sandboxesUnavailableBanner(context.unavailableReason);
   const terminate: SandboxAction = {
     kind: 'terminate',
     label: 'Terminate',
-    enabled: !unavailable,
+    enabled: unavailableReason === null,
     reason: unavailableReason,
   };
   const actions: SandboxAction[] = [];
@@ -623,12 +601,4 @@ export function projectSandboxActions(
   }
   actions.push(terminate);
   return actions;
-}
-
-export function sandboxSessionNotRunningNote(row: SandboxRow, sessionRunning: boolean): boolean {
-  return (
-    !isUnlinkedSandbox(row) &&
-    !sessionRunning &&
-    (row.state === 'stopped' || row.state === 'missing' || row.state === 'failed')
-  );
 }

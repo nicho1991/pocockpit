@@ -86,6 +86,7 @@ export interface SandboxesPane {
 export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
   const state: SandboxesUiState = { trayOpen: false, filter: 'all', selectedName: null };
   let lastModel: SandboxesModel | null = null;
+  let barElement: HTMLButtonElement | null = null;
 
   function currentRows(): readonly SandboxRow[] {
     const snapshot = lastModel?.snapshot;
@@ -111,7 +112,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     chevron.setAttribute('aria-hidden', 'true');
     bar.append(
       chevron,
-      el('span', 'sbx-tray-title', 'All Sandboxes'),
+      el('span', 'sbx-tray-title', SANDBOX_COPY.allSandboxesTitle),
       el('span', 'sbx-tray-count', String(counts.total)),
       el('span', 'sbx-tray-summary', sandboxSummaryLine(counts)),
     );
@@ -122,7 +123,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       bar.append(alert);
     }
     if (!state.trayOpen) {
-      bar.append(el('span', 'sbx-tray-hint', SANDBOX_COPY.folderHint));
+      bar.append(el('span', 'sbx-tray-hint', SANDBOX_COPY.trayHint));
     }
     bar.addEventListener('click', () => {
       state.trayOpen = !state.trayOpen;
@@ -130,9 +131,10 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       if (state.trayOpen) {
         focusSelectedRow();
       } else {
-        document.getElementById('sbx-tray-toggle')?.focus();
+        barElement?.focus();
       }
     });
+    barElement = bar;
     return bar;
   }
 
@@ -152,6 +154,9 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
         el('span', 'quick-pick-name', SANDBOX_FILTER_LABELS[key]),
         el('span', 'filter-count', String(counts.filters[key])),
       );
+      if (selected) {
+        filterButton.append(el('span', 'choice-check', '✓'));
+      }
       if (disabledReason !== null) {
         filterButton.disabled = true;
         filterButton.title = disabledReason;
@@ -174,7 +179,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const name = row.sandbox.name;
     const unlinked = row.sessionId === null;
     const rowButton = button(`sbx-row${selected ? ' selected' : ''}${unlinked ? ' unlinked' : ''}`);
-    rowButton.dataset['sandboxId'] = name;
+    rowButton.dataset['sandboxName'] = name;
     rowButton.dataset['state'] = row.state;
     rowButton.setAttribute('role', 'option');
     rowButton.setAttribute('aria-selected', String(selected));
@@ -189,11 +194,9 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const body = el('span', 'sbx-row-body');
     body.append(el('span', 'sbx-row-name', name));
     const meta = el('span', 'sbx-row-meta');
-    meta.append(el('span', `state-badge ${row.state}`, SANDBOX_STATE_LABELS[row.state]));
+    appendBadges(meta, row);
     if (row.sessionTitle !== null) {
       meta.append(el('span', 'sbx-row-session', row.sessionTitle));
-    } else {
-      meta.append(el('span', 'state-badge unlinked', 'Unlinked'));
     }
     body.append(meta);
     rowButton.append(glyph, body);
@@ -252,7 +255,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const body = el('div', 'sbx-tray-body');
     const list = el('div', 'sbx-list');
     list.setAttribute('role', 'listbox');
-    list.setAttribute('aria-label', 'All Sandboxes');
+    list.setAttribute('aria-label', SANDBOX_COPY.allSandboxesTitle);
     const inventoryAvailable = snapshot.inventory.available;
     const emptyCopy = sandboxEmptyListCopy(inventoryAvailable, rows.length);
     if (!inventoryAvailable) {
@@ -261,7 +264,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       panel.append(body);
       return panel;
     }
-    const filtered = rows.filter((row) => matchesSandboxFilter(row, state.filter));
+    const filtered = visibleRows();
     const selectedName = defaultSandboxSelection(filtered, state.selectedName);
     state.selectedName = selectedName;
     const selected = filtered.find((row) => row.sandbox.name === selectedName) ?? null;
@@ -287,7 +290,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
         'span',
         'section-meta',
         model.focusedSessionId === null || model.focusedSessionTitle === null
-          ? 'No Session focused'
+          ? SANDBOX_COPY.noFocusedSessionMeta
           : `Focused Session: ${model.focusedSessionTitle}`,
       ),
     );
@@ -341,7 +344,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     page.append(inner);
 
     const tray = el('section', `sbx-tray${state.trayOpen ? ' open' : ''}`);
-    tray.setAttribute('aria-label', 'All Sandboxes');
+    tray.setAttribute('aria-label', SANDBOX_COPY.allSandboxesTitle);
     tray.append(renderBar(counts));
     if (state.trayOpen) {
       tray.append(renderPanel(snapshot, rows, counts));
@@ -364,7 +367,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       }
       state.trayOpen = false;
       render();
-      document.getElementById('sbx-tray-toggle')?.focus();
+      barElement?.focus();
       return true;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {

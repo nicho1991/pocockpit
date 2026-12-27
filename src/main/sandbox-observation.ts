@@ -9,12 +9,11 @@ import {
   SANDBOX_MANAGED_BY_LABEL,
   SANDBOX_MANAGED_BY_VALUE,
   emptySandboxInventory,
-  isManagedContainer,
+  managedSandboxName,
   observeSandbox,
   parsePodmanContainerNames,
   parsePodmanInspect,
   resolveSandboxEnvironment,
-  sandboxNameOf,
   sandboxRuntimeDir,
   sortObservedSandboxes,
 } from '../shared/sandbox';
@@ -160,10 +159,7 @@ export async function readSandboxInventory(
   }
   const sandboxes: SandboxObservation[] = [];
   for (const container of containers) {
-    if (!isManagedContainer(container)) {
-      continue;
-    }
-    const name = sandboxNameOf(container);
+    const name = managedSandboxName(container);
     if (name === null) {
       continue;
     }
@@ -172,12 +168,51 @@ export async function readSandboxInventory(
       readTextFile(`${runtimeDir}/nested-ready.json`),
       readTextFile(`${runtimeDir}/state.json`),
     ]);
-    const observed = observeSandbox(container, { nestedReady, state }, environment);
-    if (observed !== null) {
-      sandboxes.push(observed);
-    }
+    sandboxes.push(observeSandbox(container, name, { nestedReady, state }, environment));
   }
   return { available: true, reason: null, sandboxes: sortObservedSandboxes(sandboxes) };
+}
+
+function sameObservation(left: SandboxObservation, right: SandboxObservation): boolean {
+  return (
+    left.name === right.name &&
+    left.state === right.state &&
+    left.podmanState === right.podmanState &&
+    left.containerId === right.containerId &&
+    left.nestedReady === right.nestedReady &&
+    left.repoMount === right.repoMount &&
+    left.outbox === right.outbox &&
+    left.size === right.size &&
+    left.createdAt === right.createdAt &&
+    left.runtimeStateDir === right.runtimeStateDir
+  );
+}
+
+function sameInventory(left: SandboxInventory, right: SandboxInventory): boolean {
+  if (left.available !== right.available) {
+    return false;
+  }
+  if (!left.available || !right.available) {
+    if (left.available || right.available) {
+      return false;
+    }
+    return left.reason === right.reason;
+  }
+  if (left.sandboxes.length !== right.sandboxes.length) {
+    return false;
+  }
+  return left.sandboxes.every((sandbox, index) => {
+    const other = right.sandboxes[index];
+    return other !== undefined && sameObservation(sandbox, other);
+  });
+}
+
+function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
+  return (
+    left.drmAvailable === right.drmAvailable &&
+    left.drmReason === right.drmReason &&
+    sameInventory(left.inventory, right.inventory)
+  );
 }
 
 export function createSandboxObserver(options: SandboxObserverOptions = {}): SandboxObserver {
@@ -205,10 +240,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
   }
 
   function assign(snapshot: SandboxSnapshot): SandboxSnapshot {
-    const changed =
-      current === null ||
-      JSON.stringify({ ...snapshot, refreshedAt: '' }) !==
-        JSON.stringify({ ...current, refreshedAt: '' });
+    const changed = current === null || !sameSnapshot(current, snapshot);
     current = snapshot;
     if (changed) {
       for (const listener of listeners) {

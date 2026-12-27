@@ -47,27 +47,21 @@ describe('mainTabVisibility', () => {
   it('hides the tab bar during a Draft Session', () => {
     expect(mainTabVisibility({ draftOpen: true, focusedSessionId: 's1' })).toEqual({
       visible: false,
-      terminalEnabled: false,
       artifactsEnabled: false,
-      sandboxesEnabled: false,
     });
   });
 
-  it('keeps the tab bar visible with no Focused Session, disabling only Artifacts', () => {
+  it('keeps the tab bar visible with no Focused Session, disabling Artifacts', () => {
     expect(mainTabVisibility({ draftOpen: false, focusedSessionId: null })).toEqual({
       visible: true,
-      terminalEnabled: true,
       artifactsEnabled: false,
-      sandboxesEnabled: true,
     });
   });
 
   it('enables all tabs for a Focused Session outside a Draft', () => {
     expect(mainTabVisibility({ draftOpen: false, focusedSessionId: 's1' })).toEqual({
       visible: true,
-      terminalEnabled: true,
       artifactsEnabled: true,
-      sandboxesEnabled: true,
     });
   });
 

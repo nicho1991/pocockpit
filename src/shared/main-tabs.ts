@@ -17,9 +17,7 @@ export interface MainTabVisibilityInput {
 
 export interface MainTabVisibility {
   readonly visible: boolean;
-  readonly terminalEnabled: boolean;
   readonly artifactsEnabled: boolean;
-  readonly sandboxesEnabled: boolean;
 }
 
 export function mainTabState(
@@ -32,19 +30,9 @@ export function mainTabState(
 
 export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibility {
   if (input.draftOpen) {
-    return {
-      visible: false,
-      terminalEnabled: false,
-      artifactsEnabled: false,
-      sandboxesEnabled: false,
-    };
+    return { visible: false, artifactsEnabled: false };
   }
-  return {
-    visible: true,
-    terminalEnabled: true,
-    artifactsEnabled: input.focusedSessionId !== null,
-    sandboxesEnabled: true,
-  };
+  return { visible: true, artifactsEnabled: input.focusedSessionId !== null };
 }
 
 export function resolveMainTab(activeTab: MainTab, artifactsEnabled: boolean): MainTab {
