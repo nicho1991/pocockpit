@@ -703,11 +703,13 @@ function receiveArtifact(event: SessionArtifact): void {
 function applyArtifactSnapshot(snapshot: ArtifactSnapshot): void {
   for (const [sessionId, artifacts] of Object.entries(snapshot.sessions)) {
     const current = sessionArtifacts.get(sessionId) ?? [];
-    const merged = [...current];
-    for (const artifact of artifacts) {
-      if (!merged.some((entry) => entry.ref === artifact.ref)) {
-        merged.push(artifact);
-      }
+    let merged: readonly Artifact[] = current;
+    for (const artifact of [...artifacts].reverse()) {
+      merged = upsertArtifact(merged, artifact);
+    }
+    // Live publications received before the snapshot stay ahead of stored Artifacts.
+    for (const artifact of [...current].reverse()) {
+      merged = upsertArtifact(merged, artifact);
     }
     sessionArtifacts.set(sessionId, merged);
   }

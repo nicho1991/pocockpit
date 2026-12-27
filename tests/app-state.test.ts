@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -370,6 +379,26 @@ describe('createStateStore', () => {
       catalog: { sessions: [] },
       attachments,
     });
+  });
+
+  it('keeps the previous state intact when an atomic write fails', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const { messages, log } = collectLogs();
+    expect(writeAppState(statePath, { catalog })).toBe(true);
+
+    const stateDirectory = path.dirname(statePath);
+    chmodSync(stateDirectory, 0o500);
+    try {
+      expect(writeAppState(statePath, { catalog: { sessions: [] } }, log)).toBe(false);
+    } finally {
+      chmodSync(stateDirectory, 0o700);
+    }
+
+    expect(readAppState(statePath)).toEqual({ catalog });
+    expect(readdirSync(stateDirectory)).toEqual([APP_STATE_FILENAME]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('failed to write');
   });
 
   it('returns false and logs when saving fails', () => {

@@ -44,10 +44,10 @@ export function createAttachmentStore(options: AttachmentStoreOptions): Attachme
     loaded === null ? EMPTY_ATTACHMENTS : (parseAttachmentsState(loaded) ?? EMPTY_ATTACHMENTS);
   let pending: Promise<void> = Promise.resolve();
 
-  const persist = (): void => {
+  const persist = (next: AttachmentsState): void => {
     pending = pending.then(() => {
       try {
-        options.appState.saveAttachments(state);
+        options.appState.saveAttachments(next);
       } catch (error: unknown) {
         logError('failed to persist attachments to app state', error);
       }
@@ -73,7 +73,7 @@ export function createAttachmentStore(options: AttachmentStoreOptions): Attachme
         return state.sessions[sessionId]?.artifacts ?? [];
       }
       state = upsertSessionArtifact(state, sessionId, parsed);
-      persist();
+      persist(state);
       return state.sessions[sessionId]?.artifacts ?? [];
     },
     attachSandbox(sessionId, sandboxName) {
@@ -85,7 +85,7 @@ export function createAttachmentStore(options: AttachmentStoreOptions): Attachme
         return false;
       }
       state = next;
-      persist();
+      persist(state);
       return true;
     },
     detachSandbox(sessionId) {
@@ -94,7 +94,7 @@ export function createAttachmentStore(options: AttachmentStoreOptions): Attachme
         return false;
       }
       state = clearSessionSandboxName(state, sessionId);
-      persist();
+      persist(state);
       return true;
     },
     flush() {

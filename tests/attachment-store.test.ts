@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,6 +13,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
+import type { AppStateStore } from '../src/main/app-state';
 import { createAttachmentStore } from '../src/main/attachment-store';
 import type { Artifact } from '../src/shared/artifact';
 import {
@@ -22,6 +24,7 @@ import {
   setSessionSandboxName,
   upsertSessionArtifact,
 } from '../src/shared/attachment-store';
+import type { AttachmentsState } from '../src/shared/attachment-store';
 
 const cleanups: (() => void)[] = [];
 
@@ -81,7 +84,7 @@ describe('parseAttachmentsState', () => {
     }
   });
 
-  it('dropping malformed entries while keeping valid Artifacts', () => {
+  it('drops malformed entries and fields without discarding valid sibling fields', () => {
     expect(
       parseAttachmentsState({
         sessions: {
@@ -96,13 +99,40 @@ describe('parseAttachmentsState', () => {
             sandboxName: 'Bad Name!',
             unknown: true,
           },
+          corruptArtifacts: { artifacts: 'nope', sandboxName: 'gamma-111111' },
+          corruptSandboxName: { artifacts: [report], sandboxName: 42 },
           notAnObject: 'nope',
           badArtifacts: { artifacts: 'nope' },
           empty: { artifacts: [] },
           '': { artifacts: [image] },
         },
       }),
-    ).toEqual({ sessions: { good: { artifacts: [link, image] } } });
+    ).toEqual({
+      sessions: {
+        good: { artifacts: [link, image] },
+        corruptArtifacts: { artifacts: [], sandboxName: 'gamma-111111' },
+        corruptSandboxName: { artifacts: [report] },
+      },
+    });
+  });
+
+  it('keeps the first Session claiming a duplicated Sandbox Name', () => {
+    expect(
+      parseAttachmentsState({
+        sessions: {
+          a1: { sandboxName: 'alpha-ab12cd' },
+          b1: { artifacts: [image], sandboxName: 'alpha-ab12cd' },
+          c1: { sandboxName: 'alpha-ab12cd' },
+          d1: { artifacts: [report], sandboxName: 'beta-99zzzz' },
+        },
+      }),
+    ).toEqual({
+      sessions: {
+        a1: { artifacts: [], sandboxName: 'alpha-ab12cd' },
+        b1: { artifacts: [image] },
+        d1: { artifacts: [report], sandboxName: 'beta-99zzzz' },
+      },
+    });
   });
 
   it('returns an empty state for an empty sessions map', () => {
@@ -211,7 +241,45 @@ describe('AttachmentStore persistence', () => {
     expect(afterStoreSave?.attachments?.sessions['a1']?.artifacts).toEqual([image, link]);
   });
 
-  it('serializes concurrent saves so no Artifact is lost', async () => {
+  it('serializes queued saves in publication order and keeps writing after a failed save', async () => {
+    const writes: AttachmentsState[] = [];
+    let failuresLeft = 1;
+    const appState: AppStateStore = {
+      readState: () => null,
+      getWindowGeometry: () => null,
+      getCatalog: () => null,
+      getAttachments: () => null,
+      saveWindowGeometry: () => true,
+      saveCatalog: () => true,
+      saveAttachments(attachments) {
+        writes.push(attachments);
+        if (failuresLeft > 0) {
+          failuresLeft -= 1;
+          return false;
+        }
+        return true;
+      },
+    };
+    const store = createAttachmentStore({ appState, logError: () => undefined });
+
+    store.publishArtifact('a1', link);
+    const firstFlush = store.flush();
+    store.publishArtifact('a1', image);
+    store.publishArtifact('b1', report);
+    await firstFlush;
+    await store.flush();
+
+    expect(writes).toEqual([
+      { sessions: { a1: { artifacts: [link] } } },
+      { sessions: { a1: { artifacts: [image, link] } } },
+      { sessions: { a1: { artifacts: [image, link] }, b1: { artifacts: [report] } } },
+    ]);
+    expect(store.getArtifactSnapshot()).toEqual({
+      sessions: { a1: [image, link], b1: [report] },
+    });
+  });
+
+  it('persists every Artifact published before flush without loss', async () => {
     const statePath = tempStatePath();
     const appState = createStateStore(statePath, () => undefined);
     const store = createAttachmentStore({ appState, logError: () => undefined });
@@ -236,7 +304,7 @@ describe('AttachmentStore persistence', () => {
     });
   });
 
-  it('writes atomically, leaving only state.json behind', async () => {
+  it('leaves no temp files behind after a store save', async () => {
     const statePath = tempStatePath();
     const appState = createStateStore(statePath, () => undefined);
     const store = createAttachmentStore({ appState, logError: () => undefined });
@@ -248,6 +316,29 @@ describe('AttachmentStore persistence', () => {
     expect(JSON.parse(readFileSync(statePath, 'utf8'))).toEqual({
       attachments: { sessions: { a1: { artifacts: [link] } } },
     });
+  });
+
+  it('keeps the previous state.json intact when a save fails', async () => {
+    const statePath = tempStatePath();
+    const appState = createStateStore(statePath, () => undefined);
+    const store = createAttachmentStore({ appState, logError: () => undefined });
+    store.publishArtifact('a1', link);
+    await store.flush();
+
+    const directory = path.dirname(statePath);
+    chmodSync(directory, 0o500);
+    try {
+      store.publishArtifact('a1', image);
+      await store.flush();
+    } finally {
+      chmodSync(directory, 0o700);
+    }
+
+    expect(store.getArtifactSnapshot()).toEqual({ sessions: { a1: [image, link] } });
+    expect(readAppState(statePath)?.attachments).toEqual({
+      sessions: { a1: { artifacts: [link] } },
+    });
+    expect(readdirSync(directory)).toEqual([APP_STATE_FILENAME]);
   });
 
   it('loads a legacy state.json without an attachments section cleanly', () => {

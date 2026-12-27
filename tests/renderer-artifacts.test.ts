@@ -24,6 +24,7 @@ describe('Artifacts main-pane tab bar', () => {
       /window\.pocockpit\.getArtifactSnapshot\(\)\.then\(applyArtifactSnapshot\)/u,
     );
     expect(rendererSource).toContain('function applyArtifactSnapshot(snapshot: ArtifactSnapshot)');
+    expect(rendererSource).not.toContain('merged.some');
   });
 
   it('renders a sensible empty state when Artifacts is selected with zero Artifacts', () => {

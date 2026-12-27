@@ -19,31 +19,33 @@ export interface ArtifactSnapshot {
 
 export const EMPTY_ATTACHMENTS: AttachmentsState = { sessions: {} };
 
+function parseSessionArtifacts(value: unknown): readonly Artifact[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const artifacts: Artifact[] = [];
+  const refs = new Set<string>();
+  for (const entry of value) {
+    const artifact = parseArtifact(entry);
+    if (artifact === null || refs.has(artifact.ref)) {
+      continue;
+    }
+    refs.add(artifact.ref);
+    artifacts.push(artifact);
+  }
+  return artifacts;
+}
+
+function parseSessionSandboxName(value: unknown): string | undefined {
+  return typeof value === 'string' && SANDBOX_NAME_PATTERN.test(value) ? value : undefined;
+}
+
 function parseSessionAttachments(value: unknown): SessionAttachments | null {
   if (!isRecord(value)) {
     return null;
   }
-  const rawArtifacts = value['artifacts'];
-  const artifacts: Artifact[] = [];
-  if (rawArtifacts !== undefined) {
-    if (!Array.isArray(rawArtifacts)) {
-      return null;
-    }
-    const refs = new Set<string>();
-    for (const entry of rawArtifacts) {
-      const artifact = parseArtifact(entry);
-      if (artifact === null || refs.has(artifact.ref)) {
-        continue;
-      }
-      refs.add(artifact.ref);
-      artifacts.push(artifact);
-    }
-  }
-  const rawSandboxName = value['sandboxName'];
-  const sandboxName =
-    typeof rawSandboxName === 'string' && SANDBOX_NAME_PATTERN.test(rawSandboxName)
-      ? rawSandboxName
-      : undefined;
+  const artifacts = parseSessionArtifacts(value['artifacts']);
+  const sandboxName = parseSessionSandboxName(value['sandboxName']);
   if (artifacts.length === 0 && sandboxName === undefined) {
     return null;
   }
@@ -59,13 +61,27 @@ export function parseAttachmentsState(value: unknown): AttachmentsState | null {
     return null;
   }
   const sessions: Record<string, SessionAttachments> = {};
+  const sandboxOwners = new Set<string>();
   for (const [sessionId, raw] of Object.entries(rawSessions)) {
     if (sessionId.length === 0) {
       continue;
     }
     const parsed = parseSessionAttachments(raw);
-    if (parsed !== null) {
+    if (parsed === null) {
+      continue;
+    }
+    const claimed = parsed.sandboxName !== undefined && !sandboxOwners.has(parsed.sandboxName);
+    if (parsed.sandboxName !== undefined) {
+      if (claimed) {
+        sandboxOwners.add(parsed.sandboxName);
+      } else if (parsed.artifacts.length === 0) {
+        continue;
+      }
+    }
+    if (claimed) {
       sessions[sessionId] = parsed;
+    } else {
+      sessions[sessionId] = { artifacts: parsed.artifacts };
     }
   }
   return { sessions };
