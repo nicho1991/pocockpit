@@ -1,5 +1,17 @@
 import { isArtifactKind, isArtifactRef, parseArtifact } from './artifact';
 import type { Artifact, ArtifactKind } from './artifact';
+import { SANDBOX_NAME_PATTERN } from './attachment-store';
+import type { ArtifactSnapshot } from './attachment-store';
+import { isDraftSandboxState } from './draft-sandbox';
+import type { DraftSandboxStatus } from './draft-sandbox';
+import { isRecord } from './record';
+import { SANDBOX_OPERATION_PHASES, isSandboxObservedState } from './sandbox';
+import type {
+  SandboxObservation,
+  SandboxOperation,
+  SandboxSnapshot,
+  SessionSandboxAttachment,
+} from './sandbox';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
@@ -36,9 +48,17 @@ export const IPC_CHANNELS = {
   draftChooseProject: 'draft:choose-project',
   draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
+  draftSandboxStart: 'draft:sandbox-start',
+  draftSandboxRetry: 'draft:sandbox-retry',
+  draftSandboxDrop: 'draft:sandbox-drop',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
   artifactPublished: 'artifact:published',
+  artifactSnapshot: 'artifact:snapshot',
   artifactOpen: 'artifact:open',
+  sandboxSnapshot: 'sandbox:snapshot',
+  sandboxChanged: 'sandbox:changed',
+  sandboxStart: 'sandbox:start',
+  sandboxTerminate: 'sandbox:terminate',
 } as const;
 
 export interface TerminalSize {
@@ -108,6 +128,20 @@ export interface DraftPrepareRequest {
 export interface DraftSendRequest {
   readonly directory: string;
   readonly prompt: string;
+  readonly draftId?: string | null;
+}
+
+export interface DraftSandboxStartRequest {
+  readonly draftId: string;
+  readonly directory: string | null;
+}
+
+export interface DraftSandboxRetryRequest {
+  readonly draftId: string;
+}
+
+export interface DraftSandboxDropRequest {
+  readonly draftId: string;
 }
 
 export type DraftSendResult =
@@ -144,9 +178,17 @@ export interface PocockpitBridge {
   chooseProject(defaultPath?: string | null): Promise<string | null>;
   prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
+  startDraftSandbox(request: DraftSandboxStartRequest): Promise<SandboxStartResult>;
+  retryDraftSandbox(draftId: string): Promise<SandboxStartResult>;
+  dropDraftSandbox(draftId: string): Promise<boolean>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): void;
+  getArtifactSnapshot(): Promise<ArtifactSnapshot>;
   openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult>;
+  getSandboxSnapshot(): Promise<SandboxSnapshot>;
+  onSandboxChanged(listener: (snapshot: SandboxSnapshot) => void): void;
+  startSandbox(sessionId: string): Promise<SandboxStartResult>;
+  terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult>;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -233,6 +275,36 @@ export function parseSessionArtifact(value: unknown): SessionArtifact | null {
   return { sessionId, artifact };
 }
 
+export function parseArtifactSnapshot(value: unknown): ArtifactSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawSessions = value['sessions'];
+  if (!isRecord(rawSessions)) {
+    return null;
+  }
+  const sessions: Record<string, readonly Artifact[]> = {};
+  for (const [sessionId, rawArtifacts] of Object.entries(rawSessions)) {
+    if (sessionId.length === 0 || !Array.isArray(rawArtifacts)) {
+      continue;
+    }
+    const artifacts: Artifact[] = [];
+    const refs = new Set<string>();
+    for (const entry of rawArtifacts) {
+      const artifact = parseArtifact(entry);
+      if (artifact === null || refs.has(artifact.ref)) {
+        continue;
+      }
+      refs.add(artifact.ref);
+      artifacts.push(artifact);
+    }
+    if (artifacts.length > 0) {
+      sessions[sessionId] = artifacts;
+    }
+  }
+  return { sessions };
+}
+
 export function parseOpenArtifactRequest(value: unknown): OpenArtifactRequest | null {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return null;
@@ -257,6 +329,326 @@ export function parseOpenArtifactResult(value: unknown): OpenArtifactResult | nu
   }
   if (ok === false) {
     const error = record['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
+}
+
+function parseDraftSandboxStatus(value: unknown): DraftSandboxStatus | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  const directory = value['directory'];
+  const sandboxName = value['sandboxName'];
+  const state = value['state'];
+  const building = value['building'];
+  const error = value['error'];
+  if (
+    !isNonEmptyString(draftId) ||
+    !isNonEmptyString(directory) ||
+    typeof sandboxName !== 'string' ||
+    !SANDBOX_NAME_PATTERN.test(sandboxName) ||
+    !isDraftSandboxState(state) ||
+    typeof building !== 'boolean' ||
+    !(error === null || typeof error === 'string')
+  ) {
+    return null;
+  }
+  return { draftId, directory, sandboxName, state, building, error };
+}
+
+function parseDraftSandboxStatuses(value: unknown): readonly DraftSandboxStatus[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const statuses: DraftSandboxStatus[] = [];
+  for (const entry of value) {
+    const parsed = parseDraftSandboxStatus(entry);
+    if (parsed === null) {
+      return null;
+    }
+    statuses.push(parsed);
+  }
+  return statuses;
+}
+
+function parseNullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : isNonEmptyString(value) ? value : null;
+}
+
+function parseSandboxObservation(value: unknown): SandboxObservation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const name = value['name'];
+  const state = value['state'];
+  const podmanState = value['podmanState'];
+  const containerId = value['containerId'];
+  const nestedReady = value['nestedReady'];
+  const runtimeStateDir = value['runtimeStateDir'];
+  if (
+    typeof name !== 'string' ||
+    !SANDBOX_NAME_PATTERN.test(name) ||
+    !isSandboxObservedState(state) ||
+    !isNonEmptyString(podmanState) ||
+    !isNonEmptyString(containerId) ||
+    typeof nestedReady !== 'boolean' ||
+    !isNonEmptyString(runtimeStateDir)
+  ) {
+    return null;
+  }
+  for (const key of ['repoMount', 'outbox', 'size', 'createdAt'] as const) {
+    const raw = value[key];
+    if (raw !== null && raw !== undefined && typeof raw !== 'string') {
+      return null;
+    }
+  }
+  return {
+    name,
+    state,
+    podmanState,
+    containerId,
+    nestedReady,
+    repoMount: parseNullableString(value['repoMount']),
+    outbox: parseNullableString(value['outbox']),
+    size: parseNullableString(value['size']),
+    createdAt: parseNullableString(value['createdAt']),
+    runtimeStateDir,
+  };
+}
+
+function parseSessionSandboxAttachment(value: unknown): SessionSandboxAttachment | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sandboxName = value['sandboxName'];
+  const sessionId = value['sessionId'];
+  const sessionTitle = value['sessionTitle'];
+  const sessionRunning = value['sessionRunning'];
+  if (
+    typeof sandboxName !== 'string' ||
+    !SANDBOX_NAME_PATTERN.test(sandboxName) ||
+    !isNonEmptyString(sessionId) ||
+    typeof sessionTitle !== 'string' ||
+    typeof sessionRunning !== 'boolean'
+  ) {
+    return null;
+  }
+  return { sandboxName, sessionId, sessionTitle, sessionRunning };
+}
+
+function parseSandboxOperation(value: unknown): SandboxOperation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sandboxName = value['sandboxName'];
+  const sessionId = value['sessionId'];
+  const phase = value['phase'];
+  const error = value['error'];
+  if (
+    !(
+      sandboxName === null ||
+      (typeof sandboxName === 'string' && SANDBOX_NAME_PATTERN.test(sandboxName))
+    ) ||
+    !SANDBOX_OPERATION_PHASES.some((known) => known === phase) ||
+    !(error === null || typeof error === 'string') ||
+    typeof phase !== 'string'
+  ) {
+    return null;
+  }
+  const needsSession = phase === 'starting' || phase === 'building' || phase === 'failed';
+  let parsedSessionId: string | null;
+  if (needsSession) {
+    if (!isNonEmptyString(sessionId)) {
+      return null;
+    }
+    parsedSessionId = sessionId;
+  } else {
+    if (!(sessionId === null || isNonEmptyString(sessionId))) {
+      return null;
+    }
+    parsedSessionId = sessionId;
+  }
+  return {
+    sandboxName,
+    sessionId: parsedSessionId,
+    phase: phase as SandboxOperation['phase'],
+    error,
+  };
+}
+
+function parseSandboxAttachments(value: unknown): readonly SessionSandboxAttachment[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const attachments: SessionSandboxAttachment[] = [];
+  for (const entry of value) {
+    const parsed = parseSessionSandboxAttachment(entry);
+    if (parsed === null) {
+      return null;
+    }
+    attachments.push(parsed);
+  }
+  return attachments;
+}
+
+function parseSandboxOperations(value: unknown): readonly SandboxOperation[] | null {
+  if (value === undefined) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const operations: SandboxOperation[] = [];
+  for (const entry of value) {
+    const parsed = parseSandboxOperation(entry);
+    if (parsed === null) {
+      return null;
+    }
+    operations.push(parsed);
+  }
+  return operations;
+}
+
+export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawInventory = value['inventory'];
+  const drmAvailable = value['drmAvailable'];
+  const drmReason = value['drmReason'];
+  const harnessAvailable = value['harnessAvailable'];
+  const refreshedAt = value['refreshedAt'];
+  if (
+    !isRecord(rawInventory) ||
+    typeof rawInventory['available'] !== 'boolean' ||
+    typeof drmAvailable !== 'boolean' ||
+    !(drmReason === null || isNonEmptyString(drmReason)) ||
+    typeof harnessAvailable !== 'boolean' ||
+    typeof refreshedAt !== 'string' ||
+    !Array.isArray(rawInventory['sandboxes'])
+  ) {
+    return null;
+  }
+  const attachments = parseSandboxAttachments(value['attachments']);
+  const operations = parseSandboxOperations(value['operations']);
+  const draftSandboxes = parseDraftSandboxStatuses(value['draftSandboxes']);
+  if (attachments === null || operations === null || draftSandboxes === null) {
+    return null;
+  }
+  const sandboxes: SandboxObservation[] = [];
+  for (const entry of rawInventory['sandboxes']) {
+    const parsed = parseSandboxObservation(entry);
+    if (parsed === null) {
+      return null;
+    }
+    sandboxes.push(parsed);
+  }
+  if (rawInventory['available']) {
+    return {
+      inventory: { available: true, reason: null, sandboxes },
+      drmAvailable,
+      drmReason,
+      harnessAvailable,
+      refreshedAt,
+      attachments,
+      operations,
+      draftSandboxes,
+    };
+  }
+  const reason = rawInventory['reason'];
+  if (!isNonEmptyString(reason)) {
+    return null;
+  }
+  return {
+    inventory: { available: false, reason, sandboxes: [] },
+    drmAvailable,
+    drmReason,
+    harnessAvailable,
+    refreshedAt,
+    attachments,
+    operations,
+    draftSandboxes,
+  };
+}
+
+export interface SandboxStartRequest {
+  readonly sessionId: string;
+}
+
+export type SandboxStartResult =
+  | { readonly ok: true; readonly sandboxName: string }
+  | { readonly ok: false; readonly error: string };
+
+export function parseSandboxStartRequest(value: unknown): SandboxStartRequest | null {
+  if (typeof value === 'string') {
+    return isNonEmptyString(value) ? { sessionId: value } : null;
+  }
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  return isNonEmptyString(sessionId) ? { sessionId } : null;
+}
+
+export function parseSandboxStartResult(value: unknown): SandboxStartResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const ok = value['ok'];
+  if (ok === true) {
+    const sandboxName = value['sandboxName'];
+    return typeof sandboxName === 'string' && SANDBOX_NAME_PATTERN.test(sandboxName)
+      ? { ok: true, sandboxName }
+      : null;
+  }
+  if (ok === false) {
+    const error = value['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
+}
+
+export interface SandboxTerminateRequest {
+  readonly sandboxName: string;
+  readonly sessionId: string | null;
+}
+
+export type SandboxTerminateResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export function parseSandboxTerminateRequest(value: unknown): SandboxTerminateRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sandboxName = value['sandboxName'];
+  const sessionId = value['sessionId'];
+  if (typeof sandboxName !== 'string' || !SANDBOX_NAME_PATTERN.test(sandboxName)) {
+    return null;
+  }
+  if (!(sessionId === null || sessionId === undefined || isNonEmptyString(sessionId))) {
+    return null;
+  }
+  return { sandboxName, sessionId: isNonEmptyString(sessionId) ? sessionId : null };
+}
+
+export function parseSandboxTerminateResult(value: unknown): SandboxTerminateResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const ok = value['ok'];
+  if (ok === true) {
+    return { ok: true };
+  }
+  if (ok === false) {
+    const error = value['error'];
     return isNonEmptyString(error) ? { ok: false, error } : null;
   }
   return null;
@@ -484,7 +876,15 @@ export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
   const record = value as Record<string, unknown>;
   const rawDirectory = record['directory'];
   const rawPrompt = record['prompt'];
+  const rawDraftId = record['draftId'];
   if (typeof rawDirectory !== 'string' || typeof rawPrompt !== 'string') {
+    return null;
+  }
+  if (
+    rawDraftId !== undefined &&
+    rawDraftId !== null &&
+    (typeof rawDraftId !== 'string' || rawDraftId.trim().length === 0)
+  ) {
     return null;
   }
   const directory = normalizeDraftDirectory(rawDirectory);
@@ -492,7 +892,44 @@ export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
   if (directory === null || prompt.length === 0) {
     return null;
   }
-  return { directory, prompt };
+  const draftId = typeof rawDraftId === 'string' ? rawDraftId : null;
+  return {
+    directory,
+    prompt,
+    ...(draftId !== null ? { draftId } : {}),
+  };
+}
+
+export function parseDraftSandboxStartRequest(value: unknown): DraftSandboxStartRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  const rawDirectory = value['directory'];
+  if (typeof draftId !== 'string' || draftId.trim().length === 0) {
+    return null;
+  }
+  if (!(rawDirectory === null || rawDirectory === undefined || typeof rawDirectory === 'string')) {
+    return null;
+  }
+  const directory = typeof rawDirectory === 'string' ? normalizeDraftDirectory(rawDirectory) : null;
+  return { draftId, directory };
+}
+
+export function parseDraftSandboxRetryRequest(value: unknown): DraftSandboxRetryRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const draftId = value['draftId'];
+  return typeof draftId === 'string' && draftId.trim().length > 0 ? { draftId } : null;
+}
+
+export function parseDraftSandboxDropRequest(value: unknown): DraftSandboxDropRequest | null {
+  return parseDraftSandboxRetryRequest(value);
+}
+
+export function parseDraftSandboxDropResult(value: unknown): boolean {
+  return value === true;
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

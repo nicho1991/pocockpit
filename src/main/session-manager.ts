@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type {
   DraftSendRequest,
   DraftSendResult,
@@ -15,8 +16,11 @@ import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
+import type { AttachmentStore } from './attachment-store';
 import type { SessionCatalog, SessionStore } from './session-store';
 
 export interface SessionWorkerStart {
@@ -50,6 +54,7 @@ export type ConfirmArchive = (request: ArchiveConfirmationRequest) => Promise<bo
 
 export interface SessionManagerOptions {
   readonly store: SessionStore;
+  readonly attachments: AttachmentStore;
   readonly spawnWorker: SessionWorkerFactory;
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
@@ -58,6 +63,8 @@ export interface SessionManagerOptions {
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
+  readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
+  readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
 }
 
 export interface SessionManager {
@@ -74,11 +81,13 @@ export interface SessionManager {
   handleTerminalInput(sessionId: string, data: string): void;
   removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean;
   notifyThemeChanged(mode: ThemeMode): void;
+  refreshSandboxSnapshots(): void;
   hasGeneratingSessions(): boolean;
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): () => void;
+  getArtifactSnapshot(): ArtifactSnapshot;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -131,7 +140,7 @@ async function appendSessionName(filePath: string, name: string): Promise<boolea
 }
 
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
-  const { store } = options;
+  const { store, attachments } = options;
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
@@ -139,6 +148,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
+  const promoteDraftSandbox =
+    options.promoteDraftSandbox ??
+    ((): boolean => {
+      return false;
+    });
+  const sandboxSnapshotFor = options.sandboxSnapshotFor ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   let nextRenameRequestId = 1;
@@ -299,6 +314,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (message.type === 'artifact') {
         if (isCurrent() && !runtime.draft) {
+          attachments.publishArtifact(sessionId, message.artifact);
           emitArtifact({ sessionId, artifact: message.artifact });
         }
         return;
@@ -430,6 +446,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       ...(start.resumeFile === undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
+    });
+    worker.postMessage({
+      type: 'sandbox-snapshot',
+      snapshot: sandboxSnapshotFor(start.sessionId),
     });
     if (!draft) {
       notifyCatalog();
@@ -608,6 +628,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     unread.delete(sessionId);
     errors.delete(sessionId);
+    attachments.detachSandbox(sessionId);
     store.setArchived(sessionId, true);
     notifyCatalog();
     return true;
@@ -761,6 +782,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           title: deriveSessionTitle({ firstMessage: prompt }),
           modifiedAt: now().toISOString(),
         });
+        if (request.draftId !== undefined && request.draftId !== null) {
+          promoteDraftSandbox(request.draftId, sessionId);
+        }
         notifyCatalog();
         runtime.worker.postMessage({ type: 'submit', text: prompt });
         return { ok: true, sessionId };
@@ -836,6 +860,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
       }
     },
+    refreshSandboxSnapshots(): void {
+      for (const [sessionId, runtime] of runtimes) {
+        if (!runtime.stopping && !runtime.exited) {
+          runtime.worker.postMessage({
+            type: 'sandbox-snapshot',
+            snapshot: sandboxSnapshotFor(sessionId),
+          });
+        }
+      }
+    },
     hasGeneratingSessions(): boolean {
       for (const runtime of runtimes.values()) {
         if (runtime.generating) {
@@ -872,6 +906,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return () => {
         artifactListeners.delete(listener);
       };
+    },
+    getArtifactSnapshot() {
+      return attachments.getArtifactSnapshot();
     },
   };
 }

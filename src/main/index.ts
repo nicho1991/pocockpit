@@ -1,10 +1,12 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerArtifactBridge } from './artifact-bridge';
+import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
@@ -12,6 +14,10 @@ import { createProjectPicker } from './project-picker';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
+import { registerSandboxBridge } from './sandbox-bridge';
+import { createSandboxObserver } from './sandbox-observation';
+import { createSandboxCoordinator, resolveSandboxHarnessPath } from './sandbox-start';
+import type { SandboxStartSession } from './sandbox-start';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
@@ -19,6 +25,9 @@ import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
+import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
+import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
+import type { SandboxObserver } from './sandbox-observation';
 
 app.setName(APP_CONFIG.productName);
 if (process.platform === 'win32') {
@@ -95,13 +104,29 @@ if (!hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
+    const attachments = createAttachmentStore({ appState: stateStore });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
     });
+    const harnessPath = (): string | null =>
+      resolveSandboxHarnessPath([
+        join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
+        join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
+        join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
+      ]);
+    const sandboxEnvironment = resolveSandboxEnvironment(process.env, homedir());
+    let sandboxObserver: SandboxObserver | null = null;
     const manager = createSessionManager({
       store: sessionStore,
+      attachments,
       spawnWorker: createUtilityProcessWorkerFactory(),
+      sandboxSnapshotFor: (sessionId) =>
+        workerSandboxSnapshotFor(
+          sandboxObserver?.getSnapshot() ?? EMPTY_SANDBOX_SNAPSHOT,
+          sessionId,
+          { path: harnessPath(), environment: sandboxEnvironment },
+        ),
       confirmArchive: async ({ title }) => {
         const options = {
           type: 'question' as const,
@@ -115,6 +140,8 @@ if (!hasSingleInstanceLock) {
         const result = await showMessageBoxForWindow(mainWindow, options);
         return result.response === 1;
       },
+      promoteDraftSandbox: (draftId, sessionId) =>
+        sandboxCoordinator.promoteDraftSandbox(draftId, sessionId),
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
@@ -122,10 +149,64 @@ if (!hasSingleInstanceLock) {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
     });
+    const sessionInfo = (sessionId: string): SandboxStartSession | null => {
+      const session = manager.snapshot().sessions.find((entry) => entry.id === sessionId);
+      if (session === undefined) {
+        return null;
+      }
+      return {
+        id: session.id,
+        title: session.title,
+        project: session.project,
+        running: session.running === true,
+      };
+    };
+    const sandboxCoordinator = createSandboxCoordinator({
+      attachmentStore: attachments,
+      sessions: sessionInfo,
+      currentSnapshot: () => sandboxObserver?.getSnapshot() ?? EMPTY_SANDBOX_SNAPSHOT,
+      refreshInventory: async () => {
+        if (sandboxObserver === null) {
+          return EMPTY_SANDBOX_SNAPSHOT;
+        }
+        return sandboxObserver.refresh();
+      },
+      notifyChanged: () => {
+        sandboxObserver?.notify();
+      },
+      harnessPath,
+    });
+    const observer = createSandboxObserver({
+      attachments: () => sandboxCoordinator.attachments(),
+      operations: (inventory) => sandboxCoordinator.operations(inventory),
+      draftSandboxes: () => sandboxCoordinator.draftSandboxes(),
+      harnessAvailable: () => harnessPath() !== null,
+    });
+    sandboxObserver = observer;
+    const sandboxBridge = registerSandboxBridge(
+      ipcMain,
+      () => mainWindow,
+      observer,
+      sandboxCoordinator,
+    );
+    observer.onChange(() => {
+      manager.refreshSandboxSnapshots();
+    });
+    observer.start();
+    manager.onCatalogChanged(() => {
+      observer.notify();
+    });
     const projectPicker = createProjectPicker((window, options) =>
       showOpenDialogForWindow(window, options),
     );
-    registerDraftBridge(ipcMain, () => mainWindow, manager, { pickProject: projectPicker });
+    registerDraftBridge(ipcMain, () => mainWindow, manager, {
+      pickProject: projectPicker,
+      draftSandboxes: {
+        start: (request) => sandboxCoordinator.startDraftSandbox(request),
+        retry: (draftId) => sandboxCoordinator.retryDraftSandbox(draftId),
+        drop: (draftId) => sandboxCoordinator.dropDraftSandbox(draftId),
+      },
+    });
     const themeBridge = registerThemeBridge(ipcMain, () => mainWindow, {
       onThemeChanged: (mode) => {
         manager.notifyThemeChanged(mode);
@@ -133,9 +214,13 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(async () => {
       await manager.shutdown();
+      await attachments.flush();
     });
     registerShutdownHook(() => {
       themeBridge.dispose();
+      sandboxCoordinator.dispose();
+      sandboxBridge.dispose();
+      observer.dispose();
     });
     registerClipboardBridge(ipcMain, () => mainWindow);
     registerWindowControls(ipcMain, () => mainWindow);

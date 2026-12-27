@@ -1,0 +1,23 @@
+FROM quay.io/fedora/fedora-kinoite:43
+
+LABEL org.kde-sandbox.managed-by="kde-harness" \
+      org.kde-sandbox.image="localhost/kde-sandbox:43"
+
+RUN set -eux; \
+    groupadd --gid 1000 sandbox; \
+    install -d -o 1000 -g 1000 -m 755 /var/home; \
+    useradd --uid 1000 --gid 1000 --home-dir /home/sandbox --create-home --shell /bin/bash sandbox; \
+    install -d -o 1000 -g 1000 -m 755 /home/sandbox; \
+    install -d -o 1000 -g 1000 -m 700 /run/user/1000; \
+    install -d -o 1000 -g 1000 -m 700 \
+        /home/sandbox/.config \
+        /home/sandbox/.cache \
+        /home/sandbox/.local \
+        /home/sandbox/.local/share \
+        /home/sandbox/.local/state; \
+    dnf install -y --setopt=install_weak_deps=False \
+        sway grim wayland-utils procps-ng psmisc nodejs npm; \
+    dnf clean all
+
+USER sandbox
+WORKDIR /home/sandbox

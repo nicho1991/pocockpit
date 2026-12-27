@@ -43,3 +43,43 @@ _Avoid_: deleted session, closed session
 **Sidebar**:
 The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
+
+**Harness**:
+The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
+_Avoid_: kde-sandbox, session runner
+
+**Sandbox**:
+One isolated KDE desktop managed by the **Harness** that a **Session** can drive for live testing: one ephemeral, rootless Podman container with its own **Nested Desktop**, **Input Helpers**, **Repo Mount**, and **Outbox**; the unit of start and stop.
+_Avoid_: session, environment, machine, container
+
+**Sandbox Name**:
+The lowercase slug identifying one **Sandbox** among concurrent **Sandboxes**.
+_Avoid_: id, instance, session name
+
+**Nested Desktop**:
+The virtual Plasma desktop inside a **Sandbox** at the configured resolution (headless sway, nested KWin, and Plasma shell with bottom panel/system tray); apps render, receive input, and are captured here.
+_Avoid_: virtual display, VM
+
+**Input Helper**:
+An in-sandbox process holding a virtual input device open and executing pointer or keyboard commands issued by the **Harness**.
+_Avoid_: injector, bot
+
+**Repo Mount**:
+The host directory under test bound read-write into a **Sandbox** at `/work`.
+_Avoid_: workspace, project
+
+**Outbox**:
+The host directory where a **Sandbox** writes artifacts to keep, bound read-write at `/out`.
+_Avoid_: output folder, share
+
+**Sandbox Attachment**:
+The relationship between one **Sandbox** and one **Session** or open **Draft Session**. At most one per Session or Draft, and independent of the Sandbox's live state.
+_Avoid_: sandbox link, sandbox binding
+
+**Unlinked Sandbox**:
+A **Sandbox** with no **Sandbox Attachment** — started outside Pocockpit, left behind by a discarded **Draft Session**, or detached when its **Session** was archived.
+_Avoid_: dangling sandbox
+
+## Avoided terms
+
+- **Session** (unqualified): ambiguous between a host shell session, a **Sandbox**, a **Nested Desktop**, and a systemd user session. Name the specific concept instead.

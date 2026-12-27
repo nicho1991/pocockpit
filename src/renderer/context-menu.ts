@@ -5,10 +5,18 @@ export interface ContextMenuSession {
   readonly archived: boolean;
 }
 
+export interface ContextMenuSandboxStart {
+  readonly enabled: boolean;
+  readonly reason: string | null;
+}
+
 export interface ContextMenuOptions {
   readonly sessionById: (sessionId: string) => ContextMenuSession | undefined;
   readonly activate: (sessionId: string, archived: boolean) => void;
   readonly rename: (sessionId: string) => void;
+  readonly sandboxStart: (sessionId: string) => ContextMenuSandboxStart | null;
+  readonly openSandboxes: (sessionId: string) => void;
+  readonly startSandbox: (sessionId: string) => void;
 }
 
 export interface ContextMenuController {
@@ -24,7 +32,7 @@ interface ContextMenuState {
 }
 
 const CONTEXT_MENU_WIDTH = 158;
-const CONTEXT_MENU_HEIGHT = 84;
+const CONTEXT_MENU_HEIGHT = 140;
 
 function createItem(label: string, onActivate: () => void): HTMLButtonElement {
   const item = document.createElement('button');
@@ -75,7 +83,27 @@ export function createContextMenu(options: ContextMenuOptions): ContextMenuContr
       close();
       options.activate(session.id, session.archived);
     });
-    menu.append(rename, archive);
+    const openSandboxes = createItem('Open Sandboxes', () => {
+      close();
+      options.openSandboxes(session.id);
+    });
+    menu.append(rename, archive, openSandboxes);
+    const sandboxStart = options.sandboxStart(session.id);
+    if (sandboxStart !== null) {
+      const start = createItem('Start Sandbox', () => {
+        if (!sandboxStart.enabled) {
+          return;
+        }
+        close();
+        options.startSandbox(session.id);
+      });
+      if (!sandboxStart.enabled) {
+        start.disabled = true;
+        start.title = sandboxStart.reason ?? '';
+        start.setAttribute('aria-description', sandboxStart.reason ?? '');
+      }
+      menu.append(start);
+    }
     menu.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowDown') {
         event.preventDefault();

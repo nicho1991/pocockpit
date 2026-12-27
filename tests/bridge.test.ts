@@ -12,8 +12,13 @@ import {
   parseChooseProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
+  parseDraftSandboxDropRequest,
+  parseDraftSandboxDropResult,
+  parseDraftSandboxRetryRequest,
+  parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseArtifactSnapshot,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectPickPath,
@@ -23,6 +28,9 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
+  parseSandboxSnapshot,
+  parseSandboxTerminateRequest,
+  parseSandboxTerminateResult,
   parseTerminalSize,
   parseWindowState,
 } from '../src/shared/bridge';
@@ -483,6 +491,31 @@ describe('Artifact payload validators', () => {
     }
   });
 
+  it('parses Artifact snapshots and drops malformed entries', () => {
+    const link = {
+      kind: 'link',
+      title: 'Prototype',
+      ref: 'http://localhost:5173/checkout',
+    };
+    const image = { kind: 'image', title: 'Hero', ref: '/work/alpha/hero.png' };
+
+    expect(parseArtifactSnapshot({ sessions: { a1: [link, image], b1: [] } })).toEqual({
+      sessions: { a1: [link, image] },
+    });
+    expect(
+      parseArtifactSnapshot({
+        sessions: {
+          a1: [link, link, { kind: 'video', title: 'Clip', ref: '/work/clip.mp4' }, image],
+          '': [image],
+          b1: 'nope',
+        },
+      }),
+    ).toEqual({ sessions: { a1: [link, image] } });
+    for (const value of [null, [], 'snap', {}, { sessions: [] }]) {
+      expect(parseArtifactSnapshot(value)).toBeNull();
+    }
+  });
+
   it('validates open-Artifact requests per kind', () => {
     expect(parseOpenArtifactRequest({ kind: 'link', ref: 'https://example.dev/pr-1' })).toEqual({
       kind: 'link',
@@ -533,5 +566,187 @@ describe('Artifact payload validators', () => {
     ]) {
       expect(parseOpenArtifactResult(value)).toBeNull();
     }
+  });
+});
+
+describe('Sandbox terminate contract', () => {
+  it('accepts a Sandbox Name with an optional linked Session id', () => {
+    expect(parseSandboxTerminateRequest({ sandboxName: 'demo-aaaaaa', sessionId: 's1' })).toEqual({
+      sandboxName: 'demo-aaaaaa',
+      sessionId: 's1',
+    });
+    expect(parseSandboxTerminateRequest({ sandboxName: 'stray-bbb', sessionId: null })).toEqual({
+      sandboxName: 'stray-bbb',
+      sessionId: null,
+    });
+    expect(parseSandboxTerminateRequest({ sandboxName: 'stray-bbb' })).toEqual({
+      sandboxName: 'stray-bbb',
+      sessionId: null,
+    });
+  });
+
+  it('rejects malformed requests and results', () => {
+    expect(parseSandboxTerminateRequest(null)).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: 'Bad Name' })).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: '', sessionId: 's1' })).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: 'demo-aaaaaa', sessionId: 7 })).toBeNull();
+    expect(parseSandboxTerminateResult({ ok: true })).toEqual({ ok: true });
+    expect(parseSandboxTerminateResult({ ok: false, error: 'Harness is not reachable' })).toEqual({
+      ok: false,
+      error: 'Harness is not reachable',
+    });
+    expect(parseSandboxTerminateResult({ ok: false, error: '' })).toBeNull();
+    expect(parseSandboxTerminateResult('nope')).toBeNull();
+  });
+});
+
+describe('Sandbox snapshot operation nullability', () => {
+  const observation = {
+    name: 'demo-aaaaaa',
+    state: 'live',
+    podmanState: 'running',
+    containerId: 'abc123',
+    nestedReady: true,
+    repoMount: '/home/tester/demo',
+    outbox: '/home/tester/.cache/kde-sandbox/demo-aaaaaa/out',
+    size: '1280x800',
+    createdAt: '2026-12-27T10:00:00.000Z',
+    runtimeStateDir: '/run/user/1000/kde-sandbox/demo-aaaaaa',
+  };
+
+  const snapshot = (operations: readonly unknown[]) => ({
+    inventory: { available: true, reason: null, sandboxes: [observation] },
+    drmAvailable: true,
+    drmReason: null,
+    harnessAvailable: true,
+    refreshedAt: '2026-12-27T10:00:00.000Z',
+    attachments: [],
+    operations,
+    draftSandboxes: [],
+  });
+
+  it('accepts a null Session only for termination operations', () => {
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminating', error: null },
+        ]),
+      )?.operations,
+    ).toEqual([{ sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminating', error: null }]);
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminate-failed', error: 'boom' },
+        ]),
+      )?.operations,
+    ).toEqual([
+      { sandboxName: 'demo-aaaaaa', sessionId: null, phase: 'terminate-failed', error: 'boom' },
+    ]);
+  });
+
+  it('rejects a null Session on start operations', () => {
+    for (const phase of ['starting', 'building', 'failed']) {
+      expect(
+        parseSandboxSnapshot(
+          snapshot([{ sandboxName: 'demo-aaaaaa', sessionId: null, phase, error: null }]),
+        ),
+      ).toBeNull();
+    }
+    expect(
+      parseSandboxSnapshot(
+        snapshot([
+          { sandboxName: 'demo-aaaaaa', sessionId: '', phase: 'terminating', error: null },
+        ]),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('Draft Sandbox IPC payload validators', () => {
+  it('parses Draft send requests with an optional Draft identity', () => {
+    expect(
+      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' });
+    expect(
+      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: null }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix it' });
+    for (const draftId of ['', '   ', 7, {}]) {
+      expect(
+        parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId }),
+      ).toBeNull();
+    }
+  });
+
+  it('validates Draft Sandbox start, retry and drop requests', () => {
+    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: ' /work/new ' })).toEqual(
+      { draftId: 'draft-1', directory: '/work/new' },
+    );
+    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: null })).toEqual({
+      draftId: 'draft-1',
+      directory: null,
+    });
+    for (const value of [
+      null,
+      'draft-1',
+      [],
+      {},
+      { draftId: '', directory: '/work/new' },
+      { draftId: 7, directory: '/work/new' },
+      { draftId: 'draft-1', directory: 7 },
+    ]) {
+      expect(parseDraftSandboxStartRequest(value)).toBeNull();
+    }
+    expect(parseDraftSandboxRetryRequest({ draftId: 'draft-1' })).toEqual({ draftId: 'draft-1' });
+    expect(parseDraftSandboxDropRequest({ draftId: 'draft-1' })).toEqual({ draftId: 'draft-1' });
+    for (const value of [null, {}, { draftId: '' }, { draftId: 7 }]) {
+      expect(parseDraftSandboxRetryRequest(value)).toBeNull();
+      expect(parseDraftSandboxDropRequest(value)).toBeNull();
+    }
+    expect(parseDraftSandboxDropResult(true)).toBe(true);
+    expect(parseDraftSandboxDropResult('true')).toBe(false);
+  });
+
+  it('round-trips draft Sandbox statuses and Harness availability in snapshots', () => {
+    const snapshot = {
+      inventory: { available: true, reason: null, sandboxes: [] },
+      drmAvailable: true,
+      drmReason: null,
+      harnessAvailable: false,
+      refreshedAt: '2026-12-27T10:00:00.000Z',
+      attachments: [],
+      operations: [],
+      draftSandboxes: [
+        {
+          draftId: 'draft-1',
+          directory: '/home/tester/demo',
+          sandboxName: 'demo-aaaaaa',
+          state: 'starting',
+          building: true,
+          error: null,
+        },
+        {
+          draftId: 'draft-1',
+          directory: '/home/tester/demo',
+          sandboxName: 'demo-aaaaaaa',
+          state: 'failed',
+          building: false,
+          error: 'boom',
+        },
+      ],
+    };
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+    expect(parseSandboxSnapshot({ ...snapshot, harnessAvailable: 'yes' })).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        draftSandboxes: [{ ...snapshot.draftSandboxes[0], sandboxName: 'Bad Name' }],
+      }),
+    ).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        draftSandboxes: [{ ...snapshot.draftSandboxes[0], state: 'stopped' }],
+      }),
+    ).toBeNull();
   });
 });

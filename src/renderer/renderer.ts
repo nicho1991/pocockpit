@@ -7,6 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import appIconUrl from '../../assets/pocockpit.svg';
 import { upsertArtifact } from '../shared/artifact';
 import type { Artifact, ArtifactKind } from '../shared/artifact';
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type {
   CatalogSnapshot,
@@ -14,8 +15,11 @@ import type {
   SessionTerminalOutput,
   WindowState,
 } from '../shared/bridge';
-import { mainTabState } from '../shared/main-tabs';
+import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
 import type { MainTab } from '../shared/main-tabs';
+import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
+import type { SandboxSnapshot } from '../shared/sandbox';
+import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -36,6 +40,14 @@ import {
 } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import {
+  DRAFT_SANDBOX_OPT_IN_SUB,
+  DRAFT_SANDBOX_OPT_IN_TITLE,
+  draftComposerHint,
+  draftSandboxGating,
+  draftSandboxStatusFor,
+  draftSandboxView,
+} from '../shared/draft-sandbox';
+import {
   attentionLabel,
   projectAttentionDotClass,
   projectSidebar,
@@ -50,6 +62,7 @@ import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
 import { createRenameEditor } from './rename-editor';
+import { createSandboxesPane } from './sandboxes';
 import {
   SVG_NS,
   createButton,
@@ -115,6 +128,10 @@ const terminalTab = getButton('tab-terminal');
 const artifactsTab = getButton('tab-artifacts');
 const artifactCount = getElement('artifact-count');
 const artifactsPane = getElement('artifacts-pane');
+const sandboxesTab = getButton('tab-sandboxes');
+const sandboxCount = getElement('sandbox-count');
+const sandboxesPane = getElement('sandboxes-pane');
+const sandboxesPaneView = createSandboxesPane(sandboxesPane);
 const queuePanel = getElement('queue-panel');
 const queuedTray = getElement('queued-tray');
 const messageHint = getElement('message-hint');
@@ -133,6 +150,9 @@ const terminalViews = new Map<string, TerminalView>();
 const sessionArtifacts = new Map<string, readonly Artifact[]>();
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
+let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
+let sandboxStartError: { readonly sessionId: string; readonly error: string } | null = null;
+let pendingMainTab: MainTab | null = null;
 interface RenderedArtifacts {
   readonly error: string | null;
   readonly artifacts: readonly Artifact[];
@@ -148,6 +168,9 @@ let view: SidebarViewState = {
 
 interface DraftUiState {
   draft: DraftState | null;
+  draftId: string | null;
+  sandboxOptIn: boolean;
+  sandboxError: string | null;
   error: string | null;
   sending: boolean;
   discardOpen: boolean;
@@ -171,6 +194,14 @@ interface DraftRenderSnapshot {
   readonly error: string | null;
   readonly sending: boolean;
   readonly quickPicks: readonly DraftQuickPick[];
+  readonly sandboxChecked: boolean;
+  readonly sandboxBlocked: boolean;
+  readonly sandboxReasonLine: string | null;
+  readonly sandboxFailureLine: string | null;
+  readonly sandboxTone: string | null;
+  readonly sandboxStatusLine: string | null;
+  readonly sandboxBuildingLine: string | null;
+  readonly sandboxRetry: boolean;
 }
 
 function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRenderSnapshot): boolean {
@@ -181,7 +212,15 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
     previous.directory !== next.directory ||
     previous.error !== next.error ||
     previous.sending !== next.sending ||
-    previous.quickPicks.length !== next.quickPicks.length
+    previous.quickPicks.length !== next.quickPicks.length ||
+    previous.sandboxChecked !== next.sandboxChecked ||
+    previous.sandboxBlocked !== next.sandboxBlocked ||
+    previous.sandboxReasonLine !== next.sandboxReasonLine ||
+    previous.sandboxFailureLine !== next.sandboxFailureLine ||
+    previous.sandboxTone !== next.sandboxTone ||
+    previous.sandboxStatusLine !== next.sandboxStatusLine ||
+    previous.sandboxBuildingLine !== next.sandboxBuildingLine ||
+    previous.sandboxRetry !== next.sandboxRetry
   ) {
     return false;
   }
@@ -201,6 +240,9 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
 
 const INITIAL_DRAFT_UI: DraftUiState = {
   draft: null,
+  draftId: null,
+  sandboxOptIn: false,
+  sandboxError: null,
   error: null,
   sending: false,
   discardOpen: false,
@@ -365,6 +407,17 @@ artifactsTab.addEventListener('click', () => {
   render();
 });
 
+sandboxesTab.addEventListener('click', () => {
+  activeMainTab = 'sandboxes';
+  render(false);
+});
+
+sandboxesPane.addEventListener('keydown', (event) => {
+  if (sandboxesPaneView.handleKeydown(event)) {
+    event.preventDefault();
+  }
+});
+
 // Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
 window.addEventListener(
   'keydown',
@@ -435,10 +488,73 @@ function hideArtifactsPane(): void {
   renderedArtifacts = null;
 }
 
+function hideSandboxesPane(): void {
+  sandboxesPane.hidden = true;
+  sandboxesPane.replaceChildren();
+}
+
+function renderSandboxesPane(): void {
+  sandboxesPane.hidden = false;
+  const focused = catalog.sessions.find((session) => session.id === catalog.focusedSessionId);
+  sandboxesPaneView.render({
+    snapshot: sandboxSnapshot,
+    focusedSessionId: catalog.focusedSessionId,
+    focusedSessionTitle: focused?.title ?? null,
+    focusedSessionRunning: focused?.running === true,
+    focusedStartError:
+      sandboxStartError?.sessionId === catalog.focusedSessionId ? sandboxStartError.error : null,
+    startSandbox: startSandboxForSession,
+    terminateSandbox: terminateSandboxForRow,
+    focusSession: openSandboxesForSession,
+  });
+}
+
+function applySandboxSnapshot(snapshot: SandboxSnapshot): void {
+  sandboxSnapshot = snapshot;
+  sandboxStartError = null;
+  render(false);
+}
+
+function terminateSandboxForRow(request: SandboxTerminateRequest): void {
+  void window.pocockpit.terminateSandbox(request);
+}
+
+function startSandboxForSession(sessionId: string): void {
+  void window.pocockpit.startSandbox(sessionId).then((result) => {
+    if (!result.ok) {
+      sandboxStartError = { sessionId, error: result.error };
+      render(false);
+    }
+  });
+}
+
+function openSandboxesForSession(sessionId: string): void {
+  rowFocusRestoredSessionId = null;
+  leaveDraftThen(() => {
+    if (catalog.focusedSessionId === sessionId) {
+      activeMainTab = 'sandboxes';
+      render();
+      return;
+    }
+    pendingMainTab = 'sandboxes';
+    window.pocockpit.focusSession(sessionId);
+    render();
+  });
+}
+
+function sessionRunning(sessionId: string): boolean {
+  return catalog.sessions.find((session) => session.id === sessionId)?.running === true;
+}
+
 function syncMainPane(focusTerminal = true): void {
-  if (draftUi.draft !== null) {
+  const visibility = mainTabVisibility({
+    draftOpen: draftUi.draft !== null,
+    focusedSessionId: catalog.focusedSessionId,
+  });
+  if (!visibility.visible) {
     mainTabs.hidden = true;
     hideArtifactsPane();
+    hideSandboxesPane();
     terminalViewsElement.hidden = true;
     for (const terminalView of terminalViews.values()) {
       terminalView.visible = false;
@@ -455,23 +571,26 @@ function syncMainPane(focusTerminal = true): void {
     terminalView.visible = false;
     terminalView.container.hidden = true;
   }
-  if (focusedId === null) {
-    mainTabs.hidden = true;
-    hideArtifactsPane();
-    terminalViewsElement.hidden = true;
-    idlePane.hidden = false;
-    errorBanner.hidden = true;
-    return;
-  }
-  idlePane.hidden = true;
-  const artifacts = sessionArtifacts.get(focusedId) ?? [];
-  const { activeTab, artifactCount: count } = mainTabState(activeMainTab, artifacts);
+  const artifacts = focusedId === null ? [] : (sessionArtifacts.get(focusedId) ?? []);
+  const {
+    activeTab,
+    artifactCount: count,
+    sandboxCount: totalSandboxes,
+  } = mainTabState(
+    resolveMainTab(activeMainTab, visibility.artifactsEnabled),
+    artifacts,
+    sandboxSnapshot.inventory.sandboxes.length,
+  );
   mainTabs.hidden = false;
+  artifactsTab.disabled = !visibility.artifactsEnabled;
   artifactCount.textContent = String(count);
+  sandboxCount.textContent = String(totalSandboxes);
   terminalTab.classList.toggle('active', activeTab === 'terminal');
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
+  sandboxesTab.classList.toggle('active', activeTab === 'sandboxes');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
   artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
+  sandboxesTab.setAttribute('aria-selected', String(activeTab === 'sandboxes'));
 
   const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
   const sessionError = focusedSession?.error;
@@ -483,6 +602,22 @@ function syncMainPane(focusTerminal = true): void {
     errorMessage.textContent = '';
   }
 
+  if (activeTab === 'sandboxes') {
+    terminalViewsElement.hidden = true;
+    queuePanel.hidden = true;
+    idlePane.hidden = true;
+    hideArtifactsPane();
+    renderSandboxesPane();
+    return;
+  }
+  hideSandboxesPane();
+  if (focusedId === null) {
+    hideArtifactsPane();
+    terminalViewsElement.hidden = true;
+    idlePane.hidden = false;
+    return;
+  }
+  idlePane.hidden = true;
   if (activeTab === 'artifacts') {
     terminalViewsElement.hidden = true;
     queuePanel.hidden = true;
@@ -699,6 +834,22 @@ function receiveArtifact(event: SessionArtifact): void {
   render(false);
 }
 
+function applyArtifactSnapshot(snapshot: ArtifactSnapshot): void {
+  for (const [sessionId, artifacts] of Object.entries(snapshot.sessions)) {
+    const current = sessionArtifacts.get(sessionId) ?? [];
+    let merged: readonly Artifact[] = current;
+    for (const artifact of [...artifacts].reverse()) {
+      merged = upsertArtifact(merged, artifact);
+    }
+    // Live publications received before the snapshot stay ahead of stored Artifacts.
+    for (const artifact of [...current].reverse()) {
+      merged = upsertArtifact(merged, artifact);
+    }
+    sessionArtifacts.set(sessionId, merged);
+  }
+  render(false);
+}
+
 const resizeObserver = new ResizeObserver(() => {
   const terminalView = activeTerminalView();
   if (terminalView?.visible !== true || draftUi.draft !== null) {
@@ -729,10 +880,35 @@ function pruneTerminalViews(keepSessionId?: string): void {
   }
 }
 
+function createDraftId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `draft-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
+function dropDraftSandboxFor(draftId: string | null): void {
+  if (draftId === null) {
+    return;
+  }
+  void window.pocockpit.dropDraftSandbox(draftId).catch((error: unknown) => {
+    console.error('[pocockpit] failed to drop the Draft pending Sandbox Attachment:', error);
+  });
+}
+
+function resetDraftSandboxForProjectChange(): void {
+  const draftId = draftUi.draftId;
+  draftUi.sandboxOptIn = false;
+  draftUi.sandboxError = null;
+  dropDraftSandboxFor(draftId);
+}
+
 function clearDraft(keepSessionId?: string): void {
   const nextRequestId = draftUi.commandRequestId + 1;
+  const draftId = draftUi.draftId;
   Object.assign(draftUi, INITIAL_DRAFT_UI);
   draftUi.commandRequestId = nextRequestId;
+  dropDraftSandboxFor(draftId);
   cancelPreparedDraft();
   pruneTerminalViews(keepSessionId);
 }
@@ -851,6 +1027,9 @@ function openNewSessionDraft(): void {
   }
   if (draftUi.draft === null) {
     const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+    draftUi.draftId = createDraftId();
+    draftUi.sandboxOptIn = false;
+    draftUi.sandboxError = null;
     draftUi.draft = setDraftDirectory(
       EMPTY_DRAFT,
       defaultDraftDirectory(view.selectedProject, projection.projects),
@@ -961,6 +1140,9 @@ async function chooseProjectForDraft(): Promise<void> {
     return;
   }
   const previousDirectory = latest.directory;
+  if (chosen !== previousDirectory) {
+    resetDraftSandboxForProjectChange();
+  }
   draftUi.draft = setDraftDirectory(latest, chosen);
   draftUi.error = null;
   render();
@@ -1195,7 +1377,11 @@ async function sendDraftFromUi(): Promise<void> {
       updateDraftSendState();
       return;
     }
-    const request = { directory: latest.directory ?? '', prompt: resolvedPrompt };
+    const request = {
+      directory: latest.directory ?? '',
+      prompt: resolvedPrompt,
+      draftId: draftUi.draftId,
+    };
     const result = await window.pocockpit.sendDraft(request);
     if (result.ok) {
       clearDraft(result.sessionId);
@@ -1238,9 +1424,10 @@ function updateDraftSendState(): void {
       draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft);
   }
   if (draftUi.hint !== null) {
-    draftUi.hint.textContent = draftUi.sending
-      ? 'Starting the Session…'
-      : 'Choose a Project directory and write a prompt to send.';
+    draftUi.hint.textContent = draftComposerHint({
+      sending: draftUi.sending,
+      optIn: draftUi.draft !== null && draftUi.sandboxOptIn,
+    });
   }
 }
 
@@ -1257,11 +1444,29 @@ function renderDraftPane(projection: SidebarProjection): void {
   }
   draftPane.hidden = false;
   const draftProjection: DraftProjection = projectDraft(draftUi.draft, projection.projects);
+  const sandboxStatus = draftSandboxStatusFor(sandboxSnapshot, draftUi.draftId);
+  const gating = draftSandboxGating(sandboxSnapshot);
+  const sandboxChecked = draftUi.sandboxOptIn;
+  const sandboxView = draftSandboxView(sandboxChecked ? sandboxStatus : null);
+  const sandboxReasonLine = gating.reasonLine;
+  const sandboxFailureLine =
+    sandboxStatus === null && !gating.blocked && draftUi.sandboxError !== null
+      ? `Start failed: ${draftUi.sandboxError}`
+      : null;
+  const showRetry = sandboxView.retry || sandboxFailureLine !== null;
   const renderState: DraftRenderSnapshot = {
     directory: draftProjection.directory,
     error: draftUi.error,
     sending: draftUi.sending,
     quickPicks: draftProjection.quickPicks,
+    sandboxChecked,
+    sandboxBlocked: gating.blocked,
+    sandboxReasonLine,
+    sandboxFailureLine,
+    sandboxTone: sandboxView.tone,
+    sandboxStatusLine: sandboxView.statusLine,
+    sandboxBuildingLine: sandboxView.buildingLine,
+    sandboxRetry: showRetry,
   };
   if (
     sameDraftRender(draftUi.rendered, renderState) &&
@@ -1351,6 +1556,9 @@ function renderDraftPane(projection: SidebarProjection): void {
         return;
       }
       const previousDirectory = draftUi.draft.directory;
+      if (pick.path !== previousDirectory) {
+        resetDraftSandboxForProjectChange();
+      }
       draftUi.draft = setDraftDirectory(draftUi.draft, pick.path);
       draftUi.error = null;
       render();
@@ -1395,6 +1603,134 @@ function renderDraftPane(projection: SidebarProjection): void {
   draftUi.menuElement = menu;
   composer.append(prompt, menu);
 
+  const optIn = createElement(
+    'label',
+    `sandbox-optin${sandboxChecked ? ' checked' : ''}${gating.blocked ? ' disabled' : ''}`,
+  );
+  const checkbox = createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.id = 'draft-sandbox-optin';
+  checkbox.checked = sandboxChecked;
+  checkbox.disabled = gating.blocked;
+  checkbox.setAttribute('aria-label', DRAFT_SANDBOX_OPT_IN_TITLE);
+  if (gating.blocked && gating.reasonLine !== null) {
+    checkbox.title = gating.reasonLine;
+    checkbox.setAttribute('aria-description', gating.reasonLine);
+  }
+  checkbox.addEventListener('change', () => {
+    const draftId = draftUi.draftId;
+    if (draftId === null) {
+      return;
+    }
+    if (!checkbox.checked) {
+      draftUi.sandboxOptIn = false;
+      draftUi.sandboxError = null;
+      dropDraftSandboxFor(draftId);
+      render();
+      return;
+    }
+    if (gating.blocked) {
+      render();
+      return;
+    }
+    draftUi.sandboxOptIn = true;
+    draftUi.sandboxError = null;
+    render();
+    void window.pocockpit
+      .startDraftSandbox({ draftId, directory: draftUi.draft?.directory ?? null })
+      .then((result) => {
+        if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
+          return;
+        }
+        if (result.ok) {
+          draftUi.sandboxError = null;
+        } else {
+          draftUi.sandboxError = result.error;
+        }
+        render();
+      })
+      .catch((error: unknown) => {
+        console.error('[pocockpit] failed to start a Draft Sandbox:', error);
+        if (draftUi.draftId === draftId && draftUi.sandboxOptIn) {
+          draftUi.sandboxError = 'The Sandbox could not be started.';
+          render();
+        }
+      });
+  });
+  const optinText = createElement('span', 'optin-text');
+  optinText.append(
+    createElement('span', 'optin-title', DRAFT_SANDBOX_OPT_IN_TITLE),
+    createElement('span', 'optin-sub', DRAFT_SANDBOX_OPT_IN_SUB),
+  );
+  optIn.append(checkbox, optinText);
+
+  const extra = createElement('div', 'draft-sandbox-extra');
+  if (sandboxReasonLine !== null) {
+    const reason = createElement('div', 'draft-sandbox-reason', sandboxReasonLine);
+    reason.title = sandboxReasonLine;
+    extra.append(reason);
+  }
+  if (sandboxView.statusLine !== null) {
+    const tone =
+      sandboxView.tone === 'live' ? ' live' : sandboxView.tone === 'failed' ? ' failed' : '';
+    const status = createElement('div', `draft-sandbox-status${tone}`, sandboxView.statusLine);
+    status.setAttribute('role', 'status');
+    extra.append(status);
+  } else if (sandboxFailureLine !== null) {
+    const status = createElement('div', 'draft-sandbox-status failed', sandboxFailureLine);
+    status.setAttribute('role', 'status');
+    extra.append(status);
+  }
+  if (sandboxView.buildingLine !== null) {
+    extra.append(createElement('div', 'draft-sandbox-sub', sandboxView.buildingLine));
+  }
+  if (showRetry) {
+    const retry = createButton('Retry', 'btn draft-sandbox-retry');
+    retry.dataset['action'] = 'retry-draft-sandbox';
+    if (gating.blocked) {
+      retry.disabled = true;
+      if (gating.reasonLine !== null) {
+        retry.title = gating.reasonLine;
+        retry.setAttribute('aria-description', gating.reasonLine);
+      }
+    } else {
+      retry.title =
+        sandboxStatus === null
+          ? 'Retry starting the Sandbox'
+          : `Retry starting Sandbox ${sandboxStatus.sandboxName}`;
+    }
+    retry.addEventListener('click', () => {
+      const draftId = draftUi.draftId;
+      if (draftId === null || gating.blocked) {
+        return;
+      }
+      const retryPending = sandboxStatus !== null;
+      void (
+        retryPending
+          ? window.pocockpit.retryDraftSandbox(draftId)
+          : window.pocockpit.startDraftSandbox({
+              draftId,
+              directory: draftUi.draft?.directory ?? null,
+            })
+      )
+        .then((result) => {
+          if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
+            return;
+          }
+          if (result.ok) {
+            draftUi.sandboxError = null;
+          } else {
+            draftUi.sandboxError = result.error;
+          }
+          render();
+        })
+        .catch((error: unknown) => {
+          console.error('[pocockpit] failed to retry a Draft Sandbox start:', error);
+        });
+    });
+    extra.append(retry);
+  }
+
   const actions = createElement('div', 'composer-actions');
   draftUi.hint = createElement(
     'span',
@@ -1408,13 +1744,26 @@ function renderDraftPane(projection: SidebarProjection): void {
   });
   actions.append(draftUi.hint, draftUi.sendButton);
 
-  inner.append(head, dirSelect, composer, actions);
+  inner.append(head, dirSelect, composer, optIn);
+  if (extra.childElementCount > 0) {
+    inner.append(extra);
+  }
+  inner.append(actions);
   if (draftUi.error !== null) {
     const error = createElement('div', 'draft-error', draftUi.error);
     error.setAttribute('role', 'alert');
     inner.append(error);
   }
+  const promptFocused = document.activeElement?.id === 'draft-prompt';
+  const checkboxFocused = document.activeElement?.id === 'draft-sandbox-optin';
   draftPane.replaceChildren(inner);
+  if (promptFocused) {
+    draftUi.promptElement.focus();
+    const end = draftUi.promptElement.value.length;
+    draftUi.promptElement.setSelectionRange(end, end);
+  } else if (checkboxFocused) {
+    draftPane.querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus();
+  }
   updateSlashMenu();
 }
 
@@ -1433,17 +1782,35 @@ document.addEventListener('focusin', (event) => {
     return;
   }
   const target = event.target instanceof HTMLElement ? event.target : null;
-  const isSessionRow =
-    target !== null &&
-    (target.classList.contains('session-row') || target.classList.contains('archived-row'));
+  const row = target?.closest<HTMLElement>('.session-row, .archived-row') ?? null;
   rowFocusRestoredSessionId = resolveRowFocusRestoreClaim(rowFocusRestoredSessionId, {
-    sessionId: target?.dataset['sessionId'] ?? null,
-    isSessionRow,
+    sessionId: row?.dataset['sessionId'] ?? null,
+    isSessionRow: row !== null,
   });
 });
 
 const contextMenu = createContextMenu({
   sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  sandboxStart: (sessionId) => {
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined) {
+      return null;
+    }
+    const affordance = sessionSandboxAffordance(sandboxSnapshot, {
+      id: session.id,
+      running: session.running === true,
+    });
+    if (affordance.kind !== 'start') {
+      return null;
+    }
+    return { enabled: affordance.enabled, reason: affordance.reason };
+  },
+  openSandboxes: (sessionId) => {
+    openSandboxesForSession(sessionId);
+  },
+  startSandbox: (sessionId) => {
+    startSandboxForSession(sessionId);
+  },
   activate: (sessionId, archived) => {
     if (archived) {
       window.pocockpit.unarchiveSession(sessionId);
@@ -1698,6 +2065,7 @@ function renderSessionList(projection: SidebarProjection): void {
 
   const scroll = document.createElement('div');
   scroll.className = 'session-list-scroll';
+  scroll.setAttribute('role', 'list');
   if (model.rows.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'list-empty';
@@ -1705,21 +2073,25 @@ function renderSessionList(projection: SidebarProjection): void {
     scroll.append(empty);
   }
   for (const row of model.rows) {
-    const button = document.createElement('button');
-    button.type = 'button';
+    const container = document.createElement('div');
     const classes = ['session-row'];
     if (row.focused) classes.push('focused');
     if (row.attention !== undefined) classes.push('attention');
     if (row.error !== undefined) classes.push('error');
-    button.className = classes.join(' ');
-    button.dataset['sessionId'] = row.id;
+    container.className = classes.join(' ');
+    container.dataset['sessionId'] = row.id;
+    container.setAttribute('role', 'listitem');
     const metaParts: string[] = [attentionLabel(row.attention)];
     if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
+
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'session-row-main';
     const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
-    button.title = `${baseTitle} — ${metaParts.join(' · ')}`;
-    button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
+    main.title = `${baseTitle} — ${metaParts.join(' · ')}`;
+    main.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
     if (row.focused) {
-      button.setAttribute('aria-current', 'true');
+      main.setAttribute('aria-current', 'true');
     }
     const glyph = document.createElement('span');
     glyph.className = 'row-glyph';
@@ -1727,12 +2099,12 @@ function renderSessionList(projection: SidebarProjection): void {
     dot.className = sessionAttentionDotClass(row.attention);
     dot.setAttribute('aria-hidden', 'true');
     glyph.append(dot);
-    const main = document.createElement('span');
-    main.className = 'row-main';
+    const body = document.createElement('span');
+    body.className = 'row-main';
     const rowTitle = document.createElement('span');
     rowTitle.className = 'row-title';
     rowTitle.textContent = row.title;
-    main.append(rowTitle);
+    body.append(rowTitle);
     if (row.queuedCount !== undefined) {
       const meta = document.createElement('span');
       meta.className = 'row-meta';
@@ -1740,10 +2112,50 @@ function renderSessionList(projection: SidebarProjection): void {
       queued.className = 'queued-label';
       queued.textContent = `${String(row.queuedCount)} queued`;
       meta.append(queued);
-      main.append(meta);
+      body.append(meta);
     }
-    button.append(glyph, main);
-    button.addEventListener('click', () => {
+    main.append(glyph, body);
+
+    const affordance = sessionSandboxAffordance(sandboxSnapshot, {
+      id: row.id,
+      running: sessionRunning(row.id),
+    });
+    if (affordance.kind === 'chip') {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `session-row-chip session-chip-${affordance.row.state}`;
+      chip.dataset['sandboxName'] = affordance.row.name;
+      chip.textContent = affordance.chip;
+      chip.title = `${affordance.chip} — open Sandboxes for ${row.title}`;
+      chip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSandboxesForSession(row.id);
+      });
+      container.append(main, chip);
+    } else if (affordance.kind === 'start') {
+      const start = document.createElement('button');
+      start.type = 'button';
+      start.className = 'session-row-start';
+      start.textContent = 'Start Sandbox';
+      start.dataset['action'] = 'start-sandbox';
+      if (!affordance.enabled) {
+        start.disabled = true;
+        start.title = affordance.reason ?? '';
+        start.setAttribute('aria-description', affordance.reason ?? '');
+      } else {
+        start.title = `Start a Sandbox for ${row.title}`;
+      }
+      start.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (affordance.enabled) {
+          startSandboxForSession(row.id);
+        }
+      });
+      container.append(main, start);
+    } else {
+      container.append(main);
+    }
+    container.addEventListener('click', () => {
       rowFocusRestoredSessionId = null;
       leaveDraftThen(() => {
         const projectPath = model.project?.path ?? null;
@@ -1752,12 +2164,12 @@ function renderSessionList(projection: SidebarProjection): void {
         render();
       });
     });
-    button.addEventListener('contextmenu', (event) => {
+    container.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       event.stopPropagation();
       contextMenu.open(row.id, event.clientX, event.clientY);
     });
-    scroll.append(button);
+    scroll.append(container);
   }
 
   const parts: HTMLElement[] = [head, scroll];
@@ -1787,9 +2199,10 @@ function render(focusTerminal = true): void {
 function applyCatalog(snapshot: CatalogSnapshot): void {
   const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
   if (focusChanged) {
-    activeMainTab = 'terminal';
+    activeMainTab = pendingMainTab ?? 'terminal';
     artifactOpenError = null;
   }
+  pendingMainTab = null;
   catalog = snapshot;
   view = { ...view, selectedProject: snapshot.selectedProject };
   contextMenu.close();
@@ -1800,3 +2213,6 @@ emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
 
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
+void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
+window.pocockpit.onSandboxChanged(applySandboxSnapshot);
+void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);

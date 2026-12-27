@@ -6,16 +6,26 @@ import {
   isClipboardText,
   isProjectPath,
   isSessionIdentifier,
+  parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
+  parseDraftSandboxDropRequest,
+  parseDraftSandboxDropResult,
+  parseDraftSandboxRetryRequest,
+  parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectPickPath,
   parseRemoveQueuedMessage,
+  parseSandboxSnapshot,
+  parseSandboxStartRequest,
+  parseSandboxStartResult,
+  parseSandboxTerminateRequest,
+  parseSandboxTerminateResult,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -24,14 +34,21 @@ import {
   parseWindowState,
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
+import type { ArtifactSnapshot } from '../shared/attachment-store';
+import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
+import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
   DraftCommand,
+  DraftSandboxStartRequest,
   DraftSendRequest,
   DraftSendResult,
   OpenArtifactResult,
   PocockpitBridge,
+  SandboxStartResult,
+  SandboxTerminateRequest,
+  SandboxTerminateResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
@@ -194,6 +211,52 @@ const bridge: PocockpitBridge = {
       }
     );
   },
+  async startDraftSandbox(request: DraftSandboxStartRequest): Promise<SandboxStartResult> {
+    const parsed = parseDraftSandboxStartRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox start request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxStart, parsed);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async retryDraftSandbox(draftId: string): Promise<SandboxStartResult> {
+    const parsed = parseDraftSandboxRetryRequest({ draftId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox retry request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxRetry, parsed);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async dropDraftSandbox(draftId: string): Promise<boolean> {
+    const parsed = parseDraftSandboxDropRequest({ draftId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox drop request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxDrop, parsed);
+      return parseDraftSandboxDropResult(payload);
+    } catch {
+      return false;
+    }
+  },
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
     const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });
     if (parsed === null) {
@@ -209,6 +272,14 @@ const bridge: PocockpitBridge = {
       }
     });
   },
+  async getArtifactSnapshot(): Promise<ArtifactSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.artifactSnapshot);
+      return parseArtifactSnapshot(payload) ?? { sessions: {} };
+    } catch {
+      return { sessions: {} };
+    }
+  },
   async openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult> {
     const parsed = parseOpenArtifactRequest({ kind, ref });
     if (parsed === null) {
@@ -221,6 +292,56 @@ const bridge: PocockpitBridge = {
         error: 'The Artifact could not be opened.',
       }
     );
+  },
+  async getSandboxSnapshot(): Promise<SandboxSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxSnapshot);
+      return parseSandboxSnapshot(payload) ?? EMPTY_SANDBOX_SNAPSHOT;
+    } catch {
+      return EMPTY_SANDBOX_SNAPSHOT;
+    }
+  },
+  onSandboxChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.sandboxChanged, (_event, payload: unknown) => {
+      const snapshot = parseSandboxSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  async startSandbox(sessionId: string): Promise<SandboxStartResult> {
+    const request = parseSandboxStartRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Sandbox start request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxStart, request);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult> {
+    const parsed = parseSandboxTerminateRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Sandbox terminate request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxTerminate, parsed);
+      return (
+        parseSandboxTerminateResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be terminated.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be terminated.' };
+    }
   },
 };
 

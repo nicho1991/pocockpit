@@ -5,6 +5,8 @@ import { SessionManager as PiSessionManager } from '@earendil-works/pi-coding-ag
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
+import { createAttachmentStore } from '../src/main/attachment-store';
+import type { AttachmentStore } from '../src/main/attachment-store';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -15,6 +17,8 @@ import type {
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
 import type { SessionArtifact } from '../src/shared/bridge';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import { projectSidebar } from '../src/shared/sidebar';
 import type { DraftCommand } from '../src/shared/draft-command';
 import type {
@@ -103,6 +107,7 @@ interface Harness {
   readonly workers: FakeWorkers;
   readonly store: SessionStore;
   readonly statePath: string;
+  readonly attachments: AttachmentStore;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
   readonly artifacts: SessionArtifact[];
@@ -152,10 +157,14 @@ function createHarness(
   options: {
     readonly draftIdleTimeoutMs?: number;
     readonly discovered?: readonly DiscoveredSession[];
+    readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
+    readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   } = {},
 ): Harness {
   const directory = tempDirectory();
-  const appState = createStateStore(path.join(directory, APP_STATE_FILENAME), () => undefined);
+  const statePath = path.join(directory, APP_STATE_FILENAME);
+  const appState = createStateStore(statePath, () => undefined);
+  const attachments = createAttachmentStore({ appState, logError: () => undefined });
   const store = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
@@ -165,7 +174,6 @@ function createHarness(
   const outputs: TerminalOutputEvent[] = [];
   const artifacts: SessionArtifact[] = [];
   const directories = new Set(['/work/alpha', '/work/beta']);
-  const statePath = path.join(directory, APP_STATE_FILENAME);
   let nextSession = 1;
   const confirmations: ArchiveConfirmation[] = [];
   const pendingConfirmations: ((value: boolean) => void)[] = [];
@@ -174,6 +182,7 @@ function createHarness(
     workers,
     store,
     statePath,
+    attachments,
     catalogs: 0,
     outputs,
     artifacts,
@@ -190,12 +199,19 @@ function createHarness(
   let catalogNotifications = 0;
   const manager = createSessionManager({
     store,
+    attachments,
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
     readyTimeoutMs: 100,
     ...(options.draftIdleTimeoutMs !== undefined
       ? { draftIdleTimeoutMs: options.draftIdleTimeoutMs }
+      : {}),
+    ...(options.promoteDraftSandbox !== undefined
+      ? { promoteDraftSandbox: options.promoteDraftSandbox }
+      : {}),
+    ...(options.sandboxSnapshotFor !== undefined
+      ? { sandboxSnapshotFor: options.sandboxSnapshotFor }
       : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date('2025-02-01T00:00:00.000Z'),
@@ -423,6 +439,26 @@ describe('Session Manager archiving', () => {
     expect(sessionOf(harness, 'a1')?.archived).toBe(true);
   });
 
+  it('unlinks a Sandbox Attachment on archive without touching later unarchive', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    expect(harness.attachments.attachSandbox('a1', 'demo-aaaaaa')).toBe(true);
+    harness.attachments.publishArtifact('a1', {
+      kind: 'link',
+      title: 'Pull request',
+      ref: 'https://example.test/pr/1',
+    });
+
+    expect(await harness.manager.archiveSession('a1')).toBe(true);
+    expect(harness.attachments.getSandboxName('a1')).toBeNull();
+    expect(harness.attachments.getArtifacts('a1')).toHaveLength(1);
+
+    harness.manager.unarchiveSession('a1');
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(harness.attachments.getSandboxName('a1')).toBeNull();
+    await harness.attachments.flush();
+  });
+
   it('hides a Project from the rail and list when its last non-archived Session is archived', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
@@ -579,6 +615,53 @@ describe('Session Manager isolation', () => {
       { sessionId: 'a1', artifact: alphaArtifact },
       { sessionId: 'b1', artifact: betaArtifact },
     ]);
+  });
+
+  it('persists published Artifacts and exposes them for non-event-loaded Sessions', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const artifact = {
+      kind: 'file' as const,
+      title: 'Alpha report',
+      ref: '/work/alpha/report.csv',
+    };
+
+    alpha?.emit({ type: 'artifact', artifact });
+    await harness.attachments.flush();
+    await harness.manager.archiveSession('a1');
+
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(harness.manager.getArtifactSnapshot()).toEqual({
+      sessions: { a1: [artifact] },
+    });
+
+    const restartedState = createStateStore(harness.statePath, () => undefined);
+    const restarted = createAttachmentStore({
+      appState: restartedState,
+      logError: () => undefined,
+    });
+    expect(restarted.getArtifactSnapshot()).toEqual({ sessions: { a1: [artifact] } });
+    expect(restartedState.getCatalog()?.sessions.map((session) => session.id)).toEqual([
+      'a1',
+      'b1',
+    ]);
+  });
+
+  it('does not duplicate Artifacts when a Session is published twice with the same ref', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const older = { kind: 'link' as const, title: 'Prototype', ref: 'http://localhost:5173' };
+    const newer = { kind: 'link' as const, title: 'Prototype v2', ref: 'http://localhost:5173' };
+
+    alpha?.emit({ type: 'artifact', artifact: older });
+    alpha?.emit({ type: 'artifact', artifact: newer });
+    await harness.attachments.flush();
+
+    expect(harness.manager.getArtifactSnapshot()).toEqual({ sessions: { a1: [newer] } });
   });
 
   it('projects pi queue state onto the Session catalog', async () => {
@@ -898,6 +981,58 @@ describe('Session Manager Draft sends', () => {
     spawned?.worker.emit({ type: 'output', data: 'first reply' });
     expect(harness.outputs).toEqual([{ sessionId: 'new-1', data: 'first reply' }]);
     expect(sessionOf(harness, 'new-1')?.generating).toBe(true);
+  });
+
+  it('promotes a pending Draft Sandbox Attachment to the resulting Session before the first turn', async () => {
+    const promotes: string[] = [];
+    let submittedBeforePromote = true;
+    const harness = createHarness({
+      promoteDraftSandbox: (draftId, sessionId) => {
+        const latest = harness.workers.spawned.at(-1)?.worker;
+        submittedBeforePromote = latest?.sent.some((message) => message.type === 'submit') === true;
+        promotes.push(`${draftId}->${sessionId}`);
+        return true;
+      },
+    });
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: 'Fix it',
+      draftId: 'draft-1',
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+
+    expect(promotes).toEqual(['draft-1->new-1']);
+    expect(submittedBeforePromote).toBe(false);
+    expect(spawned?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
+  });
+
+  it('does not promote a Draft Sandbox when the send has no Draft identity', async () => {
+    const promotes: string[] = [];
+    const harness = createHarness({
+      promoteDraftSandbox: (draftId, sessionId) => {
+        promotes.push(`${draftId}->${sessionId}`);
+        return true;
+      },
+    });
+    await refreshHarness(harness);
+    const pending = harness.manager.sendDraft({ directory: '/work/alpha', prompt: 'Fix it' });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(promotes).toEqual([]);
   });
 
   it('normalizes the Draft directory before spawning and storing the Session', async () => {
@@ -1608,5 +1743,90 @@ describe('Session Manager dormant rename catalog isolation', () => {
     expect(await harness.manager.renameSession('b1', 'Shared name')).toBe(true);
     expect(sessionOf(harness, 'a1')?.title).toBe('Shared name');
     expect(sessionOf(harness, 'b1')?.title).toBe('Shared name');
+  });
+});
+
+describe('Session Manager Sandbox snapshot push', () => {
+  const snapshotFor = (state: WorkerSandboxSnapshot['state']): WorkerSandboxSnapshot => ({
+    attachedName: 'alpha-abc123',
+    state,
+    startError: null,
+    outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+    harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+    harnessReason: null,
+    environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+  });
+
+  it('pushes the current snapshot on worker spawn and on later changes without restarting', async () => {
+    let state: WorkerSandboxSnapshot['state'] = 'stopped';
+    const harness = createHarness({
+      sandboxSnapshotFor: () => snapshotFor(state),
+    });
+    await refreshHarness(harness);
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(1);
+    const worker = harness.workers.spawned[0]?.worker;
+    expect(worker?.sent[0]?.type).toBe('start');
+    expect(worker?.sent[1]).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('stopped'),
+    });
+
+    const before = worker?.sent.length ?? 0;
+    state = 'live';
+    harness.manager.refreshSandboxSnapshots();
+    expect(worker?.sent.length).toBe(before + 1);
+    expect(worker?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(worker?.killed).toBe(false);
+    expect(worker?.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('pushes the snapshot to every Running Session worker and skips stopped workers', async () => {
+    let state: WorkerSandboxSnapshot['state'] = 'stopped';
+    const harness = createHarness({
+      sandboxSnapshotFor: () => snapshotFor(state),
+    });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+
+    state = 'live';
+    harness.manager.refreshSandboxSnapshots();
+    expect(alpha?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+    expect(beta?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+
+    await harness.manager.archiveSession('a1');
+    const alphaCount = alpha?.sent.length ?? 0;
+    state = 'stopped';
+    harness.manager.refreshSandboxSnapshots();
+    expect(alpha?.sent.length).toBe(alphaCount);
+    expect(beta?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('stopped'),
+    });
+  });
+
+  it('posts the unattached snapshot by default', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned[0]?.worker.sent[1]).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: EMPTY_WORKER_SANDBOX_SNAPSHOT,
+    });
   });
 });

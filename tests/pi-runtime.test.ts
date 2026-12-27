@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
+import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
-import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
 import { createFakeExtensionApi } from './fake-extension-api';
 import type { FakeExtensionApi } from './fake-extension-api';
 
@@ -24,12 +25,19 @@ function artifactExtensionFactory(): unknown {
   return factory;
 }
 
-async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
-  await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+function sandboxExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'sandboxExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('sandbox extension factory was not registered');
+  }
+  return factory;
 }
 
-function artifactCustomEntry(artifact: Artifact): unknown {
-  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
+async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
+  await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
 }
 
 interface FakeSession {
@@ -56,6 +64,7 @@ interface PiMockState {
   interactiveOptions: Record<string, unknown> | null;
   runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
   createdCwd: string | null;
+  createdSessionDir: unknown;
   createdOptions: { readonly id?: string } | null;
   openedPath: string | null;
   stopCalls: number;
@@ -81,6 +90,7 @@ const piState = vi.hoisted((): PiMockState => ({
   interactiveOptions: null,
   runtimeOptions: null,
   createdCwd: null,
+  createdSessionDir: null,
   createdOptions: null,
   openedPath: null,
   stopCalls: 0,
@@ -144,8 +154,9 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       }),
     },
     SessionManager: {
-      create: (cwd: string, _sessionDir?: unknown, options?: { readonly id?: string }) => {
+      create: (cwd: string, sessionDir?: unknown, options?: { readonly id?: string }) => {
         piState.createdCwd = cwd;
+        piState.createdSessionDir = sessionDir;
         piState.createdOptions = options ?? null;
         return { cwd };
       },
@@ -326,6 +337,7 @@ beforeEach(() => {
   piState.interactiveOptions = null;
   piState.runtimeOptions = null;
   piState.createdCwd = null;
+  piState.createdSessionDir = null;
   piState.createdOptions = null;
   piState.openedPath = null;
   piState.stopCalls = 0;
@@ -427,7 +439,93 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
-  it('forwards published Artifacts through Session events and appends a custom entry', async () => {
+  it('registers the Sandbox extension with the stable prompt section and live snapshot tools', async () => {
+    let snapshot: WorkerSandboxSnapshot = {
+      attachedName: 'alpha-abc123',
+      state: 'live',
+      startError: null,
+      outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+      harnessReason: null,
+      environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+    };
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      sandboxSnapshot: () => snapshot,
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    const factory = sandboxExtensionFactory();
+    await (factory as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([...SANDBOX_TOOL_NAMES]);
+
+    const event = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    await fake.beforeAgentStartHandler?.(event, {});
+    expect(`<sandbox>\n${event.systemPromptOptions.sections['sandbox'] ?? ''}\n</sandbox>`).toBe(
+      SANDBOX_PROMPT_TEXT,
+    );
+
+    const status = fake.registered.find((tool) => tool.name === 'sandbox_status');
+    if (status === undefined) {
+      throw new Error('sandbox_status was not registered');
+    }
+    const context = {} as unknown as ExtensionToolContext;
+    const usable = await status.execute('call-1', {}, undefined, undefined, context);
+    expect(
+      usable.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join(''),
+    ).toContain('usable: yes');
+    snapshot = { ...snapshot, state: 'stopped' };
+    const stopped = await status.execute('call-2', {}, undefined, undefined, context);
+    expect(stopped.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join('')).toBe(
+      'usable: no\nreason: stopped\nsandbox: alpha-abc123',
+    );
+
+    await session.stop();
+  });
+
+  it('scrubs KDE_SANDBOX_NAME from the worker and agent environment', async () => {
+    const saved = process.env['KDE_SANDBOX_NAME'];
+    process.env['KDE_SANDBOX_NAME'] = 'ambient-sandbox';
+    try {
+      const session = await startSession();
+      expect(process.env['KDE_SANDBOX_NAME']).toBeUndefined();
+      await session.stop();
+    } finally {
+      if (saved === undefined) {
+        delete process.env['KDE_SANDBOX_NAME'];
+      } else {
+        process.env['KDE_SANDBOX_NAME'] = saved;
+      }
+    }
+  });
+
+  it('defaults the Sandbox extension to no attached Sandbox', async () => {
+    const session = await startSession();
+    const fake = createFakeExtensionApi();
+    await (sandboxExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    const status = fake.registered.find((tool) => tool.name === 'sandbox_status');
+    if (status === undefined) {
+      throw new Error('sandbox_status was not registered');
+    }
+    const result = await status.execute(
+      'call-1',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join('')).toBe(
+      'usable: no\nreason: no sandbox attached',
+    );
+    await session.stop();
+  });
+
+  it('forwards published Artifacts through Session events without writing a transcript entry', async () => {
     const events: PiSessionEvent[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -456,11 +554,11 @@ describe('startPiSession', () => {
       ref: '/home/user/pi-project/reports/report.csv',
     };
     expect(events).toContainEqual({ type: 'artifact', artifact: expected });
-    expect(fakePi.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: expected }]);
+    expect(fakePi.appended).toEqual([]);
     await session.stop();
   });
 
-  it('forwards replayed Artifacts through Session events on session_start', async () => {
+  it('ignores legacy Artifact transcript custom entries on session_start', async () => {
     const events: PiSessionEvent[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -470,34 +568,9 @@ describe('startPiSession', () => {
     activeSessions.push(session);
     const fakePi = createFakeExtensionApi();
     await runArtifactFactory(fakePi);
-    const older: Artifact = {
-      kind: 'image',
-      title: 'Hero screenshot',
-      ref: '/home/user/pi-project/shots/hero.png',
-    };
-    const newer: Artifact = {
-      kind: 'link',
-      title: 'Prototype',
-      ref: 'http://localhost:5173/checkout',
-    };
 
-    fakePi.startHandler?.(
-      { type: 'session_start', reason: 'resume' },
-      {
-        sessionManager: {
-          getBranch: () => [
-            { type: 'custom', customType: 'unknown.extension', data: {} },
-            artifactCustomEntry(older),
-            artifactCustomEntry(newer),
-          ],
-        },
-      },
-    );
-
-    expect(events.filter((event) => event.type === 'artifact')).toEqual([
-      { type: 'artifact', artifact: older },
-      { type: 'artifact', artifact: newer },
-    ]);
+    expect(fakePi.startHandler).toBeUndefined();
+    expect(events.filter((event) => event.type === 'artifact')).toEqual([]);
     await session.stop();
   });
 
@@ -510,6 +583,7 @@ describe('startPiSession', () => {
     activeSessions.push(session);
 
     expect(piState.createdCwd).toBe(projectDirectory);
+    expect(piState.createdSessionDir).toBeUndefined();
     expect(piState.createdOptions).toEqual({ id: 'new-session-1' });
     expect(piState.openedPath).toBeNull();
     expect(requireInteractiveOptions()['initialMessage']).toBeUndefined();

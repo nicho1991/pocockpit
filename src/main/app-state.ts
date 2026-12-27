@@ -1,10 +1,14 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
+import { parseAttachmentsState } from '../shared/attachment-store';
+import type { AttachmentsState } from '../shared/attachment-store';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
 export const APP_STATE_FILENAME = 'state.json';
+
+let tempFileCounter = 0;
 
 export interface RememberedSession {
   readonly id: string;
@@ -22,6 +26,7 @@ export interface CatalogState {
 export interface AppState {
   readonly window?: WindowGeometry;
   readonly catalog?: CatalogState;
+  readonly attachments?: AttachmentsState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -30,8 +35,10 @@ export interface AppStateStore {
   readState(): AppState | null;
   getWindowGeometry(): WindowGeometry | null;
   getCatalog(): CatalogState | null;
+  getAttachments(): AttachmentsState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
+  saveAttachments(attachments: AttachmentsState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -102,7 +109,11 @@ export function parseAppState(value: unknown): AppState | null {
   }
 
   const record = value as Record<string, unknown>;
-  const state: { window?: WindowGeometry; catalog?: CatalogState } = {};
+  const state: {
+    window?: WindowGeometry;
+    catalog?: CatalogState;
+    attachments?: AttachmentsState;
+  } = {};
 
   const geometry = parseWindowGeometry(record['window']);
   if (geometry !== null) {
@@ -112,6 +123,11 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedCatalog = parseCatalogState(record['catalog']);
   if (parsedCatalog !== null) {
     state.catalog = parsedCatalog;
+  }
+
+  const parsedAttachments = parseAttachmentsState(record['attachments']);
+  if (parsedAttachments !== null) {
+    state.attachments = parsedAttachments;
   }
 
   return state;
@@ -153,7 +169,18 @@ export function writeAppState(
 ): boolean {
   try {
     mkdirSync(dirname(statePath), { recursive: true });
-    writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+    tempFileCounter += 1;
+    const tempPath = join(
+      dirname(statePath),
+      `.${String(process.pid)}-${String(tempFileCounter)}.tmp`,
+    );
+    try {
+      writeFileSync(tempPath, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
+      renameSync(tempPath, statePath);
+    } catch (error) {
+      rmSync(tempPath, { force: true });
+      throw error;
+    }
     return true;
   } catch (error) {
     logError(`failed to write ${statePath}`, error);
@@ -163,16 +190,28 @@ export function writeAppState(
 
 export function mergeAppState(
   current: AppState | null,
-  patch: { readonly window?: WindowGeometry; readonly catalog?: CatalogState },
+  patch: {
+    readonly window?: WindowGeometry;
+    readonly catalog?: CatalogState;
+    readonly attachments?: AttachmentsState;
+  },
 ): AppState {
   const window = patch.window ?? current?.window;
   const catalog = patch.catalog ?? current?.catalog;
-  const next: { window?: WindowGeometry; catalog?: CatalogState } = {};
+  const attachments = patch.attachments ?? current?.attachments;
+  const next: {
+    window?: WindowGeometry;
+    catalog?: CatalogState;
+    attachments?: AttachmentsState;
+  } = {};
   if (window !== undefined) {
     next.window = window;
   }
   if (catalog !== undefined) {
     next.catalog = catalog;
+  }
+  if (attachments !== undefined) {
+    next.attachments = attachments;
   }
   return next;
 }
@@ -191,11 +230,17 @@ export function createStateStore(
     getCatalog() {
       return readState()?.catalog ?? null;
     },
+    getAttachments() {
+      return readState()?.attachments ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
     saveCatalog(catalog) {
       return writeAppState(statePath, mergeAppState(readState(), { catalog }), logError);
+    },
+    saveAttachments(attachments) {
+      return writeAppState(statePath, mergeAppState(readState(), { attachments }), logError);
     },
   };
 }

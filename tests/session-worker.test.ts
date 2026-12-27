@@ -4,6 +4,8 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { runSessionWorker } from '../src/main/session-worker';
 import type { WorkerMessagePort, SessionStarter } from '../src/main/session-worker';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
@@ -39,6 +41,7 @@ interface FakeSession {
     readonly cwd: string;
     readonly resumeFile?: string;
     readonly sessionId?: string;
+    readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -585,6 +588,65 @@ describe('Session Worker wrapper', () => {
 
     expect(sessions[0]?.renamed).toEqual([]);
     expect(port.sent).toEqual([]);
+  });
+
+  it('serves the latest Sandbox snapshot over the worker protocol without restarting', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    const readSnapshot = sessions[0]?.options.sandboxSnapshot;
+    if (readSnapshot === undefined) {
+      throw new Error('worker did not pass a Sandbox snapshot reader to pi');
+    }
+    expect(readSnapshot()).toEqual(EMPTY_WORKER_SANDBOX_SNAPSHOT);
+
+    const attached: WorkerSandboxSnapshot = {
+      attachedName: 'alpha-abc123',
+      state: 'live',
+      startError: null,
+      outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+      harnessReason: null,
+      environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+    };
+    port.emit({ type: 'sandbox-snapshot', snapshot: attached });
+    expect(readSnapshot()).toEqual(attached);
+
+    port.emit({
+      type: 'sandbox-snapshot',
+      snapshot: { ...attached, state: 'stopped' },
+    });
+    expect(readSnapshot().state).toBe('stopped');
+    expect(sessions).toHaveLength(1);
+  });
+
+  it('ignores malformed Sandbox snapshots', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    const attached: WorkerSandboxSnapshot = {
+      attachedName: 'alpha-abc123',
+      state: 'live',
+      startError: null,
+      outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+      harnessReason: null,
+      environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+    };
+    port.emit({ type: 'sandbox-snapshot', snapshot: attached });
+    expect(sessions[0]?.options.sandboxSnapshot?.().state).toBe('live');
+
+    port.emit({
+      type: 'sandbox-snapshot',
+      snapshot: { attachedName: '../bad' },
+    } as unknown as MainToWorkerMessage);
+    expect(sessions[0]?.options.sandboxSnapshot?.()).toEqual(EMPTY_WORKER_SANDBOX_SNAPSHOT);
   });
 
   it('stops pi and reports a clean exit when told to stop', async () => {
