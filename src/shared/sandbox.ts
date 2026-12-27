@@ -1,0 +1,604 @@
+import { SANDBOX_NAME_PATTERN } from './attachment-store';
+import { isRecord } from './record';
+
+export const SANDBOX_MANAGED_BY_LABEL = 'org.kde-sandbox.managed-by';
+export const SANDBOX_MANAGED_BY_VALUE = 'kde-harness';
+export const SANDBOX_NAME_LABEL = 'org.kde-sandbox.sandbox-name';
+export const SANDBOX_REPO_LABEL = 'org.kde-sandbox.repo';
+export const SANDBOX_OUTBOX_LABEL = 'org.kde-sandbox.outbox';
+export const SANDBOX_SIZE_LABEL = 'org.kde-sandbox.size';
+export const SANDBOX_CONTAINER_PREFIX = 'kde-sandbox-';
+export const SANDBOX_RUNTIME_ROOT_NAME = 'kde-sandbox';
+export const SANDBOX_DEFAULT_RUNTIME_BASE = '/tmp';
+export const SANDBOX_DRM_RENDER_NODE = '/dev/dri/renderD128';
+export const SANDBOX_DRM_MISSING_REASON = `DRM render node ${SANDBOX_DRM_RENDER_NODE} is missing`;
+export const SANDBOX_HARNESS_UNAVAILABLE_REASON = 'Harness is not reachable';
+
+export interface SandboxEnvironment {
+  readonly XDG_RUNTIME_DIR: string;
+  readonly HOME: string;
+}
+
+export function resolveSandboxEnvironment(
+  env: Readonly<Record<string, string | undefined>>,
+  fallbackHome: string,
+): SandboxEnvironment {
+  const runtime = env['XDG_RUNTIME_DIR']?.trim() ?? '';
+  const home = env['HOME']?.trim() ?? '';
+  return {
+    XDG_RUNTIME_DIR: runtime.length > 0 ? runtime : SANDBOX_DEFAULT_RUNTIME_BASE,
+    HOME: home.length > 0 ? home : fallbackHome,
+  };
+}
+
+export function sandboxRuntimeRoot(environment: SandboxEnvironment): string {
+  return `${environment.XDG_RUNTIME_DIR.replace(/\/+$/u, '')}/${SANDBOX_RUNTIME_ROOT_NAME}`;
+}
+
+export function sandboxRuntimeDir(environment: SandboxEnvironment, name: string): string {
+  return `${sandboxRuntimeRoot(environment)}/${name}`;
+}
+
+export const SANDBOX_OBSERVED_STATES = ['live', 'not-ready', 'stopped'] as const;
+export type SandboxObservedState = (typeof SANDBOX_OBSERVED_STATES)[number];
+
+export const SANDBOX_STATES = [
+  'live',
+  'starting',
+  'not-ready',
+  'stopped',
+  'missing',
+  'failed',
+] as const;
+export type SandboxState = (typeof SANDBOX_STATES)[number];
+
+export const SANDBOX_STATE_LABELS: Readonly<Record<SandboxState, string>> = {
+  live: 'Live',
+  starting: 'Starting',
+  'not-ready': 'Not ready',
+  stopped: 'Stopped',
+  missing: 'Missing',
+  failed: 'Start failed',
+};
+
+export function isSandboxObservedState(value: unknown): value is SandboxObservedState {
+  return SANDBOX_OBSERVED_STATES.some((state) => state === value);
+}
+
+export function isSandboxState(value: unknown): value is SandboxState {
+  return SANDBOX_STATES.some((state) => state === value);
+}
+
+export interface InspectedContainer {
+  readonly id: string;
+  readonly containerName: string;
+  readonly podmanState: string;
+  readonly labels: Readonly<Record<string, string>>;
+  readonly mounts: Readonly<Record<string, string>>;
+  readonly createdAt: string | null;
+}
+
+export interface SandboxRuntimeStateFile {
+  readonly repo: string | null;
+  readonly outbox: string | null;
+  readonly size: string | null;
+  readonly createdAt: string | null;
+}
+
+export interface SandboxObservation {
+  readonly name: string;
+  readonly state: SandboxObservedState;
+  readonly podmanState: string;
+  readonly containerId: string;
+  readonly nestedReady: boolean;
+  readonly repoMount: string | null;
+  readonly outbox: string | null;
+  readonly size: string | null;
+  readonly createdAt: string | null;
+  readonly runtimeStateDir: string;
+}
+
+export type SandboxInventory =
+  | {
+      readonly available: true;
+      readonly reason: null;
+      readonly sandboxes: readonly SandboxObservation[];
+    }
+  | {
+      readonly available: false;
+      readonly reason: string;
+      readonly sandboxes: readonly SandboxObservation[];
+    };
+
+export interface SandboxSnapshot {
+  readonly inventory: SandboxInventory;
+  readonly drmAvailable: boolean;
+  readonly drmReason: string | null;
+  readonly refreshedAt: string;
+}
+
+export function emptySandboxInventory(reason: string): SandboxInventory {
+  return { available: false, reason, sandboxes: [] };
+}
+
+export const EMPTY_SANDBOX_SNAPSHOT: SandboxSnapshot = {
+  inventory: emptySandboxInventory('Sandbox observation is not available.'),
+  drmAvailable: true,
+  drmReason: null,
+  refreshedAt: '',
+};
+
+function nonEmptyString(value: unknown): string | null {
+  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
+}
+
+function parseStringRecord(value: unknown): Record<string, string> | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const result: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (typeof entry === 'string') {
+      result[key] = entry;
+    }
+  }
+  return result;
+}
+
+function parseMounts(value: unknown): Record<string, string> | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const mounts: Record<string, string> = {};
+  for (const entry of value) {
+    if (!isRecord(entry)) {
+      continue;
+    }
+    const destination = nonEmptyString(entry['Destination']);
+    const source = nonEmptyString(entry['Source']);
+    if (destination !== null && source !== null) {
+      mounts[destination] = source;
+    }
+  }
+  return mounts;
+}
+
+function parseInspectedContainer(value: unknown): InspectedContainer | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = nonEmptyString(value['Id']);
+  const containerName = nonEmptyString(value['Name'])?.replace(/^\//u, '') ?? null;
+  const state = isRecord(value['State']) ? nonEmptyString(value['State']['Status']) : null;
+  if (id === null || containerName === null || state === null) {
+    return null;
+  }
+  const config = isRecord(value['Config']) ? value['Config'] : null;
+  const labels = config === null ? null : parseStringRecord(config['Labels']);
+  const mounts = parseMounts(value['Mounts']);
+  if (labels === null || mounts === null) {
+    return null;
+  }
+  const createdAt = typeof value['Created'] === 'string' ? value['Created'] : null;
+  return { id, containerName, podmanState: state, labels, mounts, createdAt };
+}
+
+export function parsePodmanInspect(value: unknown): readonly InspectedContainer[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const containers: InspectedContainer[] = [];
+  for (const entry of value) {
+    const parsed = parseInspectedContainer(entry);
+    if (parsed !== null) {
+      containers.push(parsed);
+    }
+  }
+  return containers;
+}
+
+export function parsePodmanContainerNames(stdout: string): readonly string[] {
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+}
+
+export function managedSandboxName(container: InspectedContainer): string | null {
+  if (container.labels[SANDBOX_MANAGED_BY_LABEL] !== SANDBOX_MANAGED_BY_VALUE) {
+    return null;
+  }
+  if (!container.containerName.startsWith(SANDBOX_CONTAINER_PREFIX)) {
+    return null;
+  }
+  const labelled = container.labels[SANDBOX_NAME_LABEL]?.trim() ?? '';
+  if (SANDBOX_NAME_PATTERN.test(labelled)) {
+    return labelled;
+  }
+  const derived = container.containerName.slice(SANDBOX_CONTAINER_PREFIX.length);
+  return SANDBOX_NAME_PATTERN.test(derived) ? derived : null;
+}
+
+export function parseNestedReadyFile(content: string | null): boolean {
+  if (content === null || content.trim().length === 0) {
+    return false;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return false;
+  }
+  return isRecord(parsed) && Boolean(parsed['ready']);
+}
+
+export function parseSandboxStateFile(content: string | null): SandboxRuntimeStateFile | null {
+  if (content === null || content.trim().length === 0) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) {
+    return null;
+  }
+  const rawCreated = parsed['created_at'];
+  const createdAt =
+    typeof rawCreated === 'number' && Number.isFinite(rawCreated)
+      ? new Date(rawCreated * 1000).toISOString()
+      : nonEmptyString(rawCreated);
+  return {
+    repo: nonEmptyString(parsed['repo']),
+    outbox: nonEmptyString(parsed['outbox']),
+    size: nonEmptyString(parsed['size']),
+    createdAt,
+  };
+}
+
+export function deriveSandboxState(
+  podmanState: string,
+  nestedReady: boolean,
+): SandboxObservedState {
+  if (podmanState.trim().toLowerCase() !== 'running') {
+    return 'stopped';
+  }
+  return nestedReady ? 'live' : 'not-ready';
+}
+
+export interface SandboxRuntimeFiles {
+  readonly nestedReady: string | null;
+  readonly state: string | null;
+}
+
+export function observeSandbox(
+  container: InspectedContainer,
+  name: string,
+  runtime: SandboxRuntimeFiles,
+  environment: SandboxEnvironment,
+): SandboxObservation {
+  const stateFile = parseSandboxStateFile(runtime.state);
+  const nestedReady = parseNestedReadyFile(runtime.nestedReady);
+  const repoMount =
+    nonEmptyString(container.mounts['/work']) ??
+    nonEmptyString(container.labels[SANDBOX_REPO_LABEL]) ??
+    stateFile?.repo ??
+    null;
+  const outbox =
+    nonEmptyString(container.mounts['/out']) ??
+    nonEmptyString(container.labels[SANDBOX_OUTBOX_LABEL]) ??
+    stateFile?.outbox ??
+    null;
+  const size = nonEmptyString(container.labels[SANDBOX_SIZE_LABEL]) ?? stateFile?.size ?? null;
+  const createdAt = container.createdAt ?? stateFile?.createdAt ?? null;
+  return {
+    name,
+    state: deriveSandboxState(container.podmanState, nestedReady),
+    podmanState: container.podmanState,
+    containerId: container.id,
+    nestedReady,
+    repoMount,
+    outbox,
+    size,
+    createdAt,
+    runtimeStateDir: sandboxRuntimeDir(environment, name),
+  };
+}
+
+export function sortObservedSandboxes(
+  sandboxes: readonly SandboxObservation[],
+): readonly SandboxObservation[] {
+  return [...sandboxes].sort((left, right) => compareNames(left.name, right.name));
+}
+
+export const SANDBOX_FILTERS = ['all', 'live', 'linked', 'unlinked', 'failed'] as const;
+export type SandboxFilter = (typeof SANDBOX_FILTERS)[number];
+
+export const SANDBOX_FILTER_LABELS: Readonly<Record<SandboxFilter, string>> = {
+  all: 'All',
+  live: 'Live',
+  linked: 'Linked',
+  unlinked: 'Unlinked',
+  failed: 'Start failed',
+};
+
+export function isSandboxFilter(value: unknown): value is SandboxFilter {
+  return SANDBOX_FILTERS.some((filter) => filter === value);
+}
+
+export interface SandboxRow {
+  readonly sandbox: SandboxObservation;
+  readonly state: SandboxState;
+  readonly sessionId: string | null;
+  readonly sessionTitle: string | null;
+}
+
+export interface SandboxLink {
+  readonly sessionId: string;
+  readonly sessionTitle: string;
+}
+
+export function projectSandboxRows(
+  sandboxes: readonly SandboxObservation[],
+  links: Readonly<Record<string, SandboxLink>> = {},
+): readonly SandboxRow[] {
+  return sandboxes.map((sandbox) => {
+    const link = links[sandbox.name] ?? null;
+    return {
+      sandbox,
+      state: sandbox.state,
+      sessionId: link?.sessionId ?? null,
+      sessionTitle: link?.sessionTitle ?? null,
+    };
+  });
+}
+
+export function isUnlinkedSandbox(row: SandboxRow): boolean {
+  return row.sessionId === null;
+}
+
+export function matchesSandboxFilter(row: SandboxRow, filter: SandboxFilter): boolean {
+  switch (filter) {
+    case 'all':
+      return true;
+    case 'live':
+      return row.state === 'live';
+    case 'linked':
+      return !isUnlinkedSandbox(row);
+    case 'unlinked':
+      return isUnlinkedSandbox(row);
+    case 'failed':
+      return row.state === 'failed';
+  }
+}
+
+export function sandboxSortRank(row: SandboxRow): number {
+  const unlinked = isUnlinkedSandbox(row);
+  if (row.state === 'failed' && unlinked) {
+    return 0;
+  }
+  if (unlinked) {
+    return 1;
+  }
+  if (row.state === 'failed') {
+    return 2;
+  }
+  if (row.state === 'starting') {
+    return 3;
+  }
+  if (row.state === 'live') {
+    return 4;
+  }
+  if (row.state === 'not-ready') {
+    return 5;
+  }
+  if (row.state === 'stopped') {
+    return 6;
+  }
+  return 7;
+}
+
+function compareNames(left: string, right: string): number {
+  if (left < right) {
+    return -1;
+  }
+  if (left > right) {
+    return 1;
+  }
+  return 0;
+}
+
+export function sortSandboxRows(rows: readonly SandboxRow[]): readonly SandboxRow[] {
+  return [...rows].sort((left, right) => {
+    const rank = sandboxSortRank(left) - sandboxSortRank(right);
+    if (rank !== 0) {
+      return rank;
+    }
+    return compareNames(left.sandbox.name, right.sandbox.name);
+  });
+}
+
+export interface SandboxCounts {
+  readonly total: number;
+  readonly live: number;
+  readonly linked: number;
+  readonly unlinked: number;
+  readonly startFailed: number;
+  readonly attention: number;
+  readonly filters: Readonly<Record<SandboxFilter, number>>;
+}
+
+export function sandboxCounts(rows: readonly SandboxRow[]): SandboxCounts {
+  const unlinked = rows.filter(isUnlinkedSandbox).length;
+  const live = rows.filter((row) => matchesSandboxFilter(row, 'live')).length;
+  const startFailed = rows.filter((row) => matchesSandboxFilter(row, 'failed')).length;
+  return {
+    total: rows.length,
+    live,
+    linked: rows.length - unlinked,
+    unlinked,
+    startFailed,
+    attention: rows.filter((row) => isUnlinkedSandbox(row) || row.state === 'failed').length,
+    filters: {
+      all: rows.length,
+      live,
+      linked: rows.length - unlinked,
+      unlinked,
+      failed: startFailed,
+    },
+  };
+}
+
+export function sandboxCountLine(count: number): string {
+  return `${String(count)} ${count === 1 ? 'Sandbox' : 'Sandboxes'} on this machine.`;
+}
+
+export function sandboxSummaryLine(counts: SandboxCounts): string {
+  return `${String(counts.live)} live · ${String(counts.unlinked)} unlinked · ${String(counts.startFailed)} start failed`;
+}
+
+export function sandboxAttentionWarning(counts: SandboxCounts): string | null {
+  return counts.attention > 0 ? `⚠ ${String(counts.attention)} needs attention` : null;
+}
+
+export function sandboxesUnavailableBanner(reason: string | null): string {
+  const text = reason?.trim() ?? '';
+  return `Sandboxes unavailable — ${text.length > 0 ? text : SANDBOX_HARNESS_UNAVAILABLE_REASON}`;
+}
+
+export function sandboxesDrmBanner(reason: string | null): string {
+  const text = reason?.trim() ?? '';
+  return `Cannot start Sandboxes — ${text.length > 0 ? text : SANDBOX_DRM_MISSING_REASON}`;
+}
+
+export const SANDBOX_COPY = {
+  thisSessionTitle: 'This Session',
+  noFocusedSessionMeta: 'No Session focused',
+  noFocusedSession: 'No Session focused.',
+  noLinkedSandbox: 'No Sandbox linked to this Session.',
+  unlinkedLine: 'Unlinked — no Session references this Sandbox',
+  noInventory: 'No Sandbox inventory available.',
+  noSandboxes: 'No Sandboxes on this machine.',
+  noMatches: 'No Sandboxes match this filter.',
+  trayHint: 'Open',
+  allSandboxesTitle: 'All Sandboxes',
+} as const;
+
+export function sandboxEmptyListCopy(
+  inventoryAvailable: boolean,
+  totalCount: number,
+): string | null {
+  if (!inventoryAvailable) {
+    return SANDBOX_COPY.noInventory;
+  }
+  return totalCount === 0 ? SANDBOX_COPY.noSandboxes : SANDBOX_COPY.noMatches;
+}
+
+export interface SandboxFact {
+  readonly label: string;
+  readonly value: string;
+  readonly mono: boolean;
+}
+
+export function sandboxFacts(row: SandboxRow): readonly SandboxFact[] {
+  const fact = (label: string, value: string | null, mono: boolean): SandboxFact => ({
+    label,
+    value: value !== null && value.length > 0 ? value : '—',
+    mono,
+  });
+  return [
+    fact('State', SANDBOX_STATE_LABELS[row.state], false),
+    fact('Sandbox Name', row.sandbox.name, true),
+    fact('Repo Mount', row.sandbox.repoMount, true),
+    fact('Outbox', row.sandbox.outbox, true),
+  ];
+}
+
+export function defaultSandboxSelection(
+  rows: readonly SandboxRow[],
+  selectedName: string | null,
+): string | null {
+  if (selectedName !== null && rows.some((row) => row.sandbox.name === selectedName)) {
+    return selectedName;
+  }
+  return rows.length > 0 ? (rows[0]?.sandbox.name ?? null) : null;
+}
+
+export function moveSandboxSelection(
+  rows: readonly SandboxRow[],
+  selectedName: string | null,
+  delta: number,
+): string | null {
+  if (rows.length === 0) {
+    return null;
+  }
+  const current = defaultSandboxSelection(rows, selectedName);
+  const index = rows.findIndex((row) => row.sandbox.name === current);
+  const start = index < 0 ? 0 : index;
+  const next = (((start + delta) % rows.length) + rows.length) % rows.length;
+  return rows[next]?.sandbox.name ?? null;
+}
+
+export type SandboxActionKind = 'start' | 'retry-start' | 'terminate';
+
+export interface SandboxAction {
+  readonly kind: SandboxActionKind;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly reason: string | null;
+}
+
+export interface SandboxActionContext {
+  readonly sessionRunning: boolean;
+  readonly inventoryAvailable: boolean;
+  readonly unavailableReason: string | null;
+  readonly drmAvailable: boolean;
+  readonly drmReason: string | null;
+}
+
+function startBlockReason(context: SandboxActionContext): string | null {
+  if (!context.inventoryAvailable) {
+    return sandboxesUnavailableBanner(context.unavailableReason);
+  }
+  if (!context.drmAvailable) {
+    return `Cannot start Sandbox — ${context.drmReason ?? SANDBOX_DRM_MISSING_REASON}`;
+  }
+  return null;
+}
+
+export function projectSandboxActions(
+  row: SandboxRow,
+  context: SandboxActionContext,
+): readonly SandboxAction[] {
+  const unavailableReason = context.inventoryAvailable
+    ? null
+    : sandboxesUnavailableBanner(context.unavailableReason);
+  const terminate: SandboxAction = {
+    kind: 'terminate',
+    label: 'Terminate',
+    enabled: unavailableReason === null,
+    reason: unavailableReason,
+  };
+  const actions: SandboxAction[] = [];
+  const linkable = !isUnlinkedSandbox(row) && context.sessionRunning;
+  const startReason = startBlockReason(context);
+  if (linkable && (row.state === 'stopped' || row.state === 'missing')) {
+    actions.push({
+      kind: 'start',
+      label: 'Start Sandbox',
+      enabled: startReason === null,
+      reason: startReason,
+    });
+  } else if (linkable && row.state === 'failed') {
+    actions.push({
+      kind: 'retry-start',
+      label: 'Retry start',
+      enabled: startReason === null,
+      reason: startReason,
+    });
+  }
+  actions.push(terminate);
+  return actions;
+}

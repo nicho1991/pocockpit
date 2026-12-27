@@ -13,6 +13,8 @@ import { createProjectPicker } from './project-picker';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
+import { registerSandboxBridge } from './sandbox-bridge';
+import { createSandboxObserver } from './sandbox-observation';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
@@ -125,6 +127,9 @@ if (!hasSingleInstanceLock) {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
     });
+    const sandboxObserver = createSandboxObserver();
+    const sandboxBridge = registerSandboxBridge(ipcMain, () => mainWindow, sandboxObserver);
+    sandboxObserver.start();
     const projectPicker = createProjectPicker((window, options) =>
       showOpenDialogForWindow(window, options),
     );
@@ -140,6 +145,8 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(() => {
       themeBridge.dispose();
+      sandboxBridge.dispose();
+      sandboxObserver.dispose();
     });
     registerClipboardBridge(ipcMain, () => mainWindow);
     registerWindowControls(ipcMain, () => mainWindow);

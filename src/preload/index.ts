@@ -17,6 +17,7 @@ import {
   parseOpenArtifactResult,
   parseProjectPickPath,
   parseRemoveQueuedMessage,
+  parseSandboxSnapshot,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -26,7 +27,9 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
+import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
+import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
   DraftCommand,
@@ -231,6 +234,22 @@ const bridge: PocockpitBridge = {
         error: 'The Artifact could not be opened.',
       }
     );
+  },
+  async getSandboxSnapshot(): Promise<SandboxSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxSnapshot);
+      return parseSandboxSnapshot(payload) ?? EMPTY_SANDBOX_SNAPSHOT;
+    } catch {
+      return EMPTY_SANDBOX_SNAPSHOT;
+    }
+  },
+  onSandboxChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.sandboxChanged, (_event, payload: unknown) => {
+      const snapshot = parseSandboxSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
   },
 };
 
