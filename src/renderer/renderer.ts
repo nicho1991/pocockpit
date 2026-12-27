@@ -1548,12 +1548,10 @@ document.addEventListener('focusin', (event) => {
     return;
   }
   const target = event.target instanceof HTMLElement ? event.target : null;
-  const isSessionRow =
-    target !== null &&
-    (target.classList.contains('session-row') || target.classList.contains('archived-row'));
+  const row = target?.closest<HTMLElement>('.session-row, .archived-row') ?? null;
   rowFocusRestoredSessionId = resolveRowFocusRestoreClaim(rowFocusRestoredSessionId, {
-    sessionId: target?.dataset['sessionId'] ?? null,
-    isSessionRow,
+    sessionId: row?.dataset['sessionId'] ?? null,
+    isSessionRow: row !== null,
   });
 });
 
@@ -1968,9 +1966,9 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
   const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
   if (focusChanged) {
     activeMainTab = pendingMainTab ?? 'terminal';
-    pendingMainTab = null;
     artifactOpenError = null;
   }
+  pendingMainTab = null;
   catalog = snapshot;
   view = { ...view, selectedProject: snapshot.selectedProject };
   contextMenu.close();

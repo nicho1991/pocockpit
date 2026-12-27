@@ -22,7 +22,7 @@ import type {
   SandboxInventory,
   SandboxObservation,
   SandboxOperation,
-  SandboxSessionLink,
+  SessionSandboxAttachment,
   SandboxSnapshot,
 } from '../shared/sandbox';
 
@@ -49,7 +49,7 @@ export interface SandboxObserverOptions {
   readonly renderNodePresent?: () => boolean;
   readonly now?: () => string;
   readonly pollIntervalMs?: number;
-  readonly links?: () => readonly SandboxSessionLink[];
+  readonly attachments?: () => readonly SessionSandboxAttachment[];
   readonly operations?: () => readonly SandboxOperation[];
 }
 
@@ -212,7 +212,7 @@ function sameInventory(left: SandboxInventory, right: SandboxInventory): boolean
   });
 }
 
-function sameLink(left: SandboxSessionLink, right: SandboxSessionLink): boolean {
+function sameAttachment(left: SessionSandboxAttachment, right: SessionSandboxAttachment): boolean {
   return (
     left.sandboxName === right.sandboxName &&
     left.sessionId === right.sessionId &&
@@ -230,15 +230,15 @@ function sameOperation(left: SandboxOperation, right: SandboxOperation): boolean
   );
 }
 
-function sameLinks(
-  left: readonly SandboxSessionLink[],
-  right: readonly SandboxSessionLink[],
+function sameAttachments(
+  left: readonly SessionSandboxAttachment[],
+  right: readonly SessionSandboxAttachment[],
 ): boolean {
   return (
     left.length === right.length &&
-    left.every((link, index) => {
+    left.every((attachment, index) => {
       const other = right[index];
-      return other !== undefined && sameLink(link, other);
+      return other !== undefined && sameAttachment(attachment, other);
     })
   );
 }
@@ -261,7 +261,7 @@ function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
     left.drmAvailable === right.drmAvailable &&
     left.drmReason === right.drmReason &&
     sameInventory(left.inventory, right.inventory) &&
-    sameLinks(left.links, right.links) &&
+    sameAttachments(left.attachments, right.attachments) &&
     sameOperations(left.operations, right.operations)
   );
 }
@@ -275,7 +275,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
     options.renderNodePresent ?? (() => existsSync(SANDBOX_DRM_RENDER_NODE));
   const now = options.now ?? (() => new Date().toISOString());
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
-  const links = options.links ?? (() => []);
+  const attachments = options.attachments ?? (() => []);
   const operations = options.operations ?? (() => []);
   const listeners = new Set<(snapshot: SandboxSnapshot) => void>();
   let current: SandboxSnapshot | null = null;
@@ -289,7 +289,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       drmAvailable,
       drmReason: drmAvailable ? null : SANDBOX_DRM_MISSING_REASON,
       refreshedAt: now(),
-      links: links(),
+      attachments: attachments(),
       operations: operations(),
     };
   }

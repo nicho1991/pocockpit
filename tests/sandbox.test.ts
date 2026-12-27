@@ -52,7 +52,7 @@ function snapshotOf(
     drmAvailable: true,
     drmReason: null,
     refreshedAt: '2026-12-27T10:00:00.000Z',
-    links: [],
+    attachments: [],
     operations: [],
     ...overrides,
   };
@@ -580,7 +580,7 @@ describe('parseSandboxSnapshot', () => {
     drmAvailable: true,
     drmReason: null,
     refreshedAt: '2026-12-27T10:00:00.000Z',
-    links: [],
+    attachments: [],
     operations: [],
   };
 
@@ -594,7 +594,7 @@ describe('parseSandboxSnapshot', () => {
       drmAvailable: false,
       drmReason: SANDBOX_DRM_MISSING_REASON,
       refreshedAt: '2026-12-27T10:00:00.000Z',
-      links: [
+      attachments: [
         {
           sandboxName: 'demo-app',
           sessionId: 'session-1',

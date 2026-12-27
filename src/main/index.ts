@@ -145,7 +145,7 @@ if (!hasSingleInstanceLock) {
     };
     let sandboxObserver: SandboxObserver | null = null;
     const sandboxCoordinator = createSandboxCoordinator({
-      attachments,
+      attachmentStore: attachments,
       sessions: sessionInfo,
       currentSnapshot: () => sandboxObserver?.getSnapshot() ?? EMPTY_SANDBOX_SNAPSHOT,
       refreshInventory: async () => {
@@ -165,7 +165,7 @@ if (!hasSingleInstanceLock) {
         ]),
     });
     const observer = createSandboxObserver({
-      links: () => sandboxCoordinator.links(),
+      attachments: () => sandboxCoordinator.attachments(),
       operations: () => sandboxCoordinator.operations(),
     });
     sandboxObserver = observer;

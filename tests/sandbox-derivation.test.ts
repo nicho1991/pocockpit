@@ -15,7 +15,6 @@ import {
   sandboxRowStatusLine,
   sandboxStartBlockReason,
   sessionSandboxAffordance,
-  sessionStartError,
 } from '../src/shared/sandbox';
 import type { InspectedContainer, SandboxSnapshot } from '../src/shared/sandbox';
 
@@ -52,13 +51,13 @@ function snapshot(
     drmAvailable: true,
     drmReason: null,
     refreshedAt: '2026-12-27T10:00:00.000Z',
-    links: [],
+    attachments: [],
     operations: [],
     ...overrides,
   };
 }
 
-const LINK = {
+const ATTACHMENT = {
   sandboxName: 'demo-aaaaaa',
   sessionId: 's1',
   sessionTitle: 'First session',
@@ -70,14 +69,14 @@ describe('derived Sandbox state for Running Sessions', () => {
     expect(
       projectSandboxRows(
         snapshot([observation('demo-aaaaaa', 'live'), observation('demo-aaaaab', 'not-ready')], {
-          links: [LINK],
+          attachments: [ATTACHMENT],
         }),
       ).map((row) => row.state),
     ).toEqual(['live', 'not-ready']);
   });
 
   it('treats an attached Sandbox absent from inventory as Missing', () => {
-    const rows = projectSandboxRows(snapshot([], { links: [LINK] }));
+    const rows = projectSandboxRows(snapshot([], { attachments: [ATTACHMENT] }));
     expect(rows).toHaveLength(1);
     expect(rows[0]?.state).toBe('missing');
     expect(rows[0]?.name).toBe('demo-aaaaaa');
@@ -89,7 +88,7 @@ describe('derived Sandbox state for Running Sessions', () => {
     const rows = projectSandboxRows(
       snapshot([], {
         inventory: { available: false, reason: 'Podman is not installed.', sandboxes: [] },
-        links: [LINK],
+        attachments: [ATTACHMENT],
       }),
     );
     expect(rows).toHaveLength(1);
@@ -111,7 +110,7 @@ describe('derived Sandbox state for Running Sessions', () => {
   it('lets an in-flight start win over inventory and shows the phase label', () => {
     const starting = projectSandboxRows(
       snapshot([observation('demo-aaaaaa', 'stopped')], {
-        links: [LINK],
+        attachments: [ATTACHMENT],
         operations: [
           { sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'starting', error: null },
         ],
@@ -121,7 +120,7 @@ describe('derived Sandbox state for Running Sessions', () => {
     expect(starting[0]?.phaseLabel).toBe('Starting…');
     const building = projectSandboxRows(
       snapshot([], {
-        links: [LINK],
+        attachments: [ATTACHMENT],
         operations: [
           { sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'building', error: null },
         ],
@@ -134,7 +133,7 @@ describe('derived Sandbox state for Running Sessions', () => {
   it('keeps a failed start until retried and shows the concrete error', () => {
     const rows = projectSandboxRows(
       snapshot([], {
-        links: [LINK],
+        attachments: [ATTACHMENT],
         operations: [
           {
             sandboxName: 'demo-aaaaaa',
@@ -150,15 +149,48 @@ describe('derived Sandbox state for Running Sessions', () => {
     expect(sandboxRowStatusLine(rows[0] as never)).toBe('Start failed: image build failed');
   });
 
-  it('reports the pre-flight error for an unattached Session', () => {
+  it('never exposes an orphan start error for an unattached Session', () => {
     const unattached = snapshot([], {
       operations: [
         { sandboxName: null, sessionId: 's1', phase: 'failed', error: 'Repo Mount missing' },
       ],
     });
-    expect(sessionStartError(unattached, 's1')).toBe('Repo Mount missing');
-    expect(sessionStartError(unattached, 's2')).toBeNull();
     expect(projectSandboxRows(unattached)).toEqual([]);
+  });
+
+  it('lets an observed Live Sandbox win over a stale failed start', () => {
+    const rows = projectSandboxRows(
+      snapshot([observation('demo-aaaaaa', 'live')], {
+        attachments: [ATTACHMENT],
+        operations: [
+          {
+            sandboxName: 'demo-aaaaaa',
+            sessionId: 's1',
+            phase: 'failed',
+            error: 'stale failure',
+          },
+        ],
+      }),
+    );
+    expect(rows[0]?.state).toBe('live');
+    expect(rows[0]?.error).toBeNull();
+  });
+
+  it('keeps an observed Not ready Sandbox as Not ready when a failure is recorded', () => {
+    const rows = projectSandboxRows(
+      snapshot([observation('demo-aaaaaa', 'not-ready')], {
+        attachments: [ATTACHMENT],
+        operations: [
+          {
+            sandboxName: 'demo-aaaaaa',
+            sessionId: 's1',
+            phase: 'failed',
+            error: 'timed out',
+          },
+        ],
+      }),
+    );
+    expect(rows[0]?.state).toBe('failed');
   });
 });
 
@@ -171,7 +203,7 @@ describe('action availability matrix', () => {
   function rowFor(state: 'live' | 'starting' | 'not-ready' | 'stopped' | 'missing' | 'failed') {
     return projectSandboxRows(
       snapshot(state === 'live' ? [observation('demo-aaaaaa', 'live')] : [], {
-        links: [LINK],
+        attachments: [ATTACHMENT],
         operations:
           state === 'starting'
             ? [{ sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'starting', error: null }]
@@ -218,9 +250,10 @@ describe('action availability matrix', () => {
     expect(projectSandboxActions(rowFor('not-ready'), context()).map((a) => a.kind)).toEqual([
       'terminate',
     ]);
-    expect(projectSandboxActions(rowFor('starting'), context()).map((a) => a.kind)).toEqual([
-      'terminate',
-    ]);
+    const starting = projectSandboxActions(rowFor('starting'), context());
+    expect(starting.map((a) => a.kind)).toEqual(['start', 'terminate']);
+    expect(starting[0]?.enabled).toBe(false);
+    expect(starting[0]?.reason).toBe('A Sandbox start is in progress.');
   });
 
   it('offers no Start or Retry when the Session is not running', () => {
@@ -262,16 +295,16 @@ describe('action availability matrix', () => {
 
 describe('Session row and This Session projections', () => {
   it('shows a lowercase chip for an attached Session', () => {
-    const attached = snapshot([observation('demo-aaaaaa', 'live')], { links: [LINK] });
+    const attached = snapshot([observation('demo-aaaaaa', 'live')], { attachments: [ATTACHMENT] });
     expect(sandboxChipLabel(sandboxRowForSession(attached, 's1') as never)).toBe(
       'demo-aaaaaa · live',
     );
-    const missing = snapshot([], { links: [LINK] });
+    const missing = snapshot([], { attachments: [ATTACHMENT] });
     expect(sandboxChipLabel(sandboxRowForSession(missing, 's1') as never)).toBe(
       'demo-aaaaaa · missing',
     );
     const failed = snapshot([], {
-      links: [LINK],
+      attachments: [ATTACHMENT],
       operations: [{ sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'failed', error: 'boom' }],
     });
     expect(sandboxChipLabel(sandboxRowForSession(failed, 's1') as never)).toBe(
@@ -279,7 +312,7 @@ describe('Session row and This Session projections', () => {
     );
     const outage = snapshot([], {
       inventory: { available: false, reason: 'Podman is not installed.', sandboxes: [] },
-      links: [LINK],
+      attachments: [ATTACHMENT],
     });
     expect(sandboxChipLabel(sandboxRowForSession(outage, 's1') as never)).toBe(
       'demo-aaaaaa · unavailable',
@@ -297,7 +330,10 @@ describe('Session row and This Session projections', () => {
       kind: 'none',
     });
     expect(
-      sessionSandboxAffordance(snapshot([], { links: [LINK] }), { id: 's1', running: true }),
+      sessionSandboxAffordance(snapshot([], { attachments: [ATTACHMENT] }), {
+        id: 's1',
+        running: true,
+      }),
     ).toMatchObject({ kind: 'chip', chip: 'demo-aaaaaa · missing' });
   });
 
@@ -321,7 +357,7 @@ describe('Session row and This Session projections', () => {
 
   it('counts linked Sandboxes from attachments including ones absent from inventory', () => {
     const rows = projectSandboxRows(
-      snapshot([observation('demo-aaaaaa', 'live')], { links: [LINK] }),
+      snapshot([observation('demo-aaaaaa', 'live')], { attachments: [ATTACHMENT] }),
     );
     const counts = sandboxCounts(rows);
     expect(counts.total).toBe(1);

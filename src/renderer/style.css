@@ -1932,12 +1932,12 @@ button:focus-visible {
   gap: 4px;
 }
 
-.sbx-link-line {
+.sbx-session-line {
   font-size: 11.5px;
   color: var(--text-muted);
 }
 
-.sbx-linked-warn {
+.sbx-unlinked-warn {
   color: var(--amber);
 }
 
@@ -2006,7 +2006,7 @@ button:focus-visible {
   cursor: not-allowed;
 }
 
-button.sbx-link-prefix {
+button.sbx-session-prefix {
   padding: 0;
   border: 0;
   background: transparent;

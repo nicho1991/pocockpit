@@ -24,6 +24,12 @@ import type { AttachmentStore } from '../src/main/attachment-store';
 const ENV = { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' };
 const HARNESS = '/repo/tools/kde-sandbox/kde-harness';
 
+async function flushMicrotasks(): Promise<void> {
+  for (let index = 0; index < 5; index += 1) {
+    await Promise.resolve();
+  }
+}
+
 describe('Sandbox Name generation', () => {
   it('builds the slug from the Project directory basename', () => {
     expect(sandboxProjectSlug('/home/tester/My Project!!')).toBe('my-project');
@@ -43,7 +49,7 @@ describe('Sandbox Name generation', () => {
     expect(random).toMatch(/^demo-[a-z0-9]{6}$/u);
   });
 
-  it('skips names already taken by inventory or existing links', () => {
+  it('skips names already taken by inventory or existing Sandbox Attachments', () => {
     const name = generateSandboxName('/home/tester/demo', ['demo-aaaaaa', 'demo-aaaaab'], () => 0);
     expect(name).toBe('demo-aaaaac');
   });
@@ -154,7 +160,7 @@ function snapshotWith(
     drmAvailable: true,
     drmReason: null,
     refreshedAt: '2026-12-27T10:00:00.000Z',
-    links: [],
+    attachments: [],
     operations: [],
     ...overrides,
   };
@@ -212,11 +218,11 @@ function fakeTimers() {
 }
 
 function fakeAttachments() {
-  const links = new Map<string, string>();
+  const sandboxNames = new Map<string, string>();
   const store: AttachmentStore = {
     getAttachments: () => ({
       sessions: Object.fromEntries(
-        [...links.entries()].map(([sessionId, sandboxName]) => [
+        [...sandboxNames.entries()].map(([sessionId, sandboxName]) => [
           sessionId,
           { artifacts: [], sandboxName },
         ]),
@@ -224,21 +230,21 @@ function fakeAttachments() {
     }),
     getArtifacts: () => [],
     getArtifactSnapshot: () => ({ sessions: {} }),
-    getSandboxName: (sessionId) => links.get(sessionId) ?? null,
+    getSandboxName: (sessionId) => sandboxNames.get(sessionId) ?? null,
     publishArtifact: () => [],
     attachSandbox: (sessionId, sandboxName) => {
-      for (const [id, name] of links.entries()) {
+      for (const [id, name] of sandboxNames.entries()) {
         if (id !== sessionId && name === sandboxName) {
           return false;
         }
       }
-      links.set(sessionId, sandboxName);
+      sandboxNames.set(sessionId, sandboxName);
       return true;
     },
-    detachSandbox: (sessionId) => links.delete(sessionId),
+    detachSandbox: (sessionId) => sandboxNames.delete(sessionId),
     flush: () => Promise.resolve(),
   };
-  return { store, links };
+  return { store, sandboxNames };
 }
 
 interface Harness {
@@ -249,7 +255,7 @@ interface Harness {
     readonly command: string;
     readonly args: readonly string[];
     readonly env: NodeJS.ProcessEnv;
-    readonly linked: string | null;
+    readonly attachedAtSpawn: string | null;
   }[];
   readonly timers: ReturnType<typeof fakeTimers>;
   readonly attachments: ReturnType<typeof fakeAttachments>;
@@ -270,7 +276,7 @@ function createHarness(overrides: { snapshot?: SandboxSnapshot; running?: boolea
   };
   const state = { snapshot: overrides.snapshot ?? snapshotWith([]) };
   const coordinator = createSandboxCoordinator({
-    attachments: attachments.store,
+    attachmentStore: attachments.store,
     sessions: (sessionId) => (sessionId === session.id ? session : null),
     currentSnapshot: () => state.snapshot,
     refreshInventory: () => Promise.resolve(state.snapshot),
@@ -279,7 +285,12 @@ function createHarness(overrides: { snapshot?: SandboxSnapshot; running?: boolea
     spawn: (command, args, env) => {
       const child = new FakeChild();
       children.push(child);
-      spawns.push({ command, args, env, linked: attachments.store.getSandboxName(session.id) });
+      spawns.push({
+        command,
+        args,
+        env,
+        attachedAtSpawn: attachments.store.getSandboxName(session.id),
+      });
       return child;
     },
     timers: timers.timers,
@@ -308,7 +319,7 @@ describe('Sandbox start orchestration', () => {
 
     expect(result).toEqual({ ok: true, sandboxName: 'demo-aaaaaa' });
     expect(harness.spawns).toHaveLength(1);
-    expect(harness.spawns[0]?.linked).toBe('demo-aaaaaa');
+    expect(harness.spawns[0]?.attachedAtSpawn).toBe('demo-aaaaaa');
     expect(harness.spawns[0]?.command).toBe(HARNESS);
     expect(harness.spawns[0]?.args).toEqual([
       'start',
@@ -319,7 +330,7 @@ describe('Sandbox start orchestration', () => {
     ]);
     expect(harness.spawns[0]?.env['XDG_RUNTIME_DIR']).toBe('/run/user/1000');
     expect(harness.spawns[0]?.env['HOME']).toBe('/home/tester');
-    expect(harness.coordinator.links()).toEqual([
+    expect(harness.coordinator.attachments()).toEqual([
       {
         sandboxName: 'demo-aaaaaa',
         sessionId: 's1',
@@ -333,7 +344,7 @@ describe('Sandbox start orchestration', () => {
     expect(harness.timers.delays()).toEqual([90_000]);
   });
 
-  it('never stores process state in the link', async () => {
+  it('never stores process state in the Sandbox Attachment', async () => {
     const harness = createHarness();
     await harness.coordinator.startSandbox('s1');
     const attachments = harness.attachments.store.getAttachments();
@@ -365,7 +376,7 @@ describe('Sandbox start orchestration', () => {
       ok: false,
       error: 'That Session is not Running.',
     });
-    expect(harness.attachments.links.size).toBe(0);
+    expect(harness.attachments.sandboxNames.size).toBe(0);
     expect(harness.children).toHaveLength(0);
   });
 
@@ -375,20 +386,19 @@ describe('Sandbox start orchestration', () => {
     });
     const result = await harness.coordinator.startSandbox('s1');
     expect(result).toEqual({ ok: false, error: SANDBOX_DRM_MISSING_REASON });
-    expect(harness.attachments.links.size).toBe(0);
+    expect(harness.attachments.sandboxNames.size).toBe(0);
     expect(harness.children).toHaveLength(0);
-    expect(harness.coordinator.operations()).toEqual([
-      { sandboxName: null, sessionId: 's1', phase: 'failed', error: SANDBOX_DRM_MISSING_REASON },
-    ]);
+    expect(harness.coordinator.operations()).toEqual([]);
+    expect(harness.attachments.store.getSandboxName('s1')).toBeNull();
   });
 
-  it('keeps an existing link when Retry fails pre-flight', async () => {
+  it('keeps an existing Sandbox Attachment when Retry fails pre-flight', async () => {
     const harness = createHarness({
       snapshot: snapshotWith([], {
         inventory: { available: false, reason: 'Podman is not installed.', sandboxes: [] },
       }),
     });
-    harness.attachments.links.set('s1', 'demo-aaaaaa');
+    harness.attachments.sandboxNames.set('s1', 'demo-aaaaaa');
     const result = await harness.coordinator.startSandbox('s1');
     expect(result).toEqual({ ok: false, error: 'Podman is not installed.' });
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
@@ -404,7 +414,7 @@ describe('Sandbox start orchestration', () => {
 
   it('rejects a missing Repo Mount directory in pre-flight', async () => {
     const missing = createSandboxCoordinator({
-      attachments: fakeAttachments().store,
+      attachmentStore: fakeAttachments().store,
       sessions: (sessionId) =>
         sessionId === 's1'
           ? { id: 's1', title: 'One', project: '/home/tester/gone', running: true }
@@ -424,21 +434,21 @@ describe('Sandbox start orchestration', () => {
     });
   });
 
-  it('reuses the linked Sandbox Name when starting a stopped or missing Sandbox', async () => {
+  it('reuses the attached Sandbox Name when starting a stopped or missing Sandbox', async () => {
     const harness = createHarness({
       snapshot: snapshotWith([observation('demo-aaaaaa', 'stopped')]),
     });
-    harness.attachments.links.set('s1', 'demo-aaaaaa');
+    harness.attachments.sandboxNames.set('s1', 'demo-aaaaaa');
     const result = await harness.coordinator.startSandbox('s1');
     expect(result).toEqual({ ok: true, sandboxName: 'demo-aaaaaa' });
     expect(harness.spawns[0]?.args).toContain('demo-aaaaaa');
   });
 
-  it('avoids collisions with observed inventory and existing links', async () => {
+  it('avoids collisions with observed inventory and existing Sandbox Attachments', async () => {
     const harness = createHarness({
       snapshot: snapshotWith([observation('demo-aaaaaa', 'stopped')]),
     });
-    harness.attachments.links.set('s2', 'demo-aaaaab');
+    harness.attachments.sandboxNames.set('s2', 'demo-aaaaab');
     const result = await harness.coordinator.startSandbox('s1');
     expect(result).toEqual({ ok: true, sandboxName: 'demo-aaaaac' });
   });
@@ -454,7 +464,7 @@ describe('Sandbox start orchestration', () => {
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
   });
 
-  it('records Start failed on a timeout that never becomes Live and keeps the link', async () => {
+  it('records Start failed on a timeout that never becomes Live and keeps the Sandbox Attachment', async () => {
     const harness = createHarness();
     await harness.coordinator.startSandbox('s1');
     harness.timers.fire();
@@ -471,15 +481,19 @@ describe('Sandbox start orchestration', () => {
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
   });
 
-  it('clears the start operation when the Harness exits cleanly', async () => {
+  it('clears the start operation only after the re-inspection resolves', async () => {
     const harness = createHarness();
     await harness.coordinator.startSandbox('s1');
     harness.children[0]?.exit(0);
+    expect(harness.coordinator.operations()).toEqual([
+      { sandboxName: 'demo-aaaaaa', sessionId: 's1', phase: 'starting', error: null },
+    ]);
+    await flushMicrotasks();
     expect(harness.coordinator.operations()).toEqual([]);
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
   });
 
-  it('surfaces the Harness error text and keeps the link when the start fails', async () => {
+  it('surfaces the Harness error text and keeps the Sandbox Attachment when the start fails', async () => {
     const harness = createHarness();
     await harness.coordinator.startSandbox('s1');
     harness.children[0]?.emit('cannot create directory /dev/dri: no such device\n');
@@ -504,7 +518,7 @@ describe('Sandbox start orchestration', () => {
     harness.children[0]?.exit(1);
     const snapshot: SandboxSnapshot = {
       ...snapshotWith([]),
-      links: harness.coordinator.links(),
+      attachments: harness.coordinator.attachments(),
       operations: harness.coordinator.operations(),
     };
     const rows = projectSandboxRows(snapshot);

@@ -7,8 +7,8 @@ import { SANDBOX_OPERATION_PHASES, isSandboxObservedState } from './sandbox';
 import type {
   SandboxObservation,
   SandboxOperation,
-  SandboxSessionLink,
   SandboxSnapshot,
+  SessionSandboxAttachment,
 } from './sandbox';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
@@ -355,7 +355,7 @@ function parseSandboxObservation(value: unknown): SandboxObservation | null {
   };
 }
 
-function parseSandboxSessionLink(value: unknown): SandboxSessionLink | null {
+function parseSessionSandboxAttachment(value: unknown): SessionSandboxAttachment | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -403,22 +403,22 @@ function parseSandboxOperation(value: unknown): SandboxOperation | null {
   };
 }
 
-function parseSandboxLinks(value: unknown): readonly SandboxSessionLink[] | null {
+function parseSandboxAttachments(value: unknown): readonly SessionSandboxAttachment[] | null {
   if (value === undefined) {
     return [];
   }
   if (!Array.isArray(value)) {
     return null;
   }
-  const links: SandboxSessionLink[] = [];
+  const attachments: SessionSandboxAttachment[] = [];
   for (const entry of value) {
-    const parsed = parseSandboxSessionLink(entry);
+    const parsed = parseSessionSandboxAttachment(entry);
     if (parsed === null) {
       return null;
     }
-    links.push(parsed);
+    attachments.push(parsed);
   }
-  return links;
+  return attachments;
 }
 
 function parseSandboxOperations(value: unknown): readonly SandboxOperation[] | null {
@@ -457,9 +457,9 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
   ) {
     return null;
   }
-  const links = parseSandboxLinks(value['links']);
+  const attachments = parseSandboxAttachments(value['attachments']);
   const operations = parseSandboxOperations(value['operations']);
-  if (links === null || operations === null) {
+  if (attachments === null || operations === null) {
     return null;
   }
   const sandboxes: SandboxObservation[] = [];
@@ -476,7 +476,7 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
       drmAvailable,
       drmReason,
       refreshedAt,
-      links,
+      attachments,
       operations,
     };
   }
@@ -489,7 +489,7 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
     drmAvailable,
     drmReason,
     refreshedAt,
-    links,
+    attachments,
     operations,
   };
 }

@@ -163,6 +163,32 @@ describe('Session row and context menu affordances', () => {
   });
 });
 
+describe('Session rename focus and start request validation', () => {
+  const preloadSource = readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
+
+  it('recognises the Session row container in the rename focus claim', () => {
+    expect(rendererSource).toContain("closest<HTMLElement>('.session-row, .archived-row')");
+    expect(rendererSource).not.toContain("target.classList.contains('session-row')");
+  });
+
+  it('validates the outbound Sandbox start request before invoking IPC', () => {
+    expect(preloadSource).toContain('parseSandboxStartRequest({ sessionId })');
+    expect(preloadSource).toContain(
+      "throw new Error('Refused to send an invalid Sandbox start request');",
+    );
+    expect(preloadSource.indexOf('parseSandboxStartRequest')).toBeLessThan(
+      preloadSource.indexOf('IPC_CHANNELS.sandboxStart, request'),
+    );
+  });
+
+  it('uses Sandbox Attachment vocabulary in the snapshot contract', () => {
+    const bridgeSource = readFileSync(path.join(root, 'src/shared/bridge.ts'), 'utf8');
+    expect(bridgeSource).toContain('parseSandboxAttachments');
+    expect(bridgeSource).not.toContain('parseSandboxLinks');
+    expect(rendererSource).not.toContain('sandboxRowForSession');
+  });
+});
+
 describe('Sandboxes styles', () => {
   it('styles the pane, tray, badges, filter row and banners', () => {
     for (const selector of [

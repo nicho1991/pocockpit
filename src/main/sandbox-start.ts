@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync, statSync } from 'node:fs';
+import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 import type { SandboxStartResult } from '../shared/bridge';
@@ -7,7 +7,7 @@ import { resolveSandboxEnvironment } from '../shared/sandbox';
 import type {
   SandboxEnvironment,
   SandboxOperation,
-  SandboxSessionLink,
+  SessionSandboxAttachment,
   SandboxSnapshot,
 } from '../shared/sandbox';
 import {
@@ -47,7 +47,7 @@ export interface SandboxTimers {
 }
 
 export interface SandboxCoordinatorOptions {
-  readonly attachments: AttachmentStore;
+  readonly attachmentStore: AttachmentStore;
   readonly sessions: SandboxStartSessionLookup;
   readonly currentSnapshot: () => SandboxSnapshot;
   readonly refreshInventory: () => Promise<SandboxSnapshot>;
@@ -62,7 +62,7 @@ export interface SandboxCoordinatorOptions {
 }
 
 export interface SandboxCoordinator {
-  links(): readonly SandboxSessionLink[];
+  attachments(): readonly SessionSandboxAttachment[];
   operations(): readonly SandboxOperation[];
   startSandbox(sessionId: string): Promise<SandboxStartResult>;
   dispose(): void;
@@ -85,12 +85,21 @@ interface ActiveStart {
   lastLine: string | null;
 }
 
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, fsConstants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function resolveSandboxHarnessPath(
   candidates: readonly string[],
-  exists: (path: string) => boolean = existsSync,
+  executable: (path: string) => boolean = isExecutableFile,
 ): string | null {
   for (const candidate of candidates) {
-    if (candidate.length > 0 && exists(candidate)) {
+    if (candidate.length > 0 && executable(candidate)) {
       return candidate;
     }
   }
@@ -171,9 +180,30 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     operations.set(operation.sessionId, operation);
   }
 
-  function links(): readonly SandboxSessionLink[] {
-    const state = options.attachments.getAttachments();
-    const result: SandboxSessionLink[] = [];
+  function pruneFailedForLiveSandboxes(): void {
+    const snapshot = options.currentSnapshot();
+    if (!snapshot.inventory.available) {
+      return;
+    }
+    const live = new Set(
+      snapshot.inventory.sandboxes
+        .filter((sandbox) => sandbox.state === 'live')
+        .map((sandbox) => sandbox.name),
+    );
+    for (const operation of [...operations.values()]) {
+      if (
+        operation.phase === 'failed' &&
+        operation.sandboxName !== null &&
+        live.has(operation.sandboxName)
+      ) {
+        operations.delete(operation.sessionId);
+      }
+    }
+  }
+
+  function attachments(): readonly SessionSandboxAttachment[] {
+    const state = options.attachmentStore.getAttachments();
+    const result: SessionSandboxAttachment[] = [];
     for (const [sessionId, entry] of Object.entries(state.sessions)) {
       if (entry.sandboxName === undefined) {
         continue;
@@ -192,7 +222,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
   function takenNames(snapshot: SandboxSnapshot): readonly string[] {
     return [
       ...snapshot.inventory.sandboxes.map((sandbox) => sandbox.name),
-      ...links().map((link) => link.sandboxName),
+      ...attachments().map((attachment) => attachment.sandboxName),
     ];
   }
 
@@ -247,20 +277,27 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     active.settled = true;
     clearTimer(active);
     activeStarts.delete(active.sessionId);
-    if (code === 0) {
-      operations.delete(active.sessionId);
-    } else {
+    if (code !== 0) {
       setOperation({
         sandboxName: active.sandboxName,
         sessionId: active.sessionId,
         phase: 'failed',
         error: active.lastLine ?? exitError(code),
       });
+      options.notifyChanged();
     }
-    options.notifyChanged();
-    void options.refreshInventory().catch((error: unknown) => {
-      logError('failed to re-inspect Sandboxes after a start', error);
-    });
+    void options
+      .refreshInventory()
+      .catch((error: unknown) => {
+        logError('failed to re-inspect Sandboxes after a start', error);
+      })
+      .then(() => {
+        if (code === 0) {
+          operations.delete(active.sessionId);
+        }
+        pruneFailedForLiveSandboxes();
+        options.notifyChanged();
+      });
   }
 
   function launch(session: SandboxStartSession, harness: string, name: string): void {
@@ -313,7 +350,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if (activeStarts.has(sessionId)) {
       return { ok: false, error: 'A Sandbox start is already in progress.' };
     }
-    const existing = options.attachments.getSandboxName(sessionId);
+    const existing = options.attachmentStore.getSandboxName(sessionId);
     const harness = options.harnessPath();
     const snapshot = options.currentSnapshot();
     const preflight = checkSandboxPreflight({
@@ -326,13 +363,15 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       repoMountIsDirectory: dirExists(session.project),
     });
     if (!preflight.ok) {
-      setOperation({
-        sandboxName: existing,
-        sessionId,
-        phase: 'failed',
-        error: preflight.reason,
-      });
-      options.notifyChanged();
+      if (existing !== null) {
+        setOperation({
+          sandboxName: existing,
+          sessionId,
+          phase: 'failed',
+          error: preflight.reason,
+        });
+        options.notifyChanged();
+      }
       return { ok: false, error: preflight.reason };
     }
     if (harness === null) {
@@ -342,8 +381,8 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if ([...activeStarts.values()].some((active) => active.sandboxName === name)) {
       return { ok: false, error: `Sandbox ${name} is already starting.` };
     }
-    if (existing === null && !options.attachments.attachSandbox(sessionId, name)) {
-      return { ok: false, error: `Could not link Sandbox ${name} to this Session.` };
+    if (existing === null && !options.attachmentStore.attachSandbox(sessionId, name)) {
+      return { ok: false, error: `Could not attach Sandbox ${name} to this Session.` };
     }
     setOperation({ sandboxName: name, sessionId, phase: 'starting', error: null });
     options.notifyChanged();
@@ -352,8 +391,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
   }
 
   return {
-    links,
+    attachments,
     operations(): readonly SandboxOperation[] {
+      pruneFailedForLiveSandboxes();
       return [...operations.values()];
     },
     startSandbox(sessionId: string): Promise<SandboxStartResult> {

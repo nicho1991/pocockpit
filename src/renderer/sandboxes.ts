@@ -21,7 +21,6 @@ import {
   sandboxesDrmBanner,
   sandboxesUnavailableBanner,
   sandboxSummaryLine,
-  sessionStartError,
   sortSandboxRows,
 } from '../shared/sandbox';
 import type {
@@ -288,19 +287,19 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     appendBadges(badges, row);
     head.append(badges);
     detail.append(head);
-    const linkLine = el('div', 'sbx-link-line');
+    const sessionLine = el('div', 'sbx-session-line');
     if (row.sessionId !== null && row.sessionTitle !== null) {
-      const link = button('sbx-link-prefix', `Session: ${row.sessionTitle}`);
-      link.addEventListener('click', () => {
+      const sessionButton = button('sbx-session-prefix', `Session: ${row.sessionTitle}`);
+      sessionButton.addEventListener('click', () => {
         if (row.sessionId !== null) {
           lastModel?.focusSession(row.sessionId);
         }
       });
-      linkLine.append(link);
+      sessionLine.append(sessionButton);
     } else {
-      linkLine.append(el('span', 'sbx-linked-warn', SANDBOX_COPY.unlinkedLine));
+      sessionLine.append(el('span', 'sbx-unlinked-warn', SANDBOX_COPY.unlinkedLine));
     }
-    detail.append(linkLine);
+    detail.append(sessionLine);
     const facts = el('dl', 'sbx-facts');
     appendFacts(facts, row);
     detail.append(facts);
@@ -416,9 +415,8 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     }
     const empty = el('div', 'artifacts-empty sandbox-empty');
     empty.append(el('div', '', SANDBOX_COPY.noLinkedSandbox));
-    const error = sessionStartError(model.snapshot, focusedSessionId) ?? model.focusedStartError;
-    if (error !== null) {
-      const line = el('div', 'sbx-status', `Start failed: ${error}`);
+    if (model.focusedStartError !== null) {
+      const line = el('div', 'sbx-status', `Cannot start Sandbox — ${model.focusedStartError}`);
       line.setAttribute('role', 'status');
       empty.append(line);
     }
