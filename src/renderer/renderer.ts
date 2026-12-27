@@ -19,6 +19,7 @@ import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-
 import type { MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
+import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -143,6 +144,7 @@ let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
 let sandboxStartError: { readonly sessionId: string; readonly error: string } | null = null;
+let sandboxTerminateErrors: Readonly<Record<string, string>> = {};
 let pendingMainTab: MainTab | null = null;
 interface RenderedArtifacts {
   readonly error: string | null;
@@ -472,7 +474,9 @@ function renderSandboxesPane(): void {
     focusedSessionRunning: focused?.running === true,
     focusedStartError:
       sandboxStartError?.sessionId === catalog.focusedSessionId ? sandboxStartError.error : null,
+    terminateErrors: sandboxTerminateErrors,
     startSandbox: startSandboxForSession,
+    terminateSandbox: terminateSandboxForRow,
     focusSession: openSandboxesForSession,
   });
 }
@@ -480,7 +484,21 @@ function renderSandboxesPane(): void {
 function applySandboxSnapshot(snapshot: SandboxSnapshot): void {
   sandboxSnapshot = snapshot;
   sandboxStartError = null;
+  sandboxTerminateErrors = {};
   render(false);
+}
+
+function terminateSandboxForRow(request: SandboxTerminateRequest): void {
+  void window.pocockpit.terminateSandbox(request).then((result) => {
+    if (result.ok) {
+      return;
+    }
+    sandboxTerminateErrors = {
+      ...sandboxTerminateErrors,
+      [request.sandboxName]: result.error,
+    };
+    render(false);
+  });
 }
 
 function startSandboxForSession(sessionId: string): void {

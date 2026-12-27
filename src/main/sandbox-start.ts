@@ -2,8 +2,12 @@ import { spawn } from 'node:child_process';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 
-import type { SandboxStartResult } from '../shared/bridge';
-import { resolveSandboxEnvironment } from '../shared/sandbox';
+import type {
+  SandboxStartResult,
+  SandboxTerminateRequest,
+  SandboxTerminateResult,
+} from '../shared/bridge';
+import { resolveSandboxEnvironment, sandboxesUnavailableBanner } from '../shared/sandbox';
 import type {
   SandboxEnvironment,
   SandboxOperation,
@@ -17,6 +21,7 @@ import {
   sandboxStartArgs,
   sandboxStartTimeoutMs,
 } from '../shared/sandbox-start';
+import { SANDBOX_TERMINATE_TIMEOUT_MS, sandboxTerminateArgs } from '../shared/sandbox-terminate';
 import type { AttachmentStore } from './attachment-store';
 import { sandboxChildEnv } from './sandbox-observation';
 
@@ -65,6 +70,7 @@ export interface SandboxCoordinator {
   attachments(): readonly SessionSandboxAttachment[];
   operations(): readonly SandboxOperation[];
   startSandbox(sessionId: string): Promise<SandboxStartResult>;
+  terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult>;
   dispose(): void;
 }
 
@@ -83,6 +89,16 @@ interface ActiveStart {
   settled: boolean;
   timer: unknown;
   lastLine: string | null;
+}
+
+interface ActiveTermination {
+  readonly sandboxName: string;
+  readonly sessionId: string | null;
+  readonly child: SandboxChild;
+  settled: boolean;
+  timer: unknown;
+  lastLine: string | null;
+  resolve: (result: SandboxTerminateResult) => void;
 }
 
 function isExecutableFile(path: string): boolean {
@@ -175,9 +191,15 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     });
   const operations = new Map<string, SandboxOperation>();
   const activeStarts = new Map<string, ActiveStart>();
+  const activeTerminations = new Map<string, ActiveTermination>();
 
-  function setOperation(operation: SandboxOperation): void {
-    operations.set(operation.sessionId, operation);
+  function setOperation(
+    sandboxName: string,
+    sessionId: string | null,
+    phase: SandboxOperation['phase'],
+    error: string | null,
+  ): void {
+    operations.set(sandboxName, { sandboxName, sessionId, phase, error });
   }
 
   function pruneFailedForLiveSandboxes(): void {
@@ -185,18 +207,18 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if (!snapshot.inventory.available) {
       return;
     }
+    const observed = new Set(snapshot.inventory.sandboxes.map((sandbox) => sandbox.name));
     const live = new Set(
       snapshot.inventory.sandboxes
         .filter((sandbox) => sandbox.state === 'live')
         .map((sandbox) => sandbox.name),
     );
-    for (const operation of [...operations.values()]) {
-      if (
-        operation.phase === 'failed' &&
-        operation.sandboxName !== null &&
-        live.has(operation.sandboxName)
-      ) {
-        operations.delete(operation.sessionId);
+    for (const [name, operation] of [...operations.entries()]) {
+      if (operation.phase === 'failed' && live.has(name)) {
+        operations.delete(name);
+      }
+      if (operation.phase === 'terminate-failed' && !observed.has(name)) {
+        operations.delete(name);
       }
     }
   }
@@ -224,6 +246,21 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       ...snapshot.inventory.sandboxes.map((sandbox) => sandbox.name),
       ...attachments().map((attachment) => attachment.sandboxName),
     ];
+  }
+
+  function attachmentSessionFor(sandboxName: string): string | null {
+    const state = options.attachmentStore.getAttachments();
+    for (const [sessionId, entry] of Object.entries(state.sessions)) {
+      if (entry.sandboxName === sandboxName) {
+        return sessionId;
+      }
+    }
+    return null;
+  }
+
+  function detachSandboxByName(sandboxName: string): boolean {
+    const linked = attachmentSessionFor(sandboxName);
+    return linked !== null && options.attachmentStore.detachSandbox(linked);
   }
 
   function clearTimer(active: ActiveStart): void {
@@ -258,14 +295,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       (sandbox) => sandbox.name === active.sandboxName,
     );
     if (observed?.state === 'live') {
-      operations.delete(active.sessionId);
+      operations.delete(active.sandboxName);
     } else {
-      setOperation({
-        sandboxName: active.sandboxName,
-        sessionId: active.sessionId,
-        phase: 'failed',
-        error: 'The Sandbox start timed out.',
-      });
+      setOperation(active.sandboxName, active.sessionId, 'failed', 'The Sandbox start timed out.');
     }
     options.notifyChanged();
   }
@@ -278,12 +310,12 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     clearTimer(active);
     activeStarts.delete(active.sessionId);
     if (code !== 0) {
-      setOperation({
-        sandboxName: active.sandboxName,
-        sessionId: active.sessionId,
-        phase: 'failed',
-        error: active.lastLine ?? exitError(code),
-      });
+      setOperation(
+        active.sandboxName,
+        active.sessionId,
+        'failed',
+        active.lastLine ?? exitError(code),
+      );
       options.notifyChanged();
     }
     void options
@@ -293,7 +325,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       })
       .then(() => {
         if (code === 0) {
-          operations.delete(active.sessionId);
+          operations.delete(active.sandboxName);
         }
         pruneFailedForLiveSandboxes();
         options.notifyChanged();
@@ -323,12 +355,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       }
       if (!started.building && isSandboxBuildNotice(chunk)) {
         started.building = true;
-        setOperation({
-          sandboxName: started.sandboxName,
-          sessionId: started.sessionId,
-          phase: 'building',
-          error: null,
-        });
+        setOperation(started.sandboxName, started.sessionId, 'building', null);
         armTimer(started);
         options.notifyChanged();
       }
@@ -364,12 +391,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     });
     if (!preflight.ok) {
       if (existing !== null) {
-        setOperation({
-          sandboxName: existing,
-          sessionId,
-          phase: 'failed',
-          error: preflight.reason,
-        });
+        setOperation(existing, sessionId, 'failed', preflight.reason);
         options.notifyChanged();
       }
       return { ok: false, error: preflight.reason };
@@ -384,10 +406,126 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if (existing === null && !options.attachmentStore.attachSandbox(sessionId, name)) {
       return { ok: false, error: `Could not attach Sandbox ${name} to this Session.` };
     }
-    setOperation({ sandboxName: name, sessionId, phase: 'starting', error: null });
+    setOperation(name, sessionId, 'starting', null);
     options.notifyChanged();
     launch(session, harness, name);
     return { ok: true, sandboxName: name };
+  }
+
+  function clearTerminationTimer(active: ActiveTermination): void {
+    if (active.timer !== null) {
+      timers.clearTimeout(active.timer);
+      active.timer = null;
+    }
+  }
+
+  function cancelActiveStartFor(sandboxName: string): void {
+    for (const start of [...activeStarts.values()]) {
+      if (start.sandboxName !== sandboxName) {
+        continue;
+      }
+      start.settled = true;
+      clearTimer(start);
+      activeStarts.delete(start.sessionId);
+      start.child.kill();
+    }
+  }
+
+  function finishTermination(active: ActiveTermination, failure: string | null): void {
+    if (active.settled) {
+      return;
+    }
+    active.settled = true;
+    clearTerminationTimer(active);
+    activeTerminations.delete(active.sandboxName);
+    void (async () => {
+      let snapshot: SandboxSnapshot | null = null;
+      try {
+        snapshot = await options.refreshInventory();
+      } catch (error: unknown) {
+        logError('failed to re-inspect Sandboxes after a termination', error);
+      }
+      const stopped =
+        snapshot !== null &&
+        snapshot.inventory.available &&
+        !snapshot.inventory.sandboxes.some((sandbox) => sandbox.name === active.sandboxName);
+      if (stopped) {
+        operations.delete(active.sandboxName);
+        detachSandboxByName(active.sandboxName);
+        options.notifyChanged();
+        active.resolve({ ok: true });
+        return;
+      }
+      const message = failure ?? 'The Sandbox container is still present.';
+      setOperation(active.sandboxName, active.sessionId, 'terminate-failed', message);
+      options.notifyChanged();
+      active.resolve({ ok: false, error: message });
+    })();
+  }
+
+  function runTerminate(request: SandboxTerminateRequest): Promise<SandboxTerminateResult> {
+    const name = request.sandboxName;
+    if (activeTerminations.has(name)) {
+      return Promise.resolve({
+        ok: false,
+        error: 'A Sandbox termination is already in progress.',
+      });
+    }
+    const snapshot = options.currentSnapshot();
+    if (!snapshot.inventory.available) {
+      return Promise.resolve({
+        ok: false,
+        error: sandboxesUnavailableBanner(snapshot.inventory.reason),
+      });
+    }
+    const attached = attachmentSessionFor(name);
+    const sessionId = attached ?? request.sessionId;
+    cancelActiveStartFor(name);
+    const observed = snapshot.inventory.sandboxes.some((sandbox) => sandbox.name === name);
+    if (!observed) {
+      operations.delete(name);
+      detachSandboxByName(name);
+      options.notifyChanged();
+      return Promise.resolve({ ok: true });
+    }
+    const harness = options.harnessPath();
+    if (harness === null) {
+      const error = 'Harness is not reachable';
+      setOperation(name, sessionId, 'terminate-failed', error);
+      options.notifyChanged();
+      return Promise.resolve({ ok: false, error });
+    }
+    setOperation(name, sessionId, 'terminating', null);
+    options.notifyChanged();
+    return new Promise<SandboxTerminateResult>((resolve) => {
+      const child = spawner(harness, sandboxTerminateArgs(name), sandboxChildEnv(environment));
+      const active: ActiveTermination = {
+        sandboxName: name,
+        sessionId,
+        child,
+        settled: false,
+        timer: null,
+        lastLine: null,
+        resolve,
+      };
+      activeTerminations.set(name, active);
+      child.onOutput((chunk) => {
+        const line = lastNonEmptyLine(chunk);
+        if (line !== null) {
+          active.lastLine = line;
+        }
+      });
+      child.onExit((code) => {
+        finishTermination(active, code === 0 ? null : (active.lastLine ?? exitError(code)));
+      });
+      active.timer = timers.setTimeout(() => {
+        if (active.settled) {
+          return;
+        }
+        active.child.kill();
+        finishTermination(active, 'The Sandbox termination timed out.');
+      }, SANDBOX_TERMINATE_TIMEOUT_MS);
+    });
   }
 
   return {
@@ -399,6 +537,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     startSandbox(sessionId: string): Promise<SandboxStartResult> {
       return Promise.resolve(runStart(sessionId));
     },
+    terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult> {
+      return runTerminate(request);
+    },
     dispose(): void {
       for (const active of activeStarts.values()) {
         active.settled = true;
@@ -406,6 +547,13 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
         active.child.kill();
       }
       activeStarts.clear();
+      for (const active of activeTerminations.values()) {
+        active.settled = true;
+        clearTerminationTimer(active);
+        active.child.kill();
+        active.resolve({ ok: false, error: 'Pocockpit quit before the Sandbox was terminated.' });
+      }
+      activeTerminations.clear();
       operations.clear();
     },
   };

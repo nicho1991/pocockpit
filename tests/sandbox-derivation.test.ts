@@ -256,12 +256,14 @@ describe('action availability matrix', () => {
     expect(starting[0]?.reason).toBe('A Sandbox start is in progress.');
   });
 
-  it('offers no Start or Retry when the Session is not running', () => {
-    expect(
-      projectSandboxActions(rowFor('stopped'), context({ sessionRunning: false })).map(
-        (action) => action.kind,
-      ),
-    ).toEqual(['terminate']);
+  it('disables Start with Session not running and offers no Retry for a non-running Session', () => {
+    const stopped = projectSandboxActions(rowFor('stopped'), context({ sessionRunning: false }));
+    expect(stopped.map((action) => action.kind)).toEqual(['start', 'terminate']);
+    expect(stopped[0]?.enabled).toBe(false);
+    expect(stopped[0]?.reason).toBe('Session not running');
+    expect(stopped[1]?.enabled).toBe(true);
+    const missing = projectSandboxActions(rowFor('missing'), context({ sessionRunning: false }));
+    expect(missing[0]?.reason).toBe('Session not running');
     expect(
       projectSandboxActions(rowFor('failed'), context({ sessionRunning: false })).map(
         (action) => action.kind,

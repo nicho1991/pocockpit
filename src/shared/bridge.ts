@@ -53,6 +53,7 @@ export const IPC_CHANNELS = {
   sandboxSnapshot: 'sandbox:snapshot',
   sandboxChanged: 'sandbox:changed',
   sandboxStart: 'sandbox:start',
+  sandboxTerminate: 'sandbox:terminate',
 } as const;
 
 export interface TerminalSize {
@@ -165,6 +166,7 @@ export interface PocockpitBridge {
   getSandboxSnapshot(): Promise<SandboxSnapshot>;
   onSandboxChanged(listener: (snapshot: SandboxSnapshot) => void): void;
   startSandbox(sessionId: string): Promise<SandboxStartResult>;
+  terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult>;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -388,7 +390,7 @@ function parseSandboxOperation(value: unknown): SandboxOperation | null {
       sandboxName === null ||
       (typeof sandboxName === 'string' && SANDBOX_NAME_PATTERN.test(sandboxName))
     ) ||
-    !isNonEmptyString(sessionId) ||
+    !(sessionId === null || isNonEmptyString(sessionId)) ||
     !SANDBOX_OPERATION_PHASES.some((known) => known === phase) ||
     !(error === null || typeof error === 'string') ||
     typeof phase !== 'string'
@@ -523,6 +525,44 @@ export function parseSandboxStartResult(value: unknown): SandboxStartResult | nu
     return typeof sandboxName === 'string' && SANDBOX_NAME_PATTERN.test(sandboxName)
       ? { ok: true, sandboxName }
       : null;
+  }
+  if (ok === false) {
+    const error = value['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
+}
+
+export interface SandboxTerminateRequest {
+  readonly sandboxName: string;
+  readonly sessionId: string | null;
+}
+
+export type SandboxTerminateResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export function parseSandboxTerminateRequest(value: unknown): SandboxTerminateRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sandboxName = value['sandboxName'];
+  const sessionId = value['sessionId'];
+  if (typeof sandboxName !== 'string' || !SANDBOX_NAME_PATTERN.test(sandboxName)) {
+    return null;
+  }
+  if (!(sessionId === null || sessionId === undefined || isNonEmptyString(sessionId))) {
+    return null;
+  }
+  return { sandboxName, sessionId: isNonEmptyString(sessionId) ? sessionId : null };
+}
+
+export function parseSandboxTerminateResult(value: unknown): SandboxTerminateResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const ok = value['ok'];
+  if (ok === true) {
+    return { ok: true };
   }
   if (ok === false) {
     const error = value['error'];

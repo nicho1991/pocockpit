@@ -20,6 +20,8 @@ import {
   parseSandboxSnapshot,
   parseSandboxStartRequest,
   parseSandboxStartResult,
+  parseSandboxTerminateRequest,
+  parseSandboxTerminateResult,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -40,6 +42,8 @@ import type {
   OpenArtifactResult,
   PocockpitBridge,
   SandboxStartResult,
+  SandboxTerminateRequest,
+  SandboxTerminateResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
@@ -269,6 +273,23 @@ const bridge: PocockpitBridge = {
       );
     } catch {
       return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult> {
+    const parsed = parseSandboxTerminateRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Sandbox terminate request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxTerminate, parsed);
+      return (
+        parseSandboxTerminateResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be terminated.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be terminated.' };
     }
   },
 };

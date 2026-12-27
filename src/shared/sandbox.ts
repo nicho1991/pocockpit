@@ -52,7 +52,7 @@ export const SANDBOX_STATES = [
 ] as const;
 export type SandboxState = (typeof SANDBOX_STATES)[number];
 
-export const SANDBOX_DERIVED_STATES = [...SANDBOX_STATES, 'unavailable'] as const;
+export const SANDBOX_DERIVED_STATES = [...SANDBOX_STATES, 'terminating', 'unavailable'] as const;
 export type SandboxDerivedState = (typeof SANDBOX_DERIVED_STATES)[number];
 
 export const SANDBOX_STATE_LABELS: Readonly<Record<SandboxDerivedState, string>> = {
@@ -62,6 +62,7 @@ export const SANDBOX_STATE_LABELS: Readonly<Record<SandboxDerivedState, string>>
   stopped: 'Stopped',
   missing: 'Missing',
   failed: 'Start failed',
+  terminating: 'Terminating…',
   unavailable: 'Unavailable',
 };
 
@@ -72,6 +73,7 @@ export const SANDBOX_CHIP_STATE_LABELS: Readonly<Record<SandboxDerivedState, str
   stopped: 'stopped',
   missing: 'missing',
   failed: 'start failed',
+  terminating: 'terminating',
   unavailable: 'unavailable',
 };
 
@@ -79,6 +81,8 @@ export const SANDBOX_START_PHASE_LABELS: Readonly<Record<SandboxOperationPhase, 
   starting: 'Starting…',
   building: 'Building image…',
   failed: null,
+  terminating: 'Terminating…',
+  'terminate-failed': null,
 };
 
 export function isSandboxObservedState(value: unknown): value is SandboxObservedState {
@@ -137,12 +141,18 @@ export interface SessionSandboxAttachment {
   readonly sessionRunning: boolean;
 }
 
-export const SANDBOX_OPERATION_PHASES = ['starting', 'building', 'failed'] as const;
+export const SANDBOX_OPERATION_PHASES = [
+  'starting',
+  'building',
+  'failed',
+  'terminating',
+  'terminate-failed',
+] as const;
 export type SandboxOperationPhase = (typeof SANDBOX_OPERATION_PHASES)[number];
 
 export interface SandboxOperation {
   readonly sandboxName: string | null;
-  readonly sessionId: string;
+  readonly sessionId: string | null;
   readonly phase: SandboxOperationPhase;
   readonly error: string | null;
 }
@@ -378,7 +388,9 @@ export interface SandboxRow {
   readonly sessionTitle: string | null;
   readonly sessionRunning: boolean;
   readonly error: string | null;
+  readonly terminateError: string | null;
   readonly phaseLabel: string | null;
+  readonly hasContainer: boolean;
 }
 
 export const SANDBOX_START_FAILED_ERROR = 'Start failed.';
@@ -390,6 +402,9 @@ function derivedStateFor(
 ): SandboxDerivedState {
   if (operation?.phase === 'starting' || operation?.phase === 'building') {
     return 'starting';
+  }
+  if (operation?.phase === 'terminating') {
+    return 'terminating';
   }
   if (!inventoryAvailable) {
     return 'unavailable';
@@ -421,7 +436,9 @@ function sandboxRow(
     sessionTitle: attachment?.sessionTitle ?? null,
     sessionRunning: attachment?.sessionRunning ?? false,
     error: state === 'failed' ? (operation?.error ?? SANDBOX_START_FAILED_ERROR) : null,
+    terminateError: operation?.phase === 'terminate-failed' ? (operation.error ?? null) : null,
     phaseLabel: operation === null ? null : SANDBOX_START_PHASE_LABELS[operation.phase],
+    hasContainer: observed !== null,
   };
 }
 
@@ -666,6 +683,9 @@ export function sandboxFacts(row: SandboxRow): readonly SandboxFact[] {
 }
 
 export function sandboxRowStatusLine(row: SandboxRow): string | null {
+  if (row.terminateError !== null) {
+    return `Terminate failed: ${row.terminateError}`;
+  }
   if (row.error !== null) {
     return `Start failed: ${row.error}`;
   }
@@ -737,6 +757,10 @@ export function sandboxActionContext(
   };
 }
 
+export const SANDBOX_SESSION_NOT_RUNNING_REASON = 'Session not running';
+export const SANDBOX_TERMINATE_IN_PROGRESS_REASON = 'A Sandbox termination is in progress.';
+export const SANDBOX_START_IN_PROGRESS_REASON = 'A Sandbox start is in progress.';
+
 export function projectSandboxActions(
   row: SandboxRow,
   context: SandboxActionContext,
@@ -744,6 +768,16 @@ export function projectSandboxActions(
   const unavailableReason = context.inventoryAvailable
     ? null
     : sandboxesUnavailableBanner(context.unavailableReason);
+  if (row.state === 'terminating') {
+    return [
+      {
+        kind: 'terminate',
+        label: 'Terminating…',
+        enabled: false,
+        reason: SANDBOX_TERMINATE_IN_PROGRESS_REASON,
+      },
+    ];
+  }
   const terminate: SandboxAction = {
     kind: 'terminate',
     label: 'Terminate',
@@ -751,14 +785,23 @@ export function projectSandboxActions(
     reason: unavailableReason,
   };
   const actions: SandboxAction[] = [];
-  const linkable = !isUnlinkedSandbox(row) && context.sessionRunning;
+  const linkable = !isUnlinkedSandbox(row);
   const startReason = sandboxStartBlockReason(context);
-  if (linkable && row.state === 'starting') {
+  if (linkable && !context.sessionRunning) {
+    if (row.state === 'stopped' || row.state === 'missing') {
+      actions.push({
+        kind: 'start',
+        label: 'Start Sandbox',
+        enabled: false,
+        reason: SANDBOX_SESSION_NOT_RUNNING_REASON,
+      });
+    }
+  } else if (linkable && row.state === 'starting') {
     actions.push({
       kind: 'start',
       label: 'Start Sandbox',
       enabled: false,
-      reason: 'A Sandbox start is in progress.',
+      reason: SANDBOX_START_IN_PROGRESS_REASON,
     });
   } else if (linkable && (row.state === 'stopped' || row.state === 'missing')) {
     actions.push({

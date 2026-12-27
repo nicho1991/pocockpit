@@ -85,6 +85,7 @@ describe('Sandboxes page surface', () => {
       'Stopped',
       'Missing',
       'Start failed',
+      'Terminating…',
       'Unavailable',
     ]);
     expect(sandboxesSource).toContain("'Unlinked'");
@@ -107,14 +108,38 @@ describe('Sandboxes page surface', () => {
     expect(sandboxesSource).not.toMatch(/>\s*Fold\s*</u);
   });
 
-  it('ships Start and Retry without Terminate or removed metrics', () => {
+  it('ships Start, Retry and Terminate without removed metrics', () => {
     expect(sandboxesSource).toContain('projectSandboxActions');
     expect(sandboxesSource).toContain('Start Sandbox');
-    expect(sandboxesSource).not.toContain('Terminate');
+    expect(sandboxesSource).toContain('requestTerminate');
     expect(sandboxesSource).not.toContain('Started');
     expect(sandboxesSource).not.toContain('Uptime');
     expect(sandboxesSource).not.toContain('Sandbox Path');
-    expect(sandboxesSource).toContain("action.kind !== 'terminate'");
+  });
+
+  it('confirms every Terminate in a dialog with the shared phase copy', () => {
+    const dialogSource = readFileSync(
+      path.join(root, 'src/renderer/sandbox-terminate-dialog.ts'),
+      'utf8',
+    );
+    expect(sandboxesSource).toContain('createSandboxTerminateDialog');
+    expect(sandboxesSource).toContain('requestTerminate');
+    expect(sandboxesSource).toContain('terminateSandbox({ sandboxName: row.name');
+    expect(dialogSource).toContain('sandboxTerminateConfirmation');
+    expect(dialogSource).toContain("'alertdialog'");
+    expect(dialogSource).toContain('copy.cancelLabel');
+    expect(dialogSource).toContain('copy.confirmLabel');
+    expect(dialogSource).toContain('btn-danger');
+    expect(dialogSource).not.toContain("'Start Sandbox'");
+    expect(rendererSource).toContain('terminateSandboxForRow');
+    expect(rendererSource).toContain('terminateSandbox(request)');
+    expect(styleSource).toContain('.btn-danger');
+  });
+
+  it('never resets the selected filter when an action empties it', () => {
+    expect(sandboxesSource).toContain('state.filter = key;');
+    expect(sandboxesSource).not.toMatch(/state\.filter\s*=\s*'all'[^;]*;[^\n]*\n\s*render\(\);/u);
+    expect(sandboxesSource).toContain('SANDBOX_COPY.noMatches');
   });
 
   it('disables filters when inventory is unreadable', () => {

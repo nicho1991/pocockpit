@@ -497,6 +497,7 @@ describe('sandbox copy', () => {
       stopped: 'Stopped',
       missing: 'Missing',
       failed: 'Start failed',
+      terminating: 'Terminating…',
       unavailable: 'Unavailable',
     });
   });

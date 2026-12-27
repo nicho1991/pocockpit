@@ -429,6 +429,26 @@ describe('Session Manager archiving', () => {
     expect(sessionOf(harness, 'a1')?.archived).toBe(true);
   });
 
+  it('unlinks a Sandbox Attachment on archive without touching later unarchive', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    expect(harness.attachments.attachSandbox('a1', 'demo-aaaaaa')).toBe(true);
+    harness.attachments.publishArtifact('a1', {
+      kind: 'link',
+      title: 'Pull request',
+      ref: 'https://example.test/pr/1',
+    });
+
+    expect(await harness.manager.archiveSession('a1')).toBe(true);
+    expect(harness.attachments.getSandboxName('a1')).toBeNull();
+    expect(harness.attachments.getArtifacts('a1')).toHaveLength(1);
+
+    harness.manager.unarchiveSession('a1');
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(harness.attachments.getSandboxName('a1')).toBeNull();
+    await harness.attachments.flush();
+  });
+
   it('hides a Project from the rail and list when its last non-archived Session is archived', async () => {
     const harness = createHarness();
     await refreshHarness(harness);

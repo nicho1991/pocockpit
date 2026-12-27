@@ -24,6 +24,8 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
+  parseSandboxTerminateRequest,
+  parseSandboxTerminateResult,
   parseTerminalSize,
   parseWindowState,
 } from '../src/shared/bridge';
@@ -559,5 +561,36 @@ describe('Artifact payload validators', () => {
     ]) {
       expect(parseOpenArtifactResult(value)).toBeNull();
     }
+  });
+});
+
+describe('Sandbox terminate contract', () => {
+  it('accepts a Sandbox Name with an optional linked Session id', () => {
+    expect(parseSandboxTerminateRequest({ sandboxName: 'demo-aaaaaa', sessionId: 's1' })).toEqual({
+      sandboxName: 'demo-aaaaaa',
+      sessionId: 's1',
+    });
+    expect(parseSandboxTerminateRequest({ sandboxName: 'stray-bbb', sessionId: null })).toEqual({
+      sandboxName: 'stray-bbb',
+      sessionId: null,
+    });
+    expect(parseSandboxTerminateRequest({ sandboxName: 'stray-bbb' })).toEqual({
+      sandboxName: 'stray-bbb',
+      sessionId: null,
+    });
+  });
+
+  it('rejects malformed requests and results', () => {
+    expect(parseSandboxTerminateRequest(null)).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: 'Bad Name' })).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: '', sessionId: 's1' })).toBeNull();
+    expect(parseSandboxTerminateRequest({ sandboxName: 'demo-aaaaaa', sessionId: 7 })).toBeNull();
+    expect(parseSandboxTerminateResult({ ok: true })).toEqual({ ok: true });
+    expect(parseSandboxTerminateResult({ ok: false, error: 'Harness is not reachable' })).toEqual({
+      ok: false,
+      error: 'Harness is not reachable',
+    });
+    expect(parseSandboxTerminateResult({ ok: false, error: '' })).toBeNull();
+    expect(parseSandboxTerminateResult('nope')).toBeNull();
   });
 });
