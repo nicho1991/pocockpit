@@ -85,6 +85,7 @@ describe('Sandboxes page surface', () => {
       'Stopped',
       'Missing',
       'Start failed',
+      'Unavailable',
     ]);
     expect(sandboxesSource).toContain("'Unlinked'");
     expect(sandboxesSource).toContain('appendBadges');
@@ -106,19 +107,59 @@ describe('Sandboxes page surface', () => {
     expect(sandboxesSource).not.toMatch(/>\s*Fold\s*</u);
   });
 
-  it('keeps lifecycle actions and removed metrics out of this read-only surface', () => {
-    expect(sandboxesSource).not.toContain('projectSandboxActions');
+  it('ships Start and Retry without Terminate or removed metrics', () => {
+    expect(sandboxesSource).toContain('projectSandboxActions');
+    expect(sandboxesSource).toContain('Start Sandbox');
     expect(sandboxesSource).not.toContain('Terminate');
-    expect(sandboxesSource).not.toContain('Start Sandbox');
-    expect(sandboxesSource).not.toContain('Retry start');
     expect(sandboxesSource).not.toContain('Started');
     expect(sandboxesSource).not.toContain('Uptime');
     expect(sandboxesSource).not.toContain('Sandbox Path');
+    expect(sandboxesSource).toContain("action.kind !== 'terminate'");
   });
 
   it('disables filters when inventory is unreadable', () => {
     expect(sandboxesSource).toContain('filterButton.disabled = true;');
     expect(sandboxesSource).toContain('SANDBOX_COPY.noInventory');
+  });
+});
+
+describe('Session row and context menu affordances', () => {
+  const contextMenuSource = readFileSync(path.join(root, 'src/renderer/context-menu.ts'), 'utf8');
+
+  it('renders Session rows as containers with real buttons inside', () => {
+    expect(rendererSource).toContain("document.createElement('div')");
+    expect(rendererSource).toContain("main.className = 'session-row-main';");
+    expect(rendererSource).toContain('container.append(main, chip);');
+    expect(rendererSource).toContain('container.append(main, start);');
+    expect(rendererSource).toContain('sessionSandboxAffordance(');
+    expect(rendererSource).not.toContain("button.className = classes.join(' ');");
+  });
+
+  it('focuses the Session and opens the Sandboxes tab from the chip', () => {
+    expect(rendererSource).toContain('openSandboxesForSession(row.id);');
+    expect(rendererSource).toContain("pendingMainTab = 'sandboxes';");
+    expect(rendererSource).toContain('window.pocockpit.startSandbox(sessionId)');
+  });
+
+  it('adds Open Sandboxes and Start Sandbox to the Session context menu', () => {
+    expect(contextMenuSource).toContain("createItem('Open Sandboxes'");
+    expect(contextMenuSource).toContain("createItem('Start Sandbox'");
+    expect(contextMenuSource).toContain("createItem('Rename'");
+    expect(contextMenuSource).toContain("session.archived ? 'Unarchive' : 'Archive'");
+    expect(rendererSource).toContain('openSandboxes: (sessionId) => {');
+    expect(rendererSource).toContain('startSandbox: (sessionId) => {');
+  });
+
+  it('styles the Session row chip and Sandbox action controls', () => {
+    for (const selector of [
+      '.session-row-main',
+      '.session-row-chip',
+      '.session-row-start',
+      '.sbx-card',
+      '.sbx-actions',
+    ]) {
+      expect(styleSource).toContain(selector);
+    }
   });
 });
 

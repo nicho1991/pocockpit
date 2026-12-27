@@ -54,7 +54,8 @@ export function focusSessionRow(sessionId: string): boolean {
   if (row === null) {
     return false;
   }
-  row.focus({ preventScroll: true });
+  const target = row.querySelector<HTMLElement>('.session-row-main') ?? row;
+  target.focus({ preventScroll: true });
   return true;
 }
 
@@ -63,10 +64,8 @@ export function focusedSessionRowId(): string | null {
   if (!(active instanceof HTMLElement)) {
     return null;
   }
-  if (!active.classList.contains('session-row') && !active.classList.contains('archived-row')) {
-    return null;
-  }
-  return active.dataset['sessionId'] ?? null;
+  const row = active.closest<HTMLElement>('.session-row, .archived-row');
+  return row?.dataset['sessionId'] ?? null;
 }
 
 export function wrapIndex(index: number, length: number, offset: number): number {

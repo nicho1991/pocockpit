@@ -21,6 +21,8 @@ import type {
   SandboxEnvironment,
   SandboxInventory,
   SandboxObservation,
+  SandboxOperation,
+  SandboxSessionLink,
   SandboxSnapshot,
 } from '../shared/sandbox';
 
@@ -47,11 +49,14 @@ export interface SandboxObserverOptions {
   readonly renderNodePresent?: () => boolean;
   readonly now?: () => string;
   readonly pollIntervalMs?: number;
+  readonly links?: () => readonly SandboxSessionLink[];
+  readonly operations?: () => readonly SandboxOperation[];
 }
 
 export interface SandboxObserver {
   getSnapshot(): SandboxSnapshot;
   refresh(): Promise<SandboxSnapshot>;
+  notify(): void;
   onChange(listener: (snapshot: SandboxSnapshot) => void): () => void;
   start(): void;
   dispose(): void;
@@ -207,11 +212,57 @@ function sameInventory(left: SandboxInventory, right: SandboxInventory): boolean
   });
 }
 
+function sameLink(left: SandboxSessionLink, right: SandboxSessionLink): boolean {
+  return (
+    left.sandboxName === right.sandboxName &&
+    left.sessionId === right.sessionId &&
+    left.sessionTitle === right.sessionTitle &&
+    left.sessionRunning === right.sessionRunning
+  );
+}
+
+function sameOperation(left: SandboxOperation, right: SandboxOperation): boolean {
+  return (
+    left.sandboxName === right.sandboxName &&
+    left.sessionId === right.sessionId &&
+    left.phase === right.phase &&
+    left.error === right.error
+  );
+}
+
+function sameLinks(
+  left: readonly SandboxSessionLink[],
+  right: readonly SandboxSessionLink[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((link, index) => {
+      const other = right[index];
+      return other !== undefined && sameLink(link, other);
+    })
+  );
+}
+
+function sameOperations(
+  left: readonly SandboxOperation[],
+  right: readonly SandboxOperation[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((operation, index) => {
+      const other = right[index];
+      return other !== undefined && sameOperation(operation, other);
+    })
+  );
+}
+
 function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
   return (
     left.drmAvailable === right.drmAvailable &&
     left.drmReason === right.drmReason &&
-    sameInventory(left.inventory, right.inventory)
+    sameInventory(left.inventory, right.inventory) &&
+    sameLinks(left.links, right.links) &&
+    sameOperations(left.operations, right.operations)
   );
 }
 
@@ -224,6 +275,8 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
     options.renderNodePresent ?? (() => existsSync(SANDBOX_DRM_RENDER_NODE));
   const now = options.now ?? (() => new Date().toISOString());
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
+  const links = options.links ?? (() => []);
+  const operations = options.operations ?? (() => []);
   const listeners = new Set<(snapshot: SandboxSnapshot) => void>();
   let current: SandboxSnapshot | null = null;
   let timer: NodeJS.Timeout | null = null;
@@ -236,6 +289,8 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       drmAvailable,
       drmReason: drmAvailable ? null : SANDBOX_DRM_MISSING_REASON,
       refreshedAt: now(),
+      links: links(),
+      operations: operations(),
     };
   }
 
@@ -275,6 +330,11 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       );
     },
     refresh,
+    notify(): void {
+      const inventory =
+        current?.inventory ?? emptySandboxInventory('Sandbox observation has not run yet.');
+      assign(buildSnapshot(inventory));
+    },
     onChange(listener): () => void {
       listeners.add(listener);
       return () => {

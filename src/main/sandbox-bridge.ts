@@ -1,19 +1,27 @@
 import type { BrowserWindow, IpcMain } from 'electron';
 
-import { IPC_CHANNELS } from '../shared/bridge';
+import { IPC_CHANNELS, parseSandboxStartRequest } from '../shared/bridge';
+import type { SandboxStartResult } from '../shared/bridge';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import type { SandboxObserver } from './sandbox-observation';
+import type { SandboxCoordinator } from './sandbox-start';
 import { isFromWindow, sendToWindow } from './ipc-window';
 
 export interface SandboxBridge {
   dispose(): void;
 }
 
+const REJECTED_START: SandboxStartResult = {
+  ok: false,
+  error: 'The Sandbox request was rejected.',
+};
+
 export function registerSandboxBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
   observer: SandboxObserver,
+  coordinator: SandboxCoordinator,
 ): SandboxBridge {
   const unsubscribe = observer.onChange((snapshot: SandboxSnapshot) => {
     sendToWindow(getWindow(), IPC_CHANNELS.sandboxChanged, snapshot);
@@ -26,10 +34,25 @@ export function registerSandboxBridge(
     return observer.refresh();
   });
 
+  ipc.handle(
+    IPC_CHANNELS.sandboxStart,
+    async (event, payload: unknown): Promise<SandboxStartResult> => {
+      if (!isFromWindow(event.sender, getWindow())) {
+        return REJECTED_START;
+      }
+      const parsed = parseSandboxStartRequest(payload);
+      if (parsed === null) {
+        return REJECTED_START;
+      }
+      return coordinator.startSandbox(parsed.sessionId);
+    },
+  );
+
   return {
     dispose(): void {
       unsubscribe();
       ipc.removeHandler(IPC_CHANNELS.sandboxSnapshot);
+      ipc.removeHandler(IPC_CHANNELS.sandboxStart);
     },
   };
 }

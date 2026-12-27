@@ -17,7 +17,7 @@ import type {
 } from '../shared/bridge';
 import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
 import type { MainTab } from '../shared/main-tabs';
-import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
+import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
@@ -142,6 +142,8 @@ const sessionArtifacts = new Map<string, readonly Artifact[]>();
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
+let sandboxStartError: { readonly sessionId: string; readonly error: string } | null = null;
+let pendingMainTab: MainTab | null = null;
 interface RenderedArtifacts {
   readonly error: string | null;
   readonly artifacts: readonly Artifact[];
@@ -467,12 +469,45 @@ function renderSandboxesPane(): void {
     snapshot: sandboxSnapshot,
     focusedSessionId: catalog.focusedSessionId,
     focusedSessionTitle: focused?.title ?? null,
+    focusedSessionRunning: focused?.running === true,
+    focusedStartError:
+      sandboxStartError?.sessionId === catalog.focusedSessionId ? sandboxStartError.error : null,
+    startSandbox: startSandboxForSession,
+    focusSession: openSandboxesForSession,
   });
 }
 
 function applySandboxSnapshot(snapshot: SandboxSnapshot): void {
   sandboxSnapshot = snapshot;
+  sandboxStartError = null;
   render(false);
+}
+
+function startSandboxForSession(sessionId: string): void {
+  void window.pocockpit.startSandbox(sessionId).then((result) => {
+    if (!result.ok) {
+      sandboxStartError = { sessionId, error: result.error };
+      render(false);
+    }
+  });
+}
+
+function openSandboxesForSession(sessionId: string): void {
+  rowFocusRestoredSessionId = null;
+  leaveDraftThen(() => {
+    if (catalog.focusedSessionId === sessionId) {
+      activeMainTab = 'sandboxes';
+      render();
+      return;
+    }
+    pendingMainTab = 'sandboxes';
+    window.pocockpit.focusSession(sessionId);
+    render();
+  });
+}
+
+function sessionRunning(sessionId: string): boolean {
+  return catalog.sessions.find((session) => session.id === sessionId)?.running === true;
 }
 
 function syncMainPane(focusTerminal = true): void {
@@ -1524,6 +1559,26 @@ document.addEventListener('focusin', (event) => {
 
 const contextMenu = createContextMenu({
   sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  sandboxStart: (sessionId) => {
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined) {
+      return null;
+    }
+    const affordance = sessionSandboxAffordance(sandboxSnapshot, {
+      id: session.id,
+      running: session.running === true,
+    });
+    if (affordance.kind !== 'start') {
+      return null;
+    }
+    return { enabled: affordance.enabled, reason: affordance.reason };
+  },
+  openSandboxes: (sessionId) => {
+    openSandboxesForSession(sessionId);
+  },
+  startSandbox: (sessionId) => {
+    startSandboxForSession(sessionId);
+  },
   activate: (sessionId, archived) => {
     if (archived) {
       window.pocockpit.unarchiveSession(sessionId);
@@ -1778,6 +1833,7 @@ function renderSessionList(projection: SidebarProjection): void {
 
   const scroll = document.createElement('div');
   scroll.className = 'session-list-scroll';
+  scroll.setAttribute('role', 'list');
   if (model.rows.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'list-empty';
@@ -1785,21 +1841,25 @@ function renderSessionList(projection: SidebarProjection): void {
     scroll.append(empty);
   }
   for (const row of model.rows) {
-    const button = document.createElement('button');
-    button.type = 'button';
+    const container = document.createElement('div');
     const classes = ['session-row'];
     if (row.focused) classes.push('focused');
     if (row.attention !== undefined) classes.push('attention');
     if (row.error !== undefined) classes.push('error');
-    button.className = classes.join(' ');
-    button.dataset['sessionId'] = row.id;
+    container.className = classes.join(' ');
+    container.dataset['sessionId'] = row.id;
+    container.setAttribute('role', 'listitem');
     const metaParts: string[] = [attentionLabel(row.attention)];
     if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
+
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'session-row-main';
     const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
-    button.title = `${baseTitle} — ${metaParts.join(' · ')}`;
-    button.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
+    main.title = `${baseTitle} — ${metaParts.join(' · ')}`;
+    main.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
     if (row.focused) {
-      button.setAttribute('aria-current', 'true');
+      main.setAttribute('aria-current', 'true');
     }
     const glyph = document.createElement('span');
     glyph.className = 'row-glyph';
@@ -1807,12 +1867,12 @@ function renderSessionList(projection: SidebarProjection): void {
     dot.className = sessionAttentionDotClass(row.attention);
     dot.setAttribute('aria-hidden', 'true');
     glyph.append(dot);
-    const main = document.createElement('span');
-    main.className = 'row-main';
+    const body = document.createElement('span');
+    body.className = 'row-main';
     const rowTitle = document.createElement('span');
     rowTitle.className = 'row-title';
     rowTitle.textContent = row.title;
-    main.append(rowTitle);
+    body.append(rowTitle);
     if (row.queuedCount !== undefined) {
       const meta = document.createElement('span');
       meta.className = 'row-meta';
@@ -1820,10 +1880,50 @@ function renderSessionList(projection: SidebarProjection): void {
       queued.className = 'queued-label';
       queued.textContent = `${String(row.queuedCount)} queued`;
       meta.append(queued);
-      main.append(meta);
+      body.append(meta);
     }
-    button.append(glyph, main);
-    button.addEventListener('click', () => {
+    main.append(glyph, body);
+
+    const affordance = sessionSandboxAffordance(sandboxSnapshot, {
+      id: row.id,
+      running: sessionRunning(row.id),
+    });
+    if (affordance.kind === 'chip') {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `session-row-chip session-chip-${affordance.row.state}`;
+      chip.dataset['sandboxName'] = affordance.row.name;
+      chip.textContent = affordance.chip;
+      chip.title = `${affordance.chip} — open Sandboxes for ${row.title}`;
+      chip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSandboxesForSession(row.id);
+      });
+      container.append(main, chip);
+    } else if (affordance.kind === 'start') {
+      const start = document.createElement('button');
+      start.type = 'button';
+      start.className = 'session-row-start';
+      start.textContent = 'Start Sandbox';
+      start.dataset['action'] = 'start-sandbox';
+      if (!affordance.enabled) {
+        start.disabled = true;
+        start.title = affordance.reason ?? '';
+        start.setAttribute('aria-description', affordance.reason ?? '');
+      } else {
+        start.title = `Start a Sandbox for ${row.title}`;
+      }
+      start.addEventListener('click', (event) => {
+        event.stopPropagation();
+        if (affordance.enabled) {
+          startSandboxForSession(row.id);
+        }
+      });
+      container.append(main, start);
+    } else {
+      container.append(main);
+    }
+    container.addEventListener('click', () => {
       rowFocusRestoredSessionId = null;
       leaveDraftThen(() => {
         const projectPath = model.project?.path ?? null;
@@ -1832,12 +1932,12 @@ function renderSessionList(projection: SidebarProjection): void {
         render();
       });
     });
-    button.addEventListener('contextmenu', (event) => {
+    container.addEventListener('contextmenu', (event) => {
       event.preventDefault();
       event.stopPropagation();
       contextMenu.open(row.id, event.clientX, event.clientY);
     });
-    scroll.append(button);
+    scroll.append(container);
   }
 
   const parts: HTMLElement[] = [head, scroll];
@@ -1867,7 +1967,8 @@ function render(focusTerminal = true): void {
 function applyCatalog(snapshot: CatalogSnapshot): void {
   const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
   if (focusChanged) {
-    activeMainTab = 'terminal';
+    activeMainTab = pendingMainTab ?? 'terminal';
+    pendingMainTab = null;
     artifactOpenError = null;
   }
   catalog = snapshot;

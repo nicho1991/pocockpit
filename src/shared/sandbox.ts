@@ -52,14 +52,38 @@ export const SANDBOX_STATES = [
 ] as const;
 export type SandboxState = (typeof SANDBOX_STATES)[number];
 
-export const SANDBOX_STATE_LABELS: Readonly<Record<SandboxState, string>> = {
+export const SANDBOX_DERIVED_STATES = [...SANDBOX_STATES, 'unavailable'] as const;
+export type SandboxDerivedState = (typeof SANDBOX_DERIVED_STATES)[number];
+
+export const SANDBOX_STATE_LABELS: Readonly<Record<SandboxDerivedState, string>> = {
   live: 'Live',
   starting: 'Starting',
   'not-ready': 'Not ready',
   stopped: 'Stopped',
   missing: 'Missing',
   failed: 'Start failed',
+  unavailable: 'Unavailable',
 };
+
+export const SANDBOX_CHIP_STATE_LABELS: Readonly<Record<SandboxDerivedState, string>> = {
+  live: 'live',
+  starting: 'starting',
+  'not-ready': 'not ready',
+  stopped: 'stopped',
+  missing: 'missing',
+  failed: 'start failed',
+  unavailable: 'unavailable',
+};
+
+export const SANDBOX_START_PHASE_LABELS: Readonly<Record<SandboxOperationPhase, string | null>> = {
+  starting: 'Starting…',
+  building: 'Building image…',
+  failed: null,
+};
+
+export function isSandboxDerivedState(value: unknown): value is SandboxDerivedState {
+  return SANDBOX_DERIVED_STATES.some((state) => state === value);
+}
 
 export function isSandboxObservedState(value: unknown): value is SandboxObservedState {
   return SANDBOX_OBSERVED_STATES.some((state) => state === value);
@@ -110,11 +134,30 @@ export type SandboxInventory =
       readonly sandboxes: readonly SandboxObservation[];
     };
 
+export interface SandboxSessionLink {
+  readonly sandboxName: string;
+  readonly sessionId: string;
+  readonly sessionTitle: string;
+  readonly sessionRunning: boolean;
+}
+
+export const SANDBOX_OPERATION_PHASES = ['starting', 'building', 'failed'] as const;
+export type SandboxOperationPhase = (typeof SANDBOX_OPERATION_PHASES)[number];
+
+export interface SandboxOperation {
+  readonly sandboxName: string | null;
+  readonly sessionId: string;
+  readonly phase: SandboxOperationPhase;
+  readonly error: string | null;
+}
+
 export interface SandboxSnapshot {
   readonly inventory: SandboxInventory;
   readonly drmAvailable: boolean;
   readonly drmReason: string | null;
   readonly refreshedAt: string;
+  readonly links: readonly SandboxSessionLink[];
+  readonly operations: readonly SandboxOperation[];
 }
 
 export function emptySandboxInventory(reason: string): SandboxInventory {
@@ -126,6 +169,8 @@ export const EMPTY_SANDBOX_SNAPSHOT: SandboxSnapshot = {
   drmAvailable: true,
   drmReason: null,
   refreshedAt: '',
+  links: [],
+  operations: [],
 };
 
 function nonEmptyString(value: unknown): string | null {
@@ -329,34 +374,147 @@ export function isSandboxFilter(value: unknown): value is SandboxFilter {
 }
 
 export interface SandboxRow {
-  readonly sandbox: SandboxObservation;
-  readonly state: SandboxState;
+  readonly name: string;
+  readonly state: SandboxDerivedState;
+  readonly repoMount: string | null;
+  readonly outbox: string | null;
   readonly sessionId: string | null;
   readonly sessionTitle: string | null;
+  readonly sessionRunning: boolean;
+  readonly error: string | null;
+  readonly phaseLabel: string | null;
 }
 
-export interface SandboxLink {
-  readonly sessionId: string;
-  readonly sessionTitle: string;
+export const SANDBOX_START_FAILED_ERROR = 'Start failed.';
+
+function derivedStateFor(
+  observed: SandboxObservedState | null,
+  operation: SandboxOperation | null,
+  inventoryAvailable: boolean,
+): SandboxDerivedState {
+  if (operation?.phase === 'starting' || operation?.phase === 'building') {
+    return 'starting';
+  }
+  if (!inventoryAvailable) {
+    return 'unavailable';
+  }
+  if (operation?.phase === 'failed') {
+    return 'failed';
+  }
+  return observed ?? 'missing';
 }
 
-export function projectSandboxRows(
-  sandboxes: readonly SandboxObservation[],
-  links: Readonly<Record<string, SandboxLink>> = {},
-): readonly SandboxRow[] {
-  return sandboxes.map((sandbox) => {
-    const link = links[sandbox.name] ?? null;
-    return {
-      sandbox,
-      state: sandbox.state,
-      sessionId: link?.sessionId ?? null,
-      sessionTitle: link?.sessionTitle ?? null,
-    };
-  });
+function sandboxRow(
+  name: string,
+  observed: SandboxObservedState | null,
+  mounts: { readonly repoMount: string | null; readonly outbox: string | null },
+  link: SandboxSessionLink | null,
+  operation: SandboxOperation | null,
+  inventoryAvailable: boolean,
+): SandboxRow {
+  const state = derivedStateFor(observed, operation, inventoryAvailable);
+  return {
+    name,
+    state,
+    repoMount: mounts.repoMount,
+    outbox: mounts.outbox,
+    sessionId: link?.sessionId ?? null,
+    sessionTitle: link?.sessionTitle ?? null,
+    sessionRunning: link?.sessionRunning ?? false,
+    error: state === 'failed' ? (operation?.error ?? SANDBOX_START_FAILED_ERROR) : null,
+    phaseLabel: operation === null ? null : SANDBOX_START_PHASE_LABELS[operation.phase],
+  };
+}
+
+export function projectSandboxRows(snapshot: SandboxSnapshot): readonly SandboxRow[] {
+  const linkByName = new Map(snapshot.links.map((link) => [link.sandboxName, link]));
+  const operationByName = new Map<string, SandboxOperation>();
+  for (const operation of snapshot.operations) {
+    if (operation.sandboxName !== null) {
+      operationByName.set(operation.sandboxName, operation);
+    }
+  }
+  const inventoryAvailable = snapshot.inventory.available;
+  const rows: SandboxRow[] = [];
+  const observed = new Set<string>();
+  for (const sandbox of snapshot.inventory.sandboxes) {
+    observed.add(sandbox.name);
+    rows.push(
+      sandboxRow(
+        sandbox.name,
+        sandbox.state,
+        { repoMount: sandbox.repoMount, outbox: sandbox.outbox },
+        linkByName.get(sandbox.name) ?? null,
+        operationByName.get(sandbox.name) ?? null,
+        inventoryAvailable,
+      ),
+    );
+  }
+  for (const link of snapshot.links) {
+    if (observed.has(link.sandboxName)) {
+      continue;
+    }
+    rows.push(
+      sandboxRow(
+        link.sandboxName,
+        null,
+        { repoMount: null, outbox: null },
+        link,
+        operationByName.get(link.sandboxName) ?? null,
+        inventoryAvailable,
+      ),
+    );
+  }
+  return rows;
+}
+
+export function sandboxRowForSession(
+  snapshot: SandboxSnapshot,
+  sessionId: string,
+): SandboxRow | null {
+  return projectSandboxRows(snapshot).find((row) => row.sessionId === sessionId) ?? null;
+}
+
+export function sessionStartError(snapshot: SandboxSnapshot, sessionId: string): string | null {
+  const failed = snapshot.operations.find(
+    (operation) =>
+      operation.sessionId === sessionId &&
+      operation.sandboxName === null &&
+      operation.phase === 'failed',
+  );
+  return failed?.error ?? null;
 }
 
 export function isUnlinkedSandbox(row: SandboxRow): boolean {
   return row.sessionId === null;
+}
+
+export function sandboxChipLabel(row: SandboxRow): string {
+  return `${row.name} · ${SANDBOX_CHIP_STATE_LABELS[row.state]}`;
+}
+
+export type SessionSandboxAffordance =
+  | { readonly kind: 'chip'; readonly chip: string; readonly row: SandboxRow }
+  | {
+      readonly kind: 'start';
+      readonly enabled: boolean;
+      readonly reason: string | null;
+    }
+  | { readonly kind: 'none' };
+
+export function sessionSandboxAffordance(
+  snapshot: SandboxSnapshot,
+  session: { readonly id: string; readonly running: boolean },
+): SessionSandboxAffordance {
+  const row = sandboxRowForSession(snapshot, session.id);
+  if (row !== null) {
+    return { kind: 'chip', chip: sandboxChipLabel(row), row };
+  }
+  if (!session.running) {
+    return { kind: 'none' };
+  }
+  const reason = sandboxStartBlockReason(sandboxActionContext(snapshot));
+  return { kind: 'start', enabled: reason === null, reason };
 }
 
 export function matchesSandboxFilter(row: SandboxRow, filter: SandboxFilter): boolean {
@@ -397,7 +555,7 @@ export function sandboxSortRank(row: SandboxRow): number {
   if (row.state === 'stopped') {
     return 6;
   }
-  return 7;
+  return row.state === 'missing' ? 7 : 8;
 }
 
 function compareNames(left: string, right: string): number {
@@ -416,7 +574,7 @@ export function sortSandboxRows(rows: readonly SandboxRow[]): readonly SandboxRo
     if (rank !== 0) {
       return rank;
     }
-    return compareNames(left.sandbox.name, right.sandbox.name);
+    return compareNames(left.name, right.name);
   });
 }
 
@@ -510,20 +668,27 @@ export function sandboxFacts(row: SandboxRow): readonly SandboxFact[] {
   });
   return [
     fact('State', SANDBOX_STATE_LABELS[row.state], false),
-    fact('Sandbox Name', row.sandbox.name, true),
-    fact('Repo Mount', row.sandbox.repoMount, true),
-    fact('Outbox', row.sandbox.outbox, true),
+    fact('Sandbox Name', row.name, true),
+    fact('Repo Mount', row.repoMount, true),
+    fact('Outbox', row.outbox, true),
   ];
+}
+
+export function sandboxRowStatusLine(row: SandboxRow): string | null {
+  if (row.error !== null) {
+    return `Start failed: ${row.error}`;
+  }
+  return row.phaseLabel;
 }
 
 export function defaultSandboxSelection(
   rows: readonly SandboxRow[],
   selectedName: string | null,
 ): string | null {
-  if (selectedName !== null && rows.some((row) => row.sandbox.name === selectedName)) {
+  if (selectedName !== null && rows.some((row) => row.name === selectedName)) {
     return selectedName;
   }
-  return rows.length > 0 ? (rows[0]?.sandbox.name ?? null) : null;
+  return rows.length > 0 ? (rows[0]?.name ?? null) : null;
 }
 
 export function moveSandboxSelection(
@@ -535,10 +700,10 @@ export function moveSandboxSelection(
     return null;
   }
   const current = defaultSandboxSelection(rows, selectedName);
-  const index = rows.findIndex((row) => row.sandbox.name === current);
+  const index = rows.findIndex((row) => row.name === current);
   const start = index < 0 ? 0 : index;
   const next = (((start + delta) % rows.length) + rows.length) % rows.length;
-  return rows[next]?.sandbox.name ?? null;
+  return rows[next]?.name ?? null;
 }
 
 export type SandboxActionKind = 'start' | 'retry-start' | 'terminate';
@@ -558,7 +723,7 @@ export interface SandboxActionContext {
   readonly drmReason: string | null;
 }
 
-function startBlockReason(context: SandboxActionContext): string | null {
+export function sandboxStartBlockReason(context: SandboxActionContext): string | null {
   if (!context.inventoryAvailable) {
     return sandboxesUnavailableBanner(context.unavailableReason);
   }
@@ -566,6 +731,19 @@ function startBlockReason(context: SandboxActionContext): string | null {
     return `Cannot start Sandbox — ${context.drmReason ?? SANDBOX_DRM_MISSING_REASON}`;
   }
   return null;
+}
+
+export function sandboxActionContext(
+  snapshot: SandboxSnapshot,
+  sessionRunning = false,
+): SandboxActionContext {
+  return {
+    sessionRunning,
+    inventoryAvailable: snapshot.inventory.available,
+    unavailableReason: snapshot.inventory.available ? null : snapshot.inventory.reason,
+    drmAvailable: snapshot.drmAvailable,
+    drmReason: snapshot.drmReason,
+  };
 }
 
 export function projectSandboxActions(
@@ -583,7 +761,7 @@ export function projectSandboxActions(
   };
   const actions: SandboxAction[] = [];
   const linkable = !isUnlinkedSandbox(row) && context.sessionRunning;
-  const startReason = startBlockReason(context);
+  const startReason = sandboxStartBlockReason(context);
   if (linkable && (row.state === 'stopped' || row.state === 'missing')) {
     actions.push({
       kind: 'start',
