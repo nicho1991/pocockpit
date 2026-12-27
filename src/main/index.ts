@@ -1,5 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
@@ -24,7 +25,8 @@ import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
-import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
+import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
+import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
 import type { SandboxObserver } from './sandbox-observation';
 
 app.setName(APP_CONFIG.productName);
@@ -107,10 +109,24 @@ if (!hasSingleInstanceLock) {
       appState: stateStore,
       discover: discoverPiSessions,
     });
+    const harnessPath = (): string | null =>
+      resolveSandboxHarnessPath([
+        join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
+        join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
+        join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
+      ]);
+    const sandboxEnvironment = resolveSandboxEnvironment(process.env, homedir());
+    let sandboxObserver: SandboxObserver | null = null;
     const manager = createSessionManager({
       store: sessionStore,
       attachments,
       spawnWorker: createUtilityProcessWorkerFactory(),
+      sandboxSnapshotFor: (sessionId) =>
+        workerSandboxSnapshotFor(
+          sandboxObserver?.getSnapshot() ?? EMPTY_SANDBOX_SNAPSHOT,
+          sessionId,
+          { path: harnessPath(), environment: sandboxEnvironment },
+        ),
       confirmArchive: async ({ title }) => {
         const options = {
           type: 'question' as const,
@@ -145,13 +161,6 @@ if (!hasSingleInstanceLock) {
         running: session.running === true,
       };
     };
-    let sandboxObserver: SandboxObserver | null = null;
-    const harnessPath = (): string | null =>
-      resolveSandboxHarnessPath([
-        join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
-        join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
-        join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
-      ]);
     const sandboxCoordinator = createSandboxCoordinator({
       attachmentStore: attachments,
       sessions: sessionInfo,
@@ -180,6 +189,9 @@ if (!hasSingleInstanceLock) {
       observer,
       sandboxCoordinator,
     );
+    observer.onChange(() => {
+      manager.refreshSandboxSnapshots();
+    });
     observer.start();
     manager.onCatalogChanged(() => {
       observer.notify();

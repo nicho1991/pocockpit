@@ -10,6 +10,11 @@ import type {
 import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
+import { prepareSandboxAgentDir } from './sandbox-agent-dir';
+import type { SandboxAgentDir } from './sandbox-agent-dir';
+import { createSandboxExtension } from './sandbox-extension';
 import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import type { Artifact } from '../shared/artifact';
@@ -48,6 +53,7 @@ export interface StartPiSessionOptions {
   readonly resumeFile?: string;
   readonly sessionId?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
+  readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
 }
 
 export interface PiSessionHandle {
@@ -68,6 +74,8 @@ export function preparePiEnvironment(): void {
   if (piPackageRoot !== undefined) {
     process.env[PI_SUBAGENTS_PACKAGE_ROOT_ENV] = piPackageRoot;
   }
+  // Harness selectors belong to Pocockpit's own Harness calls, never the agent shell.
+  delete process.env['KDE_SANDBOX_NAME'];
 }
 
 export async function startPiSession(options: StartPiSessionOptions): Promise<PiSessionHandle> {
@@ -75,6 +83,18 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const pi = await import('@earendil-works/pi-coding-agent');
   const agentDir = pi.getAgentDir();
   mkdirSync(agentDir, { recursive: true });
+  mkdirSync(join(agentDir, 'sessions'), { recursive: true });
+  let sandboxAgentDir: SandboxAgentDir | null = null;
+  try {
+    sandboxAgentDir = prepareSandboxAgentDir({
+      sourceAgentDir: agentDir,
+      cwd: options.cwd,
+    });
+  } catch (error) {
+    console.error('[pocockpit] Sandbox subagent tool planning is unavailable:', error);
+  }
+  const childExtensionPath = resolveSandboxChildExtensionPath();
+  const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -95,6 +115,10 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           pi.createMcpExtension(),
           createArtifactExtension(cwd, (artifact) => {
             options.onEvent?.({ type: 'artifact', artifact });
+          }),
+          createSandboxExtension({
+            readSnapshot: readSandboxSnapshot,
+            ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
           }),
         ],
         appendSystemPrompt: [ARTIFACT_HARNESS_NOTE],
@@ -119,7 +143,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         ? pi.SessionManager.open(options.resumeFile)
         : pi.SessionManager.create(
             options.cwd,
-            undefined,
+            join(agentDir, 'sessions'),
             options.sessionId !== undefined ? { id: options.sessionId } : undefined,
           ),
   });
@@ -145,6 +169,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   } catch (error) {
     unsubscribeSessionEvents();
     await runtime.dispose();
+    sandboxAgentDir?.dispose();
     throw error;
   }
 
@@ -312,6 +337,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           unsubscribeSessionEvents();
           exitInterception.restore();
           clearUncaughtMonitor();
+          sandboxAgentDir?.dispose();
         }
       })();
       return stoppingPromise;
@@ -440,6 +466,11 @@ function subscribePiSessionEvents(
       }
     }) ?? (() => undefined)
   );
+}
+
+function resolveSandboxChildExtensionPath(): string | undefined {
+  const candidate = join(__dirname, 'sandbox-child-extension.js');
+  return existsSync(candidate) ? candidate : undefined;
 }
 
 function resolveBundledExtensionPaths(settingsManager: SettingsManager): string[] {

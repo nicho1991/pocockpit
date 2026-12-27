@@ -16,6 +16,8 @@ import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
 import type { AttachmentStore } from './attachment-store';
@@ -62,6 +64,7 @@ export interface SessionManagerOptions {
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
+  readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
 }
 
 export interface SessionManager {
@@ -78,6 +81,7 @@ export interface SessionManager {
   handleTerminalInput(sessionId: string, data: string): void;
   removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean;
   notifyThemeChanged(mode: ThemeMode): void;
+  refreshSandboxSnapshots(): void;
   hasGeneratingSessions(): boolean;
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
@@ -149,6 +153,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     ((): boolean => {
       return false;
     });
+  const sandboxSnapshotFor = options.sandboxSnapshotFor ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
   const pendingArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   let nextRenameRequestId = 1;
@@ -441,6 +446,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       ...(start.resumeFile === undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
+    });
+    worker.postMessage({
+      type: 'sandbox-snapshot',
+      snapshot: sandboxSnapshotFor(start.sessionId),
     });
     if (!draft) {
       notifyCatalog();
@@ -848,6 +857,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       for (const runtime of runtimes.values()) {
         if (!runtime.stopping) {
           runtime.worker.postMessage({ type: 'input', data });
+        }
+      }
+    },
+    refreshSandboxSnapshots(): void {
+      for (const [sessionId, runtime] of runtimes) {
+        if (!runtime.stopping && !runtime.exited) {
+          runtime.worker.postMessage({
+            type: 'sandbox-snapshot',
+            snapshot: sandboxSnapshotFor(sessionId),
+          });
         }
       }
     },

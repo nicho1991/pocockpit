@@ -26,6 +26,9 @@ export default defineConfig({
         input: {
           index: fileURLToPath(new URL('src/main/index.ts', import.meta.url)),
           'session-worker': fileURLToPath(new URL('src/main/session-worker.ts', import.meta.url)),
+          'sandbox-child-extension': fileURLToPath(
+            new URL('src/main/sandbox-child-extension.ts', import.meta.url),
+          ),
         },
       },
     },

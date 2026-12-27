@@ -4,6 +4,17 @@ import {
   parseMainToWorkerMessage,
   parseWorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
+
+const SANDBOX_SNAPSHOT: WorkerSandboxSnapshot = {
+  attachedName: 'alpha-abc123',
+  state: 'live',
+  startError: null,
+  outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+  harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+  harnessReason: null,
+  environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+};
 
 describe('parseMainToWorkerMessage', () => {
   it('accepts start, input, resize and stop messages', () => {
@@ -74,6 +85,9 @@ describe('parseMainToWorkerMessage', () => {
       requestId: 3,
       name: 'Release notes',
     });
+    expect(
+      parseMainToWorkerMessage({ type: 'sandbox-snapshot', snapshot: SANDBOX_SNAPSHOT }),
+    ).toEqual({ type: 'sandbox-snapshot', snapshot: SANDBOX_SNAPSHOT });
   });
 
   it('rejects malformed messages', () => {
@@ -121,6 +135,16 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'rename', requestId: 3 },
       { type: 'rename', requestId: 3, name: '' },
       { type: 'rename', requestId: 3, name: 7 },
+      { type: 'sandbox-snapshot' },
+      { type: 'sandbox-snapshot', snapshot: null },
+      { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, attachedName: 'Bad Name' } },
+      { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, state: 'unknown' } },
+      {
+        type: 'sandbox-snapshot',
+        snapshot: { ...SANDBOX_SNAPSHOT, outboxHostDir: 'relative/out' },
+      },
+      { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, environment: null } },
+      { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, startError: '' } },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }

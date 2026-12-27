@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
+import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
 import { createFakeExtensionApi } from './fake-extension-api';
@@ -19,6 +21,17 @@ function artifactExtensionFactory(): unknown {
   );
   if (factory === undefined) {
     throw new Error('artifact extension factory was not registered');
+  }
+  return factory;
+}
+
+function sandboxExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'sandboxExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('sandbox extension factory was not registered');
   }
   return factory;
 }
@@ -419,6 +432,92 @@ describe('startPiSession', () => {
     await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
     expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
+    await session.stop();
+  });
+
+  it('registers the Sandbox extension with the stable prompt section and live snapshot tools', async () => {
+    let snapshot: WorkerSandboxSnapshot = {
+      attachedName: 'alpha-abc123',
+      state: 'live',
+      startError: null,
+      outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+      harnessReason: null,
+      environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+    };
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      sandboxSnapshot: () => snapshot,
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    const factory = sandboxExtensionFactory();
+    await (factory as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([...SANDBOX_TOOL_NAMES]);
+
+    const event = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    await fake.beforeAgentStartHandler?.(event, {});
+    expect(`<sandbox>\n${event.systemPromptOptions.sections['sandbox'] ?? ''}\n</sandbox>`).toBe(
+      SANDBOX_PROMPT_TEXT,
+    );
+
+    const status = fake.registered.find((tool) => tool.name === 'sandbox_status');
+    if (status === undefined) {
+      throw new Error('sandbox_status was not registered');
+    }
+    const context = {} as unknown as ExtensionToolContext;
+    const usable = await status.execute('call-1', {}, undefined, undefined, context);
+    expect(
+      usable.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join(''),
+    ).toContain('usable: yes');
+    snapshot = { ...snapshot, state: 'stopped' };
+    const stopped = await status.execute('call-2', {}, undefined, undefined, context);
+    expect(stopped.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join('')).toBe(
+      'usable: no\nreason: stopped\nsandbox: alpha-abc123',
+    );
+
+    await session.stop();
+  });
+
+  it('scrubs KDE_SANDBOX_NAME from the worker and agent environment', async () => {
+    const saved = process.env['KDE_SANDBOX_NAME'];
+    process.env['KDE_SANDBOX_NAME'] = 'ambient-sandbox';
+    try {
+      const session = await startSession();
+      expect(process.env['KDE_SANDBOX_NAME']).toBeUndefined();
+      await session.stop();
+    } finally {
+      if (saved === undefined) {
+        delete process.env['KDE_SANDBOX_NAME'];
+      } else {
+        process.env['KDE_SANDBOX_NAME'] = saved;
+      }
+    }
+  });
+
+  it('defaults the Sandbox extension to no attached Sandbox', async () => {
+    const session = await startSession();
+    const fake = createFakeExtensionApi();
+    await (sandboxExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    const status = fake.registered.find((tool) => tool.name === 'sandbox_status');
+    if (status === undefined) {
+      throw new Error('sandbox_status was not registered');
+    }
+    const result = await status.execute(
+      'call-1',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join('')).toBe(
+      'usable: no\nreason: no sandbox attached',
+    );
     await session.stop();
   });
 
