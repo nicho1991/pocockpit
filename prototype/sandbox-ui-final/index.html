@@ -1035,10 +1035,6 @@
         min-width: 0;
       }
 
-      .sbx-tray-panel-head .btn {
-        flex: 0 0 auto;
-      }
-
       .sbx-tray-body {
         display: grid;
         grid-template-columns: minmax(200px, 300px) minmax(0, 1fr);
@@ -3972,16 +3968,6 @@
               inventoryUnavailable ? 'Sandboxes unavailable — ' + harnessReason() : null,
             ),
           );
-          var fold = makeButton('btn btn-small', 'Fold');
-          fold.id = 'sbx-tray-fold';
-          fold.title = 'Fold All Sandboxes back into the bottom bar';
-          fold.addEventListener('click', function () {
-            state.trayOpen = false;
-            render();
-            var toggle = document.getElementById('sbx-tray-toggle');
-            if (toggle) toggle.focus();
-          });
-          head.append(fold);
           panel.append(head);
 
           var body = el('div', 'sbx-tray-body');
