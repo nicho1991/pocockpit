@@ -2,6 +2,7 @@ import type { BrowserWindow, IpcMain } from 'electron';
 import { existsSync } from 'node:fs';
 
 import { IPC_CHANNELS, parseOpenArtifactRequest } from '../shared/bridge';
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type { OpenArtifactResult, SessionArtifact } from '../shared/bridge';
 import { errorMessage } from './error-message';
 import { isFromWindow, sendToWindow } from './ipc-window';
@@ -26,6 +27,13 @@ export function registerArtifactBridge(
   const fileExists = options.fileExists ?? existsSync;
   manager.onArtifactPublished((event: SessionArtifact) => {
     sendToWindow(getWindow(), IPC_CHANNELS.artifactPublished, event);
+  });
+
+  ipc.handle(IPC_CHANNELS.artifactSnapshot, (event): ArtifactSnapshot => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return { sessions: {} };
+    }
+    return manager.getArtifactSnapshot();
   });
 
   ipc.handle(

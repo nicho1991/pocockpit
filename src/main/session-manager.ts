@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, statSync } from 'node:fs';
 
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type {
   DraftSendRequest,
   DraftSendResult,
@@ -17,6 +18,7 @@ import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
+import type { AttachmentStore } from './attachment-store';
 import type { SessionCatalog, SessionStore } from './session-store';
 
 export interface SessionWorkerStart {
@@ -50,6 +52,7 @@ export type ConfirmArchive = (request: ArchiveConfirmationRequest) => Promise<bo
 
 export interface SessionManagerOptions {
   readonly store: SessionStore;
+  readonly attachments: AttachmentStore;
   readonly spawnWorker: SessionWorkerFactory;
   readonly directoryExists?: (projectPath: string) => boolean;
   readonly stopTimeoutMs?: number;
@@ -79,6 +82,7 @@ export interface SessionManager {
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): () => void;
+  getArtifactSnapshot(): ArtifactSnapshot;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -131,7 +135,7 @@ async function appendSessionName(filePath: string, name: string): Promise<boolea
 }
 
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
-  const { store } = options;
+  const { store, attachments } = options;
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
@@ -299,6 +303,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (message.type === 'artifact') {
         if (isCurrent() && !runtime.draft) {
+          attachments.publishArtifact(sessionId, message.artifact);
           emitArtifact({ sessionId, artifact: message.artifact });
         }
         return;
@@ -872,6 +877,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return () => {
         artifactListeners.delete(listener);
       };
+    },
+    getArtifactSnapshot() {
+      return attachments.getArtifactSnapshot();
     },
   };
 }

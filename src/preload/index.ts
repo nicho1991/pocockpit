@@ -6,6 +6,7 @@ import {
   isClipboardText,
   isProjectPath,
   isSessionIdentifier,
+  parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseProjectRequest,
   parseDraftCommandsResponse,
@@ -24,6 +25,7 @@ import {
   parseWindowState,
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type { QueueKind } from '../shared/queue';
 import type {
   CatalogSnapshot,
@@ -208,6 +210,14 @@ const bridge: PocockpitBridge = {
         listener(event);
       }
     });
+  },
+  async getArtifactSnapshot(): Promise<ArtifactSnapshot> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.artifactSnapshot);
+      return parseArtifactSnapshot(payload) ?? { sessions: {} };
+    } catch {
+      return { sessions: {} };
+    }
   },
   async openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult> {
     const parsed = parseOpenArtifactRequest({ kind, ref });

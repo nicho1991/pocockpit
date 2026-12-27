@@ -5,6 +5,7 @@ import type { BrowserWindow, IpcMain } from 'electron';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
+import { createAttachmentStore } from '../src/main/attachment-store';
 import { createSessionManager } from '../src/main/session-manager';
 import type { SessionWorker } from '../src/main/session-manager';
 import { createSessionStore } from '../src/main/session-store';
@@ -115,6 +116,7 @@ function createHarness(
   });
   const statePath = path.join(directory, APP_STATE_FILENAME);
   const appState = createStateStore(statePath, () => undefined);
+  const attachments = createAttachmentStore({ appState, logError: () => undefined });
   const sessionStore = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered?.(directory) ?? discoveredSessions),
@@ -123,6 +125,7 @@ function createHarness(
   const workers: FakeWorker[] = [];
   const manager = createSessionManager({
     store: sessionStore,
+    attachments,
     spawnWorker: () => createFakeWorker(workers),
     directoryExists: () => true,
     stopTimeoutMs: 10,

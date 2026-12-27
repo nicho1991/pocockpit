@@ -9,7 +9,6 @@ import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/a
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
-import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
 import { createFakeExtensionApi } from './fake-extension-api';
 import type { FakeExtensionApi } from './fake-extension-api';
 
@@ -26,10 +25,6 @@ function artifactExtensionFactory(): unknown {
 
 async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
   await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
-}
-
-function artifactCustomEntry(artifact: Artifact): unknown {
-  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
 }
 
 interface FakeSession {
@@ -427,7 +422,7 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
-  it('forwards published Artifacts through Session events and appends a custom entry', async () => {
+  it('forwards published Artifacts through Session events without writing a transcript entry', async () => {
     const events: PiSessionEvent[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -456,11 +451,11 @@ describe('startPiSession', () => {
       ref: '/home/user/pi-project/reports/report.csv',
     };
     expect(events).toContainEqual({ type: 'artifact', artifact: expected });
-    expect(fakePi.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: expected }]);
+    expect(fakePi.appended).toEqual([]);
     await session.stop();
   });
 
-  it('forwards replayed Artifacts through Session events on session_start', async () => {
+  it('ignores legacy Artifact transcript custom entries on session_start', async () => {
     const events: PiSessionEvent[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -470,34 +465,9 @@ describe('startPiSession', () => {
     activeSessions.push(session);
     const fakePi = createFakeExtensionApi();
     await runArtifactFactory(fakePi);
-    const older: Artifact = {
-      kind: 'image',
-      title: 'Hero screenshot',
-      ref: '/home/user/pi-project/shots/hero.png',
-    };
-    const newer: Artifact = {
-      kind: 'link',
-      title: 'Prototype',
-      ref: 'http://localhost:5173/checkout',
-    };
 
-    fakePi.startHandler?.(
-      { type: 'session_start', reason: 'resume' },
-      {
-        sessionManager: {
-          getBranch: () => [
-            { type: 'custom', customType: 'unknown.extension', data: {} },
-            artifactCustomEntry(older),
-            artifactCustomEntry(newer),
-          ],
-        },
-      },
-    );
-
-    expect(events.filter((event) => event.type === 'artifact')).toEqual([
-      { type: 'artifact', artifact: older },
-      { type: 'artifact', artifact: newer },
-    ]);
+    expect(fakePi.startHandler).toBeUndefined();
+    expect(events.filter((event) => event.type === 'artifact')).toEqual([]);
     await session.stop();
   });
 

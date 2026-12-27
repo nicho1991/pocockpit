@@ -19,6 +19,13 @@ describe('Artifacts main-pane tab bar', () => {
     expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'terminal';/u);
   });
 
+  it('loads stored Artifacts on launch for every Session', () => {
+    expect(rendererSource).toMatch(
+      /window\.pocockpit\.getArtifactSnapshot\(\)\.then\(applyArtifactSnapshot\)/u,
+    );
+    expect(rendererSource).toContain('function applyArtifactSnapshot(snapshot: ArtifactSnapshot)');
+  });
+
   it('renders a sensible empty state when Artifacts is selected with zero Artifacts', () => {
     expect(rendererSource).toContain('artifacts-empty');
     expect(rendererSource).toContain('No Artifacts yet.');

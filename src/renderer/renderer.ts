@@ -7,6 +7,7 @@ import { Terminal } from '@xterm/xterm';
 import appIconUrl from '../../assets/pocockpit.svg';
 import { upsertArtifact } from '../shared/artifact';
 import type { Artifact, ArtifactKind } from '../shared/artifact';
+import type { ArtifactSnapshot } from '../shared/attachment-store';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type {
   CatalogSnapshot,
@@ -695,6 +696,20 @@ function receiveArtifact(event: SessionArtifact): void {
   sessionArtifacts.set(event.sessionId, upsertArtifact(current, event.artifact));
   if (event.sessionId !== catalog.focusedSessionId) {
     return;
+  }
+  render(false);
+}
+
+function applyArtifactSnapshot(snapshot: ArtifactSnapshot): void {
+  for (const [sessionId, artifacts] of Object.entries(snapshot.sessions)) {
+    const current = sessionArtifacts.get(sessionId) ?? [];
+    const merged = [...current];
+    for (const artifact of artifacts) {
+      if (!merged.some((entry) => entry.ref === artifact.ref)) {
+        merged.push(artifact);
+      }
+    }
+    sessionArtifacts.set(sessionId, merged);
   }
   render(false);
 }
@@ -1800,3 +1815,4 @@ emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
 
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
+void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);

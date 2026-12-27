@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { registerArtifactBridge } from '../src/main/artifact-bridge';
 import type { ArtifactOpener } from '../src/main/artifact-bridge';
 import type { SessionManager } from '../src/main/session-manager';
+import { parseArtifactSnapshot } from '../src/shared/bridge';
 import { IPC_CHANNELS, parseOpenArtifactResult, parseSessionArtifact } from '../src/shared/bridge';
 import type { SessionArtifact } from '../src/shared/bridge';
 
@@ -58,6 +59,7 @@ interface Harness {
   readonly foreignSender: FakeWebContents;
   readonly opener: FakeOpener;
   readonly openHandler: EventListener;
+  readonly snapshotHandler: EventListener;
   publish(event: SessionArtifact): void;
 }
 
@@ -72,10 +74,18 @@ function createHarness(options: { readonly fileExists?: (path: string) => boolea
       handleHandlers.set(channel, listener);
     },
   };
+  const storedArtifact = {
+    kind: 'image',
+    title: 'Stored screenshot',
+    ref: '/work/alpha/shots/stored.png',
+  };
   const manager = {
     onArtifactPublished(listener: (event: SessionArtifact) => void) {
       listeners.push(listener);
       return () => undefined;
+    },
+    getArtifactSnapshot() {
+      return { sessions: { archived1: [storedArtifact] } };
     },
   } as unknown as SessionManager;
   const window = {
@@ -89,11 +99,16 @@ function createHarness(options: { readonly fileExists?: (path: string) => boolea
   if (openHandler === undefined) {
     throw new Error('no IPC handler registered for artifact open');
   }
+  const snapshotHandler = handleHandlers.get(IPC_CHANNELS.artifactSnapshot);
+  if (snapshotHandler === undefined) {
+    throw new Error('no IPC handler registered for artifact snapshot');
+  }
   return {
     sender,
     foreignSender,
     opener,
     openHandler,
+    snapshotHandler,
     publish(event) {
       for (const listener of listeners) {
         listener(event);
@@ -119,6 +134,30 @@ describe('artifact bridge', () => {
     const broadcast = harness.sender.sent.at(-1);
     expect(broadcast?.channel).toBe(IPC_CHANNELS.artifactPublished);
     expect(parseSessionArtifact(broadcast?.payload)).toEqual(event);
+  });
+
+  it('returns the stored Artifact snapshot for every Session to the window', async () => {
+    const harness = createHarness();
+
+    const snapshot = parseArtifactSnapshot(
+      await harness.snapshotHandler({ sender: harness.sender }),
+    );
+    const foreign = parseArtifactSnapshot(
+      await harness.snapshotHandler({ sender: harness.foreignSender }),
+    );
+
+    expect(snapshot).toEqual({
+      sessions: {
+        archived1: [
+          {
+            kind: 'image',
+            title: 'Stored screenshot',
+            ref: '/work/alpha/shots/stored.png',
+          },
+        ],
+      },
+    });
+    expect(foreign).toEqual({ sessions: {} });
   });
 
   it('opens links externally and files through the default app', async () => {
