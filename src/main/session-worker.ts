@@ -6,6 +6,8 @@ import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './p
 import { WorkerTerminal } from './worker-terminal';
 import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
   StartWorkerMessage,
@@ -46,6 +48,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let stopping = false;
   let finished = false;
   let queue: SessionQueueState = EMPTY_SESSION_QUEUE;
+  let sandboxSnapshot: WorkerSandboxSnapshot = EMPTY_WORKER_SANDBOX_SNAPSHOT;
   let generating = false;
   let suppressQueueState = false;
   let queueOps: Promise<void> = Promise.resolve();
@@ -207,6 +210,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           ...(message.resumeFile !== undefined ? { resumeFile: message.resumeFile } : {}),
           ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
           onEvent: onSessionEvent,
+          sandboxSnapshot: () => sandboxSnapshot,
         });
         handle = sessionHandle;
         void sessionHandle.done.then(
@@ -248,6 +252,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'rename':
         scheduleRename(message.requestId, message.name);
+        return;
+      case 'sandbox-snapshot':
+        sandboxSnapshot = message.snapshot;
         return;
       case 'stop':
         void stopHandle();

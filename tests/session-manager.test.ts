@@ -17,6 +17,8 @@ import type {
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
 import type { SessionArtifact } from '../src/shared/bridge';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import { projectSidebar } from '../src/shared/sidebar';
 import type { DraftCommand } from '../src/shared/draft-command';
 import type {
@@ -156,6 +158,7 @@ function createHarness(
     readonly draftIdleTimeoutMs?: number;
     readonly discovered?: readonly DiscoveredSession[];
     readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
+    readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   } = {},
 ): Harness {
   const directory = tempDirectory();
@@ -206,6 +209,9 @@ function createHarness(
       : {}),
     ...(options.promoteDraftSandbox !== undefined
       ? { promoteDraftSandbox: options.promoteDraftSandbox }
+      : {}),
+    ...(options.sandboxSnapshotFor !== undefined
+      ? { sandboxSnapshotFor: options.sandboxSnapshotFor }
       : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date('2025-02-01T00:00:00.000Z'),
@@ -1737,5 +1743,90 @@ describe('Session Manager dormant rename catalog isolation', () => {
     expect(await harness.manager.renameSession('b1', 'Shared name')).toBe(true);
     expect(sessionOf(harness, 'a1')?.title).toBe('Shared name');
     expect(sessionOf(harness, 'b1')?.title).toBe('Shared name');
+  });
+});
+
+describe('Session Manager Sandbox snapshot push', () => {
+  const snapshotFor = (state: WorkerSandboxSnapshot['state']): WorkerSandboxSnapshot => ({
+    attachedName: 'alpha-abc123',
+    state,
+    startError: null,
+    outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+    harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+    harnessReason: null,
+    environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+  });
+
+  it('pushes the current snapshot on worker spawn and on later changes without restarting', async () => {
+    let state: WorkerSandboxSnapshot['state'] = 'stopped';
+    const harness = createHarness({
+      sandboxSnapshotFor: () => snapshotFor(state),
+    });
+    await refreshHarness(harness);
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(1);
+    const worker = harness.workers.spawned[0]?.worker;
+    expect(worker?.sent[0]?.type).toBe('start');
+    expect(worker?.sent[1]).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('stopped'),
+    });
+
+    const before = worker?.sent.length ?? 0;
+    state = 'live';
+    harness.manager.refreshSandboxSnapshots();
+    expect(worker?.sent.length).toBe(before + 1);
+    expect(worker?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(worker?.killed).toBe(false);
+    expect(worker?.sent.some((message) => message.type === 'stop')).toBe(false);
+  });
+
+  it('pushes the snapshot to every Running Session worker and skips stopped workers', async () => {
+    let state: WorkerSandboxSnapshot['state'] = 'stopped';
+    const harness = createHarness({
+      sandboxSnapshotFor: () => snapshotFor(state),
+    });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+
+    state = 'live';
+    harness.manager.refreshSandboxSnapshots();
+    expect(alpha?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+    expect(beta?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('live'),
+    });
+
+    await harness.manager.archiveSession('a1');
+    const alphaCount = alpha?.sent.length ?? 0;
+    state = 'stopped';
+    harness.manager.refreshSandboxSnapshots();
+    expect(alpha?.sent.length).toBe(alphaCount);
+    expect(beta?.sent.at(-1)).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: snapshotFor('stopped'),
+    });
+  });
+
+  it('posts the unattached snapshot by default', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned[0]?.worker.sent[1]).toEqual({
+      type: 'sandbox-snapshot',
+      snapshot: EMPTY_WORKER_SANDBOX_SNAPSHOT,
+    });
   });
 });

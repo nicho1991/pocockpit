@@ -10,6 +10,9 @@ import type {
 import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
+import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
+import { createSandboxExtension } from './sandbox-extension';
 import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import type { Artifact } from '../shared/artifact';
@@ -48,6 +51,7 @@ export interface StartPiSessionOptions {
   readonly resumeFile?: string;
   readonly sessionId?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
+  readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
 }
 
 export interface PiSessionHandle {
@@ -75,6 +79,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const pi = await import('@earendil-works/pi-coding-agent');
   const agentDir = pi.getAgentDir();
   mkdirSync(agentDir, { recursive: true });
+  const childExtensionPath = resolveSandboxChildExtensionPath();
+  const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -95,6 +101,10 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           pi.createMcpExtension(),
           createArtifactExtension(cwd, (artifact) => {
             options.onEvent?.({ type: 'artifact', artifact });
+          }),
+          createSandboxExtension({
+            readSnapshot: readSandboxSnapshot,
+            ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
           }),
         ],
         appendSystemPrompt: [ARTIFACT_HARNESS_NOTE],
@@ -440,6 +450,11 @@ function subscribePiSessionEvents(
       }
     }) ?? (() => undefined)
   );
+}
+
+function resolveSandboxChildExtensionPath(): string | undefined {
+  const candidate = join(__dirname, 'sandbox-child-extension.js');
+  return existsSync(candidate) ? candidate : undefined;
 }
 
 function resolveBundledExtensionPaths(settingsManager: SettingsManager): string[] {

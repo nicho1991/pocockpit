@@ -4,6 +4,8 @@ import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
+import { parseWorkerSandboxSnapshot } from './sandbox-agent';
+import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
 export interface WorkerTerminalSize {
   readonly cols: number;
@@ -29,6 +31,7 @@ export type MainToWorkerMessage =
       readonly text: string;
     }
   | { readonly type: 'rename'; readonly requestId: number; readonly name: string }
+  | { readonly type: 'sandbox-snapshot'; readonly snapshot: WorkerSandboxSnapshot }
   | { readonly type: 'stop' };
 
 export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
@@ -128,6 +131,10 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       return null;
     }
     return { type: 'rename', requestId, name };
+  }
+  if (type === 'sandbox-snapshot') {
+    const snapshot = parseWorkerSandboxSnapshot(value['snapshot']);
+    return snapshot === null ? null : { type: 'sandbox-snapshot', snapshot };
   }
   if (type === 'stop') {
     return { type: 'stop' };
