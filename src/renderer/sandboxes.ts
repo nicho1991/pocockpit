@@ -29,6 +29,8 @@ import type {
   SandboxRow,
   SandboxSnapshot,
 } from '../shared/sandbox';
+import type { SandboxTerminateRequest } from '../shared/bridge';
+import { createSandboxTerminateDialog } from './sandbox-terminate-dialog';
 
 export interface SandboxesModel {
   readonly snapshot: SandboxSnapshot;
@@ -37,6 +39,7 @@ export interface SandboxesModel {
   readonly focusedSessionRunning: boolean;
   readonly focusedStartError: string | null;
   readonly startSandbox: (sessionId: string) => void;
+  readonly terminateSandbox: (request: SandboxTerminateRequest) => void;
   readonly focusSession: (sessionId: string) => void;
 }
 
@@ -44,6 +47,7 @@ interface SandboxesUiState {
   trayOpen: boolean;
   filter: SandboxFilter;
   selectedName: string | null;
+  pendingTerminateName: string | null;
 }
 
 const STATE_GLYPHS: Readonly<Record<string, string>> = {
@@ -53,6 +57,7 @@ const STATE_GLYPHS: Readonly<Record<string, string>> = {
   stopped: '■',
   missing: '?',
   failed: '!',
+  terminating: '…',
   unavailable: '×',
 };
 
@@ -97,17 +102,21 @@ function appendStatus(parent: HTMLElement, row: SandboxRow): void {
 function renderActions(
   row: SandboxRow,
   context: SandboxActionContext,
-  startSandbox: (sessionId: string) => void,
+  handlers: {
+    readonly startSandbox: (sessionId: string) => void;
+    readonly requestTerminate: (row: SandboxRow) => void;
+  },
 ): HTMLElement | null {
-  const actions = projectSandboxActions(row, context).filter(
-    (action) => action.kind !== 'terminate',
-  );
+  const actions = projectSandboxActions(row, context);
   if (actions.length === 0) {
     return null;
   }
   const wrap = el('div', 'sbx-actions');
   for (const action of actions) {
-    const actionButton = button('sbx-action', action.label);
+    const actionButton = button(
+      action.kind === 'terminate' ? 'sbx-action sbx-terminate' : 'sbx-action',
+      action.label,
+    );
     actionButton.dataset['action'] = action.kind;
     if (!action.enabled) {
       actionButton.disabled = true;
@@ -115,8 +124,15 @@ function renderActions(
       actionButton.setAttribute('aria-description', action.reason ?? '');
     }
     actionButton.addEventListener('click', () => {
-      if (action.enabled && row.sessionId !== null) {
-        startSandbox(row.sessionId);
+      if (!action.enabled) {
+        return;
+      }
+      if (action.kind === 'terminate') {
+        handlers.requestTerminate(row);
+        return;
+      }
+      if (row.sessionId !== null) {
+        handlers.startSandbox(row.sessionId);
       }
     });
     wrap.append(actionButton);
@@ -140,7 +156,12 @@ export interface SandboxesPane {
 }
 
 export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
-  const state: SandboxesUiState = { trayOpen: false, filter: 'all', selectedName: null };
+  const state: SandboxesUiState = {
+    trayOpen: false,
+    filter: 'all',
+    selectedName: null,
+    pendingTerminateName: null,
+  };
   let lastModel: SandboxesModel | null = null;
   let barElement: HTMLButtonElement | null = null;
 
@@ -159,6 +180,66 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
 
   function visibleRows(): readonly SandboxRow[] {
     return currentRows().filter((row) => matchesSandboxFilter(row, state.filter));
+  }
+
+  function focusCancelButton(): void {
+    pane.querySelector<HTMLElement>('.sbx-confirm-cancel')?.focus();
+  }
+
+  function focusSelectedRow(): void {
+    const row = pane.querySelector<HTMLElement>('.sbx-row.selected');
+    if (row !== null) {
+      row.focus();
+      return;
+    }
+    barElement?.focus();
+  }
+
+  function restoreTrayFocus(): void {
+    if (!state.trayOpen) {
+      barElement?.focus();
+      return;
+    }
+    focusSelectedRow();
+  }
+
+  function requestTerminate(row: SandboxRow): void {
+    state.pendingTerminateName = row.name;
+    render();
+    focusCancelButton();
+  }
+
+  function cancelTerminate(): void {
+    state.pendingTerminateName = null;
+    render();
+    restoreTrayFocus();
+  }
+
+  function confirmTerminate(row: SandboxRow): void {
+    state.pendingTerminateName = null;
+    render();
+    restoreTrayFocus();
+    lastModel?.terminateSandbox({ sandboxName: row.name, sessionId: row.sessionId });
+  }
+
+  function renderTerminateDialog(): HTMLElement | null {
+    const name = state.pendingTerminateName;
+    if (name === null) {
+      return null;
+    }
+    const row = currentRows().find((entry) => entry.name === name) ?? null;
+    if (row === null) {
+      state.pendingTerminateName = null;
+      return null;
+    }
+    return createSandboxTerminateDialog(row, {
+      onCancel: () => {
+        cancelTerminate();
+      },
+      onConfirm: () => {
+        confirmTerminate(row);
+      },
+    });
   }
 
   function renderBar(counts: ReturnType<typeof sandboxCounts>): HTMLButtonElement {
@@ -304,9 +385,12 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     appendFacts(facts, row);
     detail.append(facts);
     appendStatus(detail, row);
-    const actions = renderActions(row, actionContext(row), (sessionId) =>
-      lastModel?.startSandbox(sessionId),
-    );
+    const actions = renderActions(row, actionContext(row), {
+      startSandbox: (sessionId) => lastModel?.startSandbox(sessionId),
+      requestTerminate: (target) => {
+        requestTerminate(target);
+      },
+    });
     if (actions !== null) {
       detail.append(actions);
     }
@@ -373,13 +457,14 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     appendFacts(facts, row);
     card.append(facts);
     appendStatus(card, row);
-    const actions = renderActions(
-      row,
-      sandboxActionContext(model.snapshot, row.sessionRunning),
-      (sessionId) => {
+    const actions = renderActions(row, sandboxActionContext(model.snapshot, row.sessionRunning), {
+      startSandbox: (sessionId) => {
         model.startSandbox(sessionId);
       },
-    );
+      requestTerminate: (target) => {
+        requestTerminate(target);
+      },
+    });
     if (actions !== null) {
       card.append(actions);
     }
@@ -480,17 +565,21 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     if (state.trayOpen) {
       tray.append(renderPanel(snapshot, rows, counts));
     }
-    pane.replaceChildren(page, tray);
-  }
-
-  function focusSelectedRow(): void {
-    const row = pane.querySelector<HTMLElement>('.sbx-row.selected');
-    row?.focus();
+    const dialog = renderTerminateDialog();
+    if (dialog === null) {
+      pane.replaceChildren(page, tray);
+    } else {
+      pane.replaceChildren(page, tray, dialog);
+    }
   }
 
   function handleKeydown(event: KeyboardEvent): boolean {
     if (lastModel === null) {
       return false;
+    }
+    if (event.key === 'Escape' && state.pendingTerminateName !== null) {
+      cancelTerminate();
+      return true;
     }
     if (event.key === 'Escape') {
       if (!state.trayOpen) {

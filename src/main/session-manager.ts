@@ -613,6 +613,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     unread.delete(sessionId);
     errors.delete(sessionId);
+    attachments.detachSandbox(sessionId);
     store.setArchived(sessionId, true);
     notifyCatalog();
     return true;

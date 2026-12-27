@@ -1199,6 +1199,17 @@ button:focus-visible {
   background: var(--accent-hover);
 }
 
+.btn-danger {
+  border-color: var(--red);
+  background: var(--red);
+  color: var(--app-bg);
+}
+
+.btn-danger:hover {
+  background: var(--red);
+  filter: brightness(1.08);
+}
+
 .btn:disabled {
   opacity: 0.45;
   cursor: default;

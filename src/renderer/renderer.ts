@@ -19,6 +19,7 @@ import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-
 import type { MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
+import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -473,6 +474,7 @@ function renderSandboxesPane(): void {
     focusedStartError:
       sandboxStartError?.sessionId === catalog.focusedSessionId ? sandboxStartError.error : null,
     startSandbox: startSandboxForSession,
+    terminateSandbox: terminateSandboxForRow,
     focusSession: openSandboxesForSession,
   });
 }
@@ -481,6 +483,10 @@ function applySandboxSnapshot(snapshot: SandboxSnapshot): void {
   sandboxSnapshot = snapshot;
   sandboxStartError = null;
   render(false);
+}
+
+function terminateSandboxForRow(request: SandboxTerminateRequest): void {
+  void window.pocockpit.terminateSandbox(request);
 }
 
 function startSandboxForSession(sessionId: string): void {
