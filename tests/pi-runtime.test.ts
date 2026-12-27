@@ -484,6 +484,22 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
+  it('scrubs KDE_SANDBOX_NAME from the worker and agent environment', async () => {
+    const saved = process.env['KDE_SANDBOX_NAME'];
+    process.env['KDE_SANDBOX_NAME'] = 'ambient-sandbox';
+    try {
+      const session = await startSession();
+      expect(process.env['KDE_SANDBOX_NAME']).toBeUndefined();
+      await session.stop();
+    } finally {
+      if (saved === undefined) {
+        delete process.env['KDE_SANDBOX_NAME'];
+      } else {
+        process.env['KDE_SANDBOX_NAME'] = saved;
+      }
+    }
+  });
+
   it('defaults the Sandbox extension to no attached Sandbox', async () => {
     const session = await startSession();
     const fake = createFakeExtensionApi();

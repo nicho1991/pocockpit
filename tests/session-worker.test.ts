@@ -630,6 +630,18 @@ describe('Session Worker wrapper', () => {
     port.emit(startMessage());
     await tick();
 
+    const attached: WorkerSandboxSnapshot = {
+      attachedName: 'alpha-abc123',
+      state: 'live',
+      startError: null,
+      outboxHostDir: '/home/tester/.cache/kde-sandbox/alpha-abc123/out',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
+      harnessReason: null,
+      environment: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+    };
+    port.emit({ type: 'sandbox-snapshot', snapshot: attached });
+    expect(sessions[0]?.options.sandboxSnapshot?.().state).toBe('live');
+
     port.emit({
       type: 'sandbox-snapshot',
       snapshot: { attachedName: '../bad' },

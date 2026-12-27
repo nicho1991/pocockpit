@@ -34,6 +34,13 @@ export type SandboxHarnessSpawner = (
   options: SandboxHarnessSpawnOptions,
 ) => ChildProcess;
 
+export function sanitizeHarnessErrorText(text: string, harnessPath: string): string {
+  if (harnessPath.length === 0) {
+    return text;
+  }
+  return text.split(harnessPath).join('kde-harness');
+}
+
 export function sandboxHarnessEnv(environment: SandboxEnvironment): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
@@ -87,7 +94,10 @@ export function createSandboxHarnessRunner(
           stdout: '',
           stderr: '',
           timedOut: false,
-          spawnError: error instanceof Error ? error.message : String(error),
+          spawnError: sanitizeHarnessErrorText(
+            error instanceof Error ? error.message : String(error),
+            request.harnessPath,
+          ),
         });
         return;
       }
@@ -113,7 +123,7 @@ export function createSandboxHarnessRunner(
           stdout,
           stderr,
           timedOut,
-          spawnError: error.message,
+          spawnError: sanitizeHarnessErrorText(error.message, request.harnessPath),
         });
       });
       child.on('close', (code) => {

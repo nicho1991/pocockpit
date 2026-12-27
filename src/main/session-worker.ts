@@ -7,6 +7,7 @@ import { WorkerTerminal } from './worker-terminal';
 import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
@@ -232,6 +233,14 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   port.subscribe((raw) => {
     const message = parseMainToWorkerMessage(raw);
     if (message === null) {
+      if (
+        typeof raw === 'object' &&
+        raw !== null &&
+        (raw as { readonly type?: unknown }).type === 'sandbox-snapshot'
+      ) {
+        sandboxSnapshot = EMPTY_WORKER_SANDBOX_SNAPSHOT;
+        notifySandboxSnapshot(sandboxSnapshot);
+      }
       return;
     }
     switch (message.type) {
@@ -255,6 +264,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'sandbox-snapshot':
         sandboxSnapshot = message.snapshot;
+        notifySandboxSnapshot(sandboxSnapshot);
         return;
       case 'stop':
         void stopHandle();

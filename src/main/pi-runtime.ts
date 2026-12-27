@@ -12,6 +12,7 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
+import { prepareSandboxAgentDir } from './sandbox-agent-dir';
 import { createSandboxExtension } from './sandbox-extension';
 import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
@@ -72,11 +73,19 @@ export function preparePiEnvironment(): void {
   if (piPackageRoot !== undefined) {
     process.env[PI_SUBAGENTS_PACKAGE_ROOT_ENV] = piPackageRoot;
   }
+  // Harness selectors belong to Pocockpit's own Harness calls, never the agent shell.
+  delete process.env['KDE_SANDBOX_NAME'];
 }
 
 export async function startPiSession(options: StartPiSessionOptions): Promise<PiSessionHandle> {
   preparePiEnvironment();
   const pi = await import('@earendil-works/pi-coding-agent');
+  const sourceAgentDir = pi.getAgentDir();
+  mkdirSync(sourceAgentDir, { recursive: true });
+  const sandboxAgentDir = prepareSandboxAgentDir({
+    sourceAgentDir,
+    cwd: options.cwd,
+  });
   const agentDir = pi.getAgentDir();
   mkdirSync(agentDir, { recursive: true });
   const childExtensionPath = resolveSandboxChildExtensionPath();
@@ -155,6 +164,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   } catch (error) {
     unsubscribeSessionEvents();
     await runtime.dispose();
+    sandboxAgentDir.dispose();
     throw error;
   }
 
@@ -322,6 +332,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           unsubscribeSessionEvents();
           exitInterception.restore();
           clearUncaughtMonitor();
+          sandboxAgentDir.dispose();
         }
       })();
       return stoppingPromise;

@@ -172,12 +172,14 @@ describe('sandbox Harness runner', () => {
 
     const { child, runner } = mountRunner();
     const pending = runner({
-      harnessPath: '/harness',
+      harnessPath: '/repo/tools/kde-sandbox/kde-harness',
       args: ['windows', '--name', 'alpha-abc123'],
       environment: ENVIRONMENT,
       timeoutMs: 5000,
     });
-    child.emit('error', new Error('ENOENT'));
-    await expect(pending).resolves.toMatchObject({ ok: false, spawnError: 'ENOENT' });
+    child.emit('error', new Error('spawn /repo/tools/kde-sandbox/kde-harness ENOENT'));
+    const result = await pending;
+    expect(result.spawnError).toBe('spawn kde-harness ENOENT');
+    expect(result.spawnError).not.toContain('/repo/tools/kde-sandbox/kde-harness');
   });
 });

@@ -1,3 +1,5 @@
+import { realpathSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type {
   AgentToolResult,
   ExtensionAPI,
@@ -35,14 +37,22 @@ import type {
   WorkerSandboxSnapshot,
 } from '../shared/sandbox-agent';
 import type { SandboxEnvironment } from '../shared/sandbox';
-import { createSandboxHarnessRunner } from './sandbox-harness';
+import { createSandboxHarnessRunner, sanitizeHarnessErrorText } from './sandbox-harness';
 import type {
   SandboxHarnessRequest,
   SandboxHarnessResult,
   SandboxHarnessRunner,
 } from './sandbox-harness';
 import { registerSandboxChildExtension } from './sandbox-child-registration';
-import { clearSandboxSnapshotProvider, setSandboxSnapshotProvider } from './sandbox-provider';
+import {
+  clearSandboxSnapshotProvider,
+  deleteSandboxSnapshotFile,
+  getRegisteredSandboxSnapshotProvider,
+  onSandboxSnapshot,
+  resolveSandboxSnapshotForParent,
+  setSandboxSnapshotProvider,
+  writeSandboxSnapshotFile,
+} from './sandbox-provider';
 import type { SandboxSnapshotProvider } from './sandbox-provider';
 
 export interface SandboxToolDetails {
@@ -58,10 +68,10 @@ export interface SandboxToolDetails {
 }
 
 export interface SandboxExtensionOptions {
-  readonly readSnapshot: SandboxSnapshotProvider;
+  readonly readSnapshot?: SandboxSnapshotProvider;
   readonly runHarness?: SandboxHarnessRunner;
   readonly childExtensionPath?: string;
-  readonly publishProvider?: boolean;
+  readonly childSession?: boolean;
 }
 
 interface SandboxActionContext {
@@ -220,9 +230,45 @@ async function invokeHarness(
       stdout: '',
       stderr: '',
       timedOut: false,
-      spawnError: error instanceof Error ? error.message : String(error),
+      spawnError: sanitizeHarnessErrorText(
+        error instanceof Error ? error.message : String(error),
+        request.harnessPath,
+      ),
     };
   }
+}
+
+function realPathOrValue(value: string): string {
+  try {
+    return realpathSync(value);
+  } catch {
+    return value;
+  }
+}
+
+function canonicalFilePath(value: string): string {
+  try {
+    return realpathSync(value);
+  } catch {
+    try {
+      return join(realpathSync(dirname(value)), basename(value));
+    } catch {
+      return value;
+    }
+  }
+}
+
+function screenshotStaysInOutbox(outboxHostDir: string, hostPath: string): boolean {
+  const canonicalOutbox = realPathOrValue(outboxHostDir);
+  const canonicalTarget = canonicalFilePath(hostPath);
+  return (
+    sandboxOutboxContains(canonicalOutbox, canonicalTarget) ||
+    sandboxOutboxContains(outboxHostDir, hostPath)
+  );
+}
+
+function sameHostPath(left: string, right: string): boolean {
+  return left === right || canonicalFilePath(left) === canonicalFilePath(right);
 }
 
 function actionContextFor(
@@ -345,10 +391,11 @@ export function createSandboxTools(
         );
       }
       const hostPath = result.stdout.trim();
+      const insideOutbox = screenshotStaysInOutbox(context.outboxHostDir, hostPath);
       const expected =
         validated.hostPath !== null
-          ? hostPath === validated.hostPath
-          : hostPath.endsWith('.png') && sandboxOutboxContains(context.outboxHostDir, hostPath);
+          ? sameHostPath(hostPath, validated.hostPath) && insideOutbox
+          : hostPath.endsWith('.png') && insideOutbox;
       if (!expected) {
         return {
           content: [
@@ -466,10 +513,34 @@ export function createSandboxTools(
   ] as unknown as readonly ToolDefinition[];
 }
 
+interface SessionManagerSource {
+  getSessionFile?: () => string | undefined;
+  getHeader?: () => { readonly parentSession?: string } | null;
+  getSessionId?: () => string;
+}
+
+function sessionManagerOf(ctx: unknown): SessionManagerSource | null {
+  if (typeof ctx !== 'object' || ctx === null || !('sessionManager' in ctx)) {
+    return null;
+  }
+  const manager = (ctx as { readonly sessionManager?: unknown }).sessionManager;
+  return typeof manager === 'object' && manager !== null ? manager : null;
+}
+
 export function createSandboxExtension(options: SandboxExtensionOptions): ExtensionFactory {
   const runHarness = options.runHarness ?? createSandboxHarnessRunner();
-  const readSnapshot = options.readSnapshot;
-  const publishProvider = options.publishProvider !== false;
+  const childSession = options.childSession === true;
+  const publishProvider = !childSession;
+  let parentSessionFile: string | undefined;
+  const readSnapshot: SandboxSnapshotProvider =
+    options.readSnapshot ??
+    (() => {
+      const provider = getRegisteredSandboxSnapshotProvider();
+      if (provider !== null) {
+        return provider();
+      }
+      return resolveSandboxSnapshotForParent(parentSessionFile);
+    });
   return function sandboxExtension(pi: ExtensionAPI): void {
     if (publishProvider) {
       setSandboxSnapshotProvider(readSnapshot);
@@ -481,19 +552,40 @@ export function createSandboxExtension(options: SandboxExtensionOptions): Extens
       event.systemPromptOptions.sections[SANDBOX_PROMPT_SECTION_NAME] = SANDBOX_PROMPT_SECTION;
     });
     let registration: { dispose(): void } | null = null;
+    let publishedSessionFile: string | undefined;
+    let unsubscribeSnapshot: (() => void) | null = null;
     pi.on('session_start', async (_event, ctx) => {
+      const manager = sessionManagerOf(ctx);
+      if (childSession) {
+        parentSessionFile = manager?.getHeader?.()?.parentSession ?? undefined;
+        return;
+      }
+      const sessionFile = manager?.getSessionFile?.();
+      if (sessionFile !== undefined && sessionFile.length > 0) {
+        publishedSessionFile = sessionFile;
+        writeSandboxSnapshotFile(sessionFile, readSnapshot());
+        unsubscribeSnapshot = onSandboxSnapshot((snapshot) => {
+          writeSandboxSnapshotFile(sessionFile, snapshot);
+        });
+      }
       if (options.childExtensionPath === undefined) {
         return;
       }
       registration?.dispose();
       registration = await registerSandboxChildExtension(
-        ctx.sessionManager.getSessionId(),
+        manager?.getSessionId?.() ?? '',
         options.childExtensionPath,
       );
     });
     pi.on('session_shutdown', () => {
       registration?.dispose();
       registration = null;
+      unsubscribeSnapshot?.();
+      unsubscribeSnapshot = null;
+      if (publishedSessionFile !== undefined) {
+        deleteSandboxSnapshotFile(publishedSessionFile);
+        publishedSessionFile = undefined;
+      }
       if (publishProvider) {
         clearSandboxSnapshotProvider(readSnapshot);
       }
