@@ -153,9 +153,9 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     return sortSandboxRows(projectSandboxRows(snapshot));
   }
 
-  function actionContext(): SandboxActionContext {
+  function actionContext(row: SandboxRow): SandboxActionContext {
     const snapshot = lastModel?.snapshot ?? EMPTY_SANDBOX_SNAPSHOT;
-    return sandboxActionContext(snapshot, true);
+    return sandboxActionContext(snapshot, row.sessionRunning);
   }
 
   function visibleRows(): readonly SandboxRow[] {
@@ -305,7 +305,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     appendFacts(facts, row);
     detail.append(facts);
     appendStatus(detail, row);
-    const actions = renderActions(row, actionContext(), (sessionId) =>
+    const actions = renderActions(row, actionContext(row), (sessionId) =>
       lastModel?.startSandbox(sessionId),
     );
     if (actions !== null) {
@@ -374,9 +374,13 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     appendFacts(facts, row);
     card.append(facts);
     appendStatus(card, row);
-    const actions = renderActions(row, sandboxActionContext(model.snapshot, true), (sessionId) => {
-      model.startSandbox(sessionId);
-    });
+    const actions = renderActions(
+      row,
+      sandboxActionContext(model.snapshot, row.sessionRunning),
+      (sessionId) => {
+        model.startSandbox(sessionId);
+      },
+    );
     if (actions !== null) {
       card.append(actions);
     }
