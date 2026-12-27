@@ -9,3 +9,5 @@ npm-debug.log*
 .opencode/
 .pi/
 .worktrees/
+__pycache__/
+*.pyc

@@ -1,0 +1,1421 @@
+#!/usr/bin/env python3
+"""Harness: host-side CLI for named, ephemeral KDE Sandboxes in rootless Podman."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import socket
+import stat
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+CONTAINERFILE = SCRIPT_DIR / "Containerfile"
+CONTAINER_STATE_MOUNT = "/run/kde-sandbox"
+CONTAINER_PACKAGE_NAME = "kde_sandbox"
+CONTAINER_PACKAGE_DIR = SCRIPT_DIR / CONTAINER_PACKAGE_NAME
+CONTAINER_PACKAGE_MODULES = (
+    "nested_bootstrap",
+    "sandbox_ctl",
+    "pointer_helper",
+    "keyboard_helper",
+    "input_helper_core",
+)
+IMAGE = "localhost/kde-sandbox:43"
+CONTAINER_PREFIX = "kde-sandbox-"
+MANAGED_LABEL = "org.kde-sandbox.managed-by"
+MANAGED_VALUE = "kde-harness"
+RENDER_NODE = Path("/dev/dri/renderD128")
+
+SANDBOX_USER = "sandbox"
+SANDBOX_UID = 1000
+SANDBOX_GID = 1000
+SANDBOX_HOME = "/home/sandbox"
+SANDBOX_ENV = {
+    "HOME": SANDBOX_HOME,
+    "USER": SANDBOX_USER,
+    "LOGNAME": SANDBOX_USER,
+    "XDG_RUNTIME_DIR": "/run/user/1000",
+    "XDG_CONFIG_HOME": f"{SANDBOX_HOME}/.config",
+    "XDG_CACHE_HOME": f"{SANDBOX_HOME}/.cache",
+    "XDG_DATA_HOME": f"{SANDBOX_HOME}/.local/share",
+    "XDG_STATE_HOME": f"{SANDBOX_HOME}/.local/state",
+}
+SLUG_RE = re.compile(r"[a-z0-9][a-z0-9-]*")
+SIZE_RE = re.compile(r"([0-9]+)x([0-9]+)")
+INNER_WAYLAND_DISPLAY = "wayland-kwin"
+CONTAINER_DBUS_ADDRESS = f"unix:path={SANDBOX_ENV['XDG_RUNTIME_DIR']}/bus"
+NESTED_READY_TIMEOUT = 45.0
+
+USAGE = """usage: kde-harness <command> [options]
+
+Commands:
+  start --name <slug> [--repo <host path>] [--out <host dir>] [--size WxH]
+  list
+  stop [--name <slug>]
+  run [--name <slug>] [--] <command...>
+  launch [--name <slug>] <app> [args...]
+  screenshot [--name <slug>] [host path]
+  windows [--name <slug>]
+  click [--name <slug>] <x> <y> [left|right|middle]
+  doubleclick [--name <slug>] <x> <y> [left|right|middle]
+  drag [--name <slug>] <x1> <y1> <x2> <y2> [left|right|middle]
+  scroll [--name <slug>] <x> <y> <up|down|left|right> [steps]
+  type [--name <slug>] <text>
+  key [--name <slug>] <combo>
+
+Sandbox-targeted commands other than start accept --name <slug> or KDE_SANDBOX_NAME.
+`type` enters printable ASCII (0x20-0x7E) and spaces; an empty text is a no-op.
+`key` takes `+`-joined modifiers (ctrl, shift, alt, super) plus one key, e.g. ctrl+s;
+newlines are produced with `key Return`.
+"""
+
+
+class HarnessError(Exception):
+    pass
+
+
+def validate_slug(name: str) -> str:
+    if not SLUG_RE.fullmatch(name):
+        raise HarnessError(
+            f"invalid Sandbox Name {name!r}: expected lowercase slug matching [a-z0-9][a-z0-9-]*"
+        )
+    return name
+
+
+def require_name(cli_name: str | None) -> str:
+    name = cli_name if cli_name is not None else os.environ.get("KDE_SANDBOX_NAME")
+    if not name:
+        raise HarnessError(
+            "no Sandbox Name supplied: pass --name <slug> or set KDE_SANDBOX_NAME"
+        )
+    return validate_slug(name)
+
+
+def validate_size(size: str) -> str:
+    match = SIZE_RE.fullmatch(size)
+    if not match or int(match.group(1)) <= 0 or int(match.group(2)) <= 0:
+        raise HarnessError(f"invalid --size {size!r}: expected WIDTHxHEIGHT, e.g. 1280x800")
+    return size
+
+
+def container_name(slug: str) -> str:
+    return CONTAINER_PREFIX + slug
+
+
+def runtime_root() -> Path:
+    base = os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+    return Path(base) / "kde-sandbox"
+
+
+def state_dir(slug: str) -> Path:
+    return runtime_root() / slug
+
+
+def default_outbox(slug: str) -> Path:
+    return Path.home() / ".cache" / "kde-sandbox" / slug / "out"
+
+
+def resolve_repo(raw: str | None) -> Path | None:
+    if raw is None:
+        return None
+    path = Path(os.path.expanduser(raw)).resolve()
+    if not path.exists():
+        raise HarnessError(f"--repo path does not exist: {path}")
+    if not path.is_dir():
+        raise HarnessError(f"--repo path is not a directory: {path}")
+    return path
+
+
+def resolve_outbox(slug: str, raw: str | None) -> Path:
+    path = (
+        Path(os.path.expanduser(raw)).resolve()
+        if raw is not None
+        else default_outbox(slug).resolve()
+    )
+    if path.exists() and not path.is_dir():
+        raise HarnessError(f"Outbox path exists but is not a directory: {path}")
+    return path
+
+
+def ensure_outbox_dir(path: Path) -> None:
+    if path.exists() and not path.is_dir():
+        raise HarnessError(f"Outbox path exists but is not a directory: {path}")
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise HarnessError(f"cannot create Outbox directory {path}: {exc}") from exc
+    if not os.access(path, os.R_OK | os.W_OK):
+        raise HarnessError(f"Outbox directory is not readable and writable: {path}")
+
+
+def require_podman() -> None:
+    if shutil.which("podman") is None:
+        raise HarnessError(
+            "podman is required but was not found on PATH. Install rootless Podman; "
+            "the Harness does not use sudo, Docker, or a software-rendering fallback."
+        )
+
+
+def check_render_node() -> None:
+    try:
+        info = RENDER_NODE.stat()
+    except FileNotFoundError as exc:
+        raise HarnessError(
+            f"{RENDER_NODE} is missing: the Sandbox requires a usable DRM render node for "
+            "OpenGL compositing and has no software-rendering fallback. "
+            "Check that the host GPU render node exists (ls -l /dev/dri/renderD128)."
+        ) from exc
+    except OSError as exc:
+        raise HarnessError(
+            f"{RENDER_NODE} is unavailable ({exc}): the Sandbox requires a readable and "
+            "writable DRM render node and has no software-rendering fallback."
+        ) from exc
+    if not stat.S_ISCHR(info.st_mode):
+        raise HarnessError(
+            f"{RENDER_NODE} is not a DRM character device; the Sandbox requires a real "
+            "render node and has no software-rendering fallback."
+        )
+    if not os.access(RENDER_NODE, os.R_OK | os.W_OK):
+        raise HarnessError(
+            f"{RENDER_NODE} is not readable and writable by uid {os.getuid()}: the Sandbox "
+            "requires access to the DRM render node and has no software-rendering fallback. "
+            "Check permissions on /dev/dri/renderD128."
+        )
+
+
+def podman_inspect_container(cname: str) -> dict | None:
+    exists = subprocess.run(
+        ["podman", "container", "exists", cname], capture_output=True, text=True
+    )
+    if exists.returncode == 1:
+        return None
+    if exists.returncode != 0:
+        raise HarnessError(
+            f"podman container exists failed for {cname}: {exists.stderr.strip()}"
+        )
+    proc = subprocess.run(["podman", "inspect", cname], capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise HarnessError(f"podman inspect failed for {cname}: {proc.stderr.strip()}")
+    try:
+        data = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise HarnessError(f"could not parse podman inspect output for {cname}: {exc}") from exc
+    return data[0] if data else None
+
+
+def container_state(info: dict) -> str:
+    return (info.get("State") or {}).get("Status", "")
+
+
+def container_labels(info: dict) -> dict:
+    return (info.get("Config") or {}).get("Labels") or {}
+
+
+def is_managed(info: dict) -> bool:
+    return container_labels(info).get(MANAGED_LABEL) == MANAGED_VALUE
+
+
+def mounts_by_destination(info: dict) -> dict[str, dict]:
+    return {
+        mount.get("Destination"): mount for mount in (info.get("Mounts") or []) if mount
+    }
+
+
+def recorded_options(info: dict) -> tuple[str | None, str | None, str | None]:
+    labels = container_labels(info)
+    return (
+        labels.get("org.kde-sandbox.repo") or None,
+        labels.get("org.kde-sandbox.outbox"),
+        labels.get("org.kde-sandbox.size"),
+    )
+
+
+def format_options(
+    repo: str | None, outbox: str | None, size: str | None
+) -> str:
+    return f"repo={repo or '(none)'}, outbox={outbox or '(none)'}, size={size or '(none)'}"
+
+
+def podman_image_exists(image: str) -> bool:
+    proc = subprocess.run(["podman", "image", "exists", image], capture_output=True, text=True)
+    if proc.returncode == 0:
+        return True
+    if proc.returncode == 1:
+        return False
+    raise HarnessError(f"podman image exists failed for {image}: {proc.stderr.strip()}")
+
+
+def ensure_image() -> None:
+    if podman_image_exists(IMAGE):
+        return
+    if not CONTAINERFILE.is_file():
+        raise HarnessError(f"image recipe not found: {CONTAINERFILE}")
+    print(
+        f"Building image {IMAGE} from {CONTAINERFILE} (first start; this may take a few minutes)...",
+        file=sys.stderr,
+        flush=True,
+    )
+    proc = subprocess.run(
+        ["podman", "build", "-t", IMAGE, "-f", str(CONTAINERFILE), str(CONTAINERFILE.parent)]
+    )
+    if proc.returncode != 0:
+        raise HarnessError(
+            f"failed to build image {IMAGE} (podman build exited {proc.returncode}); "
+            "no container was created. Fix the build error above and retry start."
+        )
+    print(f"Built image {IMAGE}.", file=sys.stderr, flush=True)
+
+
+def remove_state_dir(slug: str) -> None:
+    shutil.rmtree(state_dir(slug), ignore_errors=True)
+
+
+def create_state_dir(slug: str) -> None:
+    directory = state_dir(slug)
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    (directory / "logs").mkdir(parents=True, exist_ok=True)
+
+
+def install_container_package(slug: str) -> None:
+    if not (CONTAINER_PACKAGE_DIR / "__init__.py").is_file():
+        raise HarnessError(f"container package not found: {CONTAINER_PACKAGE_DIR}")
+    for module in CONTAINER_PACKAGE_MODULES:
+        source = CONTAINER_PACKAGE_DIR / f"{module}.py"
+        if not source.is_file():
+            raise HarnessError(f"container package module not found: {source}")
+    target = state_dir(slug) / CONTAINER_PACKAGE_NAME
+    shutil.copytree(
+        CONTAINER_PACKAGE_DIR,
+        target,
+        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+    )
+    for path in target.rglob("*"):
+        if path.is_file():
+            os.chmod(path, 0o700)
+
+
+def read_nested_info(slug: str) -> dict | None:
+    path = state_dir(slug) / "nested-ready.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or not data.get("ready"):
+        return None
+    return data
+
+
+def write_state(
+    slug: str,
+    cname: str,
+    cid: str,
+    repo: Path | None,
+    outbox: Path,
+    size: str,
+    nested: dict | None = None,
+) -> None:
+    directory = state_dir(slug)
+    create_state_dir(slug)
+    path = directory / "state.json"
+    created_at = time.time()
+    previous: dict = {}
+    if path.is_file():
+        try:
+            previous = json.loads(path.read_text())
+            if previous.get("container_id") == cid and previous.get("created_at"):
+                created_at = previous["created_at"]
+        except (OSError, json.JSONDecodeError):
+            pass
+    if nested is None:
+        nested = read_nested_info(slug) or previous.get("nested")
+    repo_text = str(repo) if repo is not None else None
+    input_helpers = None
+    if isinstance(nested, dict):
+        input_helpers = nested.get("input_helpers")
+    if input_helpers is None:
+        input_helpers = previous.get("input_helpers")
+    data = {
+        "sandbox_name": slug,
+        "container_name": cname,
+        "container_id": cid,
+        "image": IMAGE,
+        "repo": repo_text,
+        "outbox": str(outbox),
+        "size": size,
+        "created_at": created_at,
+        "options": {"repo": repo_text, "outbox": str(outbox), "size": size},
+        "nested": nested,
+        "input_helpers": input_helpers,
+    }
+    tmp = directory / "state.json.tmp"
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def print_start(
+    slug: str,
+    cname: str,
+    cid: str,
+    repo: Path | None,
+    outbox: Path,
+    size: str,
+    *,
+    existing: bool,
+) -> None:
+    if existing:
+        print(f"Sandbox '{slug}' is already running with identical options.")
+    else:
+        print(f"Started Sandbox '{slug}'.")
+    print(f"Sandbox: {slug}")
+    print(f"Container: {cname} ({cid[:12]})")
+    print(f"State: {state_dir(slug)}")
+    print(f"Repo Mount: {repo} -> /work" if repo is not None else "Repo Mount: (none)")
+    print(f"Outbox: {outbox} -> /out")
+    print(f"Size: {size}")
+    print(f"Image: {IMAGE}")
+    print(f"Nested Desktop: ready ({INNER_WAYLAND_DISPLAY}, {size})")
+    print("Status: existing" if existing else "Status: started")
+
+
+def remove_container_force(cname: str) -> None:
+    proc = subprocess.run(["podman", "rm", "-f", cname], capture_output=True, text=True)
+    if proc.returncode != 0:
+        if podman_inspect_container(cname) is not None:
+            raise HarnessError(f"failed to remove container {cname}: {proc.stderr.strip()}")
+
+
+def start_container(
+    slug: str,
+    cname: str,
+    repo: Path | None,
+    outbox: Path,
+    size: str,
+) -> str:
+    cmd = [
+        "podman",
+        "run",
+        "-d",
+        "--name",
+        cname,
+        "--label",
+        f"{MANAGED_LABEL}={MANAGED_VALUE}",
+        "--label",
+        f"org.kde-sandbox.sandbox-name={slug}",
+        "--label",
+        f"org.kde-sandbox.outbox={outbox}",
+        "--label",
+        f"org.kde-sandbox.size={size}",
+    ]
+    if repo is not None:
+        cmd += ["--label", f"org.kde-sandbox.repo={repo}"]
+    cmd += [
+        "--cap-add=sys_nice",
+        "--device",
+        str(RENDER_NODE),
+        "--userns=keep-id",
+        "--user",
+        f"{SANDBOX_UID}:{SANDBOX_GID}",
+    ]
+    if repo is not None:
+        cmd += ["-v", f"{repo}:/work:z"]
+    cmd += ["-v", f"{outbox}:/out:z"]
+    cmd += ["-v", f"{state_dir(slug)}:{CONTAINER_STATE_MOUNT}:z"]
+    for key, value in SANDBOX_ENV.items():
+        cmd += ["-e", f"{key}={value}"]
+    cmd += ["-e", f"KDE_SANDBOX_NAME={slug}"]
+    cmd += [
+        IMAGE,
+        "env",
+        f"PYTHONPATH={CONTAINER_STATE_MOUNT}",
+        "python3",
+        "-m",
+        "kde_sandbox.nested_bootstrap",
+        size,
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise HarnessError(
+            f"failed to start Sandbox '{slug}' container {cname} "
+            f"(podman run exited {proc.returncode}): {proc.stderr.strip()}"
+        )
+    cid = proc.stdout.strip()
+    if not cid:
+        info = podman_inspect_container(cname)
+        cid = (info or {}).get("Id", "")
+    return cid
+
+
+def container_log_tail(cname: str, lines: int = 40) -> str:
+    proc = subprocess.run(
+        ["podman", "logs", "--tail", str(lines), cname], capture_output=True, text=True
+    )
+    if proc.returncode != 0:
+        return ""
+    text = (proc.stdout + proc.stderr).strip()
+    if len(text) > 2000:
+        text = text[-2000:]
+    return text
+
+
+def wait_nested_ready(slug: str, cname: str, timeout: float = NESTED_READY_TIMEOUT) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        nested = read_nested_info(slug)
+        if nested is not None:
+            return nested
+        info = podman_inspect_container(cname)
+        if info is None:
+            raise HarnessError(
+                f"container {cname} disappeared while starting its Nested Desktop"
+            )
+        status = container_state(info)
+        if status != "running":
+            tail = container_log_tail(cname)
+            detail = f": {tail}" if tail else ""
+            raise HarnessError(
+                f"Nested Desktop failed to start in container {cname} "
+                f"(container state: {status}){detail}"
+            )
+        time.sleep(0.1)
+    tail = container_log_tail(cname)
+    detail = f": {tail}" if tail else ""
+    raise HarnessError(
+        f"Nested Desktop did not become ready in container {cname} within "
+        f"{timeout:.0f}s{detail}"
+    )
+
+
+def cmd_start(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness start",
+        description="Start a named Sandbox (lazily builds the owned image on first use).",
+    )
+    parser.add_argument("--name", required=True, help="Sandbox Name (lowercase slug)")
+    parser.add_argument("--repo", help="host directory mounted read-write at /work")
+    parser.add_argument("--out", help="host Outbox directory mounted read-write at /out")
+    parser.add_argument("--size", default="1280x800", help="Nested Desktop size (default 1280x800)")
+    args = parser.parse_args(argv)
+
+    slug = validate_slug(args.name)
+    size = validate_size(args.size)
+    repo = resolve_repo(args.repo)
+    outbox = resolve_outbox(slug, args.out)
+    require_podman()
+    check_render_node()
+
+    cname = container_name(slug)
+    info = podman_inspect_container(cname)
+    if info is not None:
+        if not is_managed(info):
+            raise HarnessError(
+                f"container {cname!r} exists but is not managed by the Harness; refusing to "
+                "modify it. Choose another --name or remove that container."
+            )
+        status = container_state(info)
+        if status == "running":
+            recorded = recorded_options(info)
+            desired = (
+                str(repo) if repo is not None else None,
+                str(outbox),
+                size,
+            )
+            if recorded == desired:
+                if read_nested_info(slug) is None:
+                    raise HarnessError(
+                        f"Sandbox '{slug}' is running but its Nested Desktop is not ready; "
+                        f"stop and start it again: kde-harness stop --name {slug}"
+                    )
+                ensure_outbox_dir(outbox)
+                cid = info.get("Id", "")
+                write_state(slug, cname, cid, repo, outbox, size)
+                print_start(slug, cname, cid, repo, outbox, size, existing=True)
+                return 0
+            raise HarnessError(
+                f"Sandbox '{slug}' is already running with different options "
+                f"(current: {format_options(*recorded)}; requested: {format_options(*desired)}). "
+                f"Stop it first: kde-harness stop --name {slug}"
+            )
+        print(
+            f"Removing stale {status or 'stopped'} container {cname} for Sandbox '{slug}'...",
+            file=sys.stderr,
+        )
+        remove_container_force(cname)
+        remove_state_dir(slug)
+    else:
+        remove_state_dir(slug)
+
+    ensure_outbox_dir(outbox)
+    ensure_image()
+
+    create_state_dir(slug)
+    try:
+        install_container_package(slug)
+        cid = start_container(slug, cname, repo, outbox, size)
+        nested = wait_nested_ready(slug, cname)
+    except Exception:
+        try:
+            remove_container_force(cname)
+        except Exception:
+            pass
+        remove_state_dir(slug)
+        raise
+    write_state(slug, cname, cid, repo, outbox, size, nested=nested)
+    print_start(slug, cname, cid, repo, outbox, size, existing=False)
+    return 0
+
+
+def cmd_list(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="kde-harness list", description="List Sandboxes (read-only).")
+    parser.parse_args(argv)
+    require_podman()
+    proc = subprocess.run(
+        ["podman", "ps", "-a", "--format", "{{.Names}}"], capture_output=True, text=True
+    )
+    if proc.returncode != 0:
+        raise HarnessError(f"podman ps failed: {proc.stderr.strip()}")
+    rows: list[tuple[str, str, str | None, str | None]] = []
+    for line in proc.stdout.splitlines():
+        cname = line.strip()
+        if not cname.startswith(CONTAINER_PREFIX):
+            continue
+        info = podman_inspect_container(cname)
+        if info is None or not is_managed(info):
+            continue
+        slug = cname[len(CONTAINER_PREFIX):]
+        mounts = mounts_by_destination(info)
+        labels = container_labels(info)
+        repo = (mounts.get("/work") or {}).get("Source") or labels.get("org.kde-sandbox.repo")
+        outbox = (mounts.get("/out") or {}).get("Source") or labels.get("org.kde-sandbox.outbox")
+        rows.append((slug, container_state(info), repo, outbox))
+    rows.sort(key=lambda row: row[0])
+    if not rows:
+        print("No Sandboxes.")
+        return 0
+    print(f"{'NAME':<28} {'STATE':<10} {'REPO MOUNT':<44} OUTBOX")
+    for slug, state, repo, outbox in rows:
+        print(f"{slug:<28} {state:<10} {(repo or '-'):<44} {outbox or '-'}")
+    return 0
+
+
+def cmd_stop(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness stop", description="Stop one named Sandbox (idempotent)."
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    cname = container_name(slug)
+    info = podman_inspect_container(cname)
+    removed = False
+    if info is not None:
+        if not is_managed(info):
+            raise HarnessError(
+                f"container {cname!r} exists but is not managed by the Harness; refusing to remove it."
+            )
+        remove_container_force(cname)
+        removed = True
+    remove_state_dir(slug)
+    if removed:
+        print(f"Stopped Sandbox '{slug}' (container {cname} removed).")
+    else:
+        print(f"Sandbox '{slug}' is not running; nothing to stop.")
+    return 0
+
+
+RUN_USAGE = "usage: kde-harness run [--name <slug>] [--] <command...>"
+
+
+def parse_run_args(argv: list[str]) -> tuple[str | None, list[str] | None]:
+    if argv and argv[0] in ("-h", "--help"):
+        print(RUN_USAGE)
+        return None, None
+    name_cli: str | None = None
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            index += 1
+            break
+        if token == "--name":
+            if index + 1 >= len(argv):
+                raise HarnessError("run: --name requires a value")
+            name_cli = argv[index + 1]
+            index += 2
+            continue
+        if token.startswith("--name="):
+            name_cli = token.split("=", 1)[1]
+            index += 1
+            continue
+        if token in ("-h", "--help"):
+            print(RUN_USAGE)
+            return None, None
+        if token.startswith("-"):
+            raise HarnessError(
+                f"run: unknown option {token!r} before the command; "
+                "use '--' before a command that starts with '-'"
+            )
+        break
+    command = argv[index:]
+    if not command:
+        raise HarnessError("run: no command given; " + RUN_USAGE)
+    return name_cli, command
+
+
+def cmd_run(argv: list[str]) -> int:
+    name_cli, command = parse_run_args(argv)
+    if command is None:
+        return 0
+    slug = require_name(name_cli)
+    require_podman()
+    cname = container_name(slug)
+    info = podman_inspect_container(cname)
+    if info is None:
+        raise HarnessError(
+            f"no Sandbox named '{slug}'; start it first with: kde-harness start --name {slug} ..."
+        )
+    if not is_managed(info):
+        raise HarnessError(
+            f"container {cname!r} exists but is not managed by the Harness; refusing to exec in it."
+        )
+    status = container_state(info)
+    if status != "running":
+        raise HarnessError(
+            f"Sandbox '{slug}' is not running (container state: {status}); "
+            f"start it with: kde-harness start --name {slug} ..."
+        )
+    mounts = mounts_by_destination(info)
+    workdir = "/work" if "/work" in mounts else "/"
+    cmd = [
+        "podman",
+        "exec",
+        "--user",
+        f"{SANDBOX_UID}:{SANDBOX_GID}",
+        "--workdir",
+        workdir,
+    ]
+    for key, value in SANDBOX_ENV.items():
+        cmd += ["--env", f"{key}={value}"]
+    cmd += [cname, *command]
+    proc = subprocess.run(cmd)
+    return proc.returncode
+
+
+def require_running_sandbox(
+    slug: str, *, require_nested: bool = True
+) -> tuple[dict, dict | None]:
+    cname = container_name(slug)
+    info = podman_inspect_container(cname)
+    if info is None:
+        raise HarnessError(
+            f"no Sandbox named '{slug}'; start it first with: kde-harness start --name {slug} ..."
+        )
+    if not is_managed(info):
+        raise HarnessError(
+            f"container {cname!r} exists but is not managed by the Harness; refusing to touch it."
+        )
+    status = container_state(info)
+    if status != "running":
+        raise HarnessError(
+            f"Sandbox '{slug}' is not running (container state: {status}); "
+            f"start it with: kde-harness start --name {slug} ..."
+        )
+    nested = read_nested_info(slug) if require_nested else None
+    if require_nested and nested is None:
+        raise HarnessError(
+            f"Sandbox '{slug}' has no ready Nested Desktop; stop and start it again: "
+            f"kde-harness stop --name {slug} && kde-harness start --name {slug} ..."
+        )
+    return info, nested
+
+
+def nested_env_for(nested: dict | None) -> dict[str, str]:
+    env = {str(key): str(value) for key, value in SANDBOX_ENV.items()}
+    recorded = (nested or {}).get("env") or {}
+    for key, value in recorded.items():
+        if value is not None:
+            env[str(key)] = str(value)
+    env.setdefault("DBUS_SESSION_BUS_ADDRESS", CONTAINER_DBUS_ADDRESS)
+    env.setdefault("WAYLAND_DISPLAY", INNER_WAYLAND_DISPLAY)
+    env.setdefault("QT_QPA_PLATFORM", "wayland")
+    env.setdefault("QT_ACCESSIBILITY", "1")
+    env.setdefault("QT_LINUX_ACCESSIBILITY_ALWAYS_ON", "1")
+    env.setdefault("XDG_SESSION_TYPE", "wayland")
+    env.setdefault("KWIN_SCREENSHOT_NO_PERMISSION_CHECKS", "1")
+    return env
+
+
+def sandbox_workdir(info: dict) -> str:
+    return "/work" if "/work" in mounts_by_destination(info) else "/"
+
+
+def exec_sandbox_helper(
+    slug: str,
+    helper_args: list[str],
+    env: dict[str, str],
+    *,
+    workdir: str | None = None,
+    binary: bool = False,
+    timeout: float | None = None,
+) -> subprocess.CompletedProcess:
+    cname = container_name(slug)
+    cmd = ["podman", "exec", "--user", f"{SANDBOX_UID}:{SANDBOX_GID}"]
+    if workdir is not None:
+        cmd += ["--workdir", workdir]
+    exec_env = {**env, "PYTHONPATH": CONTAINER_STATE_MOUNT}
+    for key, value in exec_env.items():
+        cmd += ["--env", f"{key}={value}"]
+    cmd += [cname, "python3", "-m", "kde_sandbox.sandbox_ctl", *helper_args]
+    return subprocess.run(
+        cmd,
+        capture_output=True,
+        text=not binary,
+        timeout=timeout,
+    )
+
+
+def next_unused_index(directory: Path, prefix: str, suffix: str) -> int:
+    used = set()
+    if directory.is_dir():
+        for entry in directory.iterdir():
+            name = entry.name
+            if not (name.startswith(prefix) and name.endswith(suffix)):
+                continue
+            middle = name[len(prefix):len(name) - len(suffix)]
+            if middle.isdigit() and int(middle) > 0:
+                used.add(int(middle))
+    index = 1
+    while index in used:
+        index += 1
+    return index
+
+
+def write_file_atomic(target: Path, data: bytes) -> None:
+    temp = target.parent / f".{target.name}.tmp-{os.getpid()}-{time.monotonic_ns()}"
+    try:
+        temp.write_bytes(data)
+        os.replace(temp, target)
+    except OSError as exc:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise HarnessError(f"could not write screenshot to {target}: {exc}") from exc
+
+
+def cmd_screenshot(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness screenshot",
+        description="Capture the Nested Desktop frame as a PNG via inner KWin ScreenShot2.",
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    parser.add_argument(
+        "path",
+        nargs="?",
+        help="explicit host path (default: next unused Outbox screenshot-<N>.png)",
+    )
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    info, nested = require_running_sandbox(slug)
+    env = nested_env_for(nested)
+    try:
+        proc = exec_sandbox_helper(slug, ["screenshot"], env, binary=True, timeout=20.0)
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError(
+            f"capture timed out in Sandbox '{slug}'; the Nested Desktop may be unresponsive. "
+            f"Stop and start it again: kde-harness stop --name {slug}"
+        ) from exc
+    if proc.returncode != 0:
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        detail = stderr or "unknown error"
+        raise HarnessError(
+            f"capture failed in Sandbox '{slug}': {detail}. "
+            f"The Nested Desktop may have exited; stop and start it again: "
+            f"kde-harness stop --name {slug} && kde-harness start --name {slug} ..."
+        )
+    png = proc.stdout
+    if not png.startswith(b"\x89PNG\r\n\x1a\n"):
+        stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+        raise HarnessError(
+            f"capture failed in Sandbox '{slug}': helper did not return a PNG "
+            f"({stderr or 'unexpected output'})"
+        )
+    if args.path is not None:
+        target = Path(os.path.expanduser(args.path)).resolve()
+        if target.exists() and target.is_dir():
+            raise HarnessError(f"screenshot path is a directory: {target}")
+        if not target.parent.is_dir():
+            raise HarnessError(
+                f"screenshot output directory does not exist: {target.parent}"
+            )
+    else:
+        mounts = mounts_by_destination(info)
+        outbox_source = (mounts.get("/out") or {}).get("Source")
+        if not outbox_source:
+            raise HarnessError(
+                f"Sandbox '{slug}' has no mounted Outbox; pass an explicit screenshot path"
+            )
+        outbox = Path(outbox_source).resolve()
+        ensure_outbox_dir(outbox)
+        number = next_unused_index(outbox, "screenshot-", ".png")
+        target = outbox / f"screenshot-{number}.png"
+    write_file_atomic(target, png)
+    print(str(target))
+    return 0
+
+
+def cmd_windows(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness windows",
+        description="List Nested Desktop windows as JSON (title, app_id, rect, pid).",
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    env = nested_env_for(nested)
+    try:
+        proc = exec_sandbox_helper(slug, ["windows"], env, binary=True, timeout=15.0)
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError(
+            f"windows query timed out in Sandbox '{slug}'; the Nested Desktop may be unresponsive"
+        ) from exc
+    stdout = proc.stdout.decode("utf-8", errors="replace").strip()
+    stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0:
+        raise HarnessError(
+            f"windows failed in Sandbox '{slug}': {stderr or stdout or 'unknown error'}"
+        )
+    try:
+        windows = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise HarnessError(
+            f"windows failed in Sandbox '{slug}': invalid helper output: {stdout!r}"
+        ) from exc
+    if not isinstance(windows, list):
+        raise HarnessError(
+            f"windows failed in Sandbox '{slug}': unexpected payload: {windows!r}"
+        )
+    print(json.dumps(windows))
+    return 0
+
+
+LAUNCH_USAGE = "usage: kde-harness launch [--name <slug>] [--] <app> [args...]"
+
+
+def parse_launch_args(argv: list[str]) -> tuple[str | None, list[str] | None]:
+    if argv and argv[0] in ("-h", "--help"):
+        print(LAUNCH_USAGE)
+        return None, None
+    name_cli: str | None = None
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            index += 1
+            break
+        if token == "--name":
+            if index + 1 >= len(argv):
+                raise HarnessError("launch: --name requires a value")
+            name_cli = argv[index + 1]
+            index += 2
+            continue
+        if token.startswith("--name="):
+            name_cli = token.split("=", 1)[1]
+            index += 1
+            continue
+        if token in ("-h", "--help"):
+            print(LAUNCH_USAGE)
+            return None, None
+        if token.startswith("-"):
+            raise HarnessError(
+                f"launch: unknown option {token!r} before the app; "
+                "use '--' before an app that starts with '-'"
+            )
+        break
+    command = argv[index:]
+    if not command:
+        raise HarnessError("launch: no app given; " + LAUNCH_USAGE)
+    return name_cli, command
+
+
+def cmd_launch(argv: list[str]) -> int:
+    name_cli, command = parse_launch_args(argv)
+    if command is None:
+        return 0
+    slug = require_name(name_cli)
+    require_podman()
+    info, nested = require_running_sandbox(slug)
+    env = nested_env_for(nested)
+    logs_dir = state_dir(slug) / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(logs_dir, 0o700)
+    except OSError:
+        pass
+    number = next_unused_index(logs_dir, "launch-", ".log")
+    host_log = (logs_dir / f"launch-{number}.log").resolve()
+    container_log = f"{CONTAINER_STATE_MOUNT}/logs/launch-{number}.log"
+    workdir = sandbox_workdir(info)
+    try:
+        proc = exec_sandbox_helper(
+            slug,
+            ["launch", "--log", container_log, "--", *command],
+            env,
+            workdir=workdir,
+            binary=True,
+            timeout=25.0,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError(
+            f"launch timed out in Sandbox '{slug}' waiting for {command[0]!r}; log: {host_log}"
+        ) from exc
+    stdout = proc.stdout.decode("utf-8", errors="replace").strip()
+    stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+    data = None
+    if stdout:
+        try:
+            data = json.loads(stdout.splitlines()[-1])
+        except json.JSONDecodeError:
+            data = None
+    if not isinstance(data, dict):
+        detail = stderr or stdout or "unknown error"
+        raise HarnessError(
+            f"launch failed in Sandbox '{slug}' for {command[0]!r}: {detail}; log: {host_log}"
+        )
+    if proc.returncode == 0 and data.get("ok"):
+        print(
+            json.dumps(
+                {
+                    "sandbox": slug,
+                    "pid": data["pid"],
+                    "window": data["window"],
+                    "log_path": str(host_log),
+                }
+            )
+        )
+        return 0
+    error = data.get("error") or stderr or "unknown error"
+    raise HarnessError(f"launch failed in Sandbox '{slug}': {error}; log: {host_log}")
+
+
+def pointer_nested_size(nested: dict | None) -> tuple[int, int]:
+    if isinstance(nested, dict):
+        width = nested.get("width")
+        height = nested.get("height")
+        if isinstance(width, int) and isinstance(height, int) and width > 0 and height > 0:
+            return width, height
+        size = nested.get("size")
+        if isinstance(size, str):
+            match = SIZE_RE.fullmatch(size)
+            if match:
+                return int(match.group(1)), int(match.group(2))
+    return 1280, 800
+
+
+def validate_pointer_point(action: str, x: int, y: int, width: int, height: int) -> None:
+    if not (0 <= x < width and 0 <= y < height):
+        raise HarnessError(
+            f"{action}: coordinate ({x}, {y}) is outside the Nested Desktop "
+            f"{width}x{height} (valid: 0 <= x < {width}, 0 <= y < {height})"
+        )
+
+
+HELPER_SOCKET_TIMEOUTS = {"pointer": 10.0, "keyboard": 30.0}
+
+
+def helper_connection_error(
+    slug: str, kind: str, helper: dict | None, detail: str
+) -> HarnessError:
+    pid = helper.get("pid") if isinstance(helper, dict) else None
+    sock = helper.get("socket") if isinstance(helper, dict) else None
+    info = f"pid {pid}" if pid is not None else "no recorded pid"
+    if sock:
+        info += f", socket {sock}"
+    return HarnessError(
+        f"{kind} Input Helper for Sandbox '{slug}' is not running ({info}: {detail}); "
+        "it will not be respawned. Stop and start the Sandbox: "
+        f"kde-harness stop --name {slug} && kde-harness start --name {slug} ..."
+    )
+
+
+def send_input_helper_request(
+    slug: str, nested: dict | None, kind: str, request: dict
+) -> dict:
+    state_path = state_dir(slug) / "state.json"
+    helper = None
+    if state_path.is_file():
+        try:
+            state = json.loads(state_path.read_text())
+            helper = ((state.get("input_helpers") or {}).get(kind))
+        except (OSError, json.JSONDecodeError):
+            helper = None
+    if helper is None and isinstance(nested, dict):
+        helper = ((nested.get("input_helpers") or {}).get(kind))
+    if not isinstance(helper, dict) or not helper.get("pid"):
+        raise helper_connection_error(slug, kind, helper, "helper was not started")
+    host_socket = state_dir(slug) / f"{kind}-input.sock"
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(HELPER_SOCKET_TIMEOUTS.get(kind, 10.0))
+    try:
+        try:
+            sock.connect(str(host_socket))
+        except OSError as exc:
+            raise helper_connection_error(slug, kind, helper, str(exc)) from exc
+        payload = json.dumps(request).encode("utf-8") + b"\n"
+        try:
+            sock.sendall(payload)
+            buf = b""
+            while b"\n" not in buf and len(buf) < 65536:
+                chunk = sock.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+        except (OSError, socket.timeout) as exc:
+            raise helper_connection_error(slug, kind, helper, str(exc)) from exc
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    line = buf.split(b"\n", 1)[0].strip()
+    if not line:
+        raise helper_connection_error(
+            slug, kind, helper, "helper closed the connection without acknowledging"
+        )
+    try:
+        reply = json.loads(line.decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise helper_connection_error(
+            slug, kind, helper, f"invalid helper acknowledgement: {line!r}"
+        ) from exc
+    if not isinstance(reply, dict):
+        raise helper_connection_error(
+            slug, kind, helper, f"unexpected helper acknowledgement: {reply!r}"
+        )
+    if not reply.get("ok"):
+        raise HarnessError(
+            f"{kind} {request.get('action')} failed in Sandbox '{slug}': "
+            f"{reply.get('error') or 'Input Helper rejected the request'}"
+        )
+    return reply
+
+
+def send_pointer_request(
+    slug: str, nested: dict | None, request: dict
+) -> dict:
+    return send_input_helper_request(slug, nested, "pointer", request)
+
+
+def send_keyboard_request(
+    slug: str, nested: dict | None, request: dict
+) -> dict:
+    return send_input_helper_request(slug, nested, "keyboard", request)
+
+
+def pointer_parser(prog: str, description: str) -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog=prog, description=description)
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    return parser
+
+
+def cmd_click(argv: list[str]) -> int:
+    parser = pointer_parser(
+        "kde-harness click", "Click at Nested Desktop coordinates (default left button)."
+    )
+    parser.add_argument("x", type=int)
+    parser.add_argument("y", type=int)
+    parser.add_argument("button", nargs="?", default="left", choices=("left", "right", "middle"))
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    width, height = pointer_nested_size(nested)
+    validate_pointer_point("click", args.x, args.y, width, height)
+    send_pointer_request(
+        slug, nested, {"action": "click", "x": args.x, "y": args.y, "button": args.button}
+    )
+    return 0
+
+
+def cmd_doubleclick(argv: list[str]) -> int:
+    parser = pointer_parser(
+        "kde-harness doubleclick",
+        "Double-click at Nested Desktop coordinates (default left button).",
+    )
+    parser.add_argument("x", type=int)
+    parser.add_argument("y", type=int)
+    parser.add_argument("button", nargs="?", default="left", choices=("left", "right", "middle"))
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    width, height = pointer_nested_size(nested)
+    validate_pointer_point("doubleclick", args.x, args.y, width, height)
+    send_pointer_request(
+        slug,
+        nested,
+        {"action": "doubleclick", "x": args.x, "y": args.y, "button": args.button},
+    )
+    return 0
+
+
+def cmd_drag(argv: list[str]) -> int:
+    parser = pointer_parser(
+        "kde-harness drag",
+        "Drag from start to end Nested Desktop coordinates (default left button).",
+    )
+    parser.add_argument("x1", type=int)
+    parser.add_argument("y1", type=int)
+    parser.add_argument("x2", type=int)
+    parser.add_argument("y2", type=int)
+    parser.add_argument("button", nargs="?", default="left", choices=("left", "right", "middle"))
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    width, height = pointer_nested_size(nested)
+    validate_pointer_point("drag", args.x1, args.y1, width, height)
+    validate_pointer_point("drag", args.x2, args.y2, width, height)
+    send_pointer_request(
+        slug,
+        nested,
+        {
+            "action": "drag",
+            "x1": args.x1,
+            "y1": args.y1,
+            "x2": args.x2,
+            "y2": args.y2,
+            "button": args.button,
+        },
+    )
+    return 0
+
+
+def cmd_scroll(argv: list[str]) -> int:
+    parser = pointer_parser(
+        "kde-harness scroll", "Scroll wheel at Nested Desktop coordinates (default 1 notch)."
+    )
+    parser.add_argument("x", type=int)
+    parser.add_argument("y", type=int)
+    parser.add_argument("direction", choices=("up", "down", "left", "right"))
+    parser.add_argument("steps", nargs="?", type=int, default=1)
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    width, height = pointer_nested_size(nested)
+    validate_pointer_point("scroll", args.x, args.y, width, height)
+    if args.steps <= 0:
+        raise HarnessError(
+            f"scroll: steps must be a positive integer, got {args.steps}"
+        )
+    send_pointer_request(
+        slug,
+        nested,
+        {
+            "action": "scroll",
+            "x": args.x,
+            "y": args.y,
+            "direction": args.direction,
+            "steps": args.steps,
+        },
+    )
+    return 0
+
+
+KEY_MODIFIERS = ("ctrl", "shift", "alt", "super")
+KEY_NAMED_KEYS = {
+    "return": "Return",
+    "tab": "Tab",
+    "escape": "Escape",
+    "backspace": "Backspace",
+    "delete": "Delete",
+    "left": "Left",
+    "right": "Right",
+    "up": "Up",
+    "down": "Down",
+    "home": "Home",
+    "end": "End",
+    **{f"f{n}": f"F{n}" for n in range(1, 13)},
+}
+KEY_COMBO_EXPECTED = (
+    "`+`-joined modifiers (ctrl, shift, alt, super) plus one key: letter a-z, "
+    "digit 0-9, Return, Tab, Escape, Backspace, Delete, Left, Right, Up, Down, "
+    "Home, End, F1-F12"
+)
+
+
+def validate_type_text(text: str) -> str:
+    for ch in text:
+        code = ord(ch)
+        if ch == "\n":
+            raise HarnessError(
+                "type: newline is not supported; use 'key Return' for a newline. "
+                "Only printable ASCII (0x20-0x7E) and spaces are accepted"
+            )
+        if code < 0x20 or code == 0x7F:
+            raise HarnessError(
+                f"type: control character {ch!r} (0x{code:02x}) is not supported; "
+                "only printable ASCII (0x20-0x7E) and spaces are accepted"
+            )
+        if code > 0x7E:
+            raise HarnessError(
+                f"type: non-ASCII character {ch!r} (U+{code:04X}) is not supported; "
+                "only printable ASCII (0x20-0x7E) and spaces are accepted"
+            )
+    return text
+
+
+def normalize_key_token(raw: str) -> str | None:
+    lower = raw.lower()
+    if lower in KEY_NAMED_KEYS:
+        return KEY_NAMED_KEYS[lower]
+    if len(raw) == 1:
+        if "a" <= lower <= "z":
+            return lower
+        if "0" <= raw <= "9":
+            return raw
+    return None
+
+
+def parse_key_combo(combo: str) -> tuple[list[str], str]:
+    if not combo:
+        raise HarnessError(f"key: missing combo; expected {KEY_COMBO_EXPECTED}")
+    parts = combo.split("+")
+    if any(part == "" for part in parts):
+        raise HarnessError(
+            f"key: invalid combo {combo!r}: empty component; expected {KEY_COMBO_EXPECTED}"
+        )
+    modifiers: list[str] = []
+    candidates: list[str] = []
+    for part in parts:
+        lower = part.lower()
+        if lower in KEY_MODIFIERS:
+            if lower in modifiers:
+                raise HarnessError(f"key: duplicate modifier {lower!r} in combo {combo!r}")
+            modifiers.append(lower)
+        else:
+            candidates.append(part)
+    if not candidates:
+        raise HarnessError(
+            f"key: missing key in combo {combo!r}; expected {KEY_COMBO_EXPECTED}"
+        )
+    normalized = [normalize_key_token(c) for c in candidates]
+    invalid = [c for c, key in zip(candidates, normalized) if key is None]
+    if invalid:
+        token = invalid[0]
+        raise HarnessError(
+            f"key: unknown modifier or unsupported key {token!r} in combo {combo!r}; "
+            f"expected {KEY_COMBO_EXPECTED}"
+        )
+    if len(candidates) > 1:
+        joined = ", ".join(repr(c) for c in candidates)
+        raise HarnessError(
+            f"key: combo {combo!r} has multiple non-modifier keys ({joined}); "
+            "exactly one key is required"
+        )
+    key = normalized[0]
+    assert key is not None
+    return modifiers, key
+
+
+def cmd_type(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness type",
+        description=(
+            "Type printable ASCII text and spaces into the focused Nested Desktop window "
+            "using the US layout. Newlines must be sent with 'key Return'; empty text is a no-op."
+        ),
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    parser.add_argument(
+        "text", help="printable ASCII (0x20-0x7E) and spaces; empty string is a no-op"
+    )
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    text = validate_type_text(args.text)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    send_keyboard_request(slug, nested, {"action": "type", "text": text})
+    return 0
+
+
+def cmd_key(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness key",
+        description=(
+            "Send a modifier combination plus one key to the focused Nested Desktop window. "
+            f"Combo syntax: {KEY_COMBO_EXPECTED}."
+        ),
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    parser.add_argument("combo", help=f"e.g. ctrl+s or shift+Tab; {KEY_COMBO_EXPECTED}")
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    modifiers, key = parse_key_combo(args.combo)
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    send_keyboard_request(
+        slug, nested, {"action": "key", "modifiers": modifiers, "key": key}
+    )
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    command, rest = argv[0], argv[1:]
+    if command in ("-h", "--help"):
+        print(USAGE)
+        return 0
+    handlers = {
+        "start": cmd_start,
+        "list": cmd_list,
+        "stop": cmd_stop,
+        "run": cmd_run,
+        "launch": cmd_launch,
+        "screenshot": cmd_screenshot,
+        "windows": cmd_windows,
+        "click": cmd_click,
+        "doubleclick": cmd_doubleclick,
+        "drag": cmd_drag,
+        "scroll": cmd_scroll,
+        "type": cmd_type,
+        "key": cmd_key,
+    }
+    handler = handlers.get(command)
+    if handler is None:
+        print(
+            f"Error: unknown command {command!r}; supported commands: "
+            "start, list, stop, run, launch, screenshot, windows, "
+            "click, doubleclick, drag, scroll, type, key",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        return handler(rest)
+    except HarnessError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

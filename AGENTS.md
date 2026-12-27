@@ -32,7 +32,7 @@ Build outputs, the dev server, desktop install, and the renderer/preload/main br
 
 ## Live desktop testing
 
-Live GUI, input-injection, and install checks use the KDE Sandbox by default (`../tools/kde-sandbox/kde-harness`). Shared rules: `../docs/agents/live-desktop-testing.md` and `../docs/agents/kde-sandbox.md`. The Sandbox runs a Nested Desktop with the Plasma panel/tray, so the host desktop, host config, and host input devices are never touched.
+Live GUI, input-injection, and install checks use the KDE Sandbox by default (`tools/kde-sandbox/kde-harness`). Shared rules: `../docs/agents/live-desktop-testing.md` and `docs/agents/kde-sandbox.md`. The Sandbox runs a Nested Desktop with the Plasma panel/tray, so the host desktop, host config, and host input devices are never touched. The toolset's clean Fedora 43 KDE desktop proof lives in `tools/kde-sandbox/proofs/kde-desktop.py`; the Python Input Helper unit test is `npm run test:sandbox`.
 
 Host desktop is fallback only: for host-specific or OS-level claims the Sandbox cannot prove (e.g. SDDM/login, logind seats, portals, systemd user services, kernel/driver), or when the Sandbox cannot run (missing rootless Podman or `/dev/dri/renderD128`). It still requires explicit user handoff and the host safety rules in `../docs/agents/live-desktop-testing.md`: before any live GUI test on the user's display that launches a visible window, moves or clicks the pointer, types, launches helper apps or extra windows, steals focus, or takes screenshots, ask the user for permission, state the commands and actions you will run, and wait for an explicit go-ahead. Until then, run only headless work: `npm run check`, `npm run build`, `npm install`, and static checks.
 
