@@ -298,6 +298,46 @@ seats, systemd user sessions, portals, kernel/driver/firmware, or OS-level
 installs; use the host-desktop fallback only under the explicit handoff rules
 in `../docs/agents/live-desktop-testing.md` for host-specific desktop behavior.
 
+## Proof inside a Sandbox / inner Sandbox unavailable
+
+Rootless Podman and the DRM render node `/dev/dri/renderD128` are host-owned, so
+a **Sandbox** cannot create a nested Harness Sandbox: `kde-harness start` inside
+a Sandbox fails at the Podman or DRM prerequisite. To prove Pocockpit's own
+Sandbox UI and agent tools inside an outer Sandbox, use the mock fixtures in
+[`tools/kde-sandbox/proofs/sandbox-ui-mock/README.md`](../../tools/kde-sandbox/proofs/sandbox-ui-mock/README.md).
+They supply the inner Sandbox backend through the app's existing CLI seams and
+modify no product code:
+
+- a fake `podman` placed first on `PATH` (the app runs `execFile('podman', …)`) and a
+  fake `kde-harness` placed at `<appPath>/tools/kde-sandbox/kde-harness`;
+- `stage_mock.py` builds `/tmp/pocockpit-mock` from the built `dist/` with
+  `node_modules` symlinked to `/work`, so the real main process, renderer,
+  Session workers, extensions, and tools run unchanged;
+- `mock_llm.py` with `mock-models.json` serves a scripted local
+  OpenAI-compatible `mock-1` model so a real pi Session makes genuine
+  `sandbox_status`, `sandbox_screenshot`, and `present_artifact` tool calls;
+- `mock_control.py` drives inner mock state from the host (`mode`, `seed`,
+  `set-state`, `snapshot`), while the outer Harness drives the real UI with
+  `click`/`type`/`key`/`screenshot`/`windows`.
+
+Limits:
+
+- The inner Sandbox backend is a mock: `fake-kde-harness.py` writes container
+  records and the runtime `state.json` / `nested-ready.json` files, and no real
+  container or inner Nested Desktop exists.
+- `sandbox_launch` returns a fixed window JSON without starting an app, and
+  `sandbox_screenshot` copies a template PNG captured from the outer desktop
+  rather than an inner display.
+- The agent tool call is real (real pi extension, real Harness CLI arguments,
+  real Outbox containment check) but the model is deterministic, so the proof
+  shows tool wiring, not model behaviour.
+- Host Podman state and other containers are untouched; stop the outer Sandbox
+  to clear all mock state.
+- Proof artifacts are outer Sandbox screenshots of the real app window.
+
+Host desktop handoff remains only for host-specific claims the outer Sandbox
+cannot prove (see **VM boundary** above and `../docs/agents/live-desktop-testing.md`).
+
 ## Artifact copying
 
 - Everything a command writes under `/out` is in the Sandbox's host **Outbox**

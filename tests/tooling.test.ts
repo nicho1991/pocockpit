@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -22,7 +23,34 @@ describe('test tooling wiring', () => {
     expect(check).toContain('npm run typecheck');
     expect(check).toContain('npm run lint');
     expect(check).toContain('npm run format:check');
+    expect(check).toContain('npm run check:unused-exports');
+    expect(check).toContain('npm run check:glossary');
     expect(check).toContain('npm run test');
+  });
+
+  it('runs the deterministic repository checks before the test suite', () => {
+    const manifest = JSON.parse(read('package.json')) as PackageManifest;
+    const scripts = manifest.scripts ?? {};
+    const check = scripts['check'] ?? '';
+
+    expect(scripts['check:unused-exports']).toBe('node scripts/check-unused-exports.mjs');
+    expect(scripts['check:glossary']).toBe('node scripts/check-glossary-vocabulary.mjs');
+    expect(check.indexOf('npm run check:unused-exports')).toBeLessThan(
+      check.indexOf('npm run test'),
+    );
+    expect(check.indexOf('npm run check:glossary')).toBeLessThan(check.indexOf('npm run test'));
+  });
+
+  it('keeps the glossary vocabulary check clean for the current source tree', () => {
+    const result = spawnSync(
+      process.execPath,
+      [path.join(rootDir, 'scripts/check-glossary-vocabulary.mjs')],
+      { cwd: rootDir, encoding: 'utf8' },
+    );
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('sandbox link');
   });
 
   it('builds the app before installing the desktop entry', () => {
@@ -63,5 +91,19 @@ describe('test tooling wiring', () => {
 
     expect(workflow).toMatch(/run: npm run check/);
     expect(workflow).toMatch(/run: npm run build/);
+    expect(workflow).toMatch(/run: npm run test:sandbox/);
+  });
+
+  it('points agents at the pi runtime seams and inner-Sandbox mock proof docs', () => {
+    expect(existsSync(path.join(rootDir, 'docs/agents/pi-runtime-seams.md'))).toBe(true);
+    expect(read('AGENTS.md')).toContain('docs/agents/pi-runtime-seams.md');
+    expect(read('docs/agents/architecture.md')).toContain('docs/agents/pi-runtime-seams.md');
+    expect(read('AGENTS.md')).toContain('tools/kde-sandbox/proofs/sandbox-ui-mock/README.md');
+    expect(read('docs/agents/kde-sandbox.md')).toContain(
+      'tools/kde-sandbox/proofs/sandbox-ui-mock/README.md',
+    );
+    expect(read('docs/agents/verification.md')).toContain(
+      'tools/kde-sandbox/proofs/sandbox-ui-mock/README.md',
+    );
   });
 });

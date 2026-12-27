@@ -1,0 +1,128 @@
+# Pi runtime seams
+
+Verified integration facts for the pi coding agent (`@earendil-works/pi-coding-agent`
+1.10.0) and `pi-subagents` 0.90.0 that Pocockpit's Sandbox agent tools depend on.
+Each claim names the source it was read from and the test that pins it; there is
+no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
+
+## Stable `<sandbox>` prompt section
+
+- `createSandboxExtension` writes `SANDBOX_PROMPT_SECTION` into
+  `event.systemPromptOptions.sections[SANDBOX_PROMPT_SECTION_NAME]` (`'sandbox'`)
+  on every `before_agent_start`, so the section is byte-identical for every run
+  and every Session.
+- The section text contains no Sandbox Name, state, harness path, or
+  environment variable; `SANDBOX_PROMPT_TEXT` wraps it in `<sandbox>…</sandbox>`
+  for assertions only.
+- Source: `src/main/sandbox-extension.ts` (`createSandboxExtension`),
+  `src/shared/sandbox-agent.ts` (`SANDBOX_PROMPT_SECTION`,
+  `SANDBOX_PROMPT_TEXT`).
+- Tests: `tests/sandbox-extension.test.ts` ("sets the exact byte-identical
+  `<sandbox>` section on every run via `before_agent_start`"),
+  `tests/pi-runtime.test.ts` ("registers the Sandbox extension with the stable
+  prompt section and live snapshot tools"), `tests/sandbox-agent.test.ts`.
+
+## All `sandbox_*` tools are registered per Session and fail closed
+
+- Every Session worker's pi runtime registers `sandbox_status` plus the ten
+  action tools in `SANDBOX_TOOL_NAMES` through `pi.registerTool`; the action
+  tools use `executionMode: 'sequential'`.
+- Each call re-reads the live snapshot via `readSnapshot()` and projects it with
+  `sandboxStatusFromSnapshot`. When the Sandbox is absent or not usable, the
+  call returns the plain `sandbox_status` text with `isError: true` and never
+  invokes the Harness; a snapshot change mid-Session takes effect on the next
+  call.
+- Tool descriptions carry no lifecycle verbs (start/stop/terminate/create/share)
+  and no Harness CLI or `KDE_SANDBOX_NAME`; the extension never injects custom
+  messages or transcript entries.
+- `sandbox_screenshot` requires the harness-reported host path to stay inside
+  the attached Outbox (`screenshotStaysInOutbox`, realpath-based), and Harness
+  spawn errors are sanitized (`sanitizeHarnessErrorText`) so the absolute
+  Harness path is never returned.
+- Source: `src/main/sandbox-extension.ts` (`createSandboxTools`,
+  `actionContextFor`, `failClosedResult`), `src/shared/sandbox-agent.ts`
+  (`sandboxStatusFromSnapshot`, `renderSandboxStatus`, the
+  `sandbox*HarnessArgs` builders), `src/main/sandbox-harness.ts`.
+- Tests: `tests/sandbox-extension.test.ts`, `tests/sandbox-agent.test.ts`,
+  `tests/sandbox-harness.test.ts`.
+
+## Subagent tool allowlists via a per-worker agent-dir overlay
+
+- `startPiSession` calls `prepareSandboxAgentDir({ sourceAgentDir, cwd })` in
+  the Session worker. It builds a temporary overlay directory, symlinks every
+  real agent-dir entry except `settings.json`, and writes an overlay
+  `settings.json` that extends the tool allowlist of every discovered builtin
+  and custom agent definition (an existing override `tools` array, else the
+  definition's frontmatter `tools` list) with `SANDBOX_TOOL_NAMES` through
+  `subagents.agentOverrides.<agent>.tools`.
+- Agent definitions are read from pi-subagents' builtin `agents/`, then
+  `<agentDir>/agents`, `~/.agents`, and the project's `.agents` and
+  `.pi/agents` (later definitions win on a name collision). Overrides that are
+  `false` or `'inherit'` are left untouched.
+- `process.env.PI_CODING_AGENT_DIR` is pointed at the overlay for the worker and
+  the children it spawns. `dispose()` removes the overlay and restores the
+  previous value (deleting the variable when there was none) only while the
+  variable still points at the overlay; a value another writer set is left
+  untouched.
+- The real `sessions/` directory is never copied: it is symlinked and created in
+  the source agent dir, so Session files stay where pi's own discovery looks.
+- Overlay `settings.json` edits made by the child are merge-written back into
+  the real `settings.json` on dispose (three-way against what the overlay was
+  written with, atomic rename), preserving concurrent edits elsewhere.
+- Source: `src/main/sandbox-agent-dir.ts` (`prepareSandboxAgentDir`,
+  `mergeSubagentOverrides`, `persistOverlaySettings`), `src/main/pi-runtime.ts`
+  (`startPiSession`).
+- Tests: `tests/sandbox-agent-dir.test.ts`.
+
+## Foreground and detached child `parentSession` chain, snapshot provider files
+
+- The parent Session's extension registers a live snapshot provider in a
+  process-global registry (`Symbol.for('pocockpit.sandbox.snapshot-provider.v1')`)
+  and subscribes `onSandboxSnapshot` to publish the current snapshot to a
+  private file keyed by the parent session file (`sandboxSnapshotFilePath`: the
+  first 32 hex characters of the sha256 of the session path, inside
+  `${XDG_RUNTIME_DIR:-$HOME/.cache/pocockpit}/pocockpit-sandbox-snapshots/`).
+  The directory is mode 0700, files are 0600 and written atomically; the file is
+  deleted on `session_shutdown` along with the provider.
+- On the parent's `session_start`, `createSandboxExtension` registers the built
+  child extension entry (`sandbox-child-extension.js`, resolved next to the main
+  bundle) as a pi-subagents required child extension through
+  `pi-subagents/required-child-extensions` `registerRequiredChildExtensions`
+  with id `pocockpit-sandbox`; `session_shutdown` disposes that registration.
+  The child entry runs `createSandboxExtension({ childSession: true })`, which
+  registers the same `sandbox_*` tools but never publishes a provider.
+- A foreground child runs in the parent's process, so it reads the registered
+  provider directly, with its tool allowlist extended by the overlay above. A
+  detached child runs in its own process with no provider, so it reads its
+  `sessionManager.getHeader().parentSession` and walks the
+  `parentSession` header chain (up to `MAX_PARENT_DEPTH = 4` levels) to the
+  nearest published snapshot file. A missing, mistyped, symlinked, wrongly
+  permissioned, or other-uid snapshot resolves to
+  `EMPTY_WORKER_SANDBOX_SNAPSHOT`, and the child's tools fail closed.
+- Source: `src/main/sandbox-provider.ts`, `src/main/sandbox-child-registration.ts`,
+  `src/main/sandbox-child-extension.ts`, `src/main/sandbox-extension.ts`
+  (`session_start`, `session_shutdown`), `src/main/session-worker.ts`
+  (`notifySandboxSnapshot`).
+- Tests: `tests/sandbox-subagent-sharing.test.ts` (detached sharing, nested
+  `parentSession` chain, missing-snapshot fail-closed, foreground provider,
+  snapshot file trust), `tests/sandbox-extension.test.ts` (child toolset,
+  child-extension registration).
+
+## No lifecycle tools and no environment leakage
+
+- `preparePiEnvironment()` sets pi's GUI defaults (`PI_SKIP_VERSION_CHECK`,
+  `COLORTERM`, `PI_HYPERLINKS`, `PI_IMAGE_PROTOCOL`), points pi-subagents at
+  Pocockpit's pi package root via
+  `PI_SUBAGENTS_PI_CODING_AGENT_PACKAGE_ROOT`, and deletes
+  `KDE_SANDBOX_NAME` so no agent shell can select a Sandbox through the Harness.
+- The Harness runner passes an explicit attached Sandbox Name in every command
+  and removes `KDE_SANDBOX_NAME` from the child environment
+  (`sandboxHarnessEnv`); every call carries a bounded timeout from
+  `SANDBOX_HARNESS_TIMEOUTS_MS` and the selected bounded overrides.
+- Source: `src/main/pi-runtime.ts` (`preparePiEnvironment`),
+  `src/main/sandbox-harness.ts` (`sandboxHarnessEnv`,
+  `createSandboxHarnessRunner`).
+- Tests: `tests/pi-runtime.test.ts` ("scrubs `KDE_SANDBOX_NAME` from the worker
+  and agent environment"), `tests/sandbox-extension.test.ts` ("keeps tool
+  descriptions free of lifecycle verbs and Harness CLI env"),
+  `tests/sandbox-harness.test.ts`.
