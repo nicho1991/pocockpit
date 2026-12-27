@@ -79,6 +79,16 @@
           >
             Artifacts <span id="artifact-count" class="tab-count">0</span>
           </button>
+          <button
+            id="tab-sandboxes"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="sandboxes-pane"
+          >
+            Sandboxes <span id="sandbox-count" class="tab-count">0</span>
+          </button>
         </div>
         <div id="terminal-views" class="terminal-views"></div>
         <section
@@ -86,6 +96,13 @@
           class="artifacts-pane"
           role="tabpanel"
           aria-label="Artifacts"
+          hidden
+        ></section>
+        <section
+          id="sandboxes-pane"
+          class="sandboxes-pane"
+          role="tabpanel"
+          aria-label="Sandboxes"
           hidden
         ></section>
         <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>

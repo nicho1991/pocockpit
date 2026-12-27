@@ -1,7 +1,10 @@
 import { isArtifactKind, isArtifactRef, parseArtifact } from './artifact';
 import type { Artifact, ArtifactKind } from './artifact';
+import { SANDBOX_NAME_PATTERN } from './attachment-store';
 import type { ArtifactSnapshot } from './attachment-store';
 import { isRecord } from './record';
+import { isSandboxObservedState } from './sandbox';
+import type { SandboxObservation, SandboxSnapshot } from './sandbox';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
@@ -42,6 +45,8 @@ export const IPC_CHANNELS = {
   artifactPublished: 'artifact:published',
   artifactSnapshot: 'artifact:snapshot',
   artifactOpen: 'artifact:open',
+  sandboxSnapshot: 'sandbox:snapshot',
+  sandboxChanged: 'sandbox:changed',
 } as const;
 
 export interface TerminalSize {
@@ -151,6 +156,8 @@ export interface PocockpitBridge {
   onArtifactPublished(listener: (event: SessionArtifact) => void): void;
   getArtifactSnapshot(): Promise<ArtifactSnapshot>;
   openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult>;
+  getSandboxSnapshot(): Promise<SandboxSnapshot>;
+  onSandboxChanged(listener: (snapshot: SandboxSnapshot) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -294,6 +301,97 @@ export function parseOpenArtifactResult(value: unknown): OpenArtifactResult | nu
     return isNonEmptyString(error) ? { ok: false, error } : null;
   }
   return null;
+}
+
+function parseNullableString(value: unknown): string | null {
+  return value === null || value === undefined ? null : isNonEmptyString(value) ? value : null;
+}
+
+function parseSandboxObservation(value: unknown): SandboxObservation | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const name = value['name'];
+  const state = value['state'];
+  const podmanState = value['podmanState'];
+  const containerId = value['containerId'];
+  const nestedReady = value['nestedReady'];
+  const runtimeStateDir = value['runtimeStateDir'];
+  if (
+    typeof name !== 'string' ||
+    !SANDBOX_NAME_PATTERN.test(name) ||
+    !isSandboxObservedState(state) ||
+    !isNonEmptyString(podmanState) ||
+    !isNonEmptyString(containerId) ||
+    typeof nestedReady !== 'boolean' ||
+    !isNonEmptyString(runtimeStateDir)
+  ) {
+    return null;
+  }
+  for (const key of ['repoMount', 'outbox', 'size', 'createdAt'] as const) {
+    const raw = value[key];
+    if (raw !== null && raw !== undefined && typeof raw !== 'string') {
+      return null;
+    }
+  }
+  return {
+    name,
+    state,
+    podmanState,
+    containerId,
+    nestedReady,
+    repoMount: parseNullableString(value['repoMount']),
+    outbox: parseNullableString(value['outbox']),
+    size: parseNullableString(value['size']),
+    createdAt: parseNullableString(value['createdAt']),
+    runtimeStateDir,
+  };
+}
+
+export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawInventory = value['inventory'];
+  const drmAvailable = value['drmAvailable'];
+  const drmReason = value['drmReason'];
+  const refreshedAt = value['refreshedAt'];
+  if (
+    !isRecord(rawInventory) ||
+    typeof rawInventory['available'] !== 'boolean' ||
+    typeof drmAvailable !== 'boolean' ||
+    !(drmReason === null || isNonEmptyString(drmReason)) ||
+    typeof refreshedAt !== 'string' ||
+    !Array.isArray(rawInventory['sandboxes'])
+  ) {
+    return null;
+  }
+  const sandboxes: SandboxObservation[] = [];
+  for (const entry of rawInventory['sandboxes']) {
+    const parsed = parseSandboxObservation(entry);
+    if (parsed === null) {
+      return null;
+    }
+    sandboxes.push(parsed);
+  }
+  if (rawInventory['available']) {
+    return {
+      inventory: { available: true, reason: null, sandboxes },
+      drmAvailable,
+      drmReason,
+      refreshedAt,
+    };
+  }
+  const reason = rawInventory['reason'];
+  if (!isNonEmptyString(reason)) {
+    return null;
+  }
+  return {
+    inventory: { available: false, reason, sandboxes: [] },
+    drmAvailable,
+    drmReason,
+    refreshedAt,
+  };
 }
 
 export function parseSessionTerminalSize(value: unknown): SessionTerminalSize | null {

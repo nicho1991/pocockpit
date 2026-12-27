@@ -1,0 +1,589 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  EMPTY_SANDBOX_SNAPSHOT,
+  SANDBOX_COPY,
+  SANDBOX_DRM_MISSING_REASON,
+  SANDBOX_MANAGED_BY_LABEL,
+  SANDBOX_MANAGED_BY_VALUE,
+  SANDBOX_STATE_LABELS,
+  defaultSandboxSelection,
+  deriveSandboxState,
+  emptySandboxInventory,
+  matchesSandboxFilter,
+  moveSandboxSelection,
+  observeSandbox,
+  parseNestedReadyFile,
+  parsePodmanContainerNames,
+  parsePodmanInspect,
+  parseSandboxStateFile,
+  projectSandboxActions,
+  projectSandboxRows,
+  readOnlySandboxActions,
+  resolveSandboxEnvironment,
+  sandboxAttentionWarning,
+  sandboxCountLine,
+  sandboxCounts,
+  sandboxEmptyListCopy,
+  sandboxFacts,
+  sandboxesDrmBanner,
+  sandboxRuntimeDir,
+  sandboxesUnavailableBanner,
+  sandboxSummaryLine,
+  sortSandboxRows,
+  sortObservedSandboxes,
+} from '../src/shared/sandbox';
+import type {
+  InspectedContainer,
+  SandboxObservation,
+  SandboxRow,
+  SandboxSnapshot,
+} from '../src/shared/sandbox';
+import { parseSandboxSnapshot } from '../src/shared/bridge';
+
+const ENV = { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' };
+
+function inspect(overrides: Partial<InspectedContainer> = {}): InspectedContainer {
+  return {
+    id: 'abc123def456',
+    containerName: 'kde-sandbox-demo-app',
+    podmanState: 'running',
+    labels: {
+      [SANDBOX_MANAGED_BY_LABEL]: SANDBOX_MANAGED_BY_VALUE,
+      'org.kde-sandbox.sandbox-name': 'demo-app',
+      'org.kde-sandbox.repo': '/home/tester/project',
+      'org.kde-sandbox.outbox': '/home/tester/.cache/kde-sandbox/demo-app/out',
+      'org.kde-sandbox.size': '1280x800',
+    },
+    mounts: {
+      '/work': '/home/tester/project',
+      '/out': '/home/tester/.cache/kde-sandbox/demo-app/out',
+    },
+    createdAt: '2026-12-27 10:00:00 +0000',
+    ...overrides,
+  };
+}
+
+function first<T>(items: readonly T[]): T {
+  const [item] = items;
+  if (item === undefined) {
+    throw new Error('expected at least one item');
+  }
+  return item;
+}
+
+function observation(overrides: Partial<SandboxObservation> = {}): SandboxObservation {
+  return {
+    name: 'demo-app',
+    state: 'live',
+    podmanState: 'running',
+    containerId: 'abc123def456',
+    nestedReady: true,
+    repoMount: '/home/tester/project',
+    outbox: '/home/tester/.cache/kde-sandbox/demo-app/out',
+    size: '1280x800',
+    createdAt: '2026-12-27 10:00:00 +0000',
+    runtimeStateDir: '/run/user/1000/kde-sandbox/demo-app',
+    ...overrides,
+  };
+}
+
+describe('resolveSandboxEnvironment', () => {
+  it('uses XDG_RUNTIME_DIR and HOME from the process environment', () => {
+    expect(
+      resolveSandboxEnvironment({ XDG_RUNTIME_DIR: '/run/user/7', HOME: '/home/x' }, '/fallback'),
+    ).toEqual({
+      XDG_RUNTIME_DIR: '/run/user/7',
+      HOME: '/home/x',
+    });
+  });
+
+  it('defaults XDG_RUNTIME_DIR to /tmp and falls back for an empty HOME', () => {
+    expect(resolveSandboxEnvironment({}, '/fallback')).toEqual({
+      XDG_RUNTIME_DIR: '/tmp',
+      HOME: '/fallback',
+    });
+    expect(sandboxRuntimeDir(resolveSandboxEnvironment({}, '/fallback'), 'app')).toBe(
+      '/tmp/kde-sandbox/app',
+    );
+  });
+});
+
+describe('parsePodmanInspect', () => {
+  it('parses inspect output into containers with labels and mounts', () => {
+    const raw = [
+      {
+        Id: 'abc123def456',
+        Name: '/kde-sandbox-demo-app',
+        State: { Status: 'running' },
+        Config: {
+          Labels: {
+            [SANDBOX_MANAGED_BY_LABEL]: SANDBOX_MANAGED_BY_VALUE,
+            'org.kde-sandbox.sandbox-name': 'demo-app',
+          },
+        },
+        Mounts: [
+          { Destination: '/work', Source: '/home/tester/project' },
+          { Destination: '/out', Source: '/home/tester/.cache/kde-sandbox/demo-app/out' },
+        ],
+        Created: '2026-12-27 10:00:00 +0000',
+      },
+    ];
+    expect(parsePodmanInspect(raw)).toEqual([
+      {
+        id: 'abc123def456',
+        containerName: 'kde-sandbox-demo-app',
+        podmanState: 'running',
+        labels: {
+          [SANDBOX_MANAGED_BY_LABEL]: SANDBOX_MANAGED_BY_VALUE,
+          'org.kde-sandbox.sandbox-name': 'demo-app',
+        },
+        mounts: {
+          '/work': '/home/tester/project',
+          '/out': '/home/tester/.cache/kde-sandbox/demo-app/out',
+        },
+        createdAt: '2026-12-27 10:00:00 +0000',
+      },
+    ]);
+  });
+
+  it('returns null when the inspect payload is not an array', () => {
+    expect(parsePodmanInspect({})).toBeNull();
+    expect(parsePodmanInspect('nope')).toBeNull();
+  });
+
+  it('parses container name lines and ignores blanks', () => {
+    expect(parsePodmanContainerNames('kde-sandbox-b\n\n kde-sandbox-a \n')).toEqual([
+      'kde-sandbox-b',
+      'kde-sandbox-a',
+    ]);
+  });
+});
+
+describe('runtime state files', () => {
+  it('accepts nested-ready.json only when ready is truthy', () => {
+    expect(parseNestedReadyFile(JSON.stringify({ ready: true }))).toBe(true);
+    expect(parseNestedReadyFile(JSON.stringify({ ready: false }))).toBe(false);
+    expect(parseNestedReadyFile(JSON.stringify({ ready: 0 }))).toBe(false);
+    expect(parseNestedReadyFile('not json')).toBe(false);
+    expect(parseNestedReadyFile(null)).toBe(false);
+  });
+
+  it('reads the snapshot fields from state.json', () => {
+    const parsed = parseSandboxStateFile(
+      JSON.stringify({
+        sandbox_name: 'demo-app',
+        repo: '/home/tester/project',
+        outbox: '/home/tester/.cache/kde-sandbox/demo-app/out',
+        size: '1280x800',
+        created_at: 1766830000,
+        nested: { ready: true },
+      }),
+    );
+    expect(parsed).toEqual({
+      repo: '/home/tester/project',
+      outbox: '/home/tester/.cache/kde-sandbox/demo-app/out',
+      size: '1280x800',
+      createdAt: new Date(1766830000 * 1000).toISOString(),
+    });
+  });
+
+  it('treats an unreadable state.json as absent', () => {
+    expect(parseSandboxStateFile('{broken')).toBeNull();
+    expect(parseSandboxStateFile(null)).toBeNull();
+  });
+});
+
+describe('deriveSandboxState', () => {
+  it('derives Live from running plus a valid ready file', () => {
+    expect(deriveSandboxState('running', true)).toBe('live');
+  });
+
+  it('derives Not ready from running without a valid ready file', () => {
+    expect(deriveSandboxState('running', false)).toBe('not-ready');
+  });
+
+  it('derives Stopped for any non-running Podman state', () => {
+    expect(deriveSandboxState('exited', true)).toBe('stopped');
+    expect(deriveSandboxState('created', false)).toBe('stopped');
+  });
+});
+
+describe('observeSandbox', () => {
+  it('combines Podman inspect with runtime files and never marks origin', () => {
+    const observed = observeSandbox(
+      inspect(),
+      { nestedReady: JSON.stringify({ ready: true }), state: JSON.stringify({ repo: '/stale' }) },
+      ENV,
+    );
+    expect(observed).toEqual({
+      name: 'demo-app',
+      state: 'live',
+      podmanState: 'running',
+      containerId: 'abc123def456',
+      nestedReady: true,
+      repoMount: '/home/tester/project',
+      outbox: '/home/tester/.cache/kde-sandbox/demo-app/out',
+      size: '1280x800',
+      createdAt: '2026-12-27 10:00:00 +0000',
+      runtimeStateDir: '/run/user/1000/kde-sandbox/demo-app',
+    });
+    expect(ObservedKeys(observed ?? {})).not.toContain('origin');
+  });
+
+  it('derives Not ready when nested-ready.json is missing and ignores a stale state.json ready snapshot', () => {
+    const observed = observeSandbox(
+      inspect({ podmanState: 'running' }),
+      {
+        nestedReady: null,
+        state: JSON.stringify({ nested: { ready: true }, outbox: '/state/out' }),
+      },
+      ENV,
+    );
+    expect(observed?.state).toBe('not-ready');
+    expect(observed?.nestedReady).toBe(false);
+    expect(observed?.outbox).toBe('/home/tester/.cache/kde-sandbox/demo-app/out');
+  });
+
+  it('derives Stopped when the container is not running even with a ready file', () => {
+    const observed = observeSandbox(
+      inspect({ podmanState: 'exited' }),
+      { nestedReady: JSON.stringify({ ready: true }), state: null },
+      ENV,
+    );
+    expect(observed?.state).toBe('stopped');
+  });
+
+  it('falls back to state.json for Repo Mount and Outbox when mounts and labels are absent', () => {
+    const observed = observeSandbox(
+      inspect({
+        labels: {
+          [SANDBOX_MANAGED_BY_LABEL]: SANDBOX_MANAGED_BY_VALUE,
+        },
+        mounts: {},
+      }),
+      {
+        nestedReady: null,
+        state: JSON.stringify({ repo: '/state/repo', outbox: '/state/out', size: '1024x768' }),
+      },
+      ENV,
+    );
+    expect(observed?.name).toBe('demo-app');
+    expect(observed?.repoMount).toBe('/state/repo');
+    expect(observed?.outbox).toBe('/state/out');
+    expect(observed?.size).toBe('1024x768');
+  });
+
+  it('ignores containers that are not Harness-managed', () => {
+    const observed = observeSandbox(
+      inspect({
+        labels: { 'org.kde-sandbox.sandbox-name': 'demo-app' },
+      }),
+      { nestedReady: JSON.stringify({ ready: true }), state: null },
+      ENV,
+    );
+    expect(observed).toBeNull();
+  });
+
+  it('leaves Repo Mount absent when the Sandbox has no /work mount', () => {
+    const observed = observeSandbox(
+      inspect({
+        labels: {
+          [SANDBOX_MANAGED_BY_LABEL]: SANDBOX_MANAGED_BY_VALUE,
+          'org.kde-sandbox.sandbox-name': 'demo-app',
+          'org.kde-sandbox.outbox': '/out/path',
+        },
+        mounts: {},
+      }),
+      { nestedReady: null, state: null },
+      ENV,
+    );
+    expect(observed?.repoMount).toBeNull();
+    expect(observed?.outbox).toBe('/out/path');
+  });
+});
+
+function ObservedKeys(value: object): string[] {
+  return Object.keys(value);
+}
+
+describe('sortObservedSandboxes', () => {
+  it('sorts observed Sandboxes by Sandbox Name', () => {
+    const sorted = sortObservedSandboxes([
+      observation({ name: 'zeta' }),
+      observation({ name: 'alpha' }),
+    ]);
+    expect(sorted.map((entry) => entry.name)).toEqual(['alpha', 'zeta']);
+  });
+});
+
+describe('row projection, filters and sort', () => {
+  const unlinkedStopped = observation({ name: 'beta', state: 'stopped' });
+  const unlinkedLive = observation({ name: 'alpha', state: 'live' });
+  const unlinkedNotReady = observation({ name: 'gamma', state: 'not-ready' });
+  const rows = projectSandboxRows([unlinkedLive, unlinkedStopped, unlinkedNotReady]);
+
+  it('marks every Sandbox Unlinked when no Session references it', () => {
+    expect(rows.every((row) => row.sessionId === null && row.sessionTitle === null)).toBe(true);
+    expect(rows.every((row) => matchesSandboxFilter(row, 'unlinked'))).toBe(true);
+    expect(rows.some((row) => matchesSandboxFilter(row, 'linked'))).toBe(false);
+    expect(rows.some((row) => matchesSandboxFilter(row, 'failed'))).toBe(false);
+  });
+
+  it('treats filters All and Live as inventory filters', () => {
+    expect(rows.filter((row) => matchesSandboxFilter(row, 'all'))).toHaveLength(3);
+    expect(
+      rows.filter((row) => matchesSandboxFilter(row, 'live')).map((row) => row.sandbox.name),
+    ).toEqual(['alpha']);
+  });
+
+  it('sorts deterministically attention-first with ties by Sandbox Name', () => {
+    const linkedLive: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'linked-live', state: 'live' }),
+      state: 'live',
+      sessionId: 's1',
+      sessionTitle: 'Session one',
+    };
+    const linkedFailed: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'linked-failed' }),
+      state: 'failed',
+      sessionId: 's1',
+      sessionTitle: 'Session one',
+    };
+    const linkedStarting: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'linked-starting' }),
+      state: 'starting',
+      sessionId: 's2',
+      sessionTitle: 'Session two',
+    };
+    const linkedMissing: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'linked-missing' }),
+      state: 'missing',
+      sessionId: 's2',
+      sessionTitle: 'Session two',
+    };
+    const unlinkedFailed: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'aaa-unlinked-failed' }),
+      state: 'failed',
+      sessionId: null,
+      sessionTitle: null,
+    };
+    const sorted = sortSandboxRows([
+      linkedLive,
+      linkedFailed,
+      linkedStarting,
+      linkedMissing,
+      unlinkedFailed,
+      ...rows,
+    ]);
+    expect(sorted.map((row) => row.sandbox.name)).toEqual([
+      'aaa-unlinked-failed',
+      'alpha',
+      'beta',
+      'gamma',
+      'linked-failed',
+      'linked-starting',
+      'linked-live',
+      'linked-missing',
+    ]);
+  });
+
+  it('counts full inventory independently of the active filter', () => {
+    const linked = { ...first(rows), sessionId: 's1', sessionTitle: 'One' };
+    const failed: SandboxRow = {
+      ...first(rows),
+      sandbox: observation({ name: 'failed' }),
+      state: 'failed',
+    };
+    const counts = sandboxCounts([...rows, linked, failed]);
+    expect(counts).toEqual({
+      total: 5,
+      live: 2,
+      linked: 1,
+      unlinked: 4,
+      startFailed: 1,
+      attention: 4,
+      filters: { all: 5, live: 2, linked: 1, unlinked: 4, failed: 1 },
+    });
+    expect(sandboxSummaryLine(counts)).toBe('2 live · 4 unlinked · 1 start failed');
+    expect(sandboxAttentionWarning(counts)).toBe('⚠ 4 needs attention');
+  });
+
+  it('omits the attention warning when nothing needs attention', () => {
+    const linked: SandboxRow = { ...first(rows), sessionId: 's1', sessionTitle: 'One' };
+    const counts = sandboxCounts([linked]);
+    expect(sandboxAttentionWarning(counts)).toBeNull();
+    expect(sandboxSummaryLine(counts)).toBe('1 live · 0 unlinked · 0 start failed');
+  });
+
+  it('defaults selection to the first visible row and moves selection with wrapping', () => {
+    const sorted = sortSandboxRows(rows);
+    expect(defaultSandboxSelection(sorted, null)).toBe('alpha');
+    expect(defaultSandboxSelection(sorted, 'beta')).toBe('beta');
+    expect(defaultSandboxSelection(sorted, 'gone')).toBe('alpha');
+    expect(defaultSandboxSelection([], 'alpha')).toBeNull();
+    expect(moveSandboxSelection(sorted, 'alpha', 1)).toBe('beta');
+    expect(moveSandboxSelection(sorted, 'gamma', 1)).toBe('alpha');
+    expect(moveSandboxSelection(sorted, 'alpha', -1)).toBe('gamma');
+    expect(moveSandboxSelection([], 'alpha', 1)).toBeNull();
+  });
+});
+
+describe('sandbox copy', () => {
+  it('uses exact count-line grammar', () => {
+    expect(sandboxCountLine(0)).toBe('0 Sandboxes on this machine.');
+    expect(sandboxCountLine(1)).toBe('1 Sandbox on this machine.');
+    expect(sandboxCountLine(3)).toBe('3 Sandboxes on this machine.');
+  });
+
+  it('matches the #62 unavailable and DRM banners', () => {
+    expect(sandboxesUnavailableBanner('Podman is not installed.')).toBe(
+      'Sandboxes unavailable — Podman is not installed.',
+    );
+    expect(sandboxesUnavailableBanner(null)).toBe(
+      'Sandboxes unavailable — Harness is not reachable',
+    );
+    expect(sandboxesDrmBanner(SANDBOX_DRM_MISSING_REASON)).toBe(
+      'Cannot start Sandboxes — DRM render node /dev/dri/renderD128 is missing',
+    );
+  });
+
+  it('provides empty-list and This Session copy', () => {
+    expect(SANDBOX_COPY.noInventory).toBe('No Sandbox inventory available.');
+    expect(sandboxEmptyListCopy(false, 0)).toBe('No Sandbox inventory available.');
+    expect(sandboxEmptyListCopy(true, 0)).toBe('No Sandboxes on this machine.');
+    expect(sandboxEmptyListCopy(true, 2)).toBe('No Sandboxes match this filter.');
+    expect(SANDBOX_COPY.noLinkedSandbox).toBe('No Sandbox linked to this Session.');
+    expect(SANDBOX_COPY.noFocusedSession).toBe('No Session focused.');
+    expect(SANDBOX_COPY.unlinkedLine).toBe('Unlinked — no Session references this Sandbox');
+  });
+
+  it('renders state badge labels for every derived state', () => {
+    expect(SANDBOX_STATE_LABELS).toEqual({
+      live: 'Live',
+      starting: 'Starting',
+      'not-ready': 'Not ready',
+      stopped: 'Stopped',
+      missing: 'Missing',
+      failed: 'Start failed',
+    });
+  });
+
+  it('projects host Repo Mount and Outbox facts without lifecycle metrics', () => {
+    const facts = sandboxFacts(first(projectSandboxRows([observation()])));
+    expect(facts).toEqual([
+      { label: 'Sandbox Name', value: 'demo-app', mono: true },
+      { label: 'Repo Mount', value: '/home/tester/project', mono: true },
+      { label: 'Outbox', value: '/home/tester/.cache/kde-sandbox/demo-app/out', mono: true },
+    ]);
+    const labels = facts.map((fact) => fact.label);
+    expect(labels).not.toContain('Started');
+    expect(labels).not.toContain('Uptime');
+    expect(labels).not.toContain('Sandbox Path');
+    const noRepo = first(projectSandboxRows([observation({ repoMount: null })]));
+    expect(sandboxFacts(noRepo)[1]?.value).toBe('—');
+  });
+});
+
+describe('action projection', () => {
+  const liveUnlinked = first(projectSandboxRows([observation({})]));
+  const failedLinked: SandboxRow = {
+    ...liveUnlinked,
+    sandbox: observation({ name: 'linked-failed' }),
+    state: 'failed',
+    sessionId: 's1',
+    sessionTitle: 'One',
+  };
+  const stoppedLinked: SandboxRow = {
+    ...failedLinked,
+    sandbox: observation({ name: 'linked-stopped' }),
+    state: 'stopped',
+  };
+  const full = {
+    controlsEnabled: true,
+    sessionRunning: true,
+    inventoryAvailable: true,
+    unavailableReason: null,
+    drmAvailable: true,
+    drmReason: null,
+  };
+
+  it('emits no lifecycle actions in this read-only slice', () => {
+    for (const row of [liveUnlinked, failedLinked, stoppedLinked]) {
+      expect(projectSandboxActions(row, readOnlySandboxActions())).toEqual([]);
+    }
+  });
+
+  it('is structurally ready for the #62 action matrix', () => {
+    expect(projectSandboxActions(liveUnlinked, full).map((action) => action.kind)).toEqual([
+      'terminate',
+    ]);
+    expect(projectSandboxActions(failedLinked, full).map((action) => action.kind)).toEqual([
+      'retry-start',
+      'terminate',
+    ]);
+    expect(projectSandboxActions(stoppedLinked, full).map((action) => action.kind)).toEqual([
+      'start',
+      'terminate',
+    ]);
+    const drmBlocked = projectSandboxActions(stoppedLinked, {
+      ...full,
+      drmAvailable: false,
+      drmReason: SANDBOX_DRM_MISSING_REASON,
+    });
+    expect(drmBlocked.find((action) => action.kind === 'start')?.enabled).toBe(false);
+    expect(drmBlocked.find((action) => action.kind === 'terminate')?.enabled).toBe(true);
+    const unavailable = projectSandboxActions(failedLinked, {
+      ...full,
+      inventoryAvailable: false,
+      unavailableReason: 'Podman is not installed.',
+    });
+    expect(unavailable.every((action) => !action.enabled)).toBe(true);
+  });
+});
+
+describe('parseSandboxSnapshot', () => {
+  const snapshot: SandboxSnapshot = {
+    inventory: { available: true, reason: null, sandboxes: [observation()] },
+    drmAvailable: true,
+    drmReason: null,
+    refreshedAt: '2026-12-27T10:00:00.000Z',
+  };
+
+  it('round-trips a valid snapshot through JSON', () => {
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+  });
+
+  it('accepts an unavailable inventory with a reason', () => {
+    const unavailable: SandboxSnapshot = {
+      inventory: emptySandboxInventory('Podman is not installed.'),
+      drmAvailable: false,
+      drmReason: SANDBOX_DRM_MISSING_REASON,
+      refreshedAt: '2026-12-27T10:00:00.000Z',
+    };
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(unavailable)))).toEqual(unavailable);
+  });
+
+  it('rejects malformed snapshots', () => {
+    expect(parseSandboxSnapshot(EMPTY_SANDBOX_SNAPSHOT)).toEqual(EMPTY_SANDBOX_SNAPSHOT);
+    expect(parseSandboxSnapshot(null)).toBeNull();
+    expect(parseSandboxSnapshot({})).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        inventory: { available: true, reason: null, sandboxes: [{ name: 'Bad Name' }] },
+      }),
+    ).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        inventory: { available: false, reason: '', sandboxes: [] },
+      }),
+    ).toBeNull();
+  });
+});

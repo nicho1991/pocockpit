@@ -15,8 +15,10 @@ import type {
   SessionTerminalOutput,
   WindowState,
 } from '../shared/bridge';
-import { mainTabState } from '../shared/main-tabs';
+import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
 import type { MainTab } from '../shared/main-tabs';
+import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
+import type { SandboxSnapshot } from '../shared/sandbox';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   EMPTY_DRAFT,
@@ -51,6 +53,7 @@ import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
 import { createRenameEditor } from './rename-editor';
+import { createSandboxesPane } from './sandboxes';
 import {
   SVG_NS,
   createButton,
@@ -116,6 +119,10 @@ const terminalTab = getButton('tab-terminal');
 const artifactsTab = getButton('tab-artifacts');
 const artifactCount = getElement('artifact-count');
 const artifactsPane = getElement('artifacts-pane');
+const sandboxesTab = getButton('tab-sandboxes');
+const sandboxCount = getElement('sandbox-count');
+const sandboxesPane = getElement('sandboxes-pane');
+const sandboxesPaneView = createSandboxesPane(sandboxesPane);
 const queuePanel = getElement('queue-panel');
 const queuedTray = getElement('queued-tray');
 const messageHint = getElement('message-hint');
@@ -134,6 +141,7 @@ const terminalViews = new Map<string, TerminalView>();
 const sessionArtifacts = new Map<string, readonly Artifact[]>();
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
+let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
 interface RenderedArtifacts {
   readonly error: string | null;
   readonly artifacts: readonly Artifact[];
@@ -366,6 +374,17 @@ artifactsTab.addEventListener('click', () => {
   render();
 });
 
+sandboxesTab.addEventListener('click', () => {
+  activeMainTab = 'sandboxes';
+  render(false);
+});
+
+sandboxesPane.addEventListener('keydown', (event) => {
+  if (sandboxesPaneView.handleKeydown(event)) {
+    event.preventDefault();
+  }
+});
+
 // Capture Ctrl+Shift chords before xterm sees them; bare Ctrl+C stays pi's clear/exit.
 window.addEventListener(
   'keydown',
@@ -436,10 +455,35 @@ function hideArtifactsPane(): void {
   renderedArtifacts = null;
 }
 
+function hideSandboxesPane(): void {
+  sandboxesPane.hidden = true;
+  sandboxesPane.replaceChildren();
+}
+
+function renderSandboxesPane(): void {
+  sandboxesPane.hidden = false;
+  const focused = catalog.sessions.find((session) => session.id === catalog.focusedSessionId);
+  sandboxesPaneView.render({
+    snapshot: sandboxSnapshot,
+    focusedSessionId: catalog.focusedSessionId,
+    focusedSessionTitle: focused?.title ?? null,
+  });
+}
+
+function applySandboxSnapshot(snapshot: SandboxSnapshot): void {
+  sandboxSnapshot = snapshot;
+  render(false);
+}
+
 function syncMainPane(focusTerminal = true): void {
-  if (draftUi.draft !== null) {
+  const visibility = mainTabVisibility({
+    draftOpen: draftUi.draft !== null,
+    focusedSessionId: catalog.focusedSessionId,
+  });
+  if (!visibility.visible) {
     mainTabs.hidden = true;
     hideArtifactsPane();
+    hideSandboxesPane();
     terminalViewsElement.hidden = true;
     for (const terminalView of terminalViews.values()) {
       terminalView.visible = false;
@@ -456,23 +500,28 @@ function syncMainPane(focusTerminal = true): void {
     terminalView.visible = false;
     terminalView.container.hidden = true;
   }
-  if (focusedId === null) {
-    mainTabs.hidden = true;
-    hideArtifactsPane();
-    terminalViewsElement.hidden = true;
-    idlePane.hidden = false;
-    errorBanner.hidden = true;
-    return;
-  }
-  idlePane.hidden = true;
-  const artifacts = sessionArtifacts.get(focusedId) ?? [];
-  const { activeTab, artifactCount: count } = mainTabState(activeMainTab, artifacts);
+  const artifacts = focusedId === null ? [] : (sessionArtifacts.get(focusedId) ?? []);
+  const {
+    activeTab,
+    artifactCount: count,
+    sandboxCount: totalSandboxes,
+  } = mainTabState(
+    resolveMainTab(activeMainTab, visibility.artifactsEnabled),
+    artifacts,
+    sandboxSnapshot.inventory.sandboxes.length,
+  );
   mainTabs.hidden = false;
+  terminalTab.disabled = !visibility.terminalEnabled;
+  artifactsTab.disabled = !visibility.artifactsEnabled;
+  sandboxesTab.disabled = !visibility.sandboxesEnabled;
   artifactCount.textContent = String(count);
+  sandboxCount.textContent = String(totalSandboxes);
   terminalTab.classList.toggle('active', activeTab === 'terminal');
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
+  sandboxesTab.classList.toggle('active', activeTab === 'sandboxes');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
   artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
+  sandboxesTab.setAttribute('aria-selected', String(activeTab === 'sandboxes'));
 
   const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
   const sessionError = focusedSession?.error;
@@ -484,6 +533,22 @@ function syncMainPane(focusTerminal = true): void {
     errorMessage.textContent = '';
   }
 
+  if (activeTab === 'sandboxes') {
+    terminalViewsElement.hidden = true;
+    queuePanel.hidden = true;
+    idlePane.hidden = true;
+    hideArtifactsPane();
+    renderSandboxesPane();
+    return;
+  }
+  hideSandboxesPane();
+  if (focusedId === null) {
+    hideArtifactsPane();
+    terminalViewsElement.hidden = true;
+    idlePane.hidden = false;
+    return;
+  }
+  idlePane.hidden = true;
   if (activeTab === 'artifacts') {
     terminalViewsElement.hidden = true;
     queuePanel.hidden = true;
@@ -1818,3 +1883,5 @@ emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
+window.pocockpit.onSandboxChanged(applySandboxSnapshot);
+void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);
