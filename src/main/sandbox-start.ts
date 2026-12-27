@@ -18,6 +18,7 @@ import {
 } from '../shared/sandbox';
 import type {
   SandboxEnvironment,
+  SandboxInventory,
   SandboxOperation,
   SessionSandboxAttachment,
   SandboxSnapshot,
@@ -77,7 +78,7 @@ export interface SandboxCoordinatorOptions {
 
 export interface SandboxCoordinator {
   attachments(): readonly SessionSandboxAttachment[];
-  operations(): readonly SandboxOperation[];
+  operations(inventory?: SandboxInventory): readonly SandboxOperation[];
   draftSandboxes(): readonly DraftSandboxStatus[];
   startSandbox(sessionId: string): Promise<SandboxStartResult>;
   startDraftSandbox(request: DraftSandboxStartRequest): SandboxStartResult;
@@ -270,14 +271,15 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     return undefined;
   }
 
-  function pruneFailedForLiveSandboxes(): void {
-    const snapshot = options.currentSnapshot();
-    if (!snapshot.inventory.available) {
+  function pruneFailedForLiveSandboxes(inventory: SandboxInventory | null): void {
+    // Callers building a snapshot pass the fresh inventory so pruning never re-enters getSnapshot.
+    const current = inventory ?? options.currentSnapshot().inventory;
+    if (!current.available) {
       return;
     }
-    const observed = new Set(snapshot.inventory.sandboxes.map((sandbox) => sandbox.name));
+    const observed = new Set(current.sandboxes.map((sandbox) => sandbox.name));
     const live = new Set(
-      snapshot.inventory.sandboxes
+      current.sandboxes
         .filter((sandbox) => sandbox.state === 'live')
         .map((sandbox) => sandbox.name),
     );
@@ -476,7 +478,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
           }
         }
       }
-      pruneFailedForLiveSandboxes();
+      pruneFailedForLiveSandboxes(refreshed?.inventory ?? null);
       options.notifyChanged();
     })();
   }
@@ -823,8 +825,8 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
 
   return {
     attachments,
-    operations(): readonly SandboxOperation[] {
-      pruneFailedForLiveSandboxes();
+    operations(inventory?: SandboxInventory): readonly SandboxOperation[] {
+      pruneFailedForLiveSandboxes(inventory ?? null);
       return [...operations.values()];
     },
     draftSandboxes(): readonly DraftSandboxStatus[] {

@@ -143,7 +143,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         ? pi.SessionManager.open(options.resumeFile)
         : pi.SessionManager.create(
             options.cwd,
-            join(agentDir, 'sessions'),
+            // No custom sessionDir: pi's default per-cwd folder is what listAll() rediscovers.
+            undefined,
             options.sessionId !== undefined ? { id: options.sessionId } : undefined,
           ),
   });

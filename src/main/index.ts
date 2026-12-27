@@ -178,7 +178,7 @@ if (!hasSingleInstanceLock) {
     });
     const observer = createSandboxObserver({
       attachments: () => sandboxCoordinator.attachments(),
-      operations: () => sandboxCoordinator.operations(),
+      operations: (inventory) => sandboxCoordinator.operations(inventory),
       draftSandboxes: () => sandboxCoordinator.draftSandboxes(),
       harnessAvailable: () => harnessPath() !== null,
     });

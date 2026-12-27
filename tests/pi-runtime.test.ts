@@ -64,6 +64,7 @@ interface PiMockState {
   interactiveOptions: Record<string, unknown> | null;
   runtimeOptions: { readonly cwd: string; readonly agentDir: string } | null;
   createdCwd: string | null;
+  createdSessionDir: unknown;
   createdOptions: { readonly id?: string } | null;
   openedPath: string | null;
   stopCalls: number;
@@ -89,6 +90,7 @@ const piState = vi.hoisted((): PiMockState => ({
   interactiveOptions: null,
   runtimeOptions: null,
   createdCwd: null,
+  createdSessionDir: null,
   createdOptions: null,
   openedPath: null,
   stopCalls: 0,
@@ -152,8 +154,9 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
       }),
     },
     SessionManager: {
-      create: (cwd: string, _sessionDir?: unknown, options?: { readonly id?: string }) => {
+      create: (cwd: string, sessionDir?: unknown, options?: { readonly id?: string }) => {
         piState.createdCwd = cwd;
+        piState.createdSessionDir = sessionDir;
         piState.createdOptions = options ?? null;
         return { cwd };
       },
@@ -334,6 +337,7 @@ beforeEach(() => {
   piState.interactiveOptions = null;
   piState.runtimeOptions = null;
   piState.createdCwd = null;
+  piState.createdSessionDir = null;
   piState.createdOptions = null;
   piState.openedPath = null;
   piState.stopCalls = 0;
@@ -579,6 +583,7 @@ describe('startPiSession', () => {
     activeSessions.push(session);
 
     expect(piState.createdCwd).toBe(projectDirectory);
+    expect(piState.createdSessionDir).toBeUndefined();
     expect(piState.createdOptions).toEqual({ id: 'new-session-1' });
     expect(piState.openedPath).toBeNull();
     expect(requireInteractiveOptions()['initialMessage']).toBeUndefined();

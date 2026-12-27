@@ -51,7 +51,7 @@ export interface SandboxObserverOptions {
   readonly now?: () => string;
   readonly pollIntervalMs?: number;
   readonly attachments?: () => readonly SessionSandboxAttachment[];
-  readonly operations?: () => readonly SandboxOperation[];
+  readonly operations?: (inventory: SandboxInventory) => readonly SandboxOperation[];
   readonly draftSandboxes?: () => readonly DraftSandboxStatus[];
   readonly harnessAvailable?: () => boolean;
 }
@@ -322,7 +322,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       harnessAvailable: harnessAvailable(),
       refreshedAt: now(),
       attachments: attachments(),
-      operations: operations(),
+      operations: operations(inventory),
       draftSandboxes: draftSandboxes(),
     };
   }
