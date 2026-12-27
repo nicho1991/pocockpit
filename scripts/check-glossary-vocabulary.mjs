@@ -7,17 +7,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_DIR = join(ROOT, 'src');
 const GLOSSARY_PATH = join(ROOT, 'GLOSSARY.md');
 
-// Machine-checkable subset of GLOSSARY.md `_Avoid_` entries: unambiguous terms
-// that never appear in a legitimate non-domain sense in this codebase. Each
-// term must be listed under `_Avoid_` in GLOSSARY.md, and must not appear in
-// any `src/` identifier or string/template literal (comments are skipped).
-// Context-dependent avoided words ("chat", "thread", "attachment", "folder",
-// "panel", ...) cannot be decided mechanically and stay review judgement.
+// Machine-checkable subset of GLOSSARY.md `_Avoid_`; context-dependent words stay review judgement.
 const CHECKED_TERMS = ['sandbox link', 'sandbox binding', 'dangling'];
 
-// Ticket #62 approved these Terminate confirmation strings verbatim, including
-// their "Sandbox link" wording. GLOSSARY.md records that sanctioned exception;
-// new copy and identifiers must say "Sandbox Attachment".
+// Substituted for every `${...}` hole so an exemption matches the whole template, not just its head.
+const TEMPLATE_HOLE = '${}';
+
+// Approved ticket #62 Terminate confirmation copy, verbatim; all new copy says "Sandbox Attachment".
 const APPROVED_EXCEPTIONS = [
   {
     file: 'src/shared/sandbox-terminate.ts',
@@ -25,7 +21,7 @@ const APPROVED_EXCEPTIONS = [
   },
   {
     file: 'src/shared/sandbox-terminate.ts',
-    value: 'Removes the Sandbox link from \u201c',
+    value: `Removes the Sandbox link from \u201c${TEMPLATE_HOLE}\u201d. No container exists to stop. This cannot be undone.`,
   },
 ];
 
@@ -42,13 +38,13 @@ function listSourceFiles(directory) {
   return files;
 }
 
-function repoPath(file) {
-  return relative(ROOT, file).split(sep).join('/');
+function repoPath(rootDir, file) {
+  return relative(rootDir, file).split(sep).join('/');
 }
 
-function avoidedTerms() {
+function avoidedTerms(glossaryPath) {
   const terms = [];
-  for (const line of readFileSync(GLOSSARY_PATH, 'utf8').split(/\r?\n/u)) {
+  for (const line of readFileSync(glossaryPath, 'utf8').split(/\r?\n/u)) {
     const match = /_Avoid_:\s*(.*)$/u.exec(line);
     if (match === null) {
       continue;
@@ -97,50 +93,66 @@ function lineAndColumn(sourceFile, position) {
   return { line: line + 1, column: character + 1 };
 }
 
-function scannedText(node) {
-  if (ts.isIdentifier(node)) {
-    return { kind: 'identifier', value: node.text };
-  }
-  if (
-    ts.isStringLiteral(node) ||
-    ts.isNoSubstitutionTemplateLiteral(node) ||
-    ts.isTemplateHead(node) ||
-    ts.isTemplateMiddle(node) ||
-    ts.isTemplateTail(node)
-  ) {
-    return { kind: 'literal', value: node.text };
-  }
-  return null;
+function templatePattern(node) {
+  const segments = node.templateSpans.map((span) => span.literal.text);
+  return `${node.head.text}${TEMPLATE_HOLE}${segments.join(TEMPLATE_HOLE)}`;
 }
 
-function scanFile(file, usedExceptions) {
+function templateSegmentTexts(node) {
+  return [node.head.text, ...node.templateSpans.map((span) => span.literal.text)];
+}
+
+// Only identifiers, string literals, and whole templates are scanned; comments never are.
+function scannedUnits(node) {
+  if (ts.isIdentifier(node)) {
+    return [{ kind: 'identifier', value: node.text, segments: [node.text] }];
+  }
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return [{ kind: 'literal', value: node.text, segments: [node.text] }];
+  }
+  if (ts.isTemplateExpression(node)) {
+    return [
+      { kind: 'template', value: templatePattern(node), segments: templateSegmentTexts(node) },
+    ];
+  }
+  return [];
+}
+
+function scanFile(rootDir, file, exceptions, usedExceptions) {
   const text = readFileSync(file, 'utf8');
   const sourceFile = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
-  const path = repoPath(file);
+  const path = repoPath(rootDir, file);
   const violations = [];
   const visit = (node) => {
-    const scanned = scannedText(node);
-    if (scanned !== null) {
-      const words = tokenWords(scanned.value);
-      const matched = CHECKED_TERMS.filter((term) => containsTerm(words, term));
-      if (matched.length > 0) {
-        const exception = APPROVED_EXCEPTIONS.find(
-          (entry) => entry.file === path && entry.value === scanned.value,
-        );
-        if (exception === undefined) {
-          const { line, column } = lineAndColumn(sourceFile, node.getStart(sourceFile));
-          violations.push({
-            file: path,
-            line,
-            column,
-            kind: scanned.kind,
-            value: scanned.value,
-            terms: matched,
-          });
-        } else {
-          usedExceptions.add(`${exception.file}: ${exception.value}`);
-        }
+    for (const unit of scannedUnits(node)) {
+      const matched = CHECKED_TERMS.filter((term) =>
+        unit.segments.some((segment) => containsTerm(tokenWords(segment), term)),
+      );
+      if (matched.length === 0) {
+        continue;
       }
+      const exception = exceptions.find(
+        (entry) => entry.file === path && entry.value === unit.value,
+      );
+      if (exception === undefined) {
+        const { line, column } = lineAndColumn(sourceFile, node.getStart(sourceFile));
+        violations.push({
+          file: path,
+          line,
+          column,
+          kind: unit.kind,
+          value: unit.value,
+          terms: matched,
+        });
+      } else {
+        usedExceptions.add(`${exception.file}: ${exception.value}`);
+      }
+    }
+    if (ts.isTemplateExpression(node)) {
+      for (const span of node.templateSpans) {
+        visit(span.expression);
+      }
+      return;
     }
     ts.forEachChild(node, visit);
   };
@@ -148,23 +160,28 @@ function scanFile(file, usedExceptions) {
   return violations;
 }
 
-export function checkGlossaryVocabulary() {
-  const avoided = avoidedTerms();
+export function checkGlossaryVocabulary(options = {}) {
+  const rootDir = options.rootDir ?? ROOT;
+  const srcDir = options.srcDir ?? SRC_DIR;
+  const glossaryPath = options.glossaryPath ?? GLOSSARY_PATH;
+  const exceptions = options.approvedExceptions ?? APPROVED_EXCEPTIONS;
+  const avoided = avoidedTerms(glossaryPath);
   const missingTerms = CHECKED_TERMS.filter((term) => !isListedInGlossary(avoided, term));
-  const files = listSourceFiles(SRC_DIR);
+  const files = listSourceFiles(srcDir);
   const usedExceptions = new Set();
   const violations = [];
   for (const file of files) {
-    violations.push(...scanFile(file, usedExceptions));
+    violations.push(...scanFile(rootDir, file, exceptions, usedExceptions));
   }
-  const staleExceptions = APPROVED_EXCEPTIONS.map(
-    (entry) => `${entry.file}: ${entry.value}`,
-  ).filter((key) => !usedExceptions.has(key));
-  return { missingTerms, violations, staleExceptions, scannedFiles: files.length };
+  const staleExceptions = exceptions
+    .map((entry) => `${entry.file}: ${entry.value}`)
+    .filter((key) => !usedExceptions.has(key));
+  return { missingTerms, violations, staleExceptions, scannedFiles: files.length, exceptions };
 }
 
 if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const { missingTerms, violations, staleExceptions, scannedFiles } = checkGlossaryVocabulary();
+  const { missingTerms, violations, staleExceptions, scannedFiles, exceptions } =
+    checkGlossaryVocabulary();
   if (missingTerms.length > 0) {
     console.error('GLOSSARY.md must list these terms under an _Avoid_ entry:');
     for (const term of missingTerms) {
@@ -191,6 +208,6 @@ if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.
     process.exit(1);
   }
   console.log(
-    `Glossary vocabulary clean: checked ${CHECKED_TERMS.join(', ')} across ${String(scannedFiles)} src/ files (${String(APPROVED_EXCEPTIONS.length)} approved exceptions). Other _Avoid_ words stay review judgement.`,
+    `Glossary vocabulary clean: checked ${CHECKED_TERMS.join(', ')} across ${String(scannedFiles)} src/ files (${String(exceptions.length)} approved exceptions). Other _Avoid_ words stay review judgement.`,
   );
 }

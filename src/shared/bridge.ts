@@ -21,7 +21,6 @@ import { normalizeDraftDirectory } from './draft';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 
-export { parseDraftCommand, parseDraftCommands } from './draft-command';
 export type { DraftCommand } from './draft-command';
 
 export const IPC_CHANNELS = {

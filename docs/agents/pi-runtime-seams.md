@@ -51,15 +51,19 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 - `startPiSession` calls `prepareSandboxAgentDir({ sourceAgentDir, cwd })` in
   the Session worker. It builds a temporary overlay directory, symlinks every
   real agent-dir entry except `settings.json`, and writes an overlay
-  `settings.json` whose `subagents.agentOverrides.<agent>.tools` list adds
-  `SANDBOX_TOOL_NAMES` to the tools of each discovered agent definition.
+  `settings.json` that extends the tool allowlist of every discovered builtin
+  and custom agent definition (an existing override `tools` array, else the
+  definition's frontmatter `tools` list) with `SANDBOX_TOOL_NAMES` through
+  `subagents.agentOverrides.<agent>.tools`.
 - Agent definitions are read from pi-subagents' builtin `agents/`, then
   `<agentDir>/agents`, `~/.agents`, and the project's `.agents` and
   `.pi/agents` (later definitions win on a name collision). Overrides that are
   `false` or `'inherit'` are left untouched.
 - `process.env.PI_CODING_AGENT_DIR` is pointed at the overlay for the worker and
-  the children it spawns; `dispose()` restores the previous value (or deletes
-  it) and removes the overlay.
+  the children it spawns. `dispose()` removes the overlay and restores the
+  previous value (deleting the variable when there was none) only while the
+  variable still points at the overlay; a value another writer set is left
+  untouched.
 - The real `sessions/` directory is never copied: it is symlinked and created in
   the source agent dir, so Session files stay where pi's own discovery looks.
 - Overlay `settings.json` edits made by the child are merge-written back into
@@ -75,8 +79,8 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 - The parent Session's extension registers a live snapshot provider in a
   process-global registry (`Symbol.for('pocockpit.sandbox.snapshot-provider.v1')`)
   and subscribes `onSandboxSnapshot` to publish the current snapshot to a
-  private file keyed by the parent session file (`sandboxSnapshotFilePath`:
-  sha256 of the session path inside
+  private file keyed by the parent session file (`sandboxSnapshotFilePath`: the
+  first 32 hex characters of the sha256 of the session path, inside
   `${XDG_RUNTIME_DIR:-$HOME/.cache/pocockpit}/pocockpit-sandbox-snapshots/`).
   The directory is mode 0700, files are 0600 and written atomically; the file is
   deleted on `session_shutdown` along with the provider.
@@ -87,9 +91,10 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   with id `pocockpit-sandbox`; `session_shutdown` disposes that registration.
   The child entry runs `createSandboxExtension({ childSession: true })`, which
   registers the same `sandbox_*` tools but never publishes a provider.
-- A foreground child runs in the parent's process and reads the registered
-  provider directly. A detached child runs in its own process with no provider,
-  so it reads its `sessionManager.getHeader().parentSession` and walks the
+- A foreground child runs in the parent's process, so it reads the registered
+  provider directly, with its tool allowlist extended by the overlay above. A
+  detached child runs in its own process with no provider, so it reads its
+  `sessionManager.getHeader().parentSession` and walks the
   `parentSession` header chain (up to `MAX_PARENT_DEPTH = 4` levels) to the
   nearest published snapshot file. A missing, mistyped, symlinked, wrongly
   permissioned, or other-uid snapshot resolves to

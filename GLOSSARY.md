@@ -75,7 +75,7 @@ _Avoid_: output folder, share
 **Sandbox Attachment**:
 The relationship between one **Sandbox** and one **Session** or open **Draft Session**. At most one per Session or Draft, and independent of the Sandbox's live state.
 _Avoid_: sandbox link, sandbox binding
-_Sanctioned exception_: the approved ticket #62 Terminate confirmation copy in `src/shared/sandbox-terminate.ts` keeps its "Sandbox link" wording verbatim ("Removes the stale Sandbox link…" and "Removes the Sandbox link from …"). Identifiers and any new copy use **Sandbox Attachment**; `npm run check:glossary` allows only those exact approved strings in that file and fails on every other "sandbox link" or "sandbox binding" in `src/`.
+_Sanctioned exception_: the approved ticket #62 Terminate confirmation copy in `src/shared/sandbox-terminate.ts` keeps its "Sandbox link" wording verbatim ("Removes the stale Sandbox link…" and "Removes the Sandbox link from …"). Identifiers and any new copy use **Sandbox Attachment**. `npm run check:glossary` scans TypeScript identifiers and string/template literals under `src/` (comments are skipped), allows only those exact approved strings in that file, and fails on any other "sandbox link", "sandbox binding", or "dangling".
 
 **Unlinked Sandbox**:
 A **Sandbox** with no **Sandbox Attachment** — started outside Pocockpit, left behind by a discarded **Draft Session**, or detached when its **Session** was archived.
