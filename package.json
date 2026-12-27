@@ -18,6 +18,7 @@
     "install-hooks": "node scripts/install-hooks.mjs",
     "install-app": "npm run build && node scripts/install-app.mjs",
     "uninstall-app": "node scripts/uninstall-app.mjs",
+    "prototype:sandbox": "node scripts/prototype-sandbox.mjs",
     "build": "electron-vite build"
   },
   "dependencies": {
