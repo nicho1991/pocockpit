@@ -5,6 +5,7 @@ import { registerDraftBridge } from '../src/main/draft-bridge';
 import { createProjectPicker } from '../src/main/project-picker';
 import type { ProjectPicker } from '../src/main/project-picker';
 import type { DraftCommand, DraftSendRequest, DraftSendResult } from '../src/shared/bridge';
+import type { DraftSandboxStartRequest, SandboxStartResult } from '../src/shared/bridge';
 import { IPC_CHANNELS } from '../src/shared/bridge';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
@@ -36,6 +37,11 @@ function createHarness(
     readonly pickProject?: ProjectPicker;
     readonly prepareDraft?: (directory: string | null) => Promise<readonly DraftCommand[]>;
     readonly sendDraft?: (request: DraftSendRequest) => Promise<DraftSendResult>;
+    readonly draftSandboxes?: {
+      start(request: DraftSandboxStartRequest): SandboxStartResult;
+      retry(draftId: string): SandboxStartResult;
+      drop(draftId: string): boolean;
+    };
   } = {},
 ) {
   const handlers = new Map<string, EventListener>();
@@ -82,6 +88,7 @@ function createHarness(
   };
   registerDraftBridge(fakeIpc as unknown as IpcMain, () => window, manager, {
     pickProject: pickProject,
+    ...(options.draftSandboxes !== undefined ? { draftSandboxes: options.draftSandboxes } : {}),
   });
   const handler = (channel: string): EventListener => {
     const found = handlers.get(channel);
@@ -295,5 +302,84 @@ describe('native Project picker options', () => {
       Promise.resolve({ canceled: false, filePaths: [] }),
     );
     await expect(emptySelection(null, null)).resolves.toBeNull();
+  });
+});
+
+describe('Draft bridge Sandbox control', () => {
+  function sandboxHarness() {
+    const calls: string[] = [];
+    const result = { ok: true as const, sandboxName: 'demo-aaaaaa' };
+    return {
+      calls,
+      harness: createHarness({
+        draftSandboxes: {
+          start: (request) => {
+            calls.push(`start:${request.draftId}:${request.directory ?? 'null'}`);
+            return result;
+          },
+          retry: (draftId) => {
+            calls.push(`retry:${draftId}`);
+            return result;
+          },
+          drop: (draftId) => {
+            calls.push(`drop:${draftId}`);
+            return true;
+          },
+        },
+      }),
+    };
+  }
+
+  it('forwards validated start, retry and drop requests to the Draft Sandbox control', async () => {
+    const { calls, harness } = sandboxHarness();
+
+    await expect(
+      harness.handler(IPC_CHANNELS.draftSandboxStart)(
+        { sender: harness.sender },
+        { draftId: 'draft-1', directory: '/work/alpha' },
+      ),
+    ).resolves.toEqual({ ok: true, sandboxName: 'demo-aaaaaa' });
+    await expect(
+      harness.handler(IPC_CHANNELS.draftSandboxRetry)(
+        { sender: harness.sender },
+        { draftId: 'draft-1' },
+      ),
+    ).resolves.toEqual({ ok: true, sandboxName: 'demo-aaaaaa' });
+    expect(
+      harness.handler(IPC_CHANNELS.draftSandboxDrop)(
+        { sender: harness.sender },
+        { draftId: 'draft-1' },
+      ),
+    ).toBe(true);
+    expect(calls).toEqual(['start:draft-1:/work/alpha', 'retry:draft-1', 'drop:draft-1']);
+  });
+
+  it('rejects invalid payloads and foreign senders without touching the coordinator', async () => {
+    const { calls, harness } = sandboxHarness();
+
+    for (const payload of [null, {}, { draftId: '' }, { draftId: 'draft-1', directory: 7 }]) {
+      await expect(
+        harness.handler(IPC_CHANNELS.draftSandboxStart)({ sender: harness.sender }, payload),
+      ).resolves.toEqual({ ok: false, error: 'The Sandbox request was rejected.' });
+    }
+    await expect(
+      harness.handler(IPC_CHANNELS.draftSandboxStart)(
+        { sender: harness.foreignSender },
+        { draftId: 'draft-1', directory: '/work/alpha' },
+      ),
+    ).resolves.toEqual({ ok: false, error: 'The Sandbox request was rejected.' });
+    await expect(
+      harness.handler(IPC_CHANNELS.draftSandboxRetry)({ sender: harness.sender }, { draftId: 7 }),
+    ).resolves.toEqual({ ok: false, error: 'The Sandbox request was rejected.' });
+    expect(
+      harness.handler(IPC_CHANNELS.draftSandboxDrop)({ sender: harness.sender }, { draftId: '' }),
+    ).toBe(false);
+    expect(
+      harness.handler(IPC_CHANNELS.draftSandboxDrop)(
+        { sender: harness.foreignSender },
+        { draftId: 'draft-1' },
+      ),
+    ).toBe(false);
+    expect(calls).toEqual([]);
   });
 });

@@ -12,6 +12,10 @@ import {
   parseChooseProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
+  parseDraftSandboxDropRequest,
+  parseDraftSandboxDropResult,
+  parseDraftSandboxRetryRequest,
+  parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
   parseArtifactSnapshot,
@@ -614,9 +618,11 @@ describe('Sandbox snapshot operation nullability', () => {
     inventory: { available: true, reason: null, sandboxes: [observation] },
     drmAvailable: true,
     drmReason: null,
+    harnessAvailable: true,
     refreshedAt: '2026-12-27T10:00:00.000Z',
     attachments: [],
     operations,
+    draftSandboxes: [],
   });
 
   it('accepts a null Session only for termination operations', () => {
@@ -652,6 +658,95 @@ describe('Sandbox snapshot operation nullability', () => {
           { sandboxName: 'demo-aaaaaa', sessionId: '', phase: 'terminating', error: null },
         ]),
       ),
+    ).toBeNull();
+  });
+});
+
+describe('Draft Sandbox IPC payload validators', () => {
+  it('parses Draft send requests with an optional Draft identity', () => {
+    expect(
+      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' });
+    expect(
+      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: null }),
+    ).toEqual({ directory: '/work/new', prompt: 'Fix it' });
+    for (const draftId of ['', '   ', 7, {}]) {
+      expect(
+        parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId }),
+      ).toBeNull();
+    }
+  });
+
+  it('validates Draft Sandbox start, retry and drop requests', () => {
+    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: ' /work/new ' })).toEqual(
+      { draftId: 'draft-1', directory: '/work/new' },
+    );
+    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: null })).toEqual({
+      draftId: 'draft-1',
+      directory: null,
+    });
+    for (const value of [
+      null,
+      'draft-1',
+      [],
+      {},
+      { draftId: '', directory: '/work/new' },
+      { draftId: 7, directory: '/work/new' },
+      { draftId: 'draft-1', directory: 7 },
+    ]) {
+      expect(parseDraftSandboxStartRequest(value)).toBeNull();
+    }
+    expect(parseDraftSandboxRetryRequest({ draftId: 'draft-1' })).toEqual({ draftId: 'draft-1' });
+    expect(parseDraftSandboxDropRequest({ draftId: 'draft-1' })).toEqual({ draftId: 'draft-1' });
+    for (const value of [null, {}, { draftId: '' }, { draftId: 7 }]) {
+      expect(parseDraftSandboxRetryRequest(value)).toBeNull();
+      expect(parseDraftSandboxDropRequest(value)).toBeNull();
+    }
+    expect(parseDraftSandboxDropResult(true)).toBe(true);
+    expect(parseDraftSandboxDropResult('true')).toBe(false);
+  });
+
+  it('round-trips draft Sandbox statuses and Harness availability in snapshots', () => {
+    const snapshot = {
+      inventory: { available: true, reason: null, sandboxes: [] },
+      drmAvailable: true,
+      drmReason: null,
+      harnessAvailable: false,
+      refreshedAt: '2026-12-27T10:00:00.000Z',
+      attachments: [],
+      operations: [],
+      draftSandboxes: [
+        {
+          draftId: 'draft-1',
+          directory: '/home/tester/demo',
+          sandboxName: 'demo-aaaaaa',
+          state: 'starting',
+          building: true,
+          error: null,
+        },
+        {
+          draftId: 'draft-1',
+          directory: '/home/tester/demo',
+          sandboxName: 'demo-aaaaaaa',
+          state: 'failed',
+          building: false,
+          error: 'boom',
+        },
+      ],
+    };
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+    expect(parseSandboxSnapshot({ ...snapshot, harnessAvailable: 'yes' })).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        draftSandboxes: [{ ...snapshot.draftSandboxes[0], sandboxName: 'Bad Name' }],
+      }),
+    ).toBeNull();
+    expect(
+      parseSandboxSnapshot({
+        ...snapshot,
+        draftSandboxes: [{ ...snapshot.draftSandboxes[0], state: 'stopped' }],
+      }),
     ).toBeNull();
   });
 });

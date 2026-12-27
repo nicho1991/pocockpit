@@ -51,9 +51,11 @@ function snapshotOf(
     inventory: { available: true, reason: null, sandboxes },
     drmAvailable: true,
     drmReason: null,
+    harnessAvailable: true,
     refreshedAt: '2026-12-27T10:00:00.000Z',
     attachments: [],
     operations: [],
+    draftSandboxes: [],
     ...overrides,
   };
 }
@@ -580,9 +582,11 @@ describe('parseSandboxSnapshot', () => {
     inventory: { available: true, reason: null, sandboxes: [observation()] },
     drmAvailable: true,
     drmReason: null,
+    harnessAvailable: true,
     refreshedAt: '2026-12-27T10:00:00.000Z',
     attachments: [],
     operations: [],
+    draftSandboxes: [],
   };
 
   it('round-trips a valid snapshot through JSON', () => {
@@ -594,6 +598,7 @@ describe('parseSandboxSnapshot', () => {
       inventory: emptySandboxInventory('Podman is not installed.'),
       drmAvailable: false,
       drmReason: SANDBOX_DRM_MISSING_REASON,
+      harnessAvailable: true,
       refreshedAt: '2026-12-27T10:00:00.000Z',
       attachments: [
         {
@@ -604,6 +609,7 @@ describe('parseSandboxSnapshot', () => {
         },
       ],
       operations: [],
+      draftSandboxes: [],
     };
     expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(unavailable)))).toEqual(unavailable);
   });

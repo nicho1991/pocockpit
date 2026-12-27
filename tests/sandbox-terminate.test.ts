@@ -61,9 +61,11 @@ function snapshotWith(
     },
     drmAvailable: true,
     drmReason: null,
+    harnessAvailable: true,
     refreshedAt: '2026-12-27T10:00:00.000Z',
     attachments: [],
     operations: [],
+    draftSandboxes: [],
     ...overrides,
   };
 }

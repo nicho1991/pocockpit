@@ -1545,6 +1545,108 @@ button:focus-visible {
   color: var(--text-muted);
 }
 
+.sandbox-optin {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.sandbox-optin:hover {
+  border-color: var(--border-strong);
+  background: var(--hover);
+}
+
+.sandbox-optin.checked {
+  border-color: var(--accent);
+  background: var(--selected);
+}
+
+.sandbox-optin input {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.sandbox-optin.disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.sandbox-optin.disabled input {
+  cursor: default;
+}
+
+.optin-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.optin-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.optin-sub {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.draft-sandbox-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 2px 2px 0;
+}
+
+.draft-sandbox-reason {
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--amber);
+}
+
+.draft-sandbox-status {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.draft-sandbox-status.live {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.draft-sandbox-status.failed {
+  color: var(--red);
+  font-weight: 600;
+}
+
+.draft-sandbox-sub {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.draft-sandbox-retry {
+  align-self: flex-start;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
 .draft-error {
   padding: 8px 10px;
   border: 1px solid var(--red);

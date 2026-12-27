@@ -17,6 +17,7 @@ import {
   sandboxRuntimeDir,
   sortObservedSandboxes,
 } from '../shared/sandbox';
+import type { DraftSandboxStatus } from '../shared/draft-sandbox';
 import type {
   SandboxEnvironment,
   SandboxInventory,
@@ -51,6 +52,8 @@ export interface SandboxObserverOptions {
   readonly pollIntervalMs?: number;
   readonly attachments?: () => readonly SessionSandboxAttachment[];
   readonly operations?: () => readonly SandboxOperation[];
+  readonly draftSandboxes?: () => readonly DraftSandboxStatus[];
+  readonly harnessAvailable?: () => boolean;
 }
 
 export interface SandboxObserver {
@@ -256,13 +259,39 @@ function sameOperations(
   );
 }
 
+function sameDraftStatus(left: DraftSandboxStatus, right: DraftSandboxStatus): boolean {
+  return (
+    left.draftId === right.draftId &&
+    left.directory === right.directory &&
+    left.sandboxName === right.sandboxName &&
+    left.state === right.state &&
+    left.building === right.building &&
+    left.error === right.error
+  );
+}
+
+function sameDraftSandboxes(
+  left: readonly DraftSandboxStatus[],
+  right: readonly DraftSandboxStatus[],
+): boolean {
+  return (
+    left.length === right.length &&
+    left.every((status, index) => {
+      const other = right[index];
+      return other !== undefined && sameDraftStatus(status, other);
+    })
+  );
+}
+
 function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
   return (
     left.drmAvailable === right.drmAvailable &&
     left.drmReason === right.drmReason &&
+    left.harnessAvailable === right.harnessAvailable &&
     sameInventory(left.inventory, right.inventory) &&
     sameAttachments(left.attachments, right.attachments) &&
-    sameOperations(left.operations, right.operations)
+    sameOperations(left.operations, right.operations) &&
+    sameDraftSandboxes(left.draftSandboxes, right.draftSandboxes)
   );
 }
 
@@ -277,6 +306,8 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
   const pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS;
   const attachments = options.attachments ?? (() => []);
   const operations = options.operations ?? (() => []);
+  const draftSandboxes = options.draftSandboxes ?? (() => []);
+  const harnessAvailable = options.harnessAvailable ?? (() => true);
   const listeners = new Set<(snapshot: SandboxSnapshot) => void>();
   let current: SandboxSnapshot | null = null;
   let timer: NodeJS.Timeout | null = null;
@@ -288,9 +319,11 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       inventory,
       drmAvailable,
       drmReason: drmAvailable ? null : SANDBOX_DRM_MISSING_REASON,
+      harnessAvailable: harnessAvailable(),
       refreshedAt: now(),
       attachments: attachments(),
       operations: operations(),
+      draftSandboxes: draftSandboxes(),
     };
   }
 

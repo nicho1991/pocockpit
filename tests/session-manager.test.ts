@@ -155,6 +155,7 @@ function createHarness(
   options: {
     readonly draftIdleTimeoutMs?: number;
     readonly discovered?: readonly DiscoveredSession[];
+    readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   } = {},
 ): Harness {
   const directory = tempDirectory();
@@ -202,6 +203,9 @@ function createHarness(
     readyTimeoutMs: 100,
     ...(options.draftIdleTimeoutMs !== undefined
       ? { draftIdleTimeoutMs: options.draftIdleTimeoutMs }
+      : {}),
+    ...(options.promoteDraftSandbox !== undefined
+      ? { promoteDraftSandbox: options.promoteDraftSandbox }
       : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date('2025-02-01T00:00:00.000Z'),
@@ -971,6 +975,58 @@ describe('Session Manager Draft sends', () => {
     spawned?.worker.emit({ type: 'output', data: 'first reply' });
     expect(harness.outputs).toEqual([{ sessionId: 'new-1', data: 'first reply' }]);
     expect(sessionOf(harness, 'new-1')?.generating).toBe(true);
+  });
+
+  it('promotes a pending Draft Sandbox link to the resulting Session before the first turn', async () => {
+    const promotes: string[] = [];
+    let submittedBeforePromote = true;
+    const harness = createHarness({
+      promoteDraftSandbox: (draftId, sessionId) => {
+        const latest = harness.workers.spawned.at(-1)?.worker;
+        submittedBeforePromote = latest?.sent.some((message) => message.type === 'submit') === true;
+        promotes.push(`${draftId}->${sessionId}`);
+        return true;
+      },
+    });
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.sendDraft({
+      directory: '/work/brand-new',
+      prompt: 'Fix it',
+      draftId: 'draft-1',
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+
+    expect(promotes).toEqual(['draft-1->new-1']);
+    expect(submittedBeforePromote).toBe(false);
+    expect(spawned?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
+  });
+
+  it('does not promote a Draft Sandbox when the send has no Draft identity', async () => {
+    const promotes: string[] = [];
+    const harness = createHarness({
+      promoteDraftSandbox: (draftId, sessionId) => {
+        promotes.push(`${draftId}->${sessionId}`);
+        return true;
+      },
+    });
+    await refreshHarness(harness);
+    const pending = harness.manager.sendDraft({ directory: '/work/alpha', prompt: 'Fix it' });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(promotes).toEqual([]);
   });
 
   it('normalizes the Draft directory before spawning and storing the Session', async () => {

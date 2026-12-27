@@ -11,6 +11,9 @@ import {
   parseChooseProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
+  parseDraftSandboxDropRequest,
+  parseDraftSandboxRetryRequest,
+  parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
   parseOpenArtifactRequest,
@@ -37,6 +40,7 @@ import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
   DraftCommand,
+  DraftSandboxStartRequest,
   DraftSendRequest,
   DraftSendResult,
   OpenArtifactResult,
@@ -205,6 +209,52 @@ const bridge: PocockpitBridge = {
         error: 'The Session could not be started.',
       }
     );
+  },
+  async startDraftSandbox(request: DraftSandboxStartRequest): Promise<SandboxStartResult> {
+    const parsed = parseDraftSandboxStartRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox start request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxStart, parsed);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async retryDraftSandbox(draftId: string): Promise<SandboxStartResult> {
+    const parsed = parseDraftSandboxRetryRequest({ draftId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox retry request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxRetry, parsed);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
+  },
+  async dropDraftSandbox(draftId: string): Promise<boolean> {
+    const parsed = parseDraftSandboxDropRequest({ draftId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Draft Sandbox drop request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftSandboxDrop, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
   },
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void {
     const parsed = parseRemoveQueuedMessage({ sessionId, kind, index, text });
