@@ -10,13 +10,11 @@ import { Type } from 'typebox';
 import type { Static, TLiteral, TSchema } from 'typebox';
 
 import {
-  SANDBOX_ACTION_TOOL_NAMES,
   SANDBOX_CONTAINER_OUTBOX,
   SANDBOX_CONTAINER_REPO_MOUNT,
   SANDBOX_PROMPT_SECTION,
   SANDBOX_PROMPT_SECTION_NAME,
   SANDBOX_STATUS_TOOL_NAME,
-  SANDBOX_TOOL_NAMES,
   renderSandboxStatus,
   sandboxClickHarnessArgs,
   sandboxDragHarnessArgs,
@@ -238,11 +236,11 @@ async function invokeHarness(
   }
 }
 
-function realPathOrValue(value: string): string {
+function realPathOrValue(value: string): string | null {
   try {
     return realpathSync(value);
   } catch {
-    return value;
+    return null;
   }
 }
 
@@ -258,13 +256,25 @@ function canonicalFilePath(value: string): string {
   }
 }
 
-function screenshotStaysInOutbox(outboxHostDir: string, hostPath: string): boolean {
+function canonicalContainment(outboxHostDir: string, hostPath: string): boolean | null {
   const canonicalOutbox = realPathOrValue(outboxHostDir);
-  const canonicalTarget = canonicalFilePath(hostPath);
-  return (
-    sandboxOutboxContains(canonicalOutbox, canonicalTarget) ||
-    sandboxOutboxContains(outboxHostDir, hostPath)
-  );
+  if (canonicalOutbox === null) {
+    return null;
+  }
+  const canonicalTarget = realPathOrValue(hostPath);
+  if (canonicalTarget !== null) {
+    return sandboxOutboxContains(canonicalOutbox, canonicalTarget);
+  }
+  const canonicalParent = realPathOrValue(dirname(hostPath));
+  if (canonicalParent !== null) {
+    return sandboxOutboxContains(canonicalOutbox, join(canonicalParent, basename(hostPath)));
+  }
+  return null;
+}
+
+function screenshotStaysInOutbox(outboxHostDir: string, hostPath: string): boolean {
+  const canonical = canonicalContainment(outboxHostDir, hostPath);
+  return canonical ?? sandboxOutboxContains(outboxHostDir, hostPath);
 }
 
 function sameHostPath(left: string, right: string): boolean {
@@ -592,5 +602,3 @@ export function createSandboxExtension(options: SandboxExtensionOptions): Extens
     });
   };
 }
-
-export { SANDBOX_ACTION_TOOL_NAMES, SANDBOX_TOOL_NAMES };

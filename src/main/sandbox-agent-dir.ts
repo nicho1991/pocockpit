@@ -1,11 +1,11 @@
 import {
-  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -38,15 +38,26 @@ function readSourceSettings(sourceAgentDir: string): Record<string, unknown> {
   if (!existsSync(settingsPath)) {
     return {};
   }
+  let text: string;
   try {
-    const parsed: unknown = JSON.parse(readFileSync(settingsPath, 'utf8'));
-    return isRecord(parsed) ? { ...parsed } : {};
-  } catch {
-    return {};
+    text = readFileSync(settingsPath, 'utf8');
+  } catch (error) {
+    throw new Error(`Agent settings could not be read: ${String(error)}`);
   }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error('Agent settings.json is not valid JSON');
+  }
+  if (!isRecord(parsed)) {
+    throw new Error('Agent settings.json must contain a JSON object');
+  }
+  return { ...parsed };
 }
 
 function linkAgentDirEntries(sourceAgentDir: string, overlayDir: string): void {
+  mkdirSync(join(sourceAgentDir, 'sessions'), { recursive: true });
   let entries: string[];
   try {
     entries = readdirSync(sourceAgentDir);
@@ -61,13 +72,9 @@ function linkAgentDirEntries(sourceAgentDir: string, overlayDir: string): void {
     const target = join(overlayDir, entry);
     try {
       const stat = lstatSync(source);
-      if (stat.isDirectory()) {
-        symlinkSync(source, target, 'dir');
-      } else if (stat.isFile()) {
-        copyFileSync(source, target);
-      }
+      symlinkSync(source, target, stat.isDirectory() ? 'dir' : 'file');
     } catch {
-      // Entries that cannot be mirrored are skipped; the Session still runs without them.
+      continue;
     }
   }
 }
@@ -136,27 +143,26 @@ function parseFrontmatterTools(text: string): AgentDefinitionTools | null {
   return name.length > 0 && tools !== null ? { name, tools } : null;
 }
 
-function readAgentDefinitionFiles(
-  directory: string,
-): readonly { readonly name: string; readonly tools: readonly string[] }[] {
+function readAgentDefinitionFiles(directory: string): readonly AgentDefinitionTools[] {
   let entries: string[];
   try {
     entries = readdirSync(directory);
   } catch {
     return [];
   }
-  const result: { readonly name: string; readonly tools: readonly string[] }[] = [];
+  const result: AgentDefinitionTools[] = [];
   for (const entry of entries) {
     if (!entry.endsWith('.md')) {
       continue;
     }
+    let parsed: AgentDefinitionTools | null;
     try {
-      const parsed = parseFrontmatterTools(readFileSync(join(directory, entry), 'utf8'));
-      if (parsed !== null) {
-        result.push(parsed);
-      }
+      parsed = parseFrontmatterTools(readFileSync(join(directory, entry), 'utf8'));
     } catch {
-      // Unreadable agent definitions keep their existing behavior.
+      continue;
+    }
+    if (parsed !== null) {
+      result.push(parsed);
     }
   }
   return result;
@@ -227,20 +233,24 @@ function toolsForAgent(
 
 function mergeSubagentOverrides(
   settings: Record<string, unknown>,
-  definitions: readonly { readonly name: string; readonly tools: readonly string[] }[],
+  definitions: readonly AgentDefinitionTools[],
 ): Record<string, unknown> {
   const existingSubagents = isRecord(settings['subagents']) ? settings['subagents'] : {};
   const existingOverrides = isRecord(existingSubagents['agentOverrides'])
     ? { ...existingSubagents['agentOverrides'] }
     : {};
+  const winning = new Map<string, AgentDefinitionTools>();
   for (const definition of definitions) {
-    const existingOverride = existingOverrides[definition.name];
+    winning.set(definition.name, definition);
+  }
+  for (const [name, definition] of winning) {
+    const existingOverride = existingOverrides[name];
     const tools = toolsForAgent(definition.tools, existingOverride);
     if (tools === null) {
       continue;
     }
     const existing = isRecord(existingOverride) ? existingOverride : {};
-    existingOverrides[definition.name] = { ...existing, tools };
+    existingOverrides[name] = { ...existing, tools };
   }
   return {
     ...settings,
@@ -248,22 +258,88 @@ function mergeSubagentOverrides(
   };
 }
 
+function applySettingsChanges(
+  target: Record<string, unknown>,
+  base: Record<string, unknown>,
+  next: Record<string, unknown>,
+): Record<string, unknown> {
+  const result: Record<string, unknown> = { ...target };
+  for (const [key, value] of Object.entries(next)) {
+    const baseValue = base[key];
+    if (isRecord(value) && isRecord(baseValue)) {
+      const targetValue = isRecord(result[key]) ? result[key] : {};
+      const nextValue = applySettingsChanges(targetValue, baseValue, value);
+      if (JSON.stringify(nextValue) !== JSON.stringify(targetValue)) {
+        result[key] = nextValue;
+      }
+    } else if (JSON.stringify(value) !== JSON.stringify(baseValue)) {
+      result[key] = value;
+    }
+  }
+  for (const key of Object.keys(base)) {
+    if (!(key in next)) {
+      Reflect.deleteProperty(result, key);
+    }
+  }
+  return result;
+}
+
+function writeSettingsAtomically(filePath: string, settings: Record<string, unknown>): void {
+  mkdirSync(dirname(filePath), { recursive: true });
+  const temp = join(
+    dirname(filePath),
+    `.${String(process.pid)}-${Math.random().toString(36).slice(2)}.tmp`,
+  );
+  writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
+  renameSync(temp, filePath);
+}
+
+function persistOverlaySettings(
+  sourceAgentDir: string,
+  writtenSettings: Record<string, unknown>,
+  overlaySettings: unknown,
+): void {
+  if (!isRecord(overlaySettings)) {
+    return;
+  }
+  if (JSON.stringify(overlaySettings) === JSON.stringify(writtenSettings)) {
+    return;
+  }
+  const realPath = join(sourceAgentDir, 'settings.json');
+  let currentReal: Record<string, unknown>;
+  try {
+    currentReal = readSourceSettings(sourceAgentDir);
+  } catch {
+    return;
+  }
+  const merged = applySettingsChanges(currentReal, writtenSettings, overlaySettings);
+  try {
+    writeSettingsAtomically(realPath, merged);
+  } catch (error) {
+    console.error('[pocockpit] failed to persist subagent settings changes:', error);
+  }
+}
+
 export function prepareSandboxAgentDir(options: SandboxAgentDirOptions): SandboxAgentDir {
+  const baseSettings = readSourceSettings(options.sourceAgentDir);
   const overlayRoot = options.overlayRoot ?? tmpdir();
   mkdirSync(overlayRoot, { recursive: true });
   const overlayDir = mkdtempSync(join(overlayRoot, 'pocockpit-agent-'));
   const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
   linkAgentDirEntries(options.sourceAgentDir, overlayDir);
-  const baseSettings = readSourceSettings(options.sourceAgentDir);
   const definitions = agentDefinitionDirs(
     options.sourceAgentDir,
     options.cwd,
     options.packageRoot,
   ).flatMap((directory) => readAgentDefinitionFiles(directory));
-  const merged = mergeSubagentOverrides(baseSettings, definitions);
-  writeFileSync(join(overlayDir, 'settings.json'), `${JSON.stringify(merged, null, 2)}\n`, {
-    mode: 0o600,
-  });
+  const writtenSettings = mergeSubagentOverrides(baseSettings, definitions);
+  writeFileSync(
+    join(overlayDir, 'settings.json'),
+    `${JSON.stringify(writtenSettings, null, 2)}\n`,
+    {
+      mode: 0o600,
+    },
+  );
   process.env['PI_CODING_AGENT_DIR'] = overlayDir;
   let disposed = false;
   return {
@@ -273,6 +349,13 @@ export function prepareSandboxAgentDir(options: SandboxAgentDirOptions): Sandbox
         return;
       }
       disposed = true;
+      let overlaySettings: unknown = null;
+      try {
+        overlaySettings = JSON.parse(readFileSync(join(overlayDir, 'settings.json'), 'utf8'));
+      } catch {
+        overlaySettings = null;
+      }
+      persistOverlaySettings(options.sourceAgentDir, writtenSettings, overlaySettings);
       if (process.env['PI_CODING_AGENT_DIR'] === overlayDir) {
         if (previousAgentDir === undefined) {
           delete process.env['PI_CODING_AGENT_DIR'];

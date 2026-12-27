@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -228,6 +236,124 @@ describe('Sandbox subagent agent-dir overlay', () => {
     }
   });
 
+  it('symlinks every real agent-dir entry and keeps sessions in the real agent dir', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    mkdirSync(path.join(sourceAgentDir, 'extensions'), { recursive: true });
+    writeFileSync(path.join(sourceAgentDir, 'auth.json'), '{"key":"value"}\n');
+    const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
+    cleanups.push(() => {
+      if (previousAgentDir === undefined) {
+        delete process.env['PI_CODING_AGENT_DIR'];
+      } else {
+        process.env['PI_CODING_AGENT_DIR'] = previousAgentDir;
+      }
+    });
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: tempDir('pocockpit-agent-project-'),
+      overlayRoot,
+      packageRoot,
+    });
+    cleanups.push(() => {
+      overlay.dispose();
+    });
+    expect(lstatSync(path.join(sourceAgentDir, 'sessions')).isDirectory()).toBe(true);
+    expect(lstatSync(path.join(overlay.path, 'sessions')).isSymbolicLink()).toBe(true);
+    expect(lstatSync(path.join(overlay.path, 'auth.json')).isSymbolicLink()).toBe(true);
+    expect(lstatSync(path.join(overlay.path, 'extensions')).isSymbolicLink()).toBe(true);
+    expect(readFileSync(path.join(overlay.path, 'auth.json'), 'utf8')).toContain('key');
+  });
+
+  it('merges child settings changes back into real settings on dispose without dropping concurrent edits', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    writeFileSync(
+      path.join(sourceAgentDir, 'settings.json'),
+      JSON.stringify({ theme: 'dark', concurrent: 'original' }),
+    );
+    const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
+    cleanups.push(() => {
+      if (previousAgentDir === undefined) {
+        delete process.env['PI_CODING_AGENT_DIR'];
+      } else {
+        process.env['PI_CODING_AGENT_DIR'] = previousAgentDir;
+      }
+    });
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: tempDir('pocockpit-agent-project-'),
+      overlayRoot,
+      packageRoot,
+    });
+    const overlaySettings = JSON.parse(
+      readFileSync(path.join(overlay.path, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    writeFileSync(
+      path.join(overlay.path, 'settings.json'),
+      JSON.stringify({ ...overlaySettings, theme: 'light', childSetting: { enabled: true } }),
+    );
+    writeFileSync(
+      path.join(sourceAgentDir, 'settings.json'),
+      JSON.stringify({ theme: 'dark', concurrent: 'edited-during-session' }),
+    );
+    overlay.dispose();
+    const real = JSON.parse(
+      readFileSync(path.join(sourceAgentDir, 'settings.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(real).toEqual({
+      theme: 'light',
+      concurrent: 'edited-during-session',
+      childSetting: { enabled: true },
+    });
+  });
+
+  it('aborts the overlay when real agent settings are malformed instead of discarding them', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    writeFileSync(path.join(sourceAgentDir, 'settings.json'), '{ not json');
+    expect(() =>
+      prepareSandboxAgentDir({
+        sourceAgentDir,
+        cwd: tempDir('pocockpit-agent-project-'),
+        overlayRoot,
+        packageRoot,
+      }),
+    ).toThrow();
+    expect(readFileSync(path.join(sourceAgentDir, 'settings.json'), 'utf8')).toBe('{ not json');
+    expect(readdirSync(overlayRoot)).toEqual([]);
+  });
+
+  it('uses the winning shadowing definition tools when a project agent overrides a builtin', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    const projectDir = tempDir('pocockpit-agent-project-');
+    writeAgent(
+      path.join(projectDir, '.pi', 'agents'),
+      'worker.md',
+      '---\nname: worker\ntools: read, grep\n---\nProject worker.\n',
+    );
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: projectDir,
+      overlayRoot,
+      packageRoot,
+    });
+    cleanups.push(() => {
+      overlay.dispose();
+    });
+    const settings = JSON.parse(readFileSync(path.join(overlay.path, 'settings.json'), 'utf8')) as {
+      readonly subagents: {
+        readonly agentOverrides: Record<string, { readonly tools?: readonly string[] }>;
+      };
+    };
+    expect(settings.subagents.agentOverrides['worker']?.tools).toEqual([
+      'read',
+      'grep',
+      ...SANDBOX_TOOL_NAMES,
+    ]);
+  });
+
   it('mirrors agent dir directories by symlink and restores the environment on dispose', () => {
     const sourceAgentDir = tempDir('pocockpit-agent-src-');
     const overlayRoot = tempDir('pocockpit-agent-overlay-');
@@ -247,7 +373,7 @@ describe('Sandbox subagent agent-dir overlay', () => {
       overlayRoot,
       packageRoot,
     });
-    expect(readFileSync(path.join(overlay.path, 'auth.json'), 'utf8')).toContain('key');
+    expect(lstatSync(path.join(overlay.path, 'auth.json')).isSymbolicLink()).toBe(true);
     const overlayPath = overlay.path;
     overlay.dispose();
     expect(process.env['PI_CODING_AGENT_DIR']).toBe(previousAgentDir);

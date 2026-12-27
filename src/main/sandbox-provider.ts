@@ -1,6 +1,14 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT, parseWorkerSandboxSnapshot } from '../shared/sandbox-agent';
@@ -46,10 +54,6 @@ export function getRegisteredSandboxSnapshotProvider(): SandboxSnapshotProvider 
   return registry().provider;
 }
 
-export function hasSandboxSnapshotProvider(): boolean {
-  return registry().provider !== null;
-}
-
 export function readRegisteredSandboxSnapshot(): WorkerSandboxSnapshot {
   const provider = registry().provider;
   return provider === null ? EMPTY_WORKER_SANDBOX_SNAPSHOT : provider();
@@ -73,7 +77,40 @@ export function notifySandboxSnapshot(snapshot: WorkerSandboxSnapshot): void {
 }
 
 function snapshotDirectory(): string {
-  return join(tmpdir(), SNAPSHOT_DIR_NAME);
+  const runtime = process.env['XDG_RUNTIME_DIR']?.trim() ?? '';
+  if (runtime.length > 0) {
+    return join(runtime, SNAPSHOT_DIR_NAME);
+  }
+  const configuredHome = process.env['HOME']?.trim() ?? '';
+  return join(
+    configuredHome.length > 0 ? configuredHome : homedir(),
+    '.cache',
+    'pocockpit',
+    SNAPSHOT_DIR_NAME,
+  );
+}
+
+function currentUidMatches(uid: number): boolean {
+  return typeof process.getuid === 'function' ? uid === process.getuid() : true;
+}
+
+function verifiedSnapshotDirectory(): string | null {
+  const directory = snapshotDirectory();
+  try {
+    if (!existsSync(directory)) {
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+    }
+    const stat = lstatSync(directory);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      return null;
+    }
+    if (!currentUidMatches(stat.uid) || (stat.mode & 0o777) !== 0o700) {
+      return null;
+    }
+    return directory;
+  } catch {
+    return null;
+  }
 }
 
 export function sandboxSnapshotFilePath(parentSessionFile: string): string {
@@ -85,8 +122,11 @@ export function writeSandboxSnapshotFile(
   parentSessionFile: string,
   snapshot: WorkerSandboxSnapshot,
 ): void {
+  const directory = verifiedSnapshotDirectory();
+  if (directory === null) {
+    return;
+  }
   try {
-    mkdirSync(snapshotDirectory(), { recursive: true, mode: 0o700 });
     const target = sandboxSnapshotFilePath(parentSessionFile);
     const temp = `${target}.${String(process.pid)}.${Math.random().toString(36).slice(2)}.tmp`;
     writeFileSync(temp, `${JSON.stringify(snapshot)}\n`, { mode: 0o600 });
@@ -100,14 +140,30 @@ export function deleteSandboxSnapshotFile(parentSessionFile: string): void {
   try {
     rmSync(sandboxSnapshotFilePath(parentSessionFile), { force: true });
   } catch {
-    // Nothing to remove.
+    return;
   }
 }
 
 function readSandboxSnapshotFile(parentSessionFile: string): WorkerSandboxSnapshot | null {
+  if (verifiedSnapshotDirectory() === null) {
+    return null;
+  }
+  const path = sandboxSnapshotFilePath(parentSessionFile);
+  let stat: ReturnType<typeof lstatSync>;
+  try {
+    stat = lstatSync(path);
+  } catch {
+    return null;
+  }
+  if (!stat.isFile() || stat.isSymbolicLink() || !currentUidMatches(stat.uid)) {
+    return null;
+  }
+  if ((stat.mode & 0o777) !== 0o600) {
+    return null;
+  }
   let raw: string;
   try {
-    raw = readFileSync(sandboxSnapshotFilePath(parentSessionFile), 'utf8');
+    raw = readFileSync(path, 'utf8');
   } catch {
     return null;
   }

@@ -13,6 +13,7 @@ import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-exten
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { prepareSandboxAgentDir } from './sandbox-agent-dir';
+import type { SandboxAgentDir } from './sandbox-agent-dir';
 import { createSandboxExtension } from './sandbox-extension';
 import { EMPTY_DRAFT_COMMANDS, normalizeDraftCommandAlias } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
@@ -80,14 +81,18 @@ export function preparePiEnvironment(): void {
 export async function startPiSession(options: StartPiSessionOptions): Promise<PiSessionHandle> {
   preparePiEnvironment();
   const pi = await import('@earendil-works/pi-coding-agent');
-  const sourceAgentDir = pi.getAgentDir();
-  mkdirSync(sourceAgentDir, { recursive: true });
-  const sandboxAgentDir = prepareSandboxAgentDir({
-    sourceAgentDir,
-    cwd: options.cwd,
-  });
   const agentDir = pi.getAgentDir();
   mkdirSync(agentDir, { recursive: true });
+  mkdirSync(join(agentDir, 'sessions'), { recursive: true });
+  let sandboxAgentDir: SandboxAgentDir | null = null;
+  try {
+    sandboxAgentDir = prepareSandboxAgentDir({
+      sourceAgentDir: agentDir,
+      cwd: options.cwd,
+    });
+  } catch (error) {
+    console.error('[pocockpit] Sandbox subagent tool planning is unavailable:', error);
+  }
   const childExtensionPath = resolveSandboxChildExtensionPath();
   const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
 
@@ -138,7 +143,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         ? pi.SessionManager.open(options.resumeFile)
         : pi.SessionManager.create(
             options.cwd,
-            undefined,
+            join(agentDir, 'sessions'),
             options.sessionId !== undefined ? { id: options.sessionId } : undefined,
           ),
   });
@@ -164,7 +169,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   } catch (error) {
     unsubscribeSessionEvents();
     await runtime.dispose();
-    sandboxAgentDir.dispose();
+    sandboxAgentDir?.dispose();
     throw error;
   }
 
@@ -332,7 +337,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           unsubscribeSessionEvents();
           exitInterception.restore();
           clearUncaughtMonitor();
-          sandboxAgentDir.dispose();
+          sandboxAgentDir?.dispose();
         }
       })();
       return stoppingPromise;

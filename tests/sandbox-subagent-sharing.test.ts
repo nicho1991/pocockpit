@@ -1,13 +1,27 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import sandboxChildExtension from '../src/main/sandbox-child-extension';
 import { createSandboxExtension } from '../src/main/sandbox-extension';
 import type { SandboxHarnessRunner } from '../src/main/sandbox-harness';
-import { clearSandboxSnapshotProvider, notifySandboxSnapshot } from '../src/main/sandbox-provider';
+import {
+  clearSandboxSnapshotProvider,
+  notifySandboxSnapshot,
+  resolveSandboxSnapshotForParent,
+  sandboxSnapshotFilePath,
+  writeSandboxSnapshotFile,
+} from '../src/main/sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import { createFakeExtensionApi } from './fake-extension-api';
 
@@ -17,12 +31,26 @@ const HARNESS_PATH = '/repo/tools/kde-sandbox/kde-harness';
 const OUTBOX = '/home/tester/.cache/kde-sandbox/alpha-abc123/out';
 
 const cleanups: (() => void)[] = [];
+let savedRuntimeDir: string | undefined;
+let isolatedRuntimeDir = '';
+
+beforeEach(() => {
+  savedRuntimeDir = process.env['XDG_RUNTIME_DIR'];
+  isolatedRuntimeDir = mkdtempSync(path.join(tmpdir(), 'pocockpit-xdg-runtime-'));
+  process.env['XDG_RUNTIME_DIR'] = isolatedRuntimeDir;
+});
 
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
   }
   clearSandboxSnapshotProvider();
+  if (savedRuntimeDir === undefined) {
+    delete process.env['XDG_RUNTIME_DIR'];
+  } else {
+    process.env['XDG_RUNTIME_DIR'] = savedRuntimeDir;
+  }
+  rmSync(isolatedRuntimeDir, { recursive: true, force: true });
 });
 
 function tempDir(prefix: string): string {
@@ -78,6 +106,33 @@ function childContext(parentSession: string | undefined, sessionFile: string): u
       getHeader: () => ({ type: 'session', id: 'child-session', parentSession }),
     },
   };
+}
+
+async function assertSymlinkAttackRejected(outbox: string, escapePath: string): Promise<void> {
+  const fake = createFakeExtensionApi();
+  const runner: SandboxHarnessRunner = () =>
+    Promise.resolve({
+      ok: true,
+      exitCode: 0,
+      stdout: `${escapePath}\n`,
+      stderr: '',
+      timedOut: false,
+    });
+  await createSandboxExtension({
+    readSnapshot: () => liveSnapshot({ outboxHostDir: outbox }),
+    runHarness: runner,
+  })(fake.api);
+  const screenshot = toolByName(fake.registered, 'sandbox_screenshot');
+  const named = await screenshot.execute(
+    'call-1',
+    { filename: 'escape.png' },
+    undefined,
+    undefined,
+    toolContext,
+  );
+  expect(named.isError).toBe(true);
+  const unnamed = await screenshot.execute('call-2', {}, undefined, undefined, toolContext);
+  expect(unnamed.isError).toBe(true);
 }
 
 describe('detached subagent Sandbox snapshot sharing', () => {
@@ -231,6 +286,19 @@ describe('Sandbox action tool safeguards', () => {
     expect(resultText(result)).toContain(`host path: ${shotPath}`);
   });
 
+  it('rejects a screenshot symlink planted inside the Outbox that points outside', async () => {
+    const root = tempDir('pocockpit-screenshot-escape-');
+    const outbox = path.join(root, 'out');
+    const outside = path.join(root, 'outside');
+    mkdirSync(outbox, { recursive: true });
+    mkdirSync(outside, { recursive: true });
+    const outsidePng = path.join(outside, 'secret.png');
+    writeFileSync(outsidePng, 'png');
+    const escapeLink = path.join(outbox, 'escape.png');
+    symlinkSync(outsidePng, escapeLink);
+    await assertSymlinkAttackRejected(outbox, escapeLink);
+  });
+
   it('sanitizes Harness spawn errors so the absolute Harness path is never returned', async () => {
     const fake = createFakeExtensionApi();
     const runner: SandboxHarnessRunner = () =>
@@ -241,5 +309,64 @@ describe('Sandbox action tool safeguards', () => {
     expect(result.isError).toBe(true);
     expect(resultText(result)).toContain('kde-harness');
     expect(resultText(result)).not.toContain(HARNESS_PATH);
+  });
+});
+
+describe('Sandbox snapshot file trust', () => {
+  const parentFile = '/tmp/parent-session.jsonl';
+
+  function resetRuntimeDir(): string {
+    const dir = mkdtempSync(path.join(tmpdir(), 'pocockpit-trust-'));
+    cleanups.push(() => {
+      rmSync(dir, { recursive: true, force: true });
+    });
+    process.env['XDG_RUNTIME_DIR'] = dir;
+    return dir;
+  }
+
+  it('rejects a snapshot directory with overly broad permissions', () => {
+    const runtimeDir = resetRuntimeDir();
+    const snapshotDir = path.join(runtimeDir, 'pocockpit-sandbox-snapshots');
+    mkdirSync(snapshotDir, { recursive: true });
+    chmodSync(snapshotDir, 0o755);
+    writeSandboxSnapshotFile(parentFile, liveSnapshot());
+    expect(resolveSandboxSnapshotForParent(parentFile).attachedName).toBeNull();
+  });
+
+  it('rejects a snapshot directory that is a symlink', () => {
+    const runtimeDir = resetRuntimeDir();
+    const real = path.join(runtimeDir, 'real-dir');
+    mkdirSync(real, { recursive: true, mode: 0o700 });
+    chmodSync(real, 0o700);
+    symlinkSync(real, path.join(runtimeDir, 'pocockpit-sandbox-snapshots'), 'dir');
+    writeSandboxSnapshotFile(parentFile, liveSnapshot());
+    expect(resolveSandboxSnapshotForParent(parentFile).attachedName).toBeNull();
+  });
+
+  it('rejects a snapshot file with overly broad permissions or a symlink', () => {
+    const runtimeDir = resetRuntimeDir();
+    writeSandboxSnapshotFile(parentFile, liveSnapshot());
+    const file = sandboxSnapshotFilePath(parentFile);
+    expect(resolveSandboxSnapshotForParent(parentFile).attachedName).toBe('alpha-abc123');
+
+    chmodSync(file, 0o644);
+    expect(resolveSandboxSnapshotForParent(parentFile).attachedName).toBeNull();
+
+    rmSync(file, { force: true });
+    writeSandboxSnapshotFile(parentFile, liveSnapshot());
+    const outside = path.join(runtimeDir, 'outside.json');
+    writeFileSync(outside, JSON.stringify(liveSnapshot()), { mode: 0o600 });
+    chmodSync(outside, 0o600);
+    rmSync(file, { force: true });
+    symlinkSync(outside, file);
+    expect(resolveSandboxSnapshotForParent(parentFile).attachedName).toBeNull();
+  });
+
+  it('writes snapshot files mode 0600 in a mode 0700 directory', () => {
+    const runtimeDir = resetRuntimeDir();
+    writeSandboxSnapshotFile(parentFile, liveSnapshot());
+    const dir = path.join(runtimeDir, 'pocockpit-sandbox-snapshots');
+    expect(lstatSync(dir).mode & 0o777).toBe(0o700);
+    expect(lstatSync(sandboxSnapshotFilePath(parentFile)).mode & 0o777).toBe(0o600);
   });
 });
