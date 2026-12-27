@@ -359,16 +359,71 @@ button:focus-visible {
 
 .session-row {
   display: flex;
-  align-items: flex-start;
-  gap: 7px;
+  align-items: center;
+  gap: 4px;
   width: 100%;
-  padding: 6px 7px;
-  border: 0;
   border-radius: 5px;
   background: transparent;
   color: var(--text);
+  cursor: pointer;
+}
+
+.session-row-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  gap: 7px;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.session-row-chip,
+.session-row-start {
+  flex: 0 0 auto;
+  max-width: 46%;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-family: var(--mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.session-row-chip:hover,
+.session-row-start:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.session-row-chip.session-chip-failed {
+  border-color: var(--amber);
+  color: var(--amber);
+}
+
+.session-row-chip.session-chip-live {
+  color: var(--text);
+}
+
+.session-row-start {
+  border-radius: 5px;
+  font-family: inherit;
+  font-size: 11px;
+}
+
+.session-row-start:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .session-row:hover {
@@ -1877,12 +1932,12 @@ button:focus-visible {
   gap: 4px;
 }
 
-.sbx-link-line {
+.sbx-session-line {
   font-size: 11.5px;
   color: var(--text-muted);
 }
 
-.sbx-linked-warn {
+.sbx-unlinked-warn {
   color: var(--amber);
 }
 
@@ -1910,4 +1965,53 @@ button:focus-visible {
 .fact-v.mono {
   font-family: var(--mono);
   font-size: 11px;
+}
+
+.sbx-card {
+  display: grid;
+  gap: 8px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.sbx-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.sbx-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.sbx-action {
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.sbx-action:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.sbx-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+button.sbx-session-prefix {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }

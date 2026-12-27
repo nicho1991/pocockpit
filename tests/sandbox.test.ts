@@ -43,6 +43,21 @@ import { parseSandboxSnapshot } from '../src/shared/bridge';
 
 const ENV = { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' };
 
+function snapshotOf(
+  sandboxes: readonly SandboxObservation[],
+  overrides: Partial<SandboxSnapshot> = {},
+): SandboxSnapshot {
+  return {
+    inventory: { available: true, reason: null, sandboxes },
+    drmAvailable: true,
+    drmReason: null,
+    refreshedAt: '2026-12-27T10:00:00.000Z',
+    attachments: [],
+    operations: [],
+    ...overrides,
+  };
+}
+
 function inspect(overrides: Partial<InspectedContainer> = {}): InspectedContainer {
   return {
     id: 'abc123def456',
@@ -327,7 +342,7 @@ describe('row projection, filters and sort', () => {
   const unlinkedStopped = observation({ name: 'beta', state: 'stopped' });
   const unlinkedLive = observation({ name: 'alpha', state: 'live' });
   const unlinkedNotReady = observation({ name: 'gamma', state: 'not-ready' });
-  const rows = projectSandboxRows([unlinkedLive, unlinkedStopped, unlinkedNotReady]);
+  const rows = projectSandboxRows(snapshotOf([unlinkedLive, unlinkedStopped, unlinkedNotReady]));
 
   it('marks every Sandbox Unlinked when no Session references it', () => {
     expect(rows.every((row) => row.sessionId === null && row.sessionTitle === null)).toBe(true);
@@ -338,43 +353,47 @@ describe('row projection, filters and sort', () => {
 
   it('treats filters All and Live as inventory filters', () => {
     expect(rows.filter((row) => matchesSandboxFilter(row, 'all'))).toHaveLength(3);
-    expect(
-      rows.filter((row) => matchesSandboxFilter(row, 'live')).map((row) => row.sandbox.name),
-    ).toEqual(['alpha']);
+    expect(rows.filter((row) => matchesSandboxFilter(row, 'live')).map((row) => row.name)).toEqual([
+      'alpha',
+    ]);
   });
 
   it('sorts deterministically attention-first with ties by Sandbox Name', () => {
     const linkedLive: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'linked-live', state: 'live' }),
+      name: 'linked-live',
       state: 'live',
       sessionId: 's1',
       sessionTitle: 'Session one',
+      sessionRunning: true,
     };
     const linkedFailed: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'linked-failed' }),
+      name: 'linked-failed',
       state: 'failed',
       sessionId: 's1',
       sessionTitle: 'Session one',
+      sessionRunning: true,
     };
     const linkedStarting: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'linked-starting' }),
+      name: 'linked-starting',
       state: 'starting',
       sessionId: 's2',
       sessionTitle: 'Session two',
+      sessionRunning: true,
     };
     const linkedMissing: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'linked-missing' }),
+      name: 'linked-missing',
       state: 'missing',
       sessionId: 's2',
       sessionTitle: 'Session two',
+      sessionRunning: true,
     };
     const unlinkedFailed: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'aaa-unlinked-failed' }),
+      name: 'aaa-unlinked-failed',
       state: 'failed',
       sessionId: null,
       sessionTitle: null,
@@ -387,7 +406,7 @@ describe('row projection, filters and sort', () => {
       unlinkedFailed,
       ...rows,
     ]);
-    expect(sorted.map((row) => row.sandbox.name)).toEqual([
+    expect(sorted.map((row) => row.name)).toEqual([
       'aaa-unlinked-failed',
       'alpha',
       'beta',
@@ -403,7 +422,7 @@ describe('row projection, filters and sort', () => {
     const linked = { ...first(rows), sessionId: 's1', sessionTitle: 'One' };
     const failed: SandboxRow = {
       ...first(rows),
-      sandbox: observation({ name: 'failed' }),
+      name: 'failed',
       state: 'failed',
     };
     const counts = sandboxCounts([...rows, linked, failed]);
@@ -478,11 +497,12 @@ describe('sandbox copy', () => {
       stopped: 'Stopped',
       missing: 'Missing',
       failed: 'Start failed',
+      unavailable: 'Unavailable',
     });
   });
 
   it('projects host Repo Mount and Outbox facts without lifecycle metrics', () => {
-    const facts = sandboxFacts(first(projectSandboxRows([observation()])));
+    const facts = sandboxFacts(first(projectSandboxRows(snapshotOf([observation()]))));
     expect(facts).toEqual([
       { label: 'State', value: 'Live', mono: false },
       { label: 'Sandbox Name', value: 'demo-app', mono: true },
@@ -493,23 +513,24 @@ describe('sandbox copy', () => {
     expect(labels).not.toContain('Started');
     expect(labels).not.toContain('Uptime');
     expect(labels).not.toContain('Sandbox Path');
-    const noRepo = first(projectSandboxRows([observation({ repoMount: null })]));
+    const noRepo = first(projectSandboxRows(snapshotOf([observation({ repoMount: null })])));
     expect(sandboxFacts(noRepo)[2]?.value).toBe('—');
   });
 });
 
 describe('action projection', () => {
-  const liveUnlinked = first(projectSandboxRows([observation({})]));
+  const liveUnlinked = first(projectSandboxRows(snapshotOf([observation({})])));
   const failedLinked: SandboxRow = {
     ...liveUnlinked,
-    sandbox: observation({ name: 'linked-failed' }),
+    name: 'linked-failed',
     state: 'failed',
     sessionId: 's1',
     sessionTitle: 'One',
+    sessionRunning: true,
   };
   const stoppedLinked: SandboxRow = {
     ...failedLinked,
-    sandbox: observation({ name: 'linked-stopped' }),
+    name: 'linked-stopped',
     state: 'stopped',
   };
   const full = {
@@ -559,6 +580,8 @@ describe('parseSandboxSnapshot', () => {
     drmAvailable: true,
     drmReason: null,
     refreshedAt: '2026-12-27T10:00:00.000Z',
+    attachments: [],
+    operations: [],
   };
 
   it('round-trips a valid snapshot through JSON', () => {
@@ -571,6 +594,15 @@ describe('parseSandboxSnapshot', () => {
       drmAvailable: false,
       drmReason: SANDBOX_DRM_MISSING_REASON,
       refreshedAt: '2026-12-27T10:00:00.000Z',
+      attachments: [
+        {
+          sandboxName: 'demo-app',
+          sessionId: 'session-1',
+          sessionTitle: 'First session',
+          sessionRunning: true,
+        },
+      ],
+      operations: [],
     };
     expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(unavailable)))).toEqual(unavailable);
   });

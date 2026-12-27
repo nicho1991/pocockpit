@@ -1,4 +1,5 @@
 import {
+  EMPTY_SANDBOX_SNAPSHOT,
   SANDBOX_COPY,
   SANDBOX_FILTERS,
   SANDBOX_FILTER_LABELS,
@@ -6,23 +7,37 @@ import {
   defaultSandboxSelection,
   matchesSandboxFilter,
   moveSandboxSelection,
+  projectSandboxActions,
   projectSandboxRows,
+  sandboxActionContext,
   sandboxAttentionWarning,
   sandboxCountLine,
   sandboxCounts,
   sandboxEmptyListCopy,
   sandboxFacts,
+  sandboxRowForSession,
+  sandboxRowStatusLine,
+  sandboxStartBlockReason,
   sandboxesDrmBanner,
   sandboxesUnavailableBanner,
   sandboxSummaryLine,
   sortSandboxRows,
 } from '../shared/sandbox';
-import type { SandboxFilter, SandboxRow, SandboxSnapshot } from '../shared/sandbox';
+import type {
+  SandboxActionContext,
+  SandboxFilter,
+  SandboxRow,
+  SandboxSnapshot,
+} from '../shared/sandbox';
 
 export interface SandboxesModel {
   readonly snapshot: SandboxSnapshot;
   readonly focusedSessionId: string | null;
   readonly focusedSessionTitle: string | null;
+  readonly focusedSessionRunning: boolean;
+  readonly focusedStartError: string | null;
+  readonly startSandbox: (sessionId: string) => void;
+  readonly focusSession: (sessionId: string) => void;
 }
 
 interface SandboxesUiState {
@@ -38,6 +53,7 @@ const STATE_GLYPHS: Readonly<Record<string, string>> = {
   stopped: '■',
   missing: '?',
   failed: '!',
+  unavailable: '×',
 };
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -68,6 +84,46 @@ function appendBadges(parent: HTMLElement, row: SandboxRow): void {
   }
 }
 
+function appendStatus(parent: HTMLElement, row: SandboxRow): void {
+  const line = sandboxRowStatusLine(row);
+  if (line === null) {
+    return;
+  }
+  const status = el('div', 'sbx-status', line);
+  status.setAttribute('role', 'status');
+  parent.append(status);
+}
+
+function renderActions(
+  row: SandboxRow,
+  context: SandboxActionContext,
+  startSandbox: (sessionId: string) => void,
+): HTMLElement | null {
+  const actions = projectSandboxActions(row, context).filter(
+    (action) => action.kind !== 'terminate',
+  );
+  if (actions.length === 0) {
+    return null;
+  }
+  const wrap = el('div', 'sbx-actions');
+  for (const action of actions) {
+    const actionButton = button('sbx-action', action.label);
+    actionButton.dataset['action'] = action.kind;
+    if (!action.enabled) {
+      actionButton.disabled = true;
+      actionButton.title = action.reason ?? '';
+      actionButton.setAttribute('aria-description', action.reason ?? '');
+    }
+    actionButton.addEventListener('click', () => {
+      if (action.enabled && row.sessionId !== null) {
+        startSandbox(row.sessionId);
+      }
+    });
+    wrap.append(actionButton);
+  }
+  return wrap;
+}
+
 function appendFacts(parent: HTMLElement, row: SandboxRow): void {
   for (const fact of sandboxFacts(row)) {
     const line = el('div', 'fact');
@@ -93,7 +149,12 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     if (snapshot?.inventory.available !== true) {
       return [];
     }
-    return sortSandboxRows(projectSandboxRows(snapshot.inventory.sandboxes));
+    return sortSandboxRows(projectSandboxRows(snapshot));
+  }
+
+  function actionContext(row: SandboxRow): SandboxActionContext {
+    const snapshot = lastModel?.snapshot ?? EMPTY_SANDBOX_SNAPSHOT;
+    return sandboxActionContext(snapshot, row.sessionRunning);
   }
 
   function visibleRows(): readonly SandboxRow[] {
@@ -176,7 +237,7 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
   }
 
   function renderRow(row: SandboxRow, selected: boolean): HTMLButtonElement {
-    const name = row.sandbox.name;
+    const name = row.name;
     const unlinked = row.sessionId === null;
     const rowButton = button(`sbx-row${selected ? ' selected' : ''}${unlinked ? ' unlinked' : ''}`);
     rowButton.dataset['sandboxName'] = name;
@@ -221,21 +282,34 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       STATE_GLYPHS[row.state] ?? '■',
     );
     glyph.setAttribute('aria-hidden', 'true');
-    head.append(glyph, el('span', 'sbx-name', row.sandbox.name));
+    head.append(glyph, el('span', 'sbx-name', row.name));
     const badges = el('span', 'sbx-badges');
     appendBadges(badges, row);
     head.append(badges);
     detail.append(head);
-    const linkLine = el('div', 'sbx-link-line');
-    if (row.sessionTitle !== null) {
-      linkLine.append(el('span', 'sbx-link-prefix', `Session: ${row.sessionTitle}`));
+    const sessionLine = el('div', 'sbx-session-line');
+    if (row.sessionId !== null && row.sessionTitle !== null) {
+      const sessionButton = button('sbx-session-prefix', `Session: ${row.sessionTitle}`);
+      sessionButton.addEventListener('click', () => {
+        if (row.sessionId !== null) {
+          lastModel?.focusSession(row.sessionId);
+        }
+      });
+      sessionLine.append(sessionButton);
     } else {
-      linkLine.append(el('span', 'sbx-linked-warn', SANDBOX_COPY.unlinkedLine));
+      sessionLine.append(el('span', 'sbx-unlinked-warn', SANDBOX_COPY.unlinkedLine));
     }
-    detail.append(linkLine);
+    detail.append(sessionLine);
     const facts = el('dl', 'sbx-facts');
     appendFacts(facts, row);
     detail.append(facts);
+    appendStatus(detail, row);
+    const actions = renderActions(row, actionContext(row), (sessionId) =>
+      lastModel?.startSandbox(sessionId),
+    );
+    if (actions !== null) {
+      detail.append(actions);
+    }
     return detail;
   }
 
@@ -267,17 +341,49 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
     const filtered = visibleRows();
     const selectedName = defaultSandboxSelection(filtered, state.selectedName);
     state.selectedName = selectedName;
-    const selected = filtered.find((row) => row.sandbox.name === selectedName) ?? null;
+    const selected = filtered.find((row) => row.name === selectedName) ?? null;
     if (filtered.length === 0) {
       list.append(el('div', 'list-empty', emptyCopy ?? SANDBOX_COPY.noMatches));
     } else {
       for (const row of filtered) {
-        list.append(renderRow(row, row.sandbox.name === selectedName));
+        list.append(renderRow(row, row.name === selectedName));
       }
     }
     body.append(list, renderDetail(selected, emptyCopy));
     panel.append(body);
     return panel;
+  }
+
+  function renderThisSessionCard(row: SandboxRow, model: SandboxesModel): HTMLElement {
+    const card = el('div', 'sbx-card');
+    card.dataset['sandboxName'] = row.name;
+    const head = el('div', 'sbx-detail-head');
+    const glyph = el(
+      'span',
+      `artifact-glyph sbx-glyph ${row.state}`,
+      STATE_GLYPHS[row.state] ?? '■',
+    );
+    glyph.setAttribute('aria-hidden', 'true');
+    head.append(glyph, el('span', 'sbx-name', row.name));
+    const badges = el('span', 'sbx-badges');
+    appendBadges(badges, row);
+    head.append(badges);
+    card.append(head);
+    const facts = el('dl', 'sbx-facts');
+    appendFacts(facts, row);
+    card.append(facts);
+    appendStatus(card, row);
+    const actions = renderActions(
+      row,
+      sandboxActionContext(model.snapshot, row.sessionRunning),
+      (sessionId) => {
+        model.startSandbox(sessionId);
+      },
+    );
+    if (actions !== null) {
+      card.append(actions);
+    }
+    return card;
   }
 
   function renderThisSession(model: SandboxesModel): HTMLElement {
@@ -295,16 +401,41 @@ export function createSandboxesPane(pane: HTMLElement): SandboxesPane {
       ),
     );
     section.append(head);
+    const focusedSessionId = model.focusedSessionId;
+    if (focusedSessionId === null) {
+      const empty = el('div', 'artifacts-empty sandbox-empty');
+      empty.append(el('div', '', SANDBOX_COPY.noFocusedSession));
+      section.append(empty);
+      return section;
+    }
+    const row = sandboxRowForSession(model.snapshot, focusedSessionId);
+    if (row !== null) {
+      section.append(renderThisSessionCard(row, model));
+      return section;
+    }
     const empty = el('div', 'artifacts-empty sandbox-empty');
-    empty.append(
-      el(
-        'div',
-        '',
-        model.focusedSessionId === null
-          ? SANDBOX_COPY.noFocusedSession
-          : SANDBOX_COPY.noLinkedSandbox,
-      ),
-    );
+    empty.append(el('div', '', SANDBOX_COPY.noLinkedSandbox));
+    if (model.focusedStartError !== null) {
+      const line = el('div', 'sbx-status', `Cannot start Sandbox — ${model.focusedStartError}`);
+      line.setAttribute('role', 'status');
+      empty.append(line);
+    }
+    if (model.focusedSessionRunning) {
+      const reason = sandboxStartBlockReason(sandboxActionContext(model.snapshot, true));
+      const start = button('sbx-action sbx-start', 'Start Sandbox');
+      start.dataset['action'] = 'start-session';
+      if (reason !== null) {
+        start.disabled = true;
+        start.title = reason;
+        start.setAttribute('aria-description', reason);
+      }
+      start.addEventListener('click', () => {
+        if (reason === null) {
+          model.startSandbox(focusedSessionId);
+        }
+      });
+      empty.append(start);
+    }
     section.append(empty);
     return section;
   }

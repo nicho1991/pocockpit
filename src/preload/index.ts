@@ -18,6 +18,8 @@ import {
   parseProjectPickPath,
   parseRemoveQueuedMessage,
   parseSandboxSnapshot,
+  parseSandboxStartRequest,
+  parseSandboxStartResult,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -37,6 +39,7 @@ import type {
   DraftSendResult,
   OpenArtifactResult,
   PocockpitBridge,
+  SandboxStartResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
@@ -250,6 +253,23 @@ const bridge: PocockpitBridge = {
         listener(snapshot);
       }
     });
+  },
+  async startSandbox(sessionId: string): Promise<SandboxStartResult> {
+    const request = parseSandboxStartRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Sandbox start request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.sandboxStart, request);
+      return (
+        parseSandboxStartResult(payload) ?? {
+          ok: false,
+          error: 'The Sandbox could not be started.',
+        }
+      );
+    } catch {
+      return { ok: false, error: 'The Sandbox could not be started.' };
+    }
   },
 };
 
