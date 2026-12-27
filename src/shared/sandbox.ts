@@ -51,7 +51,6 @@ export const SANDBOX_STATES = [
   'missing',
   'failed',
 ] as const;
-export type SandboxState = (typeof SANDBOX_STATES)[number];
 
 export const SANDBOX_DERIVED_STATES = [...SANDBOX_STATES, 'terminating', 'unavailable'] as const;
 export type SandboxDerivedState = (typeof SANDBOX_DERIVED_STATES)[number];
@@ -88,10 +87,6 @@ export const SANDBOX_START_PHASE_LABELS: Readonly<Record<SandboxOperationPhase, 
 
 export function isSandboxObservedState(value: unknown): value is SandboxObservedState {
   return SANDBOX_OBSERVED_STATES.some((state) => state === value);
-}
-
-export function isSandboxState(value: unknown): value is SandboxState {
-  return SANDBOX_STATES.some((state) => state === value);
 }
 
 export interface InspectedContainer {
@@ -379,10 +374,6 @@ export const SANDBOX_FILTER_LABELS: Readonly<Record<SandboxFilter, string>> = {
   unlinked: 'Unlinked',
   failed: 'Start failed',
 };
-
-export function isSandboxFilter(value: unknown): value is SandboxFilter {
-  return SANDBOX_FILTERS.some((filter) => filter === value);
-}
 
 export interface SandboxRow {
   readonly name: string;

@@ -33,7 +33,6 @@ export const SANDBOX_ACTION_TOOL_NAMES = [
 ] as const;
 export type SandboxActionToolName = (typeof SANDBOX_ACTION_TOOL_NAMES)[number];
 export const SANDBOX_TOOL_NAMES = [SANDBOX_STATUS_TOOL_NAME, ...SANDBOX_ACTION_TOOL_NAMES] as const;
-export type SandboxToolName = (typeof SANDBOX_TOOL_NAMES)[number];
 
 export const SANDBOX_CONTAINER_REPO_MOUNT = '/work';
 export const SANDBOX_CONTAINER_OUTBOX = '/out';

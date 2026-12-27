@@ -54,11 +54,6 @@ export function getRegisteredSandboxSnapshotProvider(): SandboxSnapshotProvider 
   return registry().provider;
 }
 
-export function readRegisteredSandboxSnapshot(): WorkerSandboxSnapshot {
-  const provider = registry().provider;
-  return provider === null ? EMPTY_WORKER_SANDBOX_SNAPSHOT : provider();
-}
-
 export function onSandboxSnapshot(listener: SandboxSnapshotListener): () => void {
   listeners.add(listener);
   return () => {

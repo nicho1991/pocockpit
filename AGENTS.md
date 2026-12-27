@@ -21,6 +21,7 @@ The parent context is kept deliberately small. The parent routes, decides, and i
 - Before opening a pull request, run one review pass over the change via a subagent (`spec-reviewer` or `standards-reviewer`, or the `code-review` skill) and record the result in the PR body.
 - Never merge a pull request or enable auto-merge unless the user explicitly tells you to merge it. Opening the PR ends the task: report its URL and stop. This applies however small the change.
 - Merge only when the user asks for that specific merge.
+- **Dependent ticket chains:** when the user grants permission to merge ticket PRs after review, record the grant on the parent issue (which ticket PRs are in scope and which integration branch they target). Merge those ticket PRs only into the integration branch, one reviewed PR at a time. Keep the integration branch's feature→`master` PR unmerged unless the user explicitly asks for that merge; a grant to merge tickets never extends to merging into `master`.
 
 ## Domain and decisions
 
@@ -28,11 +29,11 @@ Read `GLOSSARY.md` before naming domain concepts and `docs/adr/` before changing
 
 ## Architecture
 
-Build outputs, the dev server, desktop install, and the renderer/preload/main bridge boundary: `docs/agents/architecture.md`.
+Build outputs, the dev server, desktop install, and the renderer/preload/main bridge boundary: `docs/agents/architecture.md`. Verified pi and pi-subagents runtime seams behind the Sandbox agent tools (stable `<sandbox>` prompt section, per-Session tool registration, subagent allowlist overlay, child snapshot chain, env scrubbing): `docs/agents/pi-runtime-seams.md`.
 
 ## Live desktop testing
 
-Live GUI, input-injection, and install checks use the KDE Sandbox by default (`tools/kde-sandbox/kde-harness`). Shared rules: `../docs/agents/live-desktop-testing.md` and `docs/agents/kde-sandbox.md`. The Sandbox runs a Nested Desktop with the Plasma panel/tray, so the host desktop, host config, and host input devices are never touched. The toolset's clean Fedora 43 KDE desktop proof lives in `tools/kde-sandbox/proofs/kde-desktop.py`; the Python Input Helper unit test is `npm run test:sandbox`.
+Live GUI, input-injection, and install checks use the KDE Sandbox by default (`tools/kde-sandbox/kde-harness`). Shared rules: `../docs/agents/live-desktop-testing.md` and `docs/agents/kde-sandbox.md`. The Sandbox runs a Nested Desktop with the Plasma panel/tray, so the host desktop, host config, and host input devices are never touched. The toolset's clean Fedora 43 KDE desktop proof lives in `tools/kde-sandbox/proofs/kde-desktop.py`; the Python Input Helper unit test is `npm run test:sandbox`. Nested Sandboxes cannot run inside a Sandbox (rootless Podman and `/dev/dri/renderD128` do not nest): prove Pocockpit's own Sandbox UI and agent tools with the mock fixtures in `tools/kde-sandbox/proofs/sandbox-ui-mock/README.md`, per `docs/agents/kde-sandbox.md`.
 
 Host desktop is fallback only: for host-specific or OS-level claims the Sandbox cannot prove (e.g. SDDM/login, logind seats, portals, systemd user services, kernel/driver), or when the Sandbox cannot run (missing rootless Podman or `/dev/dri/renderD128`). It still requires explicit user handoff and the host safety rules in `../docs/agents/live-desktop-testing.md`: before any live GUI test on the user's display that launches a visible window, moves or clicks the pointer, types, launches helper apps or extra windows, steals focus, or takes screenshots, ask the user for permission, state the commands and actions you will run, and wait for an explicit go-ahead. Until then, run only headless work: `npm run check`, `npm run build`, `npm install`, and static checks.
 
