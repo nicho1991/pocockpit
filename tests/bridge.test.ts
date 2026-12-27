@@ -14,6 +14,7 @@ import {
   parseDraftPrepareRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseArtifactSnapshot,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectPickPath,
@@ -480,6 +481,31 @@ describe('Artifact payload validators', () => {
       { sessionId: 'a1', artifact: { ...artifact, title: '' } },
     ]) {
       expect(parseSessionArtifact(value)).toBeNull();
+    }
+  });
+
+  it('parses Artifact snapshots and drops malformed entries', () => {
+    const link = {
+      kind: 'link',
+      title: 'Prototype',
+      ref: 'http://localhost:5173/checkout',
+    };
+    const image = { kind: 'image', title: 'Hero', ref: '/work/alpha/hero.png' };
+
+    expect(parseArtifactSnapshot({ sessions: { a1: [link, image], b1: [] } })).toEqual({
+      sessions: { a1: [link, image] },
+    });
+    expect(
+      parseArtifactSnapshot({
+        sessions: {
+          a1: [link, link, { kind: 'video', title: 'Clip', ref: '/work/clip.mp4' }, image],
+          '': [image],
+          b1: 'nope',
+        },
+      }),
+    ).toEqual({ sessions: { a1: [link, image] } });
+    for (const value of [null, [], 'snap', {}, { sessions: [] }]) {
+      expect(parseArtifactSnapshot(value)).toBeNull();
     }
   });
 

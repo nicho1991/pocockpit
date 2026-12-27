@@ -1,5 +1,7 @@
 import { isArtifactKind, isArtifactRef, parseArtifact } from './artifact';
 import type { Artifact, ArtifactKind } from './artifact';
+import type { ArtifactSnapshot } from './attachment-store';
+import { isRecord } from './record';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
@@ -38,6 +40,7 @@ export const IPC_CHANNELS = {
   draftSend: 'draft:send',
   catalogRemoveQueuedMessage: 'catalog:remove-queued-message',
   artifactPublished: 'artifact:published',
+  artifactSnapshot: 'artifact:snapshot',
   artifactOpen: 'artifact:open',
 } as const;
 
@@ -146,6 +149,7 @@ export interface PocockpitBridge {
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   removeQueuedMessage(sessionId: string, kind: QueueKind, index: number, text: string): void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): void;
+  getArtifactSnapshot(): Promise<ArtifactSnapshot>;
   openArtifact(kind: ArtifactKind, ref: string): Promise<OpenArtifactResult>;
 }
 
@@ -231,6 +235,36 @@ export function parseSessionArtifact(value: unknown): SessionArtifact | null {
     return null;
   }
   return { sessionId, artifact };
+}
+
+export function parseArtifactSnapshot(value: unknown): ArtifactSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawSessions = value['sessions'];
+  if (!isRecord(rawSessions)) {
+    return null;
+  }
+  const sessions: Record<string, readonly Artifact[]> = {};
+  for (const [sessionId, rawArtifacts] of Object.entries(rawSessions)) {
+    if (sessionId.length === 0 || !Array.isArray(rawArtifacts)) {
+      continue;
+    }
+    const artifacts: Artifact[] = [];
+    const refs = new Set<string>();
+    for (const entry of rawArtifacts) {
+      const artifact = parseArtifact(entry);
+      if (artifact === null || refs.has(artifact.ref)) {
+        continue;
+      }
+      refs.add(artifact.ref);
+      artifacts.push(artifact);
+    }
+    if (artifacts.length > 0) {
+      sessions[sessionId] = artifacts;
+    }
+  }
+  return { sessions };
 }
 
 export function parseOpenArtifactRequest(value: unknown): OpenArtifactRequest | null {

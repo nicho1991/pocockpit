@@ -9,10 +9,6 @@ import type { Static, TLiteral } from 'typebox';
 
 import { ARTIFACT_KINDS, buildArtifact } from '../shared/artifact';
 import type { Artifact, ArtifactKind } from '../shared/artifact';
-import {
-  ARTIFACT_CUSTOM_ENTRY_TYPE,
-  readArtifactCustomEntriesInReplayOrder,
-} from '../shared/artifact-session';
 
 export const PRESENT_ARTIFACT_TOOL_NAME = 'present_artifact';
 
@@ -89,18 +85,6 @@ export function createArtifactExtension(
   publish: (artifact: Artifact) => void,
 ): ExtensionFactory {
   return function artifactExtension(pi: ExtensionAPI): void {
-    pi.registerTool(
-      createPresentArtifactTool(projectRoot, (artifact) => {
-        pi.appendEntry(ARTIFACT_CUSTOM_ENTRY_TYPE, artifact);
-        publish(artifact);
-      }),
-    );
-    pi.on('session_start', (_event, ctx) => {
-      for (const artifact of readArtifactCustomEntriesInReplayOrder(
-        ctx.sessionManager.getBranch(),
-      )) {
-        publish(artifact);
-      }
-    });
+    pi.registerTool(createPresentArtifactTool(projectRoot, publish));
   };
 }

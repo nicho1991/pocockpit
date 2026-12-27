@@ -5,6 +5,8 @@ import { SessionManager as PiSessionManager } from '@earendil-works/pi-coding-ag
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
+import { createAttachmentStore } from '../src/main/attachment-store';
+import type { AttachmentStore } from '../src/main/attachment-store';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -103,6 +105,7 @@ interface Harness {
   readonly workers: FakeWorkers;
   readonly store: SessionStore;
   readonly statePath: string;
+  readonly attachments: AttachmentStore;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
   readonly artifacts: SessionArtifact[];
@@ -155,7 +158,9 @@ function createHarness(
   } = {},
 ): Harness {
   const directory = tempDirectory();
-  const appState = createStateStore(path.join(directory, APP_STATE_FILENAME), () => undefined);
+  const statePath = path.join(directory, APP_STATE_FILENAME);
+  const appState = createStateStore(statePath, () => undefined);
+  const attachments = createAttachmentStore({ appState, logError: () => undefined });
   const store = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
@@ -165,7 +170,6 @@ function createHarness(
   const outputs: TerminalOutputEvent[] = [];
   const artifacts: SessionArtifact[] = [];
   const directories = new Set(['/work/alpha', '/work/beta']);
-  const statePath = path.join(directory, APP_STATE_FILENAME);
   let nextSession = 1;
   const confirmations: ArchiveConfirmation[] = [];
   const pendingConfirmations: ((value: boolean) => void)[] = [];
@@ -174,6 +178,7 @@ function createHarness(
     workers,
     store,
     statePath,
+    attachments,
     catalogs: 0,
     outputs,
     artifacts,
@@ -190,6 +195,7 @@ function createHarness(
   let catalogNotifications = 0;
   const manager = createSessionManager({
     store,
+    attachments,
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
@@ -579,6 +585,53 @@ describe('Session Manager isolation', () => {
       { sessionId: 'a1', artifact: alphaArtifact },
       { sessionId: 'b1', artifact: betaArtifact },
     ]);
+  });
+
+  it('persists published Artifacts and exposes them for non-event-loaded Sessions', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const artifact = {
+      kind: 'file' as const,
+      title: 'Alpha report',
+      ref: '/work/alpha/report.csv',
+    };
+
+    alpha?.emit({ type: 'artifact', artifact });
+    await harness.attachments.flush();
+    await harness.manager.archiveSession('a1');
+
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(harness.manager.getArtifactSnapshot()).toEqual({
+      sessions: { a1: [artifact] },
+    });
+
+    const restartedState = createStateStore(harness.statePath, () => undefined);
+    const restarted = createAttachmentStore({
+      appState: restartedState,
+      logError: () => undefined,
+    });
+    expect(restarted.getArtifactSnapshot()).toEqual({ sessions: { a1: [artifact] } });
+    expect(restartedState.getCatalog()?.sessions.map((session) => session.id)).toEqual([
+      'a1',
+      'b1',
+    ]);
+  });
+
+  it('does not duplicate Artifacts when a Session is published twice with the same ref', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const older = { kind: 'link' as const, title: 'Prototype', ref: 'http://localhost:5173' };
+    const newer = { kind: 'link' as const, title: 'Prototype v2', ref: 'http://localhost:5173' };
+
+    alpha?.emit({ type: 'artifact', artifact: older });
+    alpha?.emit({ type: 'artifact', artifact: newer });
+    await harness.attachments.flush();
+
+    expect(harness.manager.getArtifactSnapshot()).toEqual({ sessions: { a1: [newer] } });
   });
 
   it('projects pi queue state onto the Session catalog', async () => {

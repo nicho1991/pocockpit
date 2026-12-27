@@ -8,7 +8,6 @@ import {
   createPresentArtifactTool,
 } from '../src/main/artifact-extension';
 import type { Artifact } from '../src/shared/artifact';
-import { ARTIFACT_CUSTOM_ENTRY_TYPE } from '../src/shared/artifact-session';
 import { createFakeExtensionApi } from './fake-extension-api';
 
 const PROJECT_ROOT = '/home/sandbox/workspace/alpha';
@@ -120,21 +119,11 @@ describe('present_artifact tool', () => {
   });
 });
 
-function artifactCustomEntry(artifact: Artifact): unknown {
-  return { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: artifact };
-}
-
 const PROJECT_LINK: Artifact = {
   kind: 'link',
   title: 'Checkout flow prototype',
   ref: 'http://localhost:5173/checkout',
   description: 'Local prototype',
-};
-
-const PROJECT_IMAGE: Artifact = {
-  kind: 'image',
-  title: 'Hero screenshot',
-  ref: '/home/sandbox/workspace/alpha/shots/hero.png',
 };
 
 describe('Artifact pi extension', () => {
@@ -147,7 +136,7 @@ describe('Artifact pi extension', () => {
     expect(fake.registered[0]?.name).toBe('present_artifact');
   });
 
-  it('appends a session custom entry when present_artifact publishes', async () => {
+  it('publishes without writing a transcript custom entry', async () => {
     const fake = createFakeExtensionApi();
     const published: Artifact[] = [];
     await createArtifactExtension(PROJECT_ROOT, (artifact) => {
@@ -172,64 +161,18 @@ describe('Artifact pi extension', () => {
     );
 
     expect(published).toEqual([PROJECT_LINK]);
-    expect(fake.appended).toEqual([{ customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: PROJECT_LINK }]);
-  });
-
-  it('replays persisted custom entries on session_start, ignoring unknown ones', async () => {
-    const fake = createFakeExtensionApi();
-    const published: Artifact[] = [];
-    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
-      published.push(artifact);
-    })(fake.api);
-    const updated: Artifact = {
-      kind: 'link',
-      title: 'Checkout flow prototype v2',
-      ref: 'http://localhost:5173/checkout',
-    };
-
-    fake.startHandler?.(
-      { type: 'session_start', reason: 'resume' },
-      {
-        sessionManager: {
-          getBranch: () => [
-            { type: 'message', message: { role: 'user', content: 'hello' } },
-            { type: 'custom', customType: 'pocockpit.other-state', data: { count: 1 } },
-            artifactCustomEntry(PROJECT_LINK),
-            artifactCustomEntry(PROJECT_IMAGE),
-            { type: 'custom', customType: ARTIFACT_CUSTOM_ENTRY_TYPE, data: { kind: 'video' } },
-            artifactCustomEntry(updated),
-          ],
-        },
-      },
-    );
-
-    expect(published).toEqual([PROJECT_IMAGE, updated]);
     expect(fake.appended).toEqual([]);
   });
 
-  it('ignores Artifact entries on abandoned branches', async () => {
+  it('does not replay legacy Artifact transcript custom entries on session_start', async () => {
     const fake = createFakeExtensionApi();
     const published: Artifact[] = [];
     await createArtifactExtension(PROJECT_ROOT, (artifact) => {
       published.push(artifact);
     })(fake.api);
-    const abandoned: Artifact = {
-      kind: 'file',
-      title: 'Abandoned branch report',
-      ref: '/home/sandbox/workspace/alpha/reports/abandoned.csv',
-    };
 
-    fake.startHandler?.(
-      { type: 'session_start', reason: 'resume' },
-      {
-        sessionManager: {
-          getBranch: () => [artifactCustomEntry(PROJECT_IMAGE)],
-          getEntries: () => [artifactCustomEntry(abandoned), artifactCustomEntry(PROJECT_IMAGE)],
-        },
-      },
-    );
-
-    expect(published).toEqual([PROJECT_IMAGE]);
+    expect(fake.startHandler).toBeUndefined();
+    expect(published).toEqual([]);
   });
 
   it('ships a non-empty harness note that names the tool', () => {

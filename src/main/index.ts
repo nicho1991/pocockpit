@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { APP_CONFIG } from '../shared/app-config';
 import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerArtifactBridge } from './artifact-bridge';
+import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
@@ -95,12 +96,14 @@ if (!hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
+    const attachments = createAttachmentStore({ appState: stateStore });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
     });
     const manager = createSessionManager({
       store: sessionStore,
+      attachments,
       spawnWorker: createUtilityProcessWorkerFactory(),
       confirmArchive: async ({ title }) => {
         const options = {
@@ -133,6 +136,7 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(async () => {
       await manager.shutdown();
+      await attachments.flush();
     });
     registerShutdownHook(() => {
       themeBridge.dispose();

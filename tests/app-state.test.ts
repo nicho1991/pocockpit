@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,6 +26,7 @@ import type {
   RememberedSession,
   StateErrorLogger,
 } from '../src/main/app-state';
+import type { AttachmentsState } from '../src/shared/attachment-store';
 
 const cleanups: (() => void)[] = [];
 
@@ -59,6 +69,21 @@ const catalog: CatalogState = {
   sessions: [rememberedSession],
   focusedSessionId: 'sess-1',
   selectedProject: '/work',
+};
+
+const attachments: AttachmentsState = {
+  sessions: {
+    'sess-1': {
+      artifacts: [
+        {
+          kind: 'link',
+          title: 'Checkout prototype',
+          ref: 'http://localhost:5173/checkout',
+        },
+      ],
+      sandboxName: 'work-ab12cd',
+    },
+  },
 };
 
 describe('parseAppState', () => {
@@ -117,6 +142,16 @@ describe('parseAppState', () => {
     });
   });
 
+  it('parses the attachments section and drops a corrupt one on its own', () => {
+    expect(parseAppState({ catalog, attachments })).toEqual({ catalog, attachments });
+    expect(parseAppState({ window: { width: 900, height: 600 }, attachments: 'corrupt' })).toEqual({
+      window: { width: 900, height: 600 },
+    });
+    expect(parseAppState({ attachments: { sessions: { sess1: { artifacts: 'nope' } } } })).toEqual({
+      attachments: { sessions: {} },
+    });
+  });
+
   it('returns an empty state for an object without known fields', () => {
     expect(parseAppState({})).toEqual({});
     expect(parseAppState({ unknown: true })).toEqual({});
@@ -148,6 +183,30 @@ describe('mergeAppState', () => {
     expect(mergeAppState(current, { catalog: nextCatalog })).toEqual({
       window: { width: 800, height: 600 },
       catalog: nextCatalog,
+    });
+  });
+
+  it('preserves the attachments section when window or catalog state is merged', () => {
+    const current: AppState = {
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments,
+    };
+
+    expect(mergeAppState(current, { window: { width: 1000, height: 700 } })).toEqual({
+      window: { width: 1000, height: 700 },
+      catalog,
+      attachments,
+    });
+    expect(mergeAppState(current, { catalog: { sessions: [] } })).toEqual({
+      window: { width: 800, height: 600 },
+      catalog: { sessions: [] },
+      attachments,
+    });
+    expect(mergeAppState(current, { attachments: { sessions: {} } })).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments: { sessions: {} },
     });
   });
 
@@ -302,6 +361,44 @@ describe('createStateStore', () => {
     expect(store.saveCatalog(catalog)).toBe(true);
     expect(readFileSync(statePath, 'utf8')).toBe(`${JSON.stringify({ catalog }, null, 2)}\n`);
     expect(messages.some((message) => message.includes('failed to parse'))).toBe(true);
+  });
+
+  it('persists attachments without dropping window geometry or catalog', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.saveAttachments(attachments)).toBe(true);
+    expect(store.saveWindowGeometry({ width: 640, height: 480 })).toBe(true);
+    expect(store.saveCatalog({ sessions: [] })).toBe(true);
+
+    expect(store.getAttachments()).toEqual(attachments);
+    expect(store.getCatalog()).toEqual({ sessions: [] });
+    expect(readAppState(statePath)).toEqual({
+      window: { width: 640, height: 480 },
+      catalog: { sessions: [] },
+      attachments,
+    });
+  });
+
+  it('keeps the previous state intact when an atomic write fails', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const { messages, log } = collectLogs();
+    expect(writeAppState(statePath, { catalog })).toBe(true);
+
+    const stateDirectory = path.dirname(statePath);
+    chmodSync(stateDirectory, 0o500);
+    try {
+      expect(writeAppState(statePath, { catalog: { sessions: [] } }, log)).toBe(false);
+    } finally {
+      chmodSync(stateDirectory, 0o700);
+    }
+
+    expect(readAppState(statePath)).toEqual({ catalog });
+    expect(readdirSync(stateDirectory)).toEqual([APP_STATE_FILENAME]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toContain('failed to write');
   });
 
   it('returns false and logs when saving fails', () => {
