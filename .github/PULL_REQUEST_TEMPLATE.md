@@ -9,9 +9,9 @@ npm run install-app
 Then launch Pocockpit from the KDE application launcher.
 Add the exact steps and what the reviewer should see. -->
 
-## Screenshot / GIF
+## Screenshot / GIF / recording
 
-<!-- For any visible UI change, attach a screenshot or short GIF of the real running app showing the change (before/after when useful). Say what it shows. Write N/A only if the change has no visible UI. -->
+<!-- For any visible UI change, attach a screenshot, a short GIF, or a recording-derived GIF/contact sheet of the real running app showing the change (before/after when useful; for multi-step GUI flows a short Nested Desktop recording is the preferred proof, derived to an embeddable GIF or contact sheet with host ffmpeg per docs/agents/verification.md). Say what it shows. Write N/A only if the change has no visible UI. -->
 
 ## Verification evidence
 

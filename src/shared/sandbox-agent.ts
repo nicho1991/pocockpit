@@ -15,6 +15,10 @@ export const SANDBOX_PROMPT_SECTION = [
   'If it reports not usable, do not do live testing and ask the user to provide a Sandbox;',
   'never try to create, start, stop, terminate, or share a Sandbox yourself, and never touch',
   "another Session's Sandbox.",
+  'Use sandbox_screenshot for single-frame checks. When proving multi-step GUI behaviour,',
+  'prefer one recording over many screenshots: call sandbox_record_start, drive the Nested',
+  'Desktop with the normal launch and input tools, call sandbox_record_stop, and publish the',
+  'returned host path immediately with present_artifact.',
 ].join('\n');
 export const SANDBOX_PROMPT_TEXT = `<${SANDBOX_PROMPT_SECTION_NAME}>\n${SANDBOX_PROMPT_SECTION}\n</${SANDBOX_PROMPT_SECTION_NAME}>`;
 
