@@ -326,6 +326,32 @@ naming that Input Helper and saying it is not running, with the stop/start
 command to recover (`kde-harness stop --name <slug>` then `start`). There is no
 silent respawn; stop and start the Sandbox to recreate both Input Helpers.
 
+## Troubleshooting
+
+### App launch fails with a missing systemd service
+
+Symptom (on the KDE host desktop, not inside a Sandbox, which has no systemd
+user session): KDE app launch or KRunner fails for any app (not only
+Pocockpit) with
+`Failed to launch process as service: "app-<id>@<uuid>.service"`,
+`org.freedesktop.systemd1.NoSuchUnit`, or
+`Unit app-<id>@<uuid>.service not found`. The usual cause is a full user
+runtime dir from leftover Sandbox state. Check:
+
+```bash
+df -h "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+du -sh "${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox"/* 2>/dev/null
+systemd-run --user --unit=probe-$$ --wait --collect /bin/true
+```
+
+The host systemd user runtime dir is
+`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}`; Harness runtime state is
+`${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox/<slug>/`, so the two fallbacks differ
+when `XDG_RUNTIME_DIR` is unset. Fix: stop stale Sandboxes with
+`./tools/kde-sandbox/kde-harness stop --name <slug>`. Nested Desktop process
+logs are capped at 2 MiB, but `logs/launch-*.log` and `recording.log` are not
+capped, so stop Sandboxes when you are done.
+
 ## Prerequisite failures and limits
 
 - **Missing Podman**: `start` fails before container/state creation with an

@@ -15,7 +15,7 @@ Add the exact steps and what the reviewer should see. -->
 
 ## Verification evidence
 
-<!-- Commands and results, not just "gates pass". Automated tests cover the pure modules and the install/uninstall scripts (`npm test`, part of `npm run check`); live/UI acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live GUI/input/install checks default to the KDE Sandbox; host-desktop checks are fallback only after explicit handoff, so list live verification under Known limits if it could not run. Live verification requires real proof: show the real interaction/state and environment, e.g.:
+<!-- Commands and results, not just "gates pass". Automated JS/TS tests cover the pure modules and the install/uninstall scripts (`npm test`) and Sandbox Python tests cover the Sandbox Harness, input helpers, and recorder (`npm run test:sandbox`); both are part of `npm run check`; live/UI acceptance is the manual checklist in docs/agents/verification.md, applied to both npm start and the installed desktop entry. Live GUI/input/install checks default to the KDE Sandbox; host-desktop checks are fallback only after explicit handoff, so list live verification under Known limits if it could not run. Live verification requires real proof: show the real interaction/state and environment, e.g.:
 - `npm run check` — passed
 - `npm run build` — passed
 - KDE Sandbox acceptance (docs/agents/verification.md) — passed for: lifecycle launch/minimise/maximise/close; typed input echoed in the pane (attach screenshot/GIF showing the running terminal plus panel/dock/tray; link manifest/transcript)

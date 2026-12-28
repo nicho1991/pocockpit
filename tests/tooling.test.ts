@@ -61,7 +61,7 @@ describe('test tooling wiring', () => {
     expect(installApp).toBe('npm run build && node scripts/install-app.mjs');
   });
 
-  it('runs the relocated Sandbox Python unit test as an opt-in script', () => {
+  it('runs the relocated Sandbox Python unit tests from npm run check', () => {
     const manifest = JSON.parse(read('package.json')) as PackageManifest;
     const scripts = manifest.scripts ?? {};
     const testSandbox = scripts['test:sandbox'] ?? '';
@@ -69,7 +69,7 @@ describe('test tooling wiring', () => {
 
     expect(testSandbox).toContain('python3 -m unittest');
     expect(testSandbox).toContain('tools/kde-sandbox/tests');
-    expect(check).not.toContain('test:sandbox');
+    expect(check).toContain('npm run test:sandbox');
   });
 
   it('locates the relocated Sandbox toolset, proof, and docs in Pocockpit', () => {
@@ -91,7 +91,7 @@ describe('test tooling wiring', () => {
 
     expect(workflow).toMatch(/run: npm run check/);
     expect(workflow).toMatch(/run: npm run build/);
-    expect(workflow).toMatch(/run: npm run test:sandbox/);
+    expect(workflow).not.toMatch(/run: npm run test:sandbox/);
   });
 
   it('points agents at the pi runtime seams and inner-Sandbox mock proof docs', () => {
