@@ -1,16 +1,33 @@
 #!/bin/sh
-# Refuse direct commits on master; bypass deliberately with git commit --no-verify.
+# clean-primary-checkout: block commits from the primary checkout and on main/master.
+# Deliberate human override: git commit --no-verify
+set -u
 
 branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)"
 
-if [ "$branch" = "master" ]; then
-  echo "ERROR: Direct commits on the 'master' branch are not allowed." >&2
-  echo "" >&2
-  echo "Create and switch to a feature branch first, for example:" >&2
-  echo "    git switch -c feat/your-change-name" >&2
-  echo "" >&2
-  echo "Then commit your changes there and merge via pull request." >&2
+case "$branch" in
+  main|master)
+    echo "ERROR: Direct commits on '$branch' are not allowed." >&2
+    echo "" >&2
+    echo "Create or use a linked worktree on a feature branch instead:" >&2
+    echo "    git worktree add -b feat/your-change-name .worktrees/your-change-name origin/$branch" >&2
+    echo "" >&2
+    echo "Then commit there and open a pull request." >&2
+    exit 1
+    ;;
+esac
+
+git_dir="$(git rev-parse --path-format=absolute --git-dir 2>/dev/null || true)"
+common_dir="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+if [ -n "$git_dir" ] && [ "$git_dir" = "$common_dir" ]; then
+  echo "ERROR: Commits from the primary checkout are not allowed; use a linked worktree on a feature branch." >&2
+  echo "Human override: git commit --no-verify" >&2
   exit 1
+fi
+
+hooks_dir="$(cd "$(dirname "$0")" && pwd)"
+if [ -x "$hooks_dir/pre-commit.local" ]; then
+  "$hooks_dir/pre-commit.local" "$@" || exit $?
 fi
 
 exit 0
