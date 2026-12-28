@@ -18,6 +18,7 @@ from pathlib import Path
 SCRIPT_DIR = Path(__file__).resolve().parent
 CONTAINERFILE = SCRIPT_DIR / "Containerfile"
 CONTAINER_STATE_MOUNT = "/run/kde-sandbox"
+CONTAINER_OUTBOX = "/out"
 CONTAINER_PACKAGE_NAME = "kde_sandbox"
 CONTAINER_PACKAGE_DIR = SCRIPT_DIR / CONTAINER_PACKAGE_NAME
 CONTAINER_PACKAGE_MODULES = (
@@ -52,6 +53,19 @@ SIZE_RE = re.compile(r"([0-9]+)x([0-9]+)")
 INNER_WAYLAND_DISPLAY = "wayland-kwin"
 CONTAINER_DBUS_ADDRESS = f"unix:path={SANDBOX_ENV['XDG_RUNTIME_DIR']}/bus"
 NESTED_READY_TIMEOUT = 45.0
+RECORD_MIN_DURATION_SECONDS = 1
+RECORD_MAX_DURATION_SECONDS = 30
+RECORD_DEFAULT_DURATION_SECONDS = 30
+RECORD_MIN_FPS = 2
+RECORD_MAX_FPS = 15
+RECORD_DEFAULT_FPS = 10
+RECORD_START_CONFIRM_TIMEOUT = 20.0
+RECORD_STOP_GRACE_SECONDS = 15.0
+RECORD_STOP_MAX_SECONDS = 45.0
+RECORD_STATE_FILE = "recording.json"
+RECORD_STATUS_FILE = "recording-status.json"
+RECORD_STOP_FILE = "recording.stop"
+RECORD_LOG_FILE = "recording.log"
 
 USAGE = """usage: kde-harness <command> [options]
 
@@ -62,6 +76,8 @@ Commands:
   run [--name <slug>] [--] <command...>
   launch [--name <slug>] <app> [args...]
   screenshot [--name <slug>] [host path]
+  record-start [--name <slug>] [--duration N] [--fps N] [host path]
+  record-stop [--name <slug>]
   windows [--name <slug>]
   click [--name <slug>] <x> <y> [left|right|middle]
   doubleclick [--name <slug>] <x> <y> [left|right|middle]
@@ -74,6 +90,9 @@ Sandbox-targeted commands other than start accept --name <slug> or KDE_SANDBOX_N
 `type` enters printable ASCII (0x20-0x7E) and spaces; an empty text is a no-op.
 `key` takes `+`-joined modifiers (ctrl, shift, alt, super) plus one key, e.g. ctrl+s;
 newlines are produced with `key Return`.
+`record-start` starts capturing a silent VP9 WebM of the Nested Desktop into the
+Outbox (fps 2-15, default 10; duration ceiling 1-30s, default 30) and returns once
+capture has begun; `record-stop` finalises the clip and prints JSON with its host path.
 """
 
 
@@ -879,6 +898,354 @@ def cmd_screenshot(argv: list[str]) -> int:
     return 0
 
 
+def read_json_object(path: Path) -> dict | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def write_record_state(path: Path, payload: dict) -> None:
+    tmp = path.parent / f".{path.name}.tmp-{os.getpid()}"
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def outbox_dir_for(slug: str, info: dict) -> Path:
+    mounts = mounts_by_destination(info)
+    outbox_source = (mounts.get("/out") or {}).get("Source")
+    if not outbox_source:
+        raise HarnessError(
+            f"Sandbox '{slug}' has no mounted Outbox; recordings need the Outbox mount"
+        )
+    outbox = Path(outbox_source).resolve()
+    ensure_outbox_dir(outbox)
+    return outbox
+
+
+def validate_record_bounds(duration: int, fps: int) -> None:
+    if not RECORD_MIN_DURATION_SECONDS <= duration <= RECORD_MAX_DURATION_SECONDS:
+        raise HarnessError(
+            f"invalid --duration {duration}: expected an integer from "
+            f"{RECORD_MIN_DURATION_SECONDS} to {RECORD_MAX_DURATION_SECONDS} seconds"
+        )
+    if not RECORD_MIN_FPS <= fps <= RECORD_MAX_FPS:
+        raise HarnessError(
+            f"invalid --fps {fps}: expected an integer from {RECORD_MIN_FPS} to {RECORD_MAX_FPS}"
+        )
+
+
+def recording_failure_message(slug: str, status: dict) -> str:
+    error = str(status.get("error") or "unknown recorder error")
+    if error.startswith("capture failed") or error.startswith("resolution changed"):
+        return (
+            f"capture failed in Sandbox '{slug}': {error}. "
+            "The Nested Desktop may have exited; stop and start it again: "
+            f"kde-harness stop --name {slug} && kde-harness start --name {slug} ..."
+        )
+    return f"recording failed in Sandbox '{slug}': {error}"
+
+
+def record_state_path(slug: str) -> Path:
+    return state_dir(slug) / RECORD_STATE_FILE
+
+
+def record_status_path(slug: str) -> Path:
+    return state_dir(slug) / RECORD_STATUS_FILE
+
+
+def record_stop_path(slug: str) -> Path:
+    return state_dir(slug) / RECORD_STOP_FILE
+
+
+def record_log_path(slug: str) -> Path:
+    return state_dir(slug) / RECORD_LOG_FILE
+
+
+def cleanup_record_state(slug: str) -> None:
+    for path in (
+        record_state_path(slug),
+        record_status_path(slug),
+        record_stop_path(slug),
+        record_log_path(slug),
+    ):
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def start_recorder_detached(
+    slug: str, env: dict[str, str], args: list[str], workdir: str | None
+) -> None:
+    cname = container_name(slug)
+    cmd = ["podman", "exec", "--user", f"{SANDBOX_UID}:{SANDBOX_GID}", "--detach"]
+    if workdir is not None:
+        cmd += ["--workdir", workdir]
+    exec_env = {**env, "PYTHONPATH": CONTAINER_STATE_MOUNT}
+    for key, value in exec_env.items():
+        cmd += ["--env", f"{key}={value}"]
+    cmd += [cname, "python3", "-m", "kde_sandbox.sandbox_ctl", *args]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        detail = proc.stderr.strip() or proc.stdout.strip() or "unknown error"
+        raise HarnessError(f"failed to start recorder in Sandbox '{slug}': {detail}")
+
+
+def recorder_process_alive(slug: str, pid: int) -> bool:
+    cname = container_name(slug)
+    proc = subprocess.run(
+        [
+            "podman",
+            "exec",
+            "--user",
+            f"{SANDBOX_UID}:{SANDBOX_GID}",
+            cname,
+            "kill",
+            "-0",
+            str(pid),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    return proc.returncode == 0
+
+
+def cmd_record_start(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness record-start",
+        description="Start recording the Nested Desktop into the Outbox.",
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    parser.add_argument(
+        "--duration",
+        type=int,
+        default=RECORD_DEFAULT_DURATION_SECONDS,
+        help="auto-stop ceiling in whole seconds (1-30, default 30)",
+    )
+    parser.add_argument(
+        "--fps",
+        type=int,
+        default=RECORD_DEFAULT_FPS,
+        help="capture frame rate (2-15, default 10)",
+    )
+    parser.add_argument(
+        "path",
+        nargs="?",
+        help="explicit host path inside the Outbox (default: next unused record-<N>.webm)",
+    )
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    validate_record_bounds(args.duration, args.fps)
+    require_podman()
+    info, nested = require_running_sandbox(slug)
+    if record_state_path(slug).exists():
+        existing = read_json_object(record_state_path(slug)) or {}
+        target = existing.get("target")
+        detail = f" (target: {target})" if target else ""
+        raise HarnessError(
+            f"a recording is already in progress in Sandbox '{slug}'{detail}; "
+            f"stop it first: kde-harness record-stop --name {slug}"
+        )
+    outbox = outbox_dir_for(slug, info)
+    if args.path is not None:
+        target = Path(os.path.expanduser(args.path)).resolve()
+        if target.parent != outbox:
+            raise HarnessError(
+                f"recording path must be a plain file inside the Sandbox Outbox "
+                f"({outbox}): {target}"
+            )
+        if target.exists() and target.is_dir():
+            raise HarnessError(f"recording path is a directory: {target}")
+    else:
+        number = next_unused_index(outbox, "record-", ".webm")
+        target = outbox / f"record-{number}.webm"
+    cleanup_record_state(slug)
+    status_path = record_status_path(slug)
+    stop_path = record_stop_path(slug)
+    log_path = record_log_path(slug)
+    container_target = f"{CONTAINER_OUTBOX}/{target.name}"
+    state = {
+        "sandbox": slug,
+        "target": str(target),
+        "container_target": container_target,
+        "duration": args.duration,
+        "fps": args.fps,
+        "started_at": time.time(),
+        "pid": None,
+    }
+    write_record_state(record_state_path(slug), state)
+    env = nested_env_for(nested)
+    helper_args = [
+        "record",
+        "--target",
+        container_target,
+        "--duration",
+        str(args.duration),
+        "--fps",
+        str(args.fps),
+        "--status",
+        f"{CONTAINER_STATE_MOUNT}/{RECORD_STATUS_FILE}",
+        "--stop",
+        f"{CONTAINER_STATE_MOUNT}/{RECORD_STOP_FILE}",
+        "--log",
+        f"{CONTAINER_STATE_MOUNT}/{RECORD_LOG_FILE}",
+    ]
+    try:
+        start_recorder_detached(slug, env, helper_args, sandbox_workdir(info))
+    except HarnessError:
+        cleanup_record_state(slug)
+        raise
+    deadline = time.monotonic() + RECORD_START_CONFIRM_TIMEOUT
+    while time.monotonic() < deadline:
+        status = read_json_object(status_path)
+        if status is not None:
+            state_value = status.get("state")
+            if state_value == "recording":
+                state["pid"] = status.get("pid")
+                write_record_state(record_state_path(slug), state)
+                print(
+                    json.dumps(
+                        {
+                            "sandbox": slug,
+                            "hostPath": str(target),
+                            "duration": args.duration,
+                            "fps": args.fps,
+                        }
+                    )
+                )
+                return 0
+            if state_value == "failed":
+                cleanup_record_state(slug)
+                raise HarnessError(recording_failure_message(slug, status))
+        time.sleep(0.05)
+    cleanup_record_state(slug)
+    raise HarnessError(
+        f"recording did not start in Sandbox '{slug}' within "
+        f"{RECORD_START_CONFIRM_TIMEOUT:.0f}s; log: {log_path}"
+    )
+
+
+def cmd_record_stop(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness record-stop",
+        description="Stop the active recording and finalise its WebM in the Outbox.",
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    require_podman()
+    info, _ = require_running_sandbox(slug, require_nested=False)
+    state = read_json_object(record_state_path(slug))
+    if state is None:
+        raise HarnessError(
+            f"no recording in progress in Sandbox '{slug}'; "
+            f"start one with: kde-harness record-start --name {slug}"
+        )
+    status_path = record_status_path(slug)
+    stop_path = record_stop_path(slug)
+    log_path = record_log_path(slug)
+    status = read_json_object(status_path)
+    if status is None:
+        cleanup_record_state(slug)
+        raise HarnessError(
+            f"recording failed in Sandbox '{slug}': the recorder exited without reporting "
+            f"status; log: {log_path}"
+        )
+    if status.get("state") == "recording":
+        try:
+            stop_path.write_text("")
+        except OSError as exc:
+            raise HarnessError(
+                f"could not signal the recorder in Sandbox '{slug}': {exc}"
+            ) from exc
+        started_at = float(state.get("started_at") or time.time())
+        duration = float(state.get("duration") or RECORD_DEFAULT_DURATION_SECONDS)
+        deadline_wall = started_at + duration + RECORD_STOP_GRACE_SECONDS
+        now = time.monotonic()
+        deadline = min(
+            now + RECORD_STOP_MAX_SECONDS,
+            now + max(5.0, deadline_wall - time.time()),
+        )
+        last_liveness_check = 0.0
+        while time.monotonic() < deadline:
+            latest = read_json_object(status_path)
+            if latest is not None:
+                status = latest
+            if status.get("state") in ("completed", "failed"):
+                break
+            if time.monotonic() - last_liveness_check >= 0.5:
+                last_liveness_check = time.monotonic()
+                pid = state.get("pid") or status.get("pid")
+                if pid is not None and not recorder_process_alive(slug, int(pid)):
+                    time.sleep(0.1)
+                    latest = read_json_object(status_path)
+                    if latest is not None:
+                        status = latest
+                    if status.get("state") not in ("completed", "failed"):
+                        cleanup_record_state(slug)
+                        raise HarnessError(
+                            f"recording failed in Sandbox '{slug}': recorder process "
+                            f"{pid} exited without finalising the clip; log: {log_path}"
+                        )
+            time.sleep(0.05)
+        else:
+            cleanup_record_state(slug)
+            raise HarnessError(
+                f"recording stop timed out in Sandbox '{slug}'; the recorder did not "
+                f"finalise the clip; log: {log_path}"
+            )
+    state_value = status.get("state")
+    if state_value == "failed":
+        error = status.get("error") or "unknown recorder error"
+        cleanup_record_state(slug)
+        raise HarnessError(recording_failure_message(slug, status))
+    if state_value != "completed":
+        cleanup_record_state(slug)
+        raise HarnessError(
+            f"recording in Sandbox '{slug}' ended in unexpected state {state_value!r}"
+        )
+    target_raw = state.get("target")
+    if not isinstance(target_raw, str) or not target_raw:
+        cleanup_record_state(slug)
+        raise HarnessError(f"recording state in Sandbox '{slug}' has no target path")
+    target = Path(target_raw).resolve()
+    outbox = outbox_dir_for(slug, info)
+    try:
+        target.relative_to(outbox)
+        inside = True
+    except ValueError:
+        inside = False
+    if not inside:
+        cleanup_record_state(slug)
+        raise HarnessError(
+            f"recording in Sandbox '{slug}' did not write inside the Sandbox Outbox: "
+            f"{target}"
+        )
+    if not target.is_file() or target.stat().st_size <= 0:
+        cleanup_record_state(slug)
+        raise HarnessError(
+            f"recording in Sandbox '{slug}' did not produce a clip at {target}"
+        )
+    duration = int(state.get("duration") or status.get("duration") or 0)
+    fps = int(state.get("fps") or status.get("fps") or 0)
+    frames = status.get("frames")
+    cleanup_record_state(slug)
+    payload = {
+        "sandbox": slug,
+        "hostPath": str(target),
+        "duration": duration,
+        "fps": fps,
+    }
+    if isinstance(frames, int):
+        payload["frames"] = frames
+    print(json.dumps(payload))
+    return 0
+
+
 def cmd_windows(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(
         prog="kde-harness windows",
@@ -1393,6 +1760,8 @@ def main(argv: list[str]) -> int:
         "run": cmd_run,
         "launch": cmd_launch,
         "screenshot": cmd_screenshot,
+        "record-start": cmd_record_start,
+        "record-stop": cmd_record_stop,
         "windows": cmd_windows,
         "click": cmd_click,
         "doubleclick": cmd_doubleclick,
@@ -1405,8 +1774,8 @@ def main(argv: list[str]) -> int:
     if handler is None:
         print(
             f"Error: unknown command {command!r}; supported commands: "
-            "start, list, stop, run, launch, screenshot, windows, "
-            "click, doubleclick, drag, scroll, type, key",
+            "start, list, stop, run, launch, screenshot, record-start, record-stop, "
+            "windows, click, doubleclick, drag, scroll, type, key",
             file=sys.stderr,
         )
         return 2

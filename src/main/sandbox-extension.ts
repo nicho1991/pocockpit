@@ -21,6 +21,8 @@ import {
   sandboxKeyHarnessArgs,
   sandboxLaunchHarnessArgs,
   sandboxOutboxContains,
+  sandboxRecordStartHarnessArgs,
+  sandboxRecordStopHarnessArgs,
   sandboxRunHarnessArgs,
   sandboxScreenshotHarnessArgs,
   sandboxScrollHarnessArgs,
@@ -62,6 +64,8 @@ export interface SandboxToolDetails {
   readonly stderr?: string;
   readonly timedOut?: boolean;
   readonly hostPath?: string;
+  readonly duration?: number;
+  readonly fps?: number;
   readonly error?: string;
 }
 
@@ -115,6 +119,23 @@ const SCREENSHOT_PARAMETERS = Type.Object({
     }),
   ),
 });
+const RECORD_START_PARAMETERS = Type.Object({
+  filename: Type.Optional(
+    Type.String({
+      description:
+        'Optional plain .webm file name inside the Sandbox Outbox; no directories; defaults to record-<N>.webm',
+    }),
+  ),
+  duration: Type.Optional(
+    Type.Number({
+      description: 'Auto-stop ceiling in whole seconds from 1 to 30; defaults to 30',
+    }),
+  ),
+  fps: Type.Optional(
+    Type.Number({ description: 'Capture frame rate from 2 to 15; defaults to 10' }),
+  ),
+});
+const RECORD_STOP_PARAMETERS = Type.Object({});
 const WINDOWS_PARAMETERS = Type.Object({});
 const CLICK_PARAMETERS = Type.Object({
   x: Type.Number({ description: 'Nested Desktop pixel x coordinate' }),
@@ -272,7 +293,7 @@ function canonicalContainment(outboxHostDir: string, hostPath: string): boolean 
   return null;
 }
 
-function screenshotStaysInOutbox(outboxHostDir: string, hostPath: string): boolean {
+function fileStaysInOutbox(outboxHostDir: string, hostPath: string): boolean {
   const canonical = canonicalContainment(outboxHostDir, hostPath);
   return canonical ?? sandboxOutboxContains(outboxHostDir, hostPath);
 }
@@ -299,6 +320,121 @@ function actionContextFor(
     harnessPath: snapshot.harnessPath,
     environment: snapshot.environment,
     outboxHostDir: status.outboxHostDir,
+  };
+}
+
+interface RecordHarnessPayload {
+  readonly hostPath: string;
+  readonly duration: number;
+  readonly fps: number;
+}
+
+function parseRecordPayload(stdout: string): RecordHarnessPayload | null {
+  const lines = stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0);
+  const last = lines[lines.length - 1];
+  if (last === undefined) {
+    return null;
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(last);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const hostPath = record['hostPath'];
+  const duration = record['duration'];
+  const fps = record['fps'];
+  if (
+    typeof hostPath !== 'string' ||
+    !hostPath.startsWith('/') ||
+    typeof duration !== 'number' ||
+    !Number.isInteger(duration) ||
+    duration <= 0 ||
+    typeof fps !== 'number' ||
+    !Number.isInteger(fps) ||
+    fps <= 0
+  ) {
+    return null;
+  }
+  return { hostPath, duration, fps };
+}
+
+function recordUnexpectedResult(
+  action: 'sandbox_record_start' | 'sandbox_record_stop',
+  context: SandboxActionContext,
+  stdout: string,
+): AgentToolResult<SandboxToolDetails> {
+  const detail = stdout.trim() || 'empty output';
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `${action} returned an unexpected Harness result: ${detail}`,
+      },
+    ],
+    details: {
+      usable: true,
+      sandboxName: context.sandboxName,
+      error: `${action} returned an unexpected Harness result.`,
+    },
+    isError: true,
+  };
+}
+
+function recordOutboxResult(
+  action: 'sandbox_record_start' | 'sandbox_record_stop',
+  context: SandboxActionContext,
+  hostPath: string,
+): AgentToolResult<SandboxToolDetails> {
+  const verb = action === 'sandbox_record_start' ? 'write' : 'resolve';
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `${action} did not ${verb} inside the Sandbox Outbox: ${hostPath}`,
+      },
+    ],
+    details: {
+      usable: true,
+      sandboxName: context.sandboxName,
+      error: `Recording did not ${verb} inside the Sandbox Outbox.`,
+    },
+    isError: true,
+  };
+}
+
+function recordSuccessResult(
+  action: 'sandbox_record_start' | 'sandbox_record_stop',
+  context: SandboxActionContext,
+  payload: RecordHarnessPayload,
+): AgentToolResult<SandboxToolDetails> {
+  return {
+    content: [
+      {
+        type: 'text',
+        text: [
+          `action: ${action}`,
+          `sandbox: ${context.sandboxName}`,
+          `host path: ${payload.hostPath}`,
+          `duration: ${String(payload.duration)}s`,
+          `fps: ${String(payload.fps)}`,
+        ].join('\n'),
+      },
+    ],
+    details: {
+      usable: true,
+      sandboxName: context.sandboxName,
+      hostPath: payload.hostPath,
+      duration: payload.duration,
+      fps: payload.fps,
+    },
   };
 }
 
@@ -401,7 +537,7 @@ export function createSandboxTools(
         );
       }
       const hostPath = result.stdout.trim();
-      const insideOutbox = screenshotStaysInOutbox(context.outboxHostDir, hostPath);
+      const insideOutbox = fileStaysInOutbox(context.outboxHostDir, hostPath);
       const expected =
         validated.hostPath !== null
           ? sameHostPath(hostPath, validated.hostPath) && insideOutbox
@@ -434,6 +570,109 @@ export function createSandboxTools(
     },
   };
 
+  const recordStartTool: ToolDefinition<typeof RECORD_START_PARAMETERS, SandboxToolDetails> = {
+    name: 'sandbox_record_start',
+    label: 'Sandbox record start',
+    description:
+      "Call sandbox_record_start to start recording a silent VP9 WebM of the Nested Desktop into this Session's Sandbox Outbox and return once capture has begun. Optional filename is a plain .webm name without directories (default record-<N>.webm); duration is the 1-30 second auto-stop ceiling (default 30); fps is 2-15 (default 10). Drive the desktop with sandbox_launch, sandbox_click, sandbox_type, and sandbox_key while capture runs, then call sandbox_record_stop and pass its host path to present_artifact. Prefer one recording over many sandbox_screenshot calls for multi-step GUI proof.",
+    promptSnippet: 'Start a silent recording of the Session Sandbox Nested Desktop',
+    executionMode: 'sequential',
+    parameters: RECORD_START_PARAMETERS,
+    async execute(_toolCallId, params) {
+      const snapshot = readSnapshot();
+      const status = sandboxStatusFromSnapshot(snapshot);
+      const context = actionContextFor(snapshot, status);
+      if (context === null) {
+        return failClosedResult(status);
+      }
+      const validated = sandboxRecordStartHarnessArgs(
+        context.sandboxName,
+        context.outboxHostDir,
+        params,
+      );
+      if (!validated.ok) {
+        return invalidArgsResult('sandbox_record_start', validated.error);
+      }
+      const result = await invokeHarness(runHarness, {
+        harnessPath: context.harnessPath,
+        args: validated.args,
+        environment: context.environment,
+        timeoutMs: validated.timeoutMs,
+      });
+      if (!result.ok) {
+        return harnessActionResult(
+          'sandbox_record_start',
+          context.sandboxName,
+          result,
+          validated.timeoutMs,
+        );
+      }
+      const payload = parseRecordPayload(result.stdout);
+      if (payload === null) {
+        return recordUnexpectedResult('sandbox_record_start', context, result.stdout);
+      }
+      if (payload.duration !== validated.duration || payload.fps !== validated.fps) {
+        return recordUnexpectedResult('sandbox_record_start', context, result.stdout);
+      }
+      const insideOutbox = fileStaysInOutbox(context.outboxHostDir, payload.hostPath);
+      const expected =
+        payload.hostPath.toLowerCase().endsWith('.webm') &&
+        insideOutbox &&
+        (validated.hostPath === null || sameHostPath(payload.hostPath, validated.hostPath));
+      if (!expected) {
+        return recordOutboxResult('sandbox_record_start', context, payload.hostPath);
+      }
+      return recordSuccessResult('sandbox_record_start', context, payload);
+    },
+  };
+
+  const recordStopTool: ToolDefinition<typeof RECORD_STOP_PARAMETERS, SandboxToolDetails> = {
+    name: 'sandbox_record_stop',
+    label: 'Sandbox record stop',
+    description:
+      "Call sandbox_record_stop to finalise the active silent Nested Desktop recording in this Session's Sandbox, wait for the VP9 WebM encoder, and return the clip's host path for present_artifact along with its duration and fps. A recording that already auto-stopped at its ceiling still returns the finished clip's host path; errors when no recording is in progress.",
+    promptSnippet: 'Stop the active Session Sandbox recording and return its host path',
+    executionMode: 'sequential',
+    parameters: RECORD_STOP_PARAMETERS,
+    async execute() {
+      const snapshot = readSnapshot();
+      const status = sandboxStatusFromSnapshot(snapshot);
+      const context = actionContextFor(snapshot, status);
+      if (context === null) {
+        return failClosedResult(status);
+      }
+      const validated = sandboxRecordStopHarnessArgs(context.sandboxName);
+      if (!validated.ok) {
+        return invalidArgsResult('sandbox_record_stop', validated.error);
+      }
+      const result = await invokeHarness(runHarness, {
+        harnessPath: context.harnessPath,
+        args: validated.args,
+        environment: context.environment,
+        timeoutMs: validated.timeoutMs,
+      });
+      if (!result.ok) {
+        return harnessActionResult(
+          'sandbox_record_stop',
+          context.sandboxName,
+          result,
+          validated.timeoutMs,
+        );
+      }
+      const payload = parseRecordPayload(result.stdout);
+      if (payload === null) {
+        return recordUnexpectedResult('sandbox_record_stop', context, result.stdout);
+      }
+      const expected =
+        payload.hostPath.toLowerCase().endsWith('.webm') &&
+        fileStaysInOutbox(context.outboxHostDir, payload.hostPath);
+      if (!expected) {
+        return recordOutboxResult('sandbox_record_stop', context, payload.hostPath);
+      }
+      return recordSuccessResult('sandbox_record_stop', context, payload);
+    },
+  };
+
   const windows = sandboxWindowsHarnessArgs;
   return [
     statusTool,
@@ -456,6 +695,8 @@ export function createSandboxTools(
       build: (context, params) => sandboxLaunchHarnessArgs(context.sandboxName, params),
     }),
     screenshotTool,
+    recordStartTool,
+    recordStopTool,
     actionTool({
       name: 'sandbox_windows',
       label: 'Sandbox windows',

@@ -138,6 +138,8 @@ const ACTION_PARAMS: Readonly<Record<string, Record<string, unknown>>> = {
   sandbox_run: { argv: ['ls', '/work'] },
   sandbox_launch: { app: 'kwrite', args: ['/work/notes.txt'] },
   sandbox_screenshot: { filename: 'screen' },
+  sandbox_record_start: { duration: 2 },
+  sandbox_record_stop: {},
   sandbox_windows: {},
   sandbox_click: { x: 10, y: 20 },
   sandbox_doubleclick: { x: 10, y: 20, button: 'right' },
@@ -148,10 +150,10 @@ const ACTION_PARAMS: Readonly<Record<string, Record<string, unknown>>> = {
 };
 
 describe('Sandbox pi extension registration', () => {
-  it('always registers sandbox_status plus the ten action tools', async () => {
+  it('always registers sandbox_status plus the twelve action tools', async () => {
     const mounted = await mountExtension();
     expect([...mounted.tools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
-    expect(mounted.fake.registered).toHaveLength(11);
+    expect(mounted.fake.registered).toHaveLength(13);
     for (const name of ['sandbox_start', 'sandbox_stop', 'sandbox_terminate', 'sandbox_list']) {
       expect(mounted.tools.has(name)).toBe(false);
     }
@@ -294,8 +296,18 @@ describe('Harness action mapping when usable', () => {
     await runTool(mounted, 'sandbox_scroll', { x: 5, y: 6, direction: 'down', steps: 2 });
     await runTool(mounted, 'sandbox_type', { text: 'hello' });
     await runTool(mounted, 'sandbox_key', { combo: 'ctrl+s' });
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({
+        sandbox: 'alpha-abc123',
+        hostPath: `${OUTBOX}/record-1.webm`,
+        duration: 3,
+        fps: 10,
+      })}\n`,
+    });
+    await runTool(mounted, 'sandbox_record_start', { duration: 3 });
+    await runTool(mounted, 'sandbox_record_stop');
 
-    expect(mounted.harness.requests).toHaveLength(10);
+    expect(mounted.harness.requests).toHaveLength(12);
     for (const request of mounted.harness.requests) {
       expect(request.harnessPath).toBe(HARNESS_PATH);
       expect(request.environment).toEqual(ENVIRONMENT);
@@ -315,6 +327,8 @@ describe('Harness action mapping when usable', () => {
       ['scroll', '--name', 'alpha-abc123', '5', '6', 'down', '2'],
       ['type', '--name', 'alpha-abc123', 'hello'],
       ['key', '--name', 'alpha-abc123', 'ctrl+s'],
+      ['record-start', '--name', 'alpha-abc123', '--duration', '3', '--fps', '10'],
+      ['record-stop', '--name', 'alpha-abc123'],
     ]);
     expect(mounted.harness.requests.map((request) => request.timeoutMs)).toEqual([
       SANDBOX_HARNESS_TIMEOUTS_MS.run,
@@ -327,6 +341,8 @@ describe('Harness action mapping when usable', () => {
       SANDBOX_HARNESS_TIMEOUTS_MS.pointer,
       SANDBOX_HARNESS_TIMEOUTS_MS.keyboard,
       SANDBOX_HARNESS_TIMEOUTS_MS.keyboard,
+      SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
+      SANDBOX_HARNESS_TIMEOUTS_MS.recordStop,
     ]);
   });
 
@@ -407,6 +423,225 @@ describe('Harness action mapping when usable', () => {
     expect(mounted.harness.requests).toHaveLength(1);
   });
 
+  it('registers record start and stop with sequential workflow descriptions that tell the agent to publish', async () => {
+    const mounted = await mountExtension();
+    const start = mounted.tools.get('sandbox_record_start');
+    const stop = mounted.tools.get('sandbox_record_stop');
+    expect(start).toBeDefined();
+    expect(stop).toBeDefined();
+    expect(start?.label).toBe('Sandbox record start');
+    expect(stop?.label).toBe('Sandbox record stop');
+    expect(start?.executionMode).toBe('sequential');
+    expect(stop?.executionMode).toBe('sequential');
+    for (const tool of [start, stop]) {
+      expect(tool?.description).toContain('silent');
+      expect(tool?.description).toContain('sandbox_record_stop');
+      expect(tool?.description).toContain('present_artifact');
+      expect(tool?.promptSnippet?.length ?? 0).toBeGreaterThan(0);
+    }
+    expect(start?.description).toContain('sandbox_record_start');
+    expect(start?.description).toMatch(/drive/i);
+  });
+
+  it('starts a recording inside the Outbox and returns promptly with host path, duration and fps', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({
+        sandbox: 'alpha-abc123',
+        hostPath: `${OUTBOX}/flow.webm`,
+        duration: 5,
+        fps: 7,
+      })}\n`,
+    });
+    const result = await runTool(mounted, 'sandbox_record_start', {
+      filename: 'flow',
+      duration: 5,
+      fps: 7,
+    });
+    expect(result.isError).toBeUndefined();
+    expect(mounted.harness.requests).toEqual([
+      {
+        harnessPath: HARNESS_PATH,
+        args: [
+          'record-start',
+          '--name',
+          'alpha-abc123',
+          '--duration',
+          '5',
+          '--fps',
+          '7',
+          `${OUTBOX}/flow.webm`,
+        ],
+        environment: ENVIRONMENT,
+        timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
+      },
+    ]);
+    expect(resultText(result)).toContain(`host path: ${OUTBOX}/flow.webm`);
+    expect(resultText(result)).toContain('duration: 5s');
+    expect(resultText(result)).toContain('fps: 7');
+    expect(result.details).toEqual({
+      usable: true,
+      sandboxName: 'alpha-abc123',
+      hostPath: `${OUTBOX}/flow.webm`,
+      duration: 5,
+      fps: 7,
+    });
+    expect(mounted.fake.sentMessages).toEqual([]);
+    expect(mounted.fake.appended).toEqual([]);
+  });
+
+  it('defaults to the Harness record-<N>.webm path and rejects validation failures before spawning', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({
+        sandbox: 'alpha-abc123',
+        hostPath: `${OUTBOX}/record-1.webm`,
+        duration: 30,
+        fps: 10,
+      })}\n`,
+    });
+    const unnamed = await runTool(mounted, 'sandbox_record_start', {});
+    expect(unnamed.isError).toBeUndefined();
+    expect(resultText(unnamed)).toContain(`host path: ${OUTBOX}/record-1.webm`);
+    expect(mounted.harness.requests[0]?.args).toEqual([
+      'record-start',
+      '--name',
+      'alpha-abc123',
+      '--duration',
+      '30',
+      '--fps',
+      '10',
+    ]);
+    mounted.harness.requests.splice(0);
+    for (const params of [
+      { duration: 0 },
+      { duration: 31 },
+      { fps: 1 },
+      { fps: 16 },
+      { filename: '../escape.webm' },
+      { filename: '/tmp/clip.webm' },
+      { filename: 'clip.mp4' },
+    ]) {
+      const result = await runTool(mounted, 'sandbox_record_start', params);
+      expect(result.isError).toBe(true);
+      expect(resultText(result)).toContain('not run');
+    }
+    expect(mounted.harness.requests).toEqual([]);
+  });
+
+  it('surfaces start failures and rejects an escaped Outbox path or malformed output', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = {
+      ok: false,
+      exitCode: 1,
+      stdout: '',
+      stderr: 'a recording is already in progress in Sandbox alpha-abc123; stop it first\n',
+      timedOut: false,
+    };
+    const active = await runTool(mounted, 'sandbox_record_start', {});
+    expect(active.isError).toBe(true);
+    expect(resultText(active)).toContain('recording is already in progress');
+
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({ hostPath: '/tmp/escaped.webm', duration: 3, fps: 10 })}\n`,
+    });
+    const escaped = await runTool(mounted, 'sandbox_record_start', { duration: 3 });
+    expect(escaped.isError).toBe(true);
+    expect(resultText(escaped)).toContain('Outbox');
+
+    mounted.harness.result = okResult({ stdout: 'not json\n' });
+    const malformed = await runTool(mounted, 'sandbox_record_start', {});
+    expect(malformed.isError).toBe(true);
+    expect(resultText(malformed)).toContain('sandbox_record_start');
+    expect(resultText(malformed)).toContain('unexpected');
+  });
+
+  it('stops a recording, finalises inside the Outbox, and returns duration/fps context', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({
+        sandbox: 'alpha-abc123',
+        hostPath: `${OUTBOX}/flow.webm`,
+        duration: 5,
+        fps: 7,
+        frames: 35,
+      })}\n`,
+    });
+    const result = await runTool(mounted, 'sandbox_record_stop');
+    expect(result.isError).toBeUndefined();
+    expect(mounted.harness.requests).toEqual([
+      {
+        harnessPath: HARNESS_PATH,
+        args: ['record-stop', '--name', 'alpha-abc123'],
+        environment: ENVIRONMENT,
+        timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStop,
+      },
+    ]);
+    expect(resultText(result)).toContain(`host path: ${OUTBOX}/flow.webm`);
+    expect(resultText(result)).toContain('duration: 5s');
+    expect(resultText(result)).toContain('fps: 7');
+    expect(result.details).toEqual({
+      usable: true,
+      sandboxName: 'alpha-abc123',
+      hostPath: `${OUTBOX}/flow.webm`,
+      duration: 5,
+      fps: 7,
+    });
+    expect(mounted.fake.sentMessages).toEqual([]);
+    expect(mounted.fake.appended).toEqual([]);
+  });
+
+  it('fails clearly when stop has no recording in progress or reports an escaped path', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = {
+      ok: false,
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        'no recording in progress in Sandbox alpha-abc123; start one with: kde-harness record-start --name alpha-abc123\n',
+      timedOut: false,
+    };
+    const stopped = await runTool(mounted, 'sandbox_record_stop');
+    expect(stopped.isError).toBe(true);
+    expect(resultText(stopped)).toContain('no recording in progress');
+
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({ hostPath: '/tmp/escaped.webm', duration: 5, fps: 7 })}\n`,
+    });
+    const escaped = await runTool(mounted, 'sandbox_record_stop');
+    expect(escaped.isError).toBe(true);
+    expect(resultText(escaped)).toContain('Outbox');
+
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({ hostPath: `${OUTBOX}/clip.webm` })}\n`,
+    });
+    const incomplete = await runTool(mounted, 'sandbox_record_stop');
+    expect(incomplete.isError).toBe(true);
+    expect(resultText(incomplete)).toContain('sandbox_record_stop');
+    expect(resultText(incomplete)).toContain('unexpected');
+  });
+
+  it('surfaces stop timeouts and recorder failures through the Harness result path', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = { ok: false, exitCode: null, stdout: '', stderr: '', timedOut: true };
+    const timedOut = await runTool(mounted, 'sandbox_record_stop');
+    expect(timedOut.isError).toBe(true);
+    expect(resultText(timedOut)).toContain('timed out after');
+    expect(resultText(timedOut)).toContain('45000ms');
+
+    mounted.harness.result = {
+      ok: false,
+      exitCode: 1,
+      stdout: '',
+      stderr:
+        'capture failed in Sandbox alpha-abc123: recorder process 42 exited without finalising the clip. stop and start it again\n',
+      timedOut: false,
+    };
+    const failed = await runTool(mounted, 'sandbox_record_stop');
+    expect(failed.isError).toBe(true);
+    expect(resultText(failed)).toContain('capture failed');
+  });
+
   it('fails closed on Harness errors and timeouts without escaping the Sandbox boundary', async () => {
     const mounted = await mountExtension();
     mounted.harness.result = {
@@ -459,7 +694,7 @@ describe('subagent sharing', () => {
     sandboxChildExtension(childFake.api);
     const childTools = new Map(childFake.registered.map((tool) => [tool.name, tool]));
     expect([...childTools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
-    expect(parent.tools.size).toBe(11);
+    expect(parent.tools.size).toBe(13);
 
     const childStatus = childTools.get('sandbox_status');
     const childWindows = childTools.get('sandbox_windows');
