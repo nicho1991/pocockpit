@@ -23,6 +23,8 @@ export const SANDBOX_ACTION_TOOL_NAMES = [
   'sandbox_run',
   'sandbox_launch',
   'sandbox_screenshot',
+  'sandbox_record_start',
+  'sandbox_record_stop',
   'sandbox_windows',
   'sandbox_click',
   'sandbox_doubleclick',
@@ -42,6 +44,8 @@ export const SANDBOX_HARNESS_TIMEOUTS_MS = {
   run: 120_000,
   launch: 30_000,
   screenshot: 30_000,
+  recordStart: 30_000,
+  recordStop: 45_000,
   windows: 20_000,
   pointer: 20_000,
   keyboard: 20_000,
@@ -300,18 +304,22 @@ export function sandboxStatusText(snapshot: WorkerSandboxSnapshot): string {
   return renderSandboxStatus(sandboxStatusFromSnapshot(snapshot));
 }
 
-const SCREENSHOT_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+const OUTBOX_FILENAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
-export type ScreenshotFilenameResult =
+export type OutboxFilenameResult =
   | { readonly ok: true; readonly filename: string | null }
   | { readonly ok: false; readonly error: string };
 
-export function validateScreenshotFilename(value: unknown): ScreenshotFilenameResult {
+function validateOutboxFilename(
+  value: unknown,
+  extension: string,
+  label: string,
+): OutboxFilenameResult {
   if (value === undefined || value === null) {
     return { ok: true, filename: null };
   }
   if (typeof value !== 'string') {
-    return { ok: false, error: 'Screenshot filename must be a string.' };
+    return { ok: false, error: `${label} filename must be a string.` };
   }
   const trimmed = value.trim();
   if (trimmed.length === 0) {
@@ -322,17 +330,24 @@ export function validateScreenshotFilename(value: unknown): ScreenshotFilenameRe
     trimmed.includes('\\') ||
     trimmed.includes('\u0000') ||
     trimmed.includes('..') ||
-    !SCREENSHOT_FILENAME_PATTERN.test(trimmed)
+    !OUTBOX_FILENAME_PATTERN.test(trimmed)
   ) {
     return {
       ok: false,
-      error: 'Screenshot filename must be a plain file name inside the Outbox.',
+      error: `${label} filename must be a plain file name inside the Outbox.`,
     };
   }
-  return {
-    ok: true,
-    filename: trimmed.toLowerCase().endsWith('.png') ? trimmed : `${trimmed}.png`,
-  };
+  if (trimmed.toLowerCase().endsWith(extension)) {
+    return { ok: true, filename: trimmed };
+  }
+  if (trimmed.includes('.')) {
+    return { ok: false, error: `${label} filename must end with ${extension}.` };
+  }
+  return { ok: true, filename: `${trimmed}${extension}` };
+}
+
+export function validateScreenshotFilename(value: unknown): OutboxFilenameResult {
+  return validateOutboxFilename(value, '.png', 'Screenshot');
 }
 
 function normalizePath(value: string): string {
@@ -470,6 +485,93 @@ export function sandboxScreenshotHarnessArgs(
     args: ['screenshot', '--name', name, hostPath],
     timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.screenshot,
     hostPath,
+  };
+}
+
+export type SandboxRecordStartArgsResult =
+  | {
+      readonly ok: true;
+      readonly args: readonly string[];
+      readonly timeoutMs: number;
+      readonly hostPath: string | null;
+      readonly duration: number;
+      readonly fps: number;
+    }
+  | { readonly ok: false; readonly error: string };
+
+const RECORD_DEFAULT_DURATION_SECONDS = 30;
+const RECORD_MIN_DURATION_SECONDS = 1;
+const RECORD_MAX_DURATION_SECONDS = 30;
+const RECORD_DEFAULT_FPS = 10;
+const RECORD_MIN_FPS = 2;
+const RECORD_MAX_FPS = 15;
+
+function recordBound(value: unknown, fallback: number, min: number, max: number): number | null {
+  if (value === undefined) {
+    return fallback;
+  }
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+    ? value
+    : null;
+}
+
+export function sandboxRecordStartHarnessArgs(
+  name: string,
+  outboxHostDir: string,
+  input: unknown,
+): SandboxRecordStartArgsResult {
+  const nameError = validateSandboxName(name);
+  if (nameError !== null) {
+    return argsError(nameError);
+  }
+  const record = requireRecord(input);
+  const filename = validateOutboxFilename(record?.['filename'], '.webm', 'Recording');
+  if (!filename.ok) {
+    return argsError(filename.error);
+  }
+  const duration = recordBound(
+    record?.['duration'],
+    RECORD_DEFAULT_DURATION_SECONDS,
+    RECORD_MIN_DURATION_SECONDS,
+    RECORD_MAX_DURATION_SECONDS,
+  );
+  if (duration === null) {
+    return argsError(
+      `sandbox_record_start duration must be an integer from ${String(RECORD_MIN_DURATION_SECONDS)} to ${String(RECORD_MAX_DURATION_SECONDS)} seconds.`,
+    );
+  }
+  const fps = recordBound(record?.['fps'], RECORD_DEFAULT_FPS, RECORD_MIN_FPS, RECORD_MAX_FPS);
+  if (fps === null) {
+    return argsError(
+      `sandbox_record_start fps must be an integer from ${String(RECORD_MIN_FPS)} to ${String(RECORD_MAX_FPS)}.`,
+    );
+  }
+  const args = [
+    'record-start',
+    '--name',
+    name,
+    '--duration',
+    String(duration),
+    '--fps',
+    String(fps),
+  ];
+  const timeoutMs = SANDBOX_HARNESS_TIMEOUTS_MS.recordStart;
+  if (filename.filename === null) {
+    return { ok: true, args, timeoutMs, hostPath: null, duration, fps };
+  }
+  const hostPath = `${outboxHostDir.replace(/\/+$/u, '')}/${filename.filename}`;
+  return { ok: true, args: [...args, hostPath], timeoutMs, hostPath, duration, fps };
+}
+
+export function sandboxRecordStopHarnessArgs(name: string): SandboxArgsResult {
+  const nameError = validateSandboxName(name);
+  if (nameError !== null) {
+    return argsError(nameError);
+  }
+  return {
+    ok: true,
+    args: ['record-stop', '--name', name],
+    timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStop,
   };
 }
 

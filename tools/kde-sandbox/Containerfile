@@ -16,7 +16,7 @@ RUN set -eux; \
         /home/sandbox/.local/share \
         /home/sandbox/.local/state; \
     dnf install -y --setopt=install_weak_deps=False \
-        sway grim wayland-utils procps-ng psmisc nodejs npm; \
+        sway grim wayland-utils procps-ng psmisc nodejs npm ffmpeg-free; \
     dnf clean all
 
 USER sandbox

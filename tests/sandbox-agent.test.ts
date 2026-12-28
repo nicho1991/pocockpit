@@ -16,6 +16,8 @@ import {
   sandboxKeyHarnessArgs,
   sandboxLaunchHarnessArgs,
   sandboxOutboxContains,
+  sandboxRecordStartHarnessArgs,
+  sandboxRecordStopHarnessArgs,
   sandboxRunHarnessArgs,
   sandboxScreenshotHarnessArgs,
   sandboxScrollHarnessArgs,
@@ -109,12 +111,14 @@ describe('sandbox prompt section', () => {
 });
 
 describe('sandbox toolset names', () => {
-  it('registers sandbox_status plus exactly the ten non-lifecycle action tools', () => {
+  it('registers sandbox_status plus the screenshot, recording, and input action tools', () => {
     expect(SANDBOX_STATUS_TOOL_NAME).toBe('sandbox_status');
     expect(SANDBOX_ACTION_TOOL_NAMES).toEqual([
       'sandbox_run',
       'sandbox_launch',
       'sandbox_screenshot',
+      'sandbox_record_start',
+      'sandbox_record_stop',
       'sandbox_windows',
       'sandbox_click',
       'sandbox_doubleclick',
@@ -123,13 +127,14 @@ describe('sandbox toolset names', () => {
       'sandbox_type',
       'sandbox_key',
     ]);
-    expect(SANDBOX_TOOL_NAMES).toHaveLength(11);
+    expect(SANDBOX_TOOL_NAMES).toHaveLength(13);
     for (const forbidden of [
       'sandbox_start',
       'sandbox_stop',
       'sandbox_terminate',
       'sandbox_list',
       'sandbox_retry',
+      'sandbox_record',
     ]) {
       expect(SANDBOX_TOOL_NAMES).not.toContain(forbidden);
     }
@@ -299,6 +304,7 @@ describe('sandbox screenshot filename rules', () => {
     expect(validateScreenshotFilename('')).toEqual({ ok: true, filename: null });
     expect(validateScreenshotFilename('login.png')).toEqual({ ok: true, filename: 'login.png' });
     expect(validateScreenshotFilename('login')).toEqual({ ok: true, filename: 'login.png' });
+    expect(validateScreenshotFilename('login.jpg').ok).toBe(false);
   });
 
   it('rejects directories, traversal and absolute paths', () => {
@@ -338,6 +344,108 @@ describe('sandbox screenshot filename rules', () => {
     expect(sandboxOutboxContains(outbox, `${outbox}/screenshot-1.png`)).toBe(true);
     expect(sandboxOutboxContains(outbox, `${outbox}/../escape.png`)).toBe(false);
     expect(sandboxOutboxContains(outbox, '/tmp/screenshot-1.png')).toBe(false);
+  });
+});
+
+describe('sandbox record argument rules', () => {
+  const outbox = '/home/tester/.cache/kde-sandbox/alpha-abc123/out';
+
+  it('builds record-start defaults and an explicit target inside the Outbox', () => {
+    expect(sandboxRecordStartHarnessArgs('alpha-abc123', outbox, {})).toEqual({
+      ok: true,
+      args: ['record-start', '--name', 'alpha-abc123', '--duration', '30', '--fps', '10'],
+      timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
+      hostPath: null,
+      duration: 30,
+      fps: 10,
+    });
+    expect(
+      sandboxRecordStartHarnessArgs('alpha-abc123', outbox, {
+        filename: 'flow',
+        duration: 5,
+        fps: 7,
+      }),
+    ).toEqual({
+      ok: true,
+      args: [
+        'record-start',
+        '--name',
+        'alpha-abc123',
+        '--duration',
+        '5',
+        '--fps',
+        '7',
+        `${outbox}/flow.webm`,
+      ],
+      timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
+      hostPath: `${outbox}/flow.webm`,
+      duration: 5,
+      fps: 7,
+    });
+    expect(
+      sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { filename: 'clip.webm' }),
+    ).toEqual({
+      ok: true,
+      args: [
+        'record-start',
+        '--name',
+        'alpha-abc123',
+        '--duration',
+        '30',
+        '--fps',
+        '10',
+        `${outbox}/clip.webm`,
+      ],
+      timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
+      hostPath: `${outbox}/clip.webm`,
+      duration: 30,
+      fps: 10,
+    });
+    expect(SANDBOX_HARNESS_TIMEOUTS_MS.recordStart).toBe(30_000);
+    expect(SANDBOX_HARNESS_TIMEOUTS_MS.recordStop).toBe(45_000);
+  });
+
+  it('accepts the whole duration and fps bounds and rejects out-of-range values', () => {
+    expect(sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { duration: 1, fps: 2 }).ok).toBe(
+      true,
+    );
+    expect(
+      sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { duration: 30, fps: 15 }).ok,
+    ).toBe(true);
+    for (const duration of [0, 31, 1.5, -1, '3', null, true]) {
+      expect(sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { duration }).ok).toBe(false);
+    }
+    for (const fps of [1, 16, 2.5, 0, '10', null, false]) {
+      expect(sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { fps }).ok).toBe(false);
+    }
+  });
+
+  it('rejects unsafe and non-webm recording file names', () => {
+    for (const filename of [
+      '/tmp/out.webm',
+      '../out.webm',
+      'a/b.webm',
+      'a\\b.webm',
+      'clip.mp4',
+      '.hidden.webm',
+      'x\u0000.webm',
+      7,
+    ]) {
+      expect(sandboxRecordStartHarnessArgs('alpha-abc123', outbox, { filename }).ok).toBe(false);
+    }
+  });
+
+  it('builds record-stop args with the stop timeout and refuses invalid names', () => {
+    expect(sandboxRecordStopHarnessArgs('alpha-abc123')).toEqual({
+      ok: true,
+      args: ['record-stop', '--name', 'alpha-abc123'],
+      timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStop,
+    });
+    expect(sandboxRecordStopHarnessArgs('')).toEqual({
+      ok: false,
+      error: 'Missing a valid attached Sandbox Name.',
+    });
+    expect(sandboxRecordStopHarnessArgs('../alpha').ok).toBe(false);
   });
 });
 
