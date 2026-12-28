@@ -753,7 +753,6 @@
           source: {
             ...BASE_SOURCE,
             status: 'ready',
-            unpushed: 1,
             notice: 'Updated 2 min ago — new Sessions use these skills; running Sessions need /reload.',
           },
           total: 42,
@@ -814,9 +813,6 @@
           pieces.push(`<button class="btn btn-primary${size}" type="button" data-action="update">Update</button>`);
         }
         pieces.push(`<button class="btn btn-ghost${size}" type="button" data-action="check">Check for updates</button>`);
-        if (source.unpushed) {
-          pieces.push(`<button class="btn btn-ghost${size}" type="button" data-action="push">Push to origin (${source.unpushed})</button>`);
-        }
         if (!compact) {
           pieces.push(`<button class="btn btn-danger${size}" type="button" data-action="remove">Remove</button>`);
         }
@@ -1011,7 +1007,7 @@
         return `<div class="variant-b">
           <div class="b-head">
             <h3>Skills</h3>
-            <button class="btn btn-ghost btn-sm" type="button" data-action="check">Check for updates</button>
+            <span class="count-badge">${cfg.total} skills loaded</span>
           </div>
           <div class="b-split">
             <nav class="b-nav" aria-label="Sources and installed groups">${leftItems}</nav>
@@ -1124,8 +1120,8 @@
 
       function readParams() {
         const params = new URLSearchParams(location.search);
-        const rawVariant = (params.get('variant') || 'A').toUpperCase();
-        const variant = VARIANTS.some((v) => v.key === rawVariant) ? rawVariant : 'A';
+        const rawVariant = (params.get('variant') || 'B').toUpperCase();
+        const variant = VARIANTS.some((v) => v.key === rawVariant) ? rawVariant : 'B';
         const rawState = params.get('state') || 'ready';
         const state = STATE_ORDER.includes(rawState) ? rawState : 'ready';
         return { variant, state };
