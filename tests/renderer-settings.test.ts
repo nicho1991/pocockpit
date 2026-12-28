@@ -22,15 +22,23 @@ describe('Settings rail button', () => {
   it('places the Settings button directly under the new-session button in the rail foot', () => {
     expect(rendererSource).toContain('createSettingsDialog(settingsRoot)');
     expect(rendererSource).toContain('SETTINGS_RAIL_BUTTON_ID');
+    expect(rendererSource).toContain(
+      'applySettingsTriggerState(settings, settingsDialog.isOpen())',
+    );
     expect(rendererSource).toContain('foot.append(toggle, add, settings);');
     expect(rendererSource).toContain("settings.className = 'rail-btn rail-settings'");
-    expect(rendererSource).toContain("settings.title = 'Settings';");
-    expect(rendererSource).toContain("settings.setAttribute('aria-label', 'Settings');");
-    expect(rendererSource).toContain("settings.setAttribute('aria-haspopup', 'dialog');");
-    expect(rendererSource).toContain(
-      "settings.setAttribute('aria-expanded', String(settingsDialog.isOpen()));",
-    );
     expect(rendererSource).toContain('settingsDialog.toggle()');
+  });
+
+  it('toggles the trigger label between Settings and Close settings with expanded state', () => {
+    expect(settingsDialogSource).toContain("const label = open ? 'Close settings' : 'Settings';");
+    expect(settingsDialogSource).toContain('button.title = label;');
+    expect(settingsDialogSource).toContain("button.setAttribute('aria-label', label);");
+    expect(settingsDialogSource).toContain("button.setAttribute('aria-haspopup', 'dialog');");
+    expect(settingsDialogSource).toContain("button.setAttribute('aria-expanded', String(open));");
+    expect(settingsDialogSource).toContain("button.classList.toggle('active', open);");
+    expect(settingsDialogSource).not.toContain('open: openDialog');
+    expect(settingsDialogSource).not.toContain('close: closeDialog');
   });
 
   it('styles the gear button and its open state with the rail tokens', () => {
@@ -67,7 +75,7 @@ describe('Settings overlay dialog', () => {
     );
     expect(settingsDialogSource).toContain("button.classList.toggle('active', selected);");
     expect(settingsDialogSource).toContain('settings-section-btn');
-    expect(settingsDialogSource).toContain('placeholder-card');
+    expect(settingsDialogSource).toContain('settings-placeholder-card');
   });
 
   it('keeps prototype wording out of the shell', () => {
@@ -110,7 +118,8 @@ describe('Settings overlay dialog', () => {
       '.settings-section-btn',
       '.settings-section-btn.active',
       '.settings-content',
-      '.placeholder-card',
+      '.settings-placeholder-card',
+      '.settings-placeholder-mark',
     ]) {
       expect(styleSource).toContain(selector);
     }
@@ -118,5 +127,6 @@ describe('Settings overlay dialog', () => {
     expect(styleSource).toContain('var(--shadow)');
     expect(styleSource.match(/--scrim:/gu)?.length ?? 0).toBe(2);
     expect(styleSource.match(/--shadow:/gu)?.length ?? 0).toBe(2);
+    expect(settingsDialogSource).toContain('modal-backdrop settings-backdrop');
   });
 });

@@ -12,17 +12,24 @@ const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface SettingsDialogController {
-  open(): void;
-  close(): void;
   toggle(): void;
   isOpen(): boolean;
+}
+
+export function applySettingsTriggerState(button: HTMLElement, open: boolean): void {
+  const label = open ? 'Close settings' : 'Settings';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-haspopup', 'dialog');
+  button.setAttribute('aria-expanded', String(open));
+  button.classList.toggle('active', open);
 }
 
 export function createSettingsDialog(root: HTMLElement): SettingsDialogController {
   let open = false;
   let activeSection: SettingsSectionId = DEFAULT_SETTINGS_SECTION;
 
-  const backdrop = createElement('div', 'settings-backdrop');
+  const backdrop = createElement('div', 'modal-backdrop settings-backdrop');
   backdrop.hidden = true;
   const dialog = createElement('div', 'settings-dialog');
   dialog.setAttribute('role', 'dialog');
@@ -71,8 +78,8 @@ export function createSettingsDialog(root: HTMLElement): SettingsDialogControlle
       button.setAttribute('aria-pressed', String(selected));
     }
     const section = settingsSectionFor(activeSection);
-    const card = createElement('div', 'placeholder-card');
-    const mark = createElement('div', 'placeholder-mark', '∅');
+    const card = createElement('div', 'settings-placeholder-card');
+    const mark = createElement('div', 'settings-placeholder-mark', '∅');
     mark.setAttribute('aria-hidden', 'true');
     card.append(mark, createElement('h3', '', section.label), createElement('p', '', section.body));
     content.replaceChildren(card);
@@ -87,9 +94,7 @@ export function createSettingsDialog(root: HTMLElement): SettingsDialogControlle
     if (button === null) {
       return;
     }
-    button.setAttribute('aria-haspopup', 'dialog');
-    button.setAttribute('aria-expanded', String(open));
-    button.classList.toggle('active', open);
+    applySettingsTriggerState(button, open);
   }
 
   function isInsideDialog(target: EventTarget | null): boolean {
@@ -182,8 +187,6 @@ export function createSettingsDialog(root: HTMLElement): SettingsDialogControlle
   renderContent();
 
   return {
-    open: openDialog,
-    close: closeDialog,
     toggle: () => {
       if (open) {
         closeDialog();

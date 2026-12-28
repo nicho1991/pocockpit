@@ -63,7 +63,11 @@ import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
-import { SETTINGS_RAIL_BUTTON_ID, createSettingsDialog } from './settings-dialog';
+import {
+  SETTINGS_RAIL_BUTTON_ID,
+  applySettingsTriggerState,
+  createSettingsDialog,
+} from './settings-dialog';
 import {
   SVG_NS,
   createButton,
@@ -2035,11 +2039,7 @@ function renderRail(projection: SidebarProjection): void {
   settings.type = 'button';
   settings.className = 'rail-btn rail-settings';
   settings.id = SETTINGS_RAIL_BUTTON_ID;
-  settings.title = 'Settings';
-  settings.setAttribute('aria-label', 'Settings');
-  settings.setAttribute('aria-haspopup', 'dialog');
-  settings.setAttribute('aria-expanded', String(settingsDialog.isOpen()));
-  settings.classList.toggle('active', settingsDialog.isOpen());
+  applySettingsTriggerState(settings, settingsDialog.isOpen());
   const gear = document.createElementNS(SVG_NS, 'svg');
   gear.setAttribute('viewBox', '0 0 16 16');
   gear.setAttribute('width', '16');

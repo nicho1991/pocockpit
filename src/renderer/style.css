@@ -1716,11 +1716,7 @@ button:focus-visible {
 }
 
 .settings-backdrop {
-  position: fixed;
-  inset: 0;
   z-index: 200;
-  display: grid;
-  place-items: center;
   padding: 24px;
   background: var(--scrim);
   backdrop-filter: blur(2px);
@@ -1837,7 +1833,7 @@ button:focus-visible {
   padding: 22px 26px;
 }
 
-.placeholder-card {
+.settings-placeholder-card {
   max-width: 520px;
   padding: 20px 22px;
   border: 1px dashed var(--border-strong);
@@ -1845,7 +1841,7 @@ button:focus-visible {
   background: var(--surface);
 }
 
-.placeholder-mark {
+.settings-placeholder-mark {
   display: grid;
   place-items: center;
   width: 40px;
@@ -1858,14 +1854,14 @@ button:focus-visible {
   font-size: 14px;
 }
 
-.placeholder-card h3 {
+.settings-placeholder-card h3 {
   margin: 0 0 6px;
   font-size: 14px;
   font-weight: 600;
   color: var(--text);
 }
 
-.placeholder-card p {
+.settings-placeholder-card p {
   margin: 0;
   font-size: 12.5px;
   line-height: 1.5;
