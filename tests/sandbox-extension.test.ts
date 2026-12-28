@@ -435,12 +435,15 @@ describe('Harness action mapping when usable', () => {
     expect(stop?.executionMode).toBe('sequential');
     for (const tool of [start, stop]) {
       expect(tool?.description).toContain('silent');
+      expect(tool?.description).toContain('sandbox_record_start');
       expect(tool?.description).toContain('sandbox_record_stop');
+      expect(tool?.description).toContain('sandbox_screenshot');
+      expect(tool?.description).toContain('single-frame');
       expect(tool?.description).toContain('present_artifact');
+      expect(tool?.description).toMatch(/drive/i);
+      expect(tool?.description).toMatch(/immediately/i);
       expect(tool?.promptSnippet?.length ?? 0).toBeGreaterThan(0);
     }
-    expect(start?.description).toContain('sandbox_record_start');
-    expect(start?.description).toMatch(/drive/i);
   });
 
   it('starts a recording inside the Outbox and returns promptly with host path, duration and fps', async () => {

@@ -574,7 +574,7 @@ export function createSandboxTools(
     name: 'sandbox_record_start',
     label: 'Sandbox record start',
     description:
-      "Call sandbox_record_start to start recording a silent VP9 WebM of the Nested Desktop into this Session's Sandbox Outbox and return once capture has begun. Optional filename is a plain .webm name without directories (default record-<N>.webm); duration is the 1-30 second auto-stop ceiling (default 30); fps is 2-15 (default 10). Drive the desktop with sandbox_launch, sandbox_click, sandbox_type, and sandbox_key while capture runs, then call sandbox_record_stop and pass its host path to present_artifact. Prefer one recording over many sandbox_screenshot calls for multi-step GUI proof.",
+      "Call sandbox_record_start to start recording a silent VP9 WebM of the Nested Desktop into this Session's Sandbox Outbox and return once capture has begun. Optional filename is a plain .webm name without directories (default record-<N>.webm); duration is the 1-30 second auto-stop ceiling (default 30); fps is 2-15 (default 10). Use sandbox_screenshot only for single-frame checks; to prove multi-step GUI behaviour, prefer one recording over many screenshots: call sandbox_record_start, drive the desktop with sandbox_launch, sandbox_click, sandbox_type, and sandbox_key while capture runs, call sandbox_record_stop, and publish the returned host path immediately with present_artifact.",
     promptSnippet: 'Start a silent recording of the Session Sandbox Nested Desktop',
     executionMode: 'sequential',
     parameters: RECORD_START_PARAMETERS,
@@ -630,7 +630,7 @@ export function createSandboxTools(
     name: 'sandbox_record_stop',
     label: 'Sandbox record stop',
     description:
-      "Call sandbox_record_stop to finalise the active silent Nested Desktop recording in this Session's Sandbox, wait for the VP9 WebM encoder, and return the clip's host path for present_artifact along with its duration and fps. A recording that already auto-stopped at its ceiling still returns the finished clip's host path; errors when no recording is in progress.",
+      "Call sandbox_record_stop to finalise the active silent Nested Desktop recording in this Session's Sandbox, wait for the VP9 WebM encoder, and return the clip's host path along with its duration and fps. A recording that already auto-stopped at its ceiling still returns the finished clip's host path; errors when no recording is in progress. Use sandbox_screenshot only for single-frame checks; for multi-step GUI proof, call sandbox_record_start, drive the desktop with the launch and input tools while capture runs, then call sandbox_record_stop and publish the returned host path immediately with present_artifact.",
     promptSnippet: 'Stop the active Session Sandbox recording and return its host path',
     executionMode: 'sequential',
     parameters: RECORD_STOP_PARAMETERS,

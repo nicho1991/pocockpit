@@ -41,6 +41,10 @@ Only use the sandbox_* tools when it reports usable, and only for this Session's
 If it reports not usable, do not do live testing and ask the user to provide a Sandbox;
 never try to create, start, stop, terminate, or share a Sandbox yourself, and never touch
 another Session's Sandbox.
+Use sandbox_screenshot for single-frame checks. When proving multi-step GUI behaviour,
+prefer one recording over many screenshots: call sandbox_record_start, drive the Nested
+Desktop with the normal launch and input tools, call sandbox_record_stop, and publish the
+returned host path immediately with present_artifact.
 </sandbox>`;
 
 function snapshot(overrides: Partial<WorkerSandboxSnapshot> = {}): WorkerSandboxSnapshot {
@@ -107,6 +111,16 @@ describe('sandbox prompt section', () => {
     expect(SANDBOX_PROMPT_TEXT).not.toContain('kde-harness');
     expect(SANDBOX_PROMPT_TEXT).not.toContain('KDE_SANDBOX_NAME');
     expect(SANDBOX_PROMPT_TEXT).not.toContain('usable: yes');
+  });
+
+  it('states the screenshot-vs-recording rule and the record workflow with present_artifact', () => {
+    expect(SANDBOX_PROMPT_TEXT).toContain('sandbox_screenshot');
+    expect(SANDBOX_PROMPT_TEXT).toContain('single-frame');
+    expect(SANDBOX_PROMPT_TEXT).toContain('sandbox_record_start');
+    expect(SANDBOX_PROMPT_TEXT).toContain('sandbox_record_stop');
+    expect(SANDBOX_PROMPT_TEXT).toContain('present_artifact');
+    expect(SANDBOX_PROMPT_TEXT).toMatch(/prefer\s+one recording over many screenshots/i);
+    expect(SANDBOX_PROMPT_TEXT).toMatch(/immediately/i);
   });
 });
 

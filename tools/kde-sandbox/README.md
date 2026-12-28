@@ -84,21 +84,23 @@ An explicit `--name` takes precedence over `KDE_SANDBOX_NAME`; `start` requires
 implicit default name, no `build` verb, and no `stop --all`. In the table,
 `kde-harness` means `./tools/kde-sandbox/kde-harness`.
 
-| Command       | Invocation                                                                            |
-| ------------- | ------------------------------------------------------------------------------------- |
-| `start`       | `kde-harness start --name <slug> [--repo <host dir>] [--out <host dir>] [--size WxH]` |
-| `list`        | `kde-harness list`                                                                    |
-| `stop`        | `kde-harness stop [--name <slug>]`                                                    |
-| `run`         | `kde-harness run [--name <slug>] [--] <command...>`                                   |
-| `launch`      | `kde-harness launch [--name <slug>] [--] <app> [args...]`                             |
-| `screenshot`  | `kde-harness screenshot [--name <slug>] [path]`                                       |
-| `windows`     | `kde-harness windows [--name <slug>]`                                                 |
-| `click`       | `kde-harness click [--name <slug>] <x> <y> [left\|right\|middle]`                     |
-| `doubleclick` | `kde-harness doubleclick [--name <slug>] <x> <y> [left\|right\|middle]`               |
-| `drag`        | `kde-harness drag [--name <slug>] <x1> <y1> <x2> <y2> [left\|right\|middle]`          |
-| `scroll`      | `kde-harness scroll [--name <slug>] <x> <y> <up\|down\|left\|right> [steps]`          |
-| `type`        | `kde-harness type [--name <slug>] <text>`                                             |
-| `key`         | `kde-harness key [--name <slug>] <combo>`                                             |
+| Command        | Invocation                                                                            |
+| -------------- | ------------------------------------------------------------------------------------- |
+| `start`        | `kde-harness start --name <slug> [--repo <host dir>] [--out <host dir>] [--size WxH]` |
+| `list`         | `kde-harness list`                                                                    |
+| `stop`         | `kde-harness stop [--name <slug>]`                                                    |
+| `run`          | `kde-harness run [--name <slug>] [--] <command...>`                                   |
+| `launch`       | `kde-harness launch [--name <slug>] [--] <app> [args...]`                             |
+| `screenshot`   | `kde-harness screenshot [--name <slug>] [path]`                                       |
+| `record-start` | `kde-harness record-start [--name <slug>] [--duration N] [--fps N] [path]`            |
+| `record-stop`  | `kde-harness record-stop [--name <slug>]`                                             |
+| `windows`      | `kde-harness windows [--name <slug>]`                                                 |
+| `click`        | `kde-harness click [--name <slug>] <x> <y> [left\|right\|middle]`                     |
+| `doubleclick`  | `kde-harness doubleclick [--name <slug>] <x> <y> [left\|right\|middle]`               |
+| `drag`         | `kde-harness drag [--name <slug>] <x1> <y1> <x2> <y2> [left\|right\|middle]`          |
+| `scroll`       | `kde-harness scroll [--name <slug>] <x> <y> <up\|down\|left\|right> [steps]`          |
+| `type`         | `kde-harness type [--name <slug>] <text>`                                             |
+| `key`          | `kde-harness key [--name <slug>] <combo>`                                             |
 
 Defaults and key contracts:
 
@@ -124,6 +126,12 @@ Defaults and key contracts:
 - **`screenshot`**: captures via inner KWin `ScreenShot2` at the configured size;
   pixels match pointer coordinates 1:1. Prints the absolute host path on stdout;
   without a path chooses the next unused `$OUT/screenshot-<N>.png`.
+- **`record-start` / `record-stop`**: `record-start` begins a silent VP9 WebM
+  capture of the Nested Desktop into the Outbox and returns promptly with JSON
+  `{sandbox, hostPath, duration, fps}`; `--duration` is the 1–30 s auto-stop
+  ceiling (default 30), `--fps` is 2–15 (default 10), and no path chooses the
+  next unused `$OUT/record-<N>.webm`. `record-stop` finalises the encoder and
+  prints JSON `{sandbox, hostPath, duration, fps, frames}`.
 - **Pointer**: coordinates are Nested Desktop pixels (`0 <= x < width`,
   `0 <= y < height`); default button is `left`; `scroll` defaults to 1 notch.
 - **Keyboard**: `type` accepts printable ASCII (`0x20`–`0x7E`) and spaces only
@@ -139,7 +147,8 @@ Defaults and key contracts:
 - The derived image adds the real uid 1000 `sandbox` user with a fixed
   `/home/sandbox` and XDG tree, plus only the required packages: `sway`, `grim`
   (debug outer capture only), `wayland-utils`, `procps-ng`, `psmisc`, `nodejs`,
-  and `npm`. It does not add `wtype`, `wlrctl`, `pnpm`, or app-specific
+  `npm`, and `ffmpeg-free` (VP9/VP8/AV1/GIF/MPEG-4 encoders for the recorder; no
+  `libx264`). It does not add `wtype`, `wlrctl`, `pnpm`, or app-specific
   dependencies.
 - The image is built lazily on first `start` if missing; build progress goes to
   stderr. There is no separate `build` verb. `stop` never removes the image, and
