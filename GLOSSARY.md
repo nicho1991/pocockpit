@@ -44,6 +44,10 @@ _Avoid_: deleted session, closed session
 The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
 
+**Update**:
+Replacement of Pocockpit's installed code with the latest code on the repository's default branch, followed by a relaunch into it. An **Update** applies only when no **Session** is **Running**; it never interrupts a **Running Session**.
+_Avoid_: upgrade, auto-update, patch
+
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
 _Avoid_: kde-sandbox, session runner
