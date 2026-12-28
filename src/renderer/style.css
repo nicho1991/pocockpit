@@ -31,6 +31,8 @@
   --rail-width: 56px;
   --session-list-width: 220px;
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --scrim: rgba(6, 8, 12, 0.62);
+  --shadow: rgba(0, 0, 0, 0.5);
 }
 
 /* Mirrors the shared light palette for first paint before the renderer applies the theme. */
@@ -64,6 +66,8 @@
     --term-green: #2e7d32;
     --term-magenta: #8e3fa8;
     --term-cyan: #0e7490;
+    --scrim: rgba(30, 36, 46, 0.42);
+    --shadow: rgba(0, 0, 0, 0.28);
   }
 }
 
@@ -264,12 +268,28 @@ button:focus-visible {
   color: var(--text);
 }
 
-.rail-toggle svg {
+.rail-toggle svg,
+.rail-settings svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.rail-settings {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.rail-settings:hover {
+  color: var(--text);
+}
+
+.rail-settings.active {
+  border-color: var(--accent);
+  background: var(--selected);
+  color: var(--accent);
 }
 
 /* Session list: fixed width, hides without affecting the rail when collapsed. */
@@ -1693,6 +1713,159 @@ button:focus-visible {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.settings-backdrop {
+  z-index: 200;
+  padding: 24px;
+  background: var(--scrim);
+  backdrop-filter: blur(2px);
+}
+
+.settings-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+  height: min(520px, 100%);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px var(--shadow);
+  overflow: hidden;
+}
+
+.settings-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.settings-head h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-close {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.settings-close:hover {
+  background: var(--hover);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.settings-dialog-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.settings-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 0 0 180px;
+  width: 180px;
+  padding: 10px 8px;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  overflow: auto;
+}
+
+.settings-nav-label {
+  padding: 0 8px 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.settings-section-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-section-btn:hover {
+  background: var(--hover);
+}
+
+.settings-section-btn.active {
+  border-color: var(--border-strong);
+  background: var(--selected);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.settings-content {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: auto;
+  padding: 22px 26px;
+}
+
+.settings-placeholder-card {
+  max-width: 520px;
+  padding: 20px 22px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.settings-placeholder-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 14px;
+}
+
+.settings-placeholder-card h3 {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.settings-placeholder-card p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 
 .main-tab:disabled {

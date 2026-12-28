@@ -44,6 +44,10 @@ _Avoid_: deleted session, closed session
 The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
 
+**Settings**:
+The modal area opened from the project rail for app-wide preferences. Currently a placeholder shell with General, Appearance, and Skills sections; selection lives in memory only.
+_Avoid_: settings panel
+
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
 _Avoid_: kde-sandbox, session runner
