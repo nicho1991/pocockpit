@@ -143,7 +143,8 @@ export function createSettingsDialog(root: HTMLElement): SettingsDialogControlle
     renderContent();
     backdrop.hidden = false;
     syncTrigger();
-    closeButton.focus({ preventScroll: true });
+    // Keep focus off the close button so the opening Enter keyup cannot activate it.
+    dialog.focus({ preventScroll: true });
   }
 
   backdrop.addEventListener('click', (event) => {

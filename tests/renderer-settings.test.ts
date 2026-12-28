@@ -91,13 +91,17 @@ describe('Settings overlay dialog', () => {
     expect(settingsDialogSource).toContain('event.stopPropagation();');
   });
 
-  it('moves focus into the dialog, traps Tab and restores focus to the rail button', () => {
+  it('moves focus into the dialog container, traps Tab and restores focus to the rail button', () => {
     expect(settingsDialogSource).toContain("event.key === 'Tab'");
     expect(settingsDialogSource).toContain('cycleFocus(event.shiftKey)');
     expect(settingsDialogSource).toContain('wrapIndex');
     expect(settingsDialogSource).toContain('focusin');
     expect(settingsDialogSource).toContain('isInsideDialog');
+    expect(settingsDialogSource).toContain('dialog.focus({ preventScroll: true });');
     expect(settingsDialogSource).toContain('closeButton.focus({ preventScroll: true })');
+    expect(settingsDialogSource).toMatch(
+      /function openDialog\(\)[\s\S]*?dialog\.focus\(\{ preventScroll: true \}\);[\s\S]*?\n {2}\}/u,
+    );
     expect(settingsDialogSource).toContain('SETTINGS_RAIL_BUTTON_ID');
     expect(settingsDialogSource).toContain('aria-expanded');
     expect(settingsDialogSource).toContain('aria-haspopup');
