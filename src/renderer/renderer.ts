@@ -2057,24 +2057,26 @@ function renderRail(projection: SidebarProjection): void {
   gearHole.setAttribute('r', '1.85');
   gear.append(gearBody, gearHole);
   settings.append(gear);
-  settings.addEventListener('click', (event) => {
-    if (event.detail === 0) {
-      return;
-    }
-    settingsDialog.toggle();
-  });
-  settings.addEventListener('keydown', (event) => {
-    if (event.repeat || (event.key !== 'Enter' && event.key !== ' ')) {
-      return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
+  settings.addEventListener('click', () => {
     settingsDialog.toggle();
   });
   foot.append(toggle, add, settings);
   nodes.push(foot);
 
+  const activeElement = document.activeElement;
+  const focusedRailId =
+    activeElement instanceof HTMLElement &&
+    rail.contains(activeElement) &&
+    activeElement.id.length > 0
+      ? activeElement.id
+      : null;
   rail.replaceChildren(...nodes);
+  if (focusedRailId !== null) {
+    const replacement = document.getElementById(focusedRailId);
+    if (replacement !== null && rail.contains(replacement)) {
+      replacement.focus({ preventScroll: true });
+    }
+  }
 }
 
 function renderSessionList(projection: SidebarProjection): void {

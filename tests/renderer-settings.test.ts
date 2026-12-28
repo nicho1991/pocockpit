@@ -30,13 +30,21 @@ describe('Settings rail button', () => {
     expect(rendererSource).toContain('settingsDialog.toggle()');
   });
 
-  it('activates the Settings trigger once for keyboard input and only for real pointer clicks', () => {
-    expect(rendererSource).toContain("settings.addEventListener('keydown', (event) => {");
-    expect(rendererSource).toContain("event.key !== 'Enter' && event.key !== ' '");
-    expect(rendererSource).toContain('event.repeat');
-    expect(rendererSource).toContain('event.preventDefault();');
-    expect(rendererSource).toContain('event.stopPropagation();');
-    expect(rendererSource).toContain('if (event.detail === 0) {');
+  it('preserves focus on a rail button across rail re-renders', () => {
+    const railRender = rendererSource.slice(
+      rendererSource.indexOf('function renderRail'),
+      rendererSource.indexOf('function renderSessionList'),
+    );
+    expect(railRender).toContain('const focusedRailId =');
+    expect(railRender).toContain('rail.contains(activeElement)');
+    expect(railRender).toContain('document.getElementById(focusedRailId)');
+    expect(railRender).toContain('replacement.focus({ preventScroll: true });');
+    expect(railRender.indexOf('focusedRailId')).toBeLessThan(
+      railRender.indexOf('rail.replaceChildren(...nodes);'),
+    );
+    expect(railRender.indexOf('rail.replaceChildren(...nodes);')).toBeLessThan(
+      railRender.indexOf('replacement.focus({ preventScroll: true });'),
+    );
   });
 
   it('toggles the trigger label between Settings and Close settings with expanded state', () => {
