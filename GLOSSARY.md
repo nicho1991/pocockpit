@@ -24,6 +24,14 @@ _Avoid_: chat, thread, agent
 A link, image, or file that the agent of a **Session** explicitly published into that **Session** for the human to open. Belongs to one **Session** only.
 _Avoid_: attachment, output, deliverable, asset
 
+**Questionnaire**:
+A Pocockpit form an agent opens when it has two or more **Questions** to put to the human in one round. It shows one answer field per **Question**, one additional-context field for the whole **Questionnaire**, and a single Submit; the submitted answers return to the **Session** as one message.
+_Avoid_: interview form, survey, question batch
+
+**Question**:
+One question on a **Questionnaire**, with its own answer field. Single questions asked in chat are not a **Questionnaire**.
+_Avoid_: query, prompt
+
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
