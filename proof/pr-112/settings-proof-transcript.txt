@@ -1,0 +1,26 @@
+Pocockpit settings-area shell — KDE Sandbox live proof transcript
+
+Branch: feat/settings-area-shell
+Commit: 07cadd4c405d54685f41683010342292e900117d
+Sandbox: workspace-pdzxwo (KDE Nested Desktop, 1280x800)
+App: /work/pocockpit/.worktrees/settings-area-shell-impl
+Launch: /work/pocockpit/node_modules/electron/dist/electron /work/pocockpit/.worktrees/settings-area-shell-impl --ozone-platform=wayland
+Window: title="Pocockpit" app_id="pocockpit" rect={x:90,y:2,width:1100,height:750}
+Theme: host/system light theme
+Date: 2026-12-28 ~10:10-10:13 CET
+
+Screenshot sequence (all in host outbox /home/nicholas/.cache/kde-sandbox/workspace-pdzxwo/out):
+1. settings-proof-01-app.png — launched app baseline; left rail footer shows sidebar toggle, + new session, and Settings gear directly under +; Plasma panel/tray visible.
+2. settings-proof-02-draft.png — clicked + at (119,684), typed "Draft prompt survives settings overlay" into focused Draft prompt.
+3. settings-proof-03-open-general.png — clicked rail Settings gear at (118,726). Centered Settings overlay opened over dimmed Draft Session; General active with placeholder copy; sections General/Appearance/Skills visible; close button top-right; rail Settings button active.
+4. settings-proof-04-appearance.png — dialog opened with focus in modal; Tab ×3 (Close → General → Appearance), Return activated Appearance section.
+5. settings-proof-05-skills.png — Tab to Skills, Return activated Skills section; placeholder copy "A Skills section would live here later." and keyboard focus ring on Skills.
+6. settings-proof-06-tab-wrap-close.png — Tab from Skills wrapped focus to Close settings button inside dialog.
+7. settings-proof-07-escape-draft-intact.png — Escape closed overlay. Draft Session still visible with typed prompt intact; no discard dialog; no session created; focus ring restored to rail Settings button.
+8. settings-proof-08-enter-reopen.png — waited >5 seconds (multiple 3s rail re-render cycles), then pressed Return while Settings button retained focus: overlay reopened, defaulting to General, and stayed open.
+9. settings-proof-09-close-button-closed.png — clicked Close settings button at (990,141); overlay closed and Draft prompt remained intact.
+10. settings-proof-10-backdrop-closed.png — reopened via rail gear, clicked backdrop at (200,400) outside the card; overlay closed and Draft prompt remained intact.
+
+Observed results: PASS for rail placement directly under +, overlay/scrim visual, section switching, Tab wrap focus containment, Escape close, focus restoration to rail Settings button that survives the periodic rail re-render, Return-to-reopen, close button, backdrop close, and Draft Session/prompt non-disturbance.
+
+Known environment note: the Draft pane showed an unrelated existing Sandbox availability warning ("Cannot start a Sandbox ... /usr/sbin/newuidmap ... Operation not permitted") during this run; it is unrelated to the settings overlay and did not affect the proof. Dark theme and installed desktop entry were not exercised in this proof.
