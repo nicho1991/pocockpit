@@ -300,8 +300,10 @@ describe('Harness action mapping when usable', () => {
       stdout: `${JSON.stringify({
         sandbox: 'alpha-abc123',
         hostPath: `${OUTBOX}/record-1.webm`,
+        maxDuration: 3,
         duration: 3,
         fps: 10,
+        frames: 30,
       })}\n`,
     });
     await runTool(mounted, 'sandbox_record_start', { duration: 3 });
@@ -446,13 +448,13 @@ describe('Harness action mapping when usable', () => {
     }
   });
 
-  it('starts a recording inside the Outbox and returns promptly with host path, duration and fps', async () => {
+  it('starts a recording inside the Outbox and returns promptly with host path, ceiling and fps', async () => {
     const mounted = await mountExtension();
     mounted.harness.result = okResult({
       stdout: `${JSON.stringify({
         sandbox: 'alpha-abc123',
         hostPath: `${OUTBOX}/flow.webm`,
-        duration: 5,
+        maxDuration: 5,
         fps: 7,
       })}\n`,
     });
@@ -480,13 +482,13 @@ describe('Harness action mapping when usable', () => {
       },
     ]);
     expect(resultText(result)).toContain(`host path: ${OUTBOX}/flow.webm`);
-    expect(resultText(result)).toContain('duration: 5s');
+    expect(resultText(result)).toContain('duration ceiling: 5s');
     expect(resultText(result)).toContain('fps: 7');
     expect(result.details).toEqual({
       usable: true,
       sandboxName: 'alpha-abc123',
       hostPath: `${OUTBOX}/flow.webm`,
-      duration: 5,
+      maxDuration: 5,
       fps: 7,
     });
     expect(mounted.fake.sentMessages).toEqual([]);
@@ -499,7 +501,7 @@ describe('Harness action mapping when usable', () => {
       stdout: `${JSON.stringify({
         sandbox: 'alpha-abc123',
         hostPath: `${OUTBOX}/record-1.webm`,
-        duration: 30,
+        maxDuration: 30,
         fps: 10,
       })}\n`,
     });
@@ -546,7 +548,7 @@ describe('Harness action mapping when usable', () => {
     expect(resultText(active)).toContain('recording is already in progress');
 
     mounted.harness.result = okResult({
-      stdout: `${JSON.stringify({ hostPath: '/tmp/escaped.webm', duration: 3, fps: 10 })}\n`,
+      stdout: `${JSON.stringify({ sandbox: 'alpha-abc123', hostPath: '/tmp/escaped.webm', maxDuration: 3, fps: 10 })}\n`,
     });
     const escaped = await runTool(mounted, 'sandbox_record_start', { duration: 3 });
     expect(escaped.isError).toBe(true);
@@ -559,15 +561,15 @@ describe('Harness action mapping when usable', () => {
     expect(resultText(malformed)).toContain('unexpected');
   });
 
-  it('stops a recording, finalises inside the Outbox, and returns duration/fps context', async () => {
+  it('stops a recording, finalises inside the Outbox, and returns actual duration, fps, and frames', async () => {
     const mounted = await mountExtension();
     mounted.harness.result = okResult({
       stdout: `${JSON.stringify({
         sandbox: 'alpha-abc123',
         hostPath: `${OUTBOX}/flow.webm`,
-        duration: 5,
+        duration: 4.7,
         fps: 7,
-        frames: 35,
+        frames: 33,
       })}\n`,
     });
     const result = await runTool(mounted, 'sandbox_record_stop');
@@ -581,14 +583,16 @@ describe('Harness action mapping when usable', () => {
       },
     ]);
     expect(resultText(result)).toContain(`host path: ${OUTBOX}/flow.webm`);
-    expect(resultText(result)).toContain('duration: 5s');
+    expect(resultText(result)).toContain('duration: 4.7s');
     expect(resultText(result)).toContain('fps: 7');
+    expect(resultText(result)).toContain('frames: 33');
     expect(result.details).toEqual({
       usable: true,
       sandboxName: 'alpha-abc123',
       hostPath: `${OUTBOX}/flow.webm`,
-      duration: 5,
+      duration: 4.7,
       fps: 7,
+      frames: 33,
     });
     expect(mounted.fake.sentMessages).toEqual([]);
     expect(mounted.fake.appended).toEqual([]);
@@ -609,7 +613,7 @@ describe('Harness action mapping when usable', () => {
     expect(resultText(stopped)).toContain('no recording in progress');
 
     mounted.harness.result = okResult({
-      stdout: `${JSON.stringify({ hostPath: '/tmp/escaped.webm', duration: 5, fps: 7 })}\n`,
+      stdout: `${JSON.stringify({ sandbox: 'alpha-abc123', hostPath: '/tmp/escaped.webm', duration: 5, fps: 7, frames: 35 })}\n`,
     });
     const escaped = await runTool(mounted, 'sandbox_record_stop');
     expect(escaped.isError).toBe(true);
@@ -637,12 +641,14 @@ describe('Harness action mapping when usable', () => {
       exitCode: 1,
       stdout: '',
       stderr:
-        'capture failed in Sandbox alpha-abc123: recorder process 42 exited without finalising the clip. stop and start it again\n',
+        'capture failed in Sandbox alpha-abc123: KWin ScreenShot2 CaptureWorkspace failed: nested KWin is not reachable; the Nested Desktop may have exited or lack screenshot permission. The Nested Desktop may have exited; stop and start it again: kde-harness stop --name alpha-abc123 && kde-harness start --name alpha-abc123 ...\n',
       timedOut: false,
     };
     const failed = await runTool(mounted, 'sandbox_record_stop');
     expect(failed.isError).toBe(true);
     expect(resultText(failed)).toContain('capture failed');
+    expect(resultText(failed)).toContain('stop and start it again');
+    expect(resultText(failed)).toContain('kde-harness stop --name alpha-abc123');
   });
 
   it('fails closed on Harness errors and timeouts without escaping the Sandbox boundary', async () => {

@@ -128,10 +128,12 @@ Defaults and key contracts:
   without a path chooses the next unused `$OUT/screenshot-<N>.png`.
 - **`record-start` / `record-stop`**: `record-start` begins a silent VP9 WebM
   capture of the Nested Desktop into the Outbox and returns promptly with JSON
-  `{sandbox, hostPath, duration, fps}`; `--duration` is the 1–30 s auto-stop
+  `{sandbox, hostPath, maxDuration, fps}`; `--duration` is the 1–30 s auto-stop
   ceiling (default 30), `--fps` is 2–15 (default 10), and no path chooses the
-  next unused `$OUT/record-<N>.webm`. `record-stop` finalises the encoder and
-  prints JSON `{sandbox, hostPath, duration, fps, frames}`.
+  next unused `$OUT/record-<N>.webm`; an explicit path must be a `.webm` file
+  directly in the Outbox. `record-stop` finalises the encoder and prints JSON
+  `{sandbox, hostPath, duration, fps, frames}`, where `duration` is the actual
+  clip length (`frames / fps`).
 - **Pointer**: coordinates are Nested Desktop pixels (`0 <= x < width`,
   `0 <= y < height`); default button is `left`; `scroll` defaults to 1 notch.
 - **Keyboard**: `type` accepts printable ASCII (`0x20`–`0x7E`) and spaces only

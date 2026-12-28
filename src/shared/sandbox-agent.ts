@@ -351,7 +351,32 @@ function validateOutboxFilename(
 }
 
 export function validateScreenshotFilename(value: unknown): OutboxFilenameResult {
-  return validateOutboxFilename(value, '.png', 'Screenshot');
+  if (value === undefined || value === null) {
+    return { ok: true, filename: null };
+  }
+  if (typeof value !== 'string') {
+    return { ok: false, error: 'Screenshot filename must be a string.' };
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return { ok: true, filename: null };
+  }
+  if (
+    trimmed.includes('/') ||
+    trimmed.includes('\\') ||
+    trimmed.includes('\u0000') ||
+    trimmed.includes('..') ||
+    !OUTBOX_FILENAME_PATTERN.test(trimmed)
+  ) {
+    return {
+      ok: false,
+      error: 'Screenshot filename must be a plain file name inside the Outbox.',
+    };
+  }
+  return {
+    ok: true,
+    filename: trimmed.toLowerCase().endsWith('.png') ? trimmed : `${trimmed}.png`,
+  };
 }
 
 function normalizePath(value: string): string {
@@ -498,7 +523,7 @@ export type SandboxRecordStartArgsResult =
       readonly args: readonly string[];
       readonly timeoutMs: number;
       readonly hostPath: string | null;
-      readonly duration: number;
+      readonly maxDuration: number;
       readonly fps: number;
     }
   | { readonly ok: false; readonly error: string };
@@ -561,10 +586,10 @@ export function sandboxRecordStartHarnessArgs(
   ];
   const timeoutMs = SANDBOX_HARNESS_TIMEOUTS_MS.recordStart;
   if (filename.filename === null) {
-    return { ok: true, args, timeoutMs, hostPath: null, duration, fps };
+    return { ok: true, args, timeoutMs, hostPath: null, maxDuration: duration, fps };
   }
   const hostPath = `${outboxHostDir.replace(/\/+$/u, '')}/${filename.filename}`;
-  return { ok: true, args: [...args, hostPath], timeoutMs, hostPath, duration, fps };
+  return { ok: true, args: [...args, hostPath], timeoutMs, hostPath, maxDuration: duration, fps };
 }
 
 export function sandboxRecordStopHarnessArgs(name: string): SandboxArgsResult {

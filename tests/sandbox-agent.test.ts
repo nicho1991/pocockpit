@@ -318,7 +318,10 @@ describe('sandbox screenshot filename rules', () => {
     expect(validateScreenshotFilename('')).toEqual({ ok: true, filename: null });
     expect(validateScreenshotFilename('login.png')).toEqual({ ok: true, filename: 'login.png' });
     expect(validateScreenshotFilename('login')).toEqual({ ok: true, filename: 'login.png' });
-    expect(validateScreenshotFilename('login.jpg').ok).toBe(false);
+    expect(validateScreenshotFilename('login.jpg')).toEqual({
+      ok: true,
+      filename: 'login.jpg.png',
+    });
   });
 
   it('rejects directories, traversal and absolute paths', () => {
@@ -370,7 +373,7 @@ describe('sandbox record argument rules', () => {
       args: ['record-start', '--name', 'alpha-abc123', '--duration', '30', '--fps', '10'],
       timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
       hostPath: null,
-      duration: 30,
+      maxDuration: 30,
       fps: 10,
     });
     expect(
@@ -393,7 +396,7 @@ describe('sandbox record argument rules', () => {
       ],
       timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
       hostPath: `${outbox}/flow.webm`,
-      duration: 5,
+      maxDuration: 5,
       fps: 7,
     });
     expect(
@@ -412,7 +415,7 @@ describe('sandbox record argument rules', () => {
       ],
       timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.recordStart,
       hostPath: `${outbox}/clip.webm`,
-      duration: 30,
+      maxDuration: 30,
       fps: 10,
     });
     expect(SANDBOX_HARNESS_TIMEOUTS_MS.recordStart).toBe(30_000);

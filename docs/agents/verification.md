@@ -37,8 +37,10 @@ ffmpeg -y -i final.webm -vf \
 ffmpeg -y -i final.webm -vf "fps=1,scale=480:-1,tile=4x3" -frames:v 1 contact-sheet.png
 ```
 
-Inspect extracted frames yourself before claiming what the clip shows, and
-report the clip's duration, codec, resolution, frame rate, and size.
+`sandbox_record_stop` returns the actual clip duration, fps, and frame count;
+cross-check them against `ffprobe`. Inspect extracted frames yourself before
+claiming what the clip shows, and report the clip's duration, codec, resolution,
+frame rate, and size.
 
 `npm start` and `electron-vite dev` open a real window on the session's display (`--rendererOnly` still launches Electron in electron-vite 6 — do not treat it as headless). On the host desktop they are fallback-only after explicit handoff; in the Sandbox use the harness for the app under test where applicable. Never run them on the host or take screenshots of the running app unless the user has explicitly handed over the desktop for that run — ask first and wait. Do not treat a headless or synthetic check as proof of real input handling.
 
@@ -57,9 +59,9 @@ Mark checklist items that the current change cannot exercise yet as "not applica
 
 1. **Static gates:** run `npm run check` (typecheck, lint, format and tests) and `npm run build` and record the results.
 2. **Live check in the KDE Sandbox by default:** walk the checklist items the change affects in the Sandbox for both `npm start` and the installed desktop entry when the install path is touched. Host desktop is fallback only for host-specific or OS-level claims or when the Sandbox cannot run; ask first, state the commands and actions, and run it only once the user explicitly hands over the desktop and the host safety rules apply.
-3. **Record real proof in the PR per `../docs/agents/proof-and-review.md`:** exact commands and results, a screenshot, or a short GIF or recording-derived GIF/contact sheet for multi-step GUI flows, showing the real interaction/state (for example the running terminal with typed input/response plus panel/dock/tray where relevant) and environment, manifest/transcript or key artifacts, and known platform limits (Wayland, fractional scaling, KDE version, or journeys not exercised). Weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) blocks the PR; do not claim live verification without real proof. If no Sandbox run and no handoff were possible, record the missing live verification under Known limits instead of claiming it passed.
+3. **Record real proof in the PR per `../../../docs/agents/proof-and-review.md`:** exact commands and results, a screenshot, or a short GIF or recording-derived GIF/contact sheet for multi-step GUI flows, showing the real interaction/state (for example the running terminal with typed input/response plus panel/dock/tray where relevant) and environment, manifest/transcript or key artifacts, and known platform limits (Wayland, fractional scaling, KDE version, or journeys not exercised). Weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) blocks the PR; do not claim live verification without real proof. If no Sandbox run and no handoff were possible, record the missing live verification under Known limits instead of claiming it passed.
 
 ## Briefs and reviews
 
 - **Implementer and spec-reviewer briefs** for UI/bridge work must list every user journey from the spec that the change touches and require evidence for each that applies. They must also restate the live-testing rule: live checks default to the KDE Sandbox; host-desktop fallback (including `npm start` and screenshots) requires explicit user handoff and the host safety rules in `../docs/agents/live-desktop-testing.md`, and the agent waits for the go-ahead; until then only headless checks are allowed. Time boxes, checkpoints, and timeout recovery follow `../docs/agents/delegation.md`.
-- **Spec reviewers** walk the affected journeys against the PR's recorded demo/evidence, including exit/removal and relaunch, and apply the human-acceptance test in `../docs/agents/proof-and-review.md`: weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) is a blocking finding. Reviewers must not take over the host desktop themselves without the same explicit handoff; use the KDE Sandbox by default.
+- **Spec reviewers** walk the affected journeys against the PR's recorded demo/evidence, including exit/removal and relaunch, and apply the human-acceptance test in `../../../docs/agents/proof-and-review.md`: weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) is a blocking finding. Reviewers must not take over the host desktop themselves without the same explicit handoff; use the KDE Sandbox by default.

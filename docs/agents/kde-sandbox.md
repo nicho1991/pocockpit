@@ -9,7 +9,7 @@ tray/clock), persistent **Input Helpers**, **Repo Mount** at `/work`, and
 **Outbox** at `/out`. Never touch the host desktop, host config, or host input
 devices for these checks; see the shared workspace docs
 `../docs/agents/live-desktop-testing.md` and
-`../docs/agents/proof-and-review.md`. Live checks still require human-verifiable
+`../../../docs/agents/proof-and-review.md`. Live checks still require human-verifiable
 proof in the PR.
 
 Tool README and quick start: [`tools/kde-sandbox/README.md`](../../tools/kde-sandbox/README.md).
@@ -192,25 +192,30 @@ nonzero and suggest stop/start if the Nested Desktop is unresponsive.
 Nested Desktop (inner KWin `ScreenShot2` `CaptureWorkspace`, the same primitive
 behind `screenshot`, so the Plasma shell and windows are included) and encodes a
 silent VP9 WebM into the Outbox. It returns promptly once capture has begun,
-printing one JSON object `{"sandbox", "hostPath", "duration", "fps"}`. Options:
+printing one JSON object `{"sandbox", "hostPath", "maxDuration", "fps"}`, where
+`maxDuration` echoes the requested auto-stop ceiling. Options:
 
 - `--duration N` is the auto-stop ceiling in whole seconds, 1–30, default 30. A
   recording that reaches its ceiling finalises itself; `record-stop` still
   returns the finished clip's host path.
 - `--fps N` is the frame rate, 2–15, default 10. Frames are paced to wall time,
   so clip length matches wall time; there is no audio.
-- `path` is an optional explicit host path inside the Outbox (parent = Outbox);
-  without it the next unused `$OUT/record-<N>.webm` is used.
+- `path` is an optional explicit host path directly inside the Outbox (parent =
+  Outbox) and must end with `.webm`; without it the next unused
+  `$OUT/record-<N>.webm` is used.
 - Out-of-range duration/fps, a path outside the Outbox, and a start while another
   recording is active are rejected with clear errors. A missing encoder
   (`ffmpeg`) or an unreachable capture interface fails at start with a clear
   error; capture failures suggest stop/start.
 
-`record-stop` signals the recorder to finish, waits for the encoder to finalise
-(clip ceiling + grace, capped at 45 s), verifies the WebM inside the Outbox, and
-prints one JSON object `{"sandbox", "hostPath", "duration", "fps", "frames"}`.
-Stopping with no recording in progress, or when the recorder died without
-finalising, fails with a clear error instead of returning a stale path.
+`record-stop` signals the recorder to finish, waits up to 25 s of finalise grace
+(capped at 45 s), checks that the returned target is a non-empty file inside the
+Outbox (the recorder writes only there and explicit start targets must end in
+`.webm`), and prints one JSON object
+`{"sandbox", "hostPath", "duration", "fps", "frames"}`. `duration` is the actual
+clip length (`frames / fps`), not the requested ceiling. Stopping with no
+recording in progress, or when the recorder died without finalising, fails with
+a clear error and a stop/start hint instead of returning a stale path.
 
 ### Recording a multi-step flow
 
@@ -414,9 +419,10 @@ cannot prove (see **VM boundary** above and `../docs/agents/live-desktop-testing
   Outbox and prints its absolute host path; `screenshot <host path>` copies
   directly to that explicit host path (parent directory must exist). The
   printed path is safe to capture from stdout.
-- `record-start` writes `record-<N>.webm` (or the explicit Outbox path) into the
-  Outbox and prints JSON with `hostPath`; `record-stop` finalises it and prints
-  the same `hostPath` plus `duration`, `fps`, and `frames`.
+- `record-start` writes `record-<N>.webm` (or the explicit `.webm` Outbox path)
+  into the Outbox and prints JSON with `hostPath`, `maxDuration`, and `fps`;
+  `record-stop` finalises it and prints the same `hostPath` plus the actual
+  `duration`, `fps`, and `frames`.
 - **Repo Mount** `/work` is the host directory passed to `start --repo`; writes
   there land directly in the repo. Inside `run`/`launch` commands always use
   `/work` and `/out`, not host paths. Host path arguments to the Harness are
@@ -518,4 +524,4 @@ wallpaper, launcher, task manager, system tray, and clock; manifest fields and
 expected contents are listed in the
 [README](../../tools/kde-sandbox/README.md#clean-kde-desktop-proof)). Do not
 commit the proof PNG; attach it to the PR description as review evidence
-following `../docs/agents/proof-and-review.md`.
+following `../../../docs/agents/proof-and-review.md`.
