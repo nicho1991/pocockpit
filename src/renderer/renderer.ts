@@ -63,6 +63,7 @@ import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
+import { SETTINGS_RAIL_BUTTON_ID, createSettingsDialog } from './settings-dialog';
 import {
   SVG_NS,
   createButton,
@@ -120,6 +121,8 @@ const mainPane = getElement('main-pane');
 const idlePane = getElement('idle-pane');
 const draftPane = getElement('draft-pane');
 const confirmRoot = getElement('confirm-root');
+const settingsRoot = getElement('settings-root');
+const settingsDialog = createSettingsDialog(settingsRoot);
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
 const terminalViewsElement = getElement('terminal-views');
@@ -422,6 +425,9 @@ sandboxesPane.addEventListener('keydown', (event) => {
 window.addEventListener(
   'keydown',
   (event) => {
+    if (settingsDialog.isOpen()) {
+      return;
+    }
     const terminalView = activeTerminalView();
     if (terminalView === null) {
       return;
@@ -641,6 +647,7 @@ function syncMainPane(focusTerminal = true): void {
     }
     if (
       focusTerminal &&
+      !settingsDialog.isOpen() &&
       shouldAutoFocusTerminal({
         renameEditorOpen: renameEditor.isOpen(),
         rowFocusRestoredSessionId,
@@ -2024,7 +2031,36 @@ function renderRail(projection: SidebarProjection): void {
   add.title = 'New session';
   add.setAttribute('aria-label', 'New session');
   add.addEventListener('click', openNewSessionDraft);
-  foot.append(toggle, add);
+  const settings = document.createElement('button');
+  settings.type = 'button';
+  settings.className = 'rail-btn rail-settings';
+  settings.id = SETTINGS_RAIL_BUTTON_ID;
+  settings.title = 'Settings';
+  settings.setAttribute('aria-label', 'Settings');
+  settings.setAttribute('aria-haspopup', 'dialog');
+  settings.setAttribute('aria-expanded', String(settingsDialog.isOpen()));
+  settings.classList.toggle('active', settingsDialog.isOpen());
+  const gear = document.createElementNS(SVG_NS, 'svg');
+  gear.setAttribute('viewBox', '0 0 16 16');
+  gear.setAttribute('width', '16');
+  gear.setAttribute('height', '16');
+  gear.setAttribute('aria-hidden', 'true');
+  gear.setAttribute('focusable', 'false');
+  const gearBody = document.createElementNS(SVG_NS, 'path');
+  gearBody.setAttribute(
+    'd',
+    'M6.9 1.6h2.2l.34 1.63 1.16.48 1.39-.91 1.55 1.55-.91 1.39.48 1.16 1.63.34v2.2l-1.63.34-.48 1.16.91 1.39-1.55 1.55-1.39-.91-1.16.48-.34 1.63H6.9l-.34-1.63-1.16-.48-1.39.91-1.55-1.55.91-1.39-.48-1.16-1.63-.34V6.9l1.63-.34.48-1.16-.91-1.39 1.55-1.55 1.39.91 1.16-.48z',
+  );
+  const gearHole = document.createElementNS(SVG_NS, 'circle');
+  gearHole.setAttribute('cx', '7.99');
+  gearHole.setAttribute('cy', '7.99');
+  gearHole.setAttribute('r', '1.85');
+  gear.append(gearBody, gearHole);
+  settings.append(gear);
+  settings.addEventListener('click', () => {
+    settingsDialog.toggle();
+  });
+  foot.append(toggle, add, settings);
   nodes.push(foot);
 
   rail.replaceChildren(...nodes);
