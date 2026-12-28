@@ -18,6 +18,8 @@ import sys
 import time
 from pathlib import Path
 
+from .bounded_log import BoundedLogDrainer, BoundedLogFile, DEFAULT_MAX_BYTES
+
 STATE_DIR = Path(os.environ.get("KDE_SANDBOX_STATE_DIR", "/run/kde-sandbox"))
 PACKAGE_DIR = STATE_DIR / "kde_sandbox"
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"))
@@ -180,6 +182,64 @@ def terminate(proc: subprocess.Popen | None) -> None:
             pass
 
 
+def spawn_logged_process(
+    args: list[str],
+    log_path: Path,
+    drainers: list[BoundedLogDrainer],
+    *,
+    max_bytes: int = DEFAULT_MAX_BYTES,
+    env: dict[str, str] | None = None,
+    cwd: str | None = None,
+) -> subprocess.Popen:
+    log = BoundedLogFile(log_path, max_bytes=max_bytes)
+    try:
+        proc = subprocess.Popen(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=env,
+            cwd=cwd,
+        )
+    except BaseException:
+        try:
+            log.close()
+        except Exception:
+            pass
+        raise
+    try:
+        assert proc.stdout is not None
+        drainer = BoundedLogDrainer(log).start(proc.stdout)
+    except BaseException:
+        terminate(proc)
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            log.close()
+        except Exception:
+            pass
+        raise
+    drainers.append(drainer)
+    return proc
+
+
+def stop_drainers(
+    drainers: list[BoundedLogDrainer],
+    *,
+    timeout: float = 2.0,
+    force_timeout: float = 1.0,
+) -> None:
+    """Drain logs to pipe EOF after children exit, force-stopping any that hang."""
+    deadline = time.monotonic() + timeout
+    for drainer in drainers:
+        remaining = max(0.0, deadline - time.monotonic())
+        if not drainer.join(timeout=remaining):
+            drainer.stop(timeout=force_timeout)
+
+
 def main() -> int:
     size = sys.argv[1] if len(sys.argv) > 1 else "1280x800"
     width, height = parse_size(size)
@@ -211,15 +271,14 @@ def main() -> int:
 
     dbus_proc = sway_proc = kwin_proc = pointer_proc = keyboard_proc = None
     activity_proc = kded_proc = plasmashell_proc = None
+    drainers: list[BoundedLogDrainer] = []
     try:
-        with open(STATE_DIR / "dbus.log", "wb") as log_fh:
-            dbus_proc = subprocess.Popen(
-                ["dbus-daemon", "--session", f"--address={bus_address}", "--nofork", "--nopidfile"],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=env,
-            )
+        dbus_proc = spawn_logged_process(
+            ["dbus-daemon", "--session", f"--address={bus_address}", "--nofork", "--nopidfile"],
+            STATE_DIR / "dbus.log",
+            drainers,
+            env=env,
+        )
         wait_for(lambda: is_socket(str(bus_path)), dbus_proc, "session D-Bus socket", timeout=10.0)
         wait_for(
             lambda: bus_name_has_owner(bus_address, "org.freedesktop.DBus"),
@@ -242,15 +301,13 @@ def main() -> int:
                 "WLR_LIBINPUT_NO_DEVICES": "1",
             }
         )
-        with open(STATE_DIR / "sway.log", "wb") as log_fh:
-            sway_proc = subprocess.Popen(
-                ["sway", "--unsupported-gpu", "-c", str(sway_conf)],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=sway_env,
-                cwd=os.environ.get("HOME", "/home/sandbox"),
-            )
+        sway_proc = spawn_logged_process(
+            ["sway", "--unsupported-gpu", "-c", str(sway_conf)],
+            STATE_DIR / "sway.log",
+            drainers,
+            env=sway_env,
+            cwd=os.environ.get("HOME", "/home/sandbox"),
+        )
 
         def find_outer_display() -> str | None:
             candidates = []
@@ -284,27 +341,25 @@ def main() -> int:
                 "XDG_CURRENT_DESKTOP": "KDE",
             }
         )
-        with open(STATE_DIR / "kwin.log", "wb") as log_fh:
-            kwin_proc = subprocess.Popen(
-                [
-                    "kwin_wayland",
-                    "--wayland-display",
-                    outer_display,
-                    "--xwayland",
-                    "--no-lockscreen",
-                    "--width",
-                    str(width),
-                    "--height",
-                    str(height),
-                    "--socket",
-                    INNER_DISPLAY,
-                ],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=kwin_env,
-                cwd=os.environ.get("HOME", "/home/sandbox"),
-            )
+        kwin_proc = spawn_logged_process(
+            [
+                "kwin_wayland",
+                "--wayland-display",
+                outer_display,
+                "--xwayland",
+                "--no-lockscreen",
+                "--width",
+                str(width),
+                "--height",
+                str(height),
+                "--socket",
+                INNER_DISPLAY,
+            ],
+            STATE_DIR / "kwin.log",
+            drainers,
+            env=kwin_env,
+            cwd=os.environ.get("HOME", "/home/sandbox"),
+        )
         inner_socket = RUNTIME_DIR / INNER_DISPLAY
         wait_for(
             lambda: is_socket(str(inner_socket)),
@@ -378,15 +433,13 @@ def main() -> int:
                 sway_socket or "",
             ]
             args.extend(extra_args or [])
-            with open(helper_log, "wb") as log_fh:
-                proc = subprocess.Popen(
-                    args,
-                    stdin=subprocess.DEVNULL,
-                    stdout=log_fh,
-                    stderr=subprocess.STDOUT,
-                    env=helper_env,
-                    cwd=os.environ.get("HOME", "/home/sandbox"),
-                )
+            proc = spawn_logged_process(
+                args,
+                helper_log,
+                drainers,
+                env=helper_env,
+                cwd=os.environ.get("HOME", "/home/sandbox"),
+            )
             wait_for(
                 lambda: is_socket(str(helper_socket)),
                 proc,
@@ -434,30 +487,26 @@ def main() -> int:
                 "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
             }
         )
-        with open(STATE_DIR / "kactivitymanagerd.log", "wb") as log_fh:
-            activity_proc = subprocess.Popen(
-                ["/usr/libexec/kactivitymanagerd"],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=shell_env,
-                cwd=str(home_dir),
-            )
+        activity_proc = spawn_logged_process(
+            ["/usr/libexec/kactivitymanagerd"],
+            STATE_DIR / "kactivitymanagerd.log",
+            drainers,
+            env=shell_env,
+            cwd=str(home_dir),
+        )
         wait_for(
             lambda: bus_name_has_owner(bus_address, "org.kde.ActivityManager"),
             activity_proc,
             "Plasma Activity Manager",
             timeout=10.0,
         )
-        with open(STATE_DIR / "kded.log", "wb") as log_fh:
-            kded_proc = subprocess.Popen(
-                ["kded6"],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=shell_env,
-                cwd=str(home_dir),
-            )
+        kded_proc = spawn_logged_process(
+            ["kded6"],
+            STATE_DIR / "kded.log",
+            drainers,
+            env=shell_env,
+            cwd=str(home_dir),
+        )
         wait_for(
             lambda: bus_name_has_owner(bus_address, "org.kde.kded6"),
             kded_proc,
@@ -470,15 +519,13 @@ def main() -> int:
             "StatusNotifierWatcher",
             timeout=10.0,
         )
-        with open(STATE_DIR / "plasmashell.log", "wb") as log_fh:
-            plasmashell_proc = subprocess.Popen(
-                ["plasmashell"],
-                stdin=subprocess.DEVNULL,
-                stdout=log_fh,
-                stderr=subprocess.STDOUT,
-                env=shell_env,
-                cwd=str(home_dir),
-            )
+        plasmashell_proc = spawn_logged_process(
+            ["plasmashell"],
+            STATE_DIR / "plasmashell.log",
+            drainers,
+            env=shell_env,
+            cwd=str(home_dir),
+        )
         wait_for(
             lambda: plasma_shell_ready(bus_address),
             plasmashell_proc,
@@ -585,6 +632,7 @@ def main() -> int:
         terminate(kwin_proc)
         terminate(sway_proc)
         terminate(dbus_proc)
+        stop_drainers(drainers)
         try:
             READY_FILE.unlink()
         except OSError:
