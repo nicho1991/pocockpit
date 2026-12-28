@@ -1,0 +1,1498 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Not part of the Pocockpit app; no build step, no backend, no persistence.
+
+  QUESTION
+  What should the Pocockpit settings-area shell look like, opened from a button under the `+`
+  in the left project rail, with empty/placeholder content ready for a later Skills section?
+
+  VARIANTS (switch with the floating bottom-centre dock, ← / → keys, or ?variant=A|B|C)
+  A — Full main-pane settings view: settings replaces the main pane content (tabs + terminal),
+      the rail settings button shows a selected state, section list + placeholder content, and
+      clicking a session or a rail project returns to the session view.
+  B — Settings overlay dialog: large centred modal over the still-visible app, with a close
+      button and Escape; the rail settings button opens it.
+  C — Settings side drawer: narrow drawer that slides in from the right over the main pane,
+      with a close button, Escape, a compact section list and placeholder content.
+
+  All three variants:
+  - keep the project rail, its footer (sidebar toggle, `+`, then the new settings button directly
+    under `+`), the session list aside and the main pane tabs from src/renderer/style.css;
+  - show an empty placeholder settings body (no fictional feature controls);
+  - only hint at where a future `Skills` section would live — Skills is not implemented.
+
+  Palette, type and shell geometry mirror src/renderer/style.css (dark, with the matching
+  light-mode media query). All state is in memory and resets on reload.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit — Settings Area Shell (prototype, throwaway)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --term-green: #98c379;
+        --term-magenta: #c678dd;
+        --term-cyan: #56b6c2;
+        --rail-width: 56px;
+        --session-list-width: 220px;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+        --shadow: rgba(0, 0, 0, 0.5);
+        --scrim: rgba(6, 8, 12, 0.62);
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --titlebar-bg: #e9ecf1;
+          --titlebar-border: #c7ccd6;
+          --titlebar-fg: #1d232c;
+          --titlebar-muted: #454d5a;
+          --titlebar-hover: rgba(0, 0, 0, 0.07);
+          --focus-ring: #1d74b8;
+          --app-bg: #f6f7f9;
+          --surface: #ffffff;
+          --surface-2: #eef1f5;
+          --border: #c7ccd6;
+          --border-strong: #aeb5c2;
+          --text: #1d232c;
+          --text-muted: #5c6573;
+          --hover: rgba(0, 0, 0, 0.05);
+          --selected: rgba(29, 116, 184, 0.12);
+          --accent: #1d74b8;
+          --accent-hover: #175f96;
+          --accent-fg: #ffffff;
+          --green: #2e7d32;
+          --amber: #8a6100;
+          --red: #b3261e;
+          --term-green: #2e7d32;
+          --term-magenta: #8e3fa8;
+          --term-cyan: #0e7490;
+          --shadow: rgba(0, 0, 0, 0.28);
+          --scrim: rgba(30, 36, 46, 0.42);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      /* ---------- Titlebar (decorative; mirrors src/renderer/index.html) ---------- */
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+      }
+
+      .app-icon {
+        justify-self: start;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-left: 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 5px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        color: var(--titlebar-muted);
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        stroke-linecap: round;
+      }
+
+      .window-control-close {
+        color: var(--titlebar-fg);
+      }
+
+      /* ---------- App shell ---------- */
+      .app-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 var(--rail-width);
+        width: var(--rail-width);
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        overflow-y: auto;
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected,
+      .rail-btn.active {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-initial {
+        font-size: 13px;
+        line-height: 1;
+      }
+
+      .rail-attention {
+        position: absolute;
+        right: 4px;
+        bottom: 4px;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 0 2px var(--surface);
+      }
+
+      .rail-foot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        margin-top: auto;
+      }
+
+      .rail-toggle {
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .rail-toggle:hover {
+        color: var(--text);
+      }
+
+      .rail-toggle svg,
+      .rail-settings svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .rail-add {
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      .rail-settings {
+        background: var(--surface-2);
+        color: var(--text-muted);
+      }
+
+      .rail-settings:hover {
+        color: var(--text);
+      }
+
+      /* ---------- Session list aside ---------- */
+      .session-list {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 var(--session-list-width);
+        width: var(--session-list-width);
+        min-height: 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-list-head {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .session-list-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .session-head-text {
+        min-width: 0;
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 30px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      .session-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .session-row-main {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: flex-start;
+        gap: 7px;
+        min-width: 0;
+        padding: 6px 7px;
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .row-glyph {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 12px;
+        height: 16px;
+        flex: 0 0 12px;
+      }
+
+      .plain-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .session-row.focused .plain-dot {
+        background: var(--accent);
+      }
+
+      .row-title {
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title {
+        font-weight: 600;
+      }
+
+      /* ---------- Main pane ---------- */
+      .main-pane {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--app-bg);
+      }
+
+      .main-tab-bar {
+        display: flex;
+        align-items: stretch;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .main-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: default;
+      }
+
+      .main-tab.active {
+        color: var(--text);
+      }
+
+      .main-tab.active::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 0;
+        height: 2px;
+        background: var(--accent);
+      }
+
+      .tab-count {
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 500;
+      }
+
+      .session-view {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 14px 16px;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--text-muted);
+        overflow: auto;
+      }
+
+      .term-line {
+        white-space: pre-wrap;
+      }
+
+      .term-line .prompt {
+        color: var(--green);
+      }
+
+      .term-line .cmd {
+        color: var(--text);
+      }
+
+      .term-line .dim {
+        color: var(--text-muted);
+      }
+
+      /* ---------- Shared settings pieces ---------- */
+      .settings-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 0 0 200px;
+        width: 200px;
+        padding: 10px 8px;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        overflow: auto;
+      }
+
+      .settings-nav-label {
+        padding: 0 8px 6px;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .settings-section-btn {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        padding: 7px 8px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12.5px;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .settings-section-btn:hover {
+        background: var(--hover);
+      }
+
+      .settings-section-btn.active {
+        border-color: var(--border-strong);
+        background: var(--selected);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .settings-section-tag {
+        margin-left: auto;
+        padding: 1px 6px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 999px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .settings-content {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: auto;
+        padding: 22px 26px;
+      }
+
+      .placeholder-card {
+        max-width: 520px;
+        padding: 20px 22px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 12px;
+        background: var(--surface);
+      }
+
+      .placeholder-mark {
+        display: grid;
+        place-items: center;
+        width: 40px;
+        height: 40px;
+        margin-bottom: 12px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 10px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 14px;
+      }
+
+      .placeholder-card h3 {
+        margin: 0 0 6px;
+        font-size: 14px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .placeholder-card p {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      .placeholder-card p + p {
+        margin-top: 8px;
+      }
+
+      .placeholder-note {
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--border);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .settings-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 0 0 auto;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .settings-head h2 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .settings-head-sub {
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .close-btn {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        margin-left: auto;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 13px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .close-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+
+      .back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex: 0 0 auto;
+        height: 26px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+
+      .back-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+
+      /* ---------- Variant A: settings fills the main pane ---------- */
+      .settings-view {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+
+      .settings-view .settings-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+
+      /* ---------- Variant B: centred overlay dialog ---------- */
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 200;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--scrim);
+        backdrop-filter: blur(2px);
+      }
+
+      .settings-modal {
+        display: flex;
+        flex-direction: column;
+        width: min(760px, 100%);
+        height: min(520px, 100%);
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: 0 24px 60px var(--shadow);
+        overflow: hidden;
+      }
+
+      .settings-modal-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+
+      .settings-modal .settings-nav {
+        flex: 0 0 180px;
+        width: 180px;
+      }
+
+      /* ---------- Variant C: right side drawer over the main pane ---------- */
+      .drawer-scrim {
+        position: absolute;
+        inset: 0;
+        z-index: 4;
+        background: var(--scrim);
+        opacity: 0;
+        visibility: hidden;
+        transition:
+          opacity 160ms ease,
+          visibility 0s linear 160ms;
+      }
+
+      .drawer-scrim.open {
+        opacity: 1;
+        visibility: visible;
+        transition:
+          opacity 160ms ease,
+          visibility 0s;
+      }
+
+      .settings-drawer {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 5;
+        display: flex;
+        flex-direction: column;
+        width: min(340px, 86%);
+        border-left: 1px solid var(--border-strong);
+        background: var(--surface);
+        box-shadow: -18px 0 40px var(--shadow);
+        transform: translateX(100%);
+        visibility: hidden;
+        pointer-events: none;
+        transition:
+          transform 160ms ease,
+          visibility 0s linear 160ms;
+      }
+
+      .settings-drawer.open {
+        transform: translateX(0);
+        visibility: visible;
+        pointer-events: auto;
+        transition:
+          transform 160ms ease,
+          visibility 0s;
+      }
+
+      .settings-drawer .settings-nav {
+        flex: 0 0 auto;
+        width: auto;
+        padding: 8px 8px 10px;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .settings-drawer .settings-content {
+        padding: 16px;
+      }
+
+      .settings-drawer .placeholder-card {
+        padding: 16px;
+      }
+
+      /* ---------- Prototype dock (NOT part of the Pocockpit design) ---------- */
+      #proto-dock {
+        position: fixed;
+        left: 50%;
+        bottom: 10px;
+        z-index: 400;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border: 1px dashed var(--amber);
+        border-radius: 10px;
+        background: #101218;
+        color: #e6e9ef;
+        box-shadow: 0 12px 32px var(--shadow);
+        font-family: var(--mono);
+        font-size: 11px;
+        line-height: 1.3;
+        max-width: calc(100vw - 16px);
+      }
+
+      .proto-badge {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--amber);
+        color: #191307;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+      }
+
+      .proto-arrow {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid #3a4150;
+        border-radius: 6px;
+        background: #1b1f27;
+        color: #e6e9ef;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .proto-arrow:hover {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .proto-label {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: #e6e9ef;
+      }
+
+      .proto-divider {
+        flex: 0 0 auto;
+        width: 1px;
+        height: 16px;
+        background: #3a4150;
+      }
+
+      .proto-hint {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: #aab2c0;
+      }
+
+      @media (max-width: 780px) {
+        .proto-hint,
+        .proto-divider {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="titlebar">
+      <span class="app-icon" aria-hidden="true">pi</span>
+      <h1 class="app-title">Pocockpit</h1>
+      <div class="window-controls" aria-hidden="true">
+        <span class="window-control">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+          </svg>
+        </span>
+        <span class="window-control">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+          </svg>
+        </span>
+        <span class="window-control window-control-close">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </span>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects">
+        <button type="button" class="rail-btn selected" data-project="pocockpit" title="pocockpit — ~/workspace/pocockpit" aria-label="pocockpit" aria-current="true">
+          <span class="rail-initial">P</span>
+        </button>
+        <button type="button" class="rail-btn" data-project="pi" title="pi — ~/workspace/pi" aria-label="pi">
+          <span class="rail-initial">Pi</span>
+          <span class="rail-attention" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="rail-btn" data-project="notes" title="notes — ~/workspace/notes" aria-label="notes">
+          <span class="rail-initial">N</span>
+        </button>
+        <div class="rail-foot">
+          <button type="button" class="rail-btn rail-toggle" id="rail-toggle" title="Collapse sidebar — prototype, not wired" aria-label="Collapse sidebar" aria-pressed="true">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M10 3.5 5.5 8 10 12.5" />
+            </svg>
+          </button>
+          <button type="button" class="rail-btn rail-add" id="rail-add" title="New session — prototype, not wired" aria-label="New session">
+            <span aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="rail-btn rail-settings" id="rail-settings" title="Settings" aria-label="Settings" aria-expanded="false">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M6.9 1.6h2.2l.34 1.63 1.16.48 1.39-.91 1.55 1.55-.91 1.39.48 1.16 1.63.34v2.2l-1.63.34-.48 1.16.91 1.39-1.55 1.55-1.39-.91-1.16.48-.34 1.63H6.9l-.34-1.63-1.16-.48-1.39.91-1.55-1.55.91-1.39-.48-1.16-1.63-.34V6.9l1.60-.34.48-1.16-.91-1.39 1.55-1.55 1.39.91 1.16-.48z" />
+              <circle cx="7.99" cy="7.99" r="1.85" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      <aside class="session-list" aria-label="Sessions" id="session-list">
+        <div class="session-list-head">
+          <div class="session-list-head-top">
+            <div class="session-head-text">
+              <div class="project-title" id="project-title">pocockpit</div>
+              <div class="project-path" id="project-path">~/workspace/pocockpit</div>
+            </div>
+          </div>
+          <button type="button" class="new-session-btn" id="new-session-btn" title="New session — prototype, not wired">
+            <span class="plus" aria-hidden="true">+</span> New session
+          </button>
+        </div>
+        <div class="session-list-scroll" id="session-rows" role="list"></div>
+      </aside>
+
+      <main class="main-pane" id="main-pane">
+        <div class="main-tab-bar" id="main-tab-bar" role="tablist" aria-label="Main pane view">
+          <button type="button" class="main-tab active" role="tab" aria-selected="true">Terminal</button>
+          <button type="button" class="main-tab" role="tab" aria-selected="false">
+            Artifacts <span class="tab-count">0</span>
+          </button>
+          <button type="button" class="main-tab" role="tab" aria-selected="false">
+            Sandboxes <span class="tab-count">0</span>
+          </button>
+        </div>
+
+        <div class="session-view" id="session-view" aria-label="Session placeholder">
+          <div class="term-line"><span class="prompt">~/workspace/pocockpit $</span> <span class="cmd">npx vitest run</span></div>
+          <div class="term-line dim">✓ 42 passed (42)</div>
+          <div class="term-line dim">&nbsp;</div>
+          <div class="term-line dim">[placeholder session output — prototype, not a real terminal]</div>
+        </div>
+
+        <!-- Variant A: settings replaces the main pane content -->
+        <section id="settings-view" class="settings-view" aria-label="Settings" hidden>
+          <div class="settings-head">
+            <button type="button" class="back-btn" id="settings-back" title="Back to session">
+              <span aria-hidden="true">←</span> Back to session
+            </button>
+            <h2>Settings</h2>
+            <span class="settings-head-sub">Placeholder — nothing implemented</span>
+          </div>
+          <div class="settings-body">
+            <nav class="settings-nav" id="settings-nav-a" aria-label="Settings sections"></nav>
+            <div class="settings-content" id="settings-content-a"></div>
+          </div>
+        </section>
+
+        <!-- Variant C: drawer plus scrim, both scoped to the main pane -->
+        <div class="drawer-scrim" id="drawer-scrim"></div>
+        <aside id="settings-drawer" class="settings-drawer" aria-label="Settings" aria-hidden="true">
+          <div class="settings-head">
+            <h2>Settings</h2>
+            <span class="settings-head-sub">Placeholder</span>
+            <button type="button" class="close-btn" id="drawer-close" aria-label="Close settings" title="Close settings (Esc)">✕</button>
+          </div>
+          <nav class="settings-nav" id="settings-nav-c" aria-label="Settings sections"></nav>
+          <div class="settings-content" id="settings-content-c"></div>
+        </aside>
+      </main>
+    </div>
+
+    <!-- Variant B: centred overlay dialog over the still-visible app -->
+    <div class="modal-backdrop" id="settings-overlay" hidden>
+      <div class="settings-modal" role="dialog" aria-modal="true" aria-label="Settings" id="settings-modal" tabindex="-1">
+        <div class="settings-head">
+          <h2>Settings</h2>
+          <span class="settings-head-sub">Placeholder — nothing implemented</span>
+          <button type="button" class="close-btn" id="modal-close" aria-label="Close settings" title="Close settings (Esc)">✕</button>
+        </div>
+        <div class="settings-modal-body">
+          <nav class="settings-nav" id="settings-nav-b" aria-label="Settings sections"></nav>
+          <div class="settings-content" id="settings-content-b"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="proto-dock" role="region" aria-label="Prototype controls">
+      <span class="proto-badge">PROTOTYPE</span>
+      <button type="button" class="proto-arrow" id="proto-prev" aria-label="Previous variant" title="Previous variant (←)">‹</button>
+      <span class="proto-label" id="proto-label">A — Full main-pane settings view</span>
+      <button type="button" class="proto-arrow" id="proto-next" aria-label="Next variant" title="Next variant (→)">›</button>
+      <span class="proto-divider" aria-hidden="true"></span>
+      <span class="proto-hint" id="proto-hint">Gear under + opens/closes · Esc closes · ←/→ switch variant</span>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        /* ---------- Static prototype data ---------- */
+        var PROJECTS = [
+          {
+            id: 'pocockpit',
+            name: 'pocockpit',
+            path: '~/workspace/pocockpit',
+            initial: 'P',
+            sessions: [
+              { id: 's1', title: 'Settings area shell prototype' },
+              { id: 's2', title: 'Sidebar session list' },
+              { id: 's3', title: 'Sandbox tabs polish' },
+            ],
+          },
+          {
+            id: 'pi',
+            name: 'pi',
+            path: '~/workspace/pi',
+            initial: 'Pi',
+            attention: true,
+            sessions: [
+              { id: 's4', title: 'Renderer refactor' },
+              { id: 's5', title: 'Fix draft slash commands' },
+            ],
+          },
+          {
+            id: 'notes',
+            name: 'notes',
+            path: '~/workspace/notes',
+            initial: 'N',
+            sessions: [{ id: 's6', title: 'Weekly review notes' }],
+          },
+        ];
+
+        var SECTIONS = [
+          {
+            id: 'general',
+            label: 'General',
+            tag: 'empty',
+            title: 'General',
+            body: 'Nothing here yet. This is a placeholder for future settings content.',
+            note: 'placeholder section — no controls in this prototype',
+          },
+          {
+            id: 'appearance',
+            label: 'Appearance',
+            tag: 'empty',
+            title: 'Appearance',
+            body: 'Nothing here yet. This is a placeholder for future settings content.',
+            note: 'placeholder section — no controls in this prototype',
+          },
+          {
+            id: 'skills',
+            label: 'Skills',
+            tag: 'later',
+            title: 'Skills',
+            body: 'A Skills section would live here later. It is not designed or built in this prototype.',
+            note: 'reserved slot only — Skills is not implemented',
+          },
+        ];
+
+        var VARIANT_ORDER = ['A', 'B', 'C'];
+        var VARIANTS = {
+          A: { label: 'Full main-pane settings view' },
+          B: { label: 'Settings overlay dialog' },
+          C: { label: 'Settings side drawer' },
+        };
+
+        function initialVariant() {
+          var requested = new URL(location.href).searchParams.get('variant');
+          var upper = requested ? requested.toUpperCase() : '';
+          return VARIANT_ORDER.indexOf(upper) >= 0 ? upper : 'A';
+        }
+
+        var state = {
+          variant: initialVariant(),
+          settingsOpen: true,
+          projectId: 'pocockpit',
+          sessionId: 's1',
+          sectionId: 'general',
+          lastAction: 'Ready',
+        };
+
+        /* ---------- Element lookups ---------- */
+        function el(id) {
+          return document.getElementById(id);
+        }
+
+        var rail = el('project-rail');
+        var railToggle = el('rail-toggle');
+        var railAdd = el('rail-add');
+        var railSettings = el('rail-settings');
+        var projectTitle = el('project-title');
+        var projectPath = el('project-path');
+        var sessionRows = el('session-rows');
+        var newSessionBtn = el('new-session-btn');
+        var mainTabBar = el('main-tab-bar');
+        var sessionView = el('session-view');
+        var settingsView = el('settings-view');
+        var settingsBack = el('settings-back');
+        var overlay = el('settings-overlay');
+        var modalClose = el('modal-close');
+        var drawer = el('settings-drawer');
+        var drawerScrim = el('drawer-scrim');
+        var drawerClose = el('drawer-close');
+        var protoLabel = el('proto-label');
+        var protoHint = el('proto-hint');
+
+        /* ---------- Rendering ---------- */
+        function project(id) {
+          for (var i = 0; i < PROJECTS.length; i += 1) {
+            if (PROJECTS[i].id === id) return PROJECTS[i];
+          }
+          return PROJECTS[0];
+        }
+
+        function section(id) {
+          for (var i = 0; i < SECTIONS.length; i += 1) {
+            if (SECTIONS[i].id === id) return SECTIONS[i];
+          }
+          return SECTIONS[0];
+        }
+
+        function renderRail() {
+          var buttons = rail.querySelectorAll('[data-project]');
+          for (var i = 0; i < buttons.length; i += 1) {
+            var btn = buttons[i];
+            var isSelected = btn.getAttribute('data-project') === state.projectId;
+            btn.classList.toggle('selected', isSelected);
+            if (isSelected) btn.setAttribute('aria-current', 'true');
+            else btn.removeAttribute('aria-current');
+          }
+          var active = state.settingsOpen;
+          railSettings.classList.toggle('selected', active && state.variant === 'A');
+          railSettings.classList.toggle('active', active && state.variant !== 'A');
+          railSettings.setAttribute('aria-expanded', String(active));
+          if (state.variant === 'A') railSettings.removeAttribute('aria-haspopup');
+          else railSettings.setAttribute('aria-haspopup', 'dialog');
+          railSettings.title = active ? 'Close settings' : 'Settings';
+          railSettings.setAttribute('aria-label', active ? 'Close settings' : 'Settings');
+        }
+
+        function renderSessionList() {
+          var current = project(state.projectId);
+          projectTitle.textContent = current.name;
+          projectPath.textContent = current.path;
+          var rows = current.sessions.map(function (session) {
+            var focused = session.id === state.sessionId;
+            return (
+              '<div class="session-row' +
+              (focused ? ' focused' : '') +
+              '" role="listitem" data-session="' +
+              session.id +
+              '">' +
+              '<button type="button" class="session-row-main"' +
+              (focused ? ' aria-current="true"' : '') +
+              ' aria-label="' +
+              session.title +
+              '">' +
+              '<span class="row-glyph" aria-hidden="true"><span class="plain-dot"></span></span>' +
+              '<span class="row-title">' +
+              session.title +
+              '</span>' +
+              '</button>' +
+              '</div>'
+            );
+          });
+          sessionRows.innerHTML = rows.join('');
+        }
+
+        function sectionNavHtml() {
+          return (
+            '<div class="settings-nav-label">Sections</div>' +
+            SECTIONS.map(function (s) {
+              return (
+                '<button type="button" class="settings-section-btn' +
+                (s.id === state.sectionId ? ' active' : '') +
+                '" data-section="' +
+                s.id +
+                '" aria-pressed="' +
+                String(s.id === state.sectionId) +
+                '">' +
+                '<span>' +
+                s.label +
+                '</span>' +
+                '<span class="settings-section-tag">' +
+                s.tag +
+                '</span>' +
+                '</button>'
+              );
+            }).join('')
+          );
+        }
+
+        function sectionContentHtml() {
+          var s = section(state.sectionId);
+          return (
+            '<div class="placeholder-card">' +
+            '<div class="placeholder-mark" aria-hidden="true">∅</div>' +
+            '<h3>' +
+            s.title +
+            '</h3>' +
+            '<p>' +
+            s.body +
+            '</p>' +
+            '<div class="placeholder-note">' +
+            s.note +
+            '</div>' +
+            '</div>'
+          );
+        }
+
+        function renderSettingsContent() {
+          var navs = [el('settings-nav-a'), el('settings-nav-b'), el('settings-nav-c')];
+          var contents = [el('settings-content-a'), el('settings-content-b'), el('settings-content-c')];
+          navs.forEach(function (nav) {
+            if (nav) nav.innerHTML = sectionNavHtml();
+          });
+          contents.forEach(function (content) {
+            if (content) content.innerHTML = sectionContentHtml();
+          });
+        }
+
+        function renderVariantSurfaces() {
+          var variant = state.variant;
+          var open = state.settingsOpen;
+
+          /* A: settings view replaces main pane content */
+          settingsView.hidden = !(variant === 'A' && open);
+          if (variant === 'A') {
+            mainTabBar.hidden = open;
+            sessionView.hidden = open;
+          }
+
+          /* B: centred overlay dialog */
+          overlay.hidden = !(variant === 'B' && open);
+
+          /* C: right side drawer over the main pane */
+          drawer.classList.toggle('open', variant === 'C' && open);
+          drawerScrim.classList.toggle('open', variant === 'C' && open);
+          drawer.setAttribute('aria-hidden', String(!(variant === 'C' && open)));
+        }
+
+        function renderDock() {
+          protoLabel.textContent = state.variant + ' — ' + VARIANTS[state.variant].label;
+          protoHint.textContent =
+            'Gear under + opens/closes · Esc closes · ←/→ switch variant · ' + state.lastAction;
+        }
+
+        function render() {
+          renderRail();
+          renderSessionList();
+          renderSettingsContent();
+          renderVariantSurfaces();
+          renderDock();
+        }
+
+        /* ---------- State changes ---------- */
+        function updateVariantUrl() {
+          var url = new URL(location.href);
+          url.searchParams.set('variant', state.variant);
+          try {
+            history.replaceState(null, '', url.toString());
+          } catch (err) {
+            /* Some browsers block replaceState on file:// URLs; state still cycles in memory. */
+          }
+        }
+
+        function switchVariant(delta) {
+          var index = VARIANT_ORDER.indexOf(state.variant);
+          var next = VARIANT_ORDER[(index + delta + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+          if (next === state.variant) return;
+          state.variant = next;
+          state.lastAction = 'Switched to ' + next;
+          updateVariantUrl();
+          render();
+        }
+
+        function openSettings() {
+          state.settingsOpen = true;
+          state.lastAction = 'Settings opened';
+          render();
+        }
+
+        function closeSettings(reason) {
+          if (!state.settingsOpen) return;
+          state.settingsOpen = false;
+          state.lastAction = reason || 'Settings closed';
+          render();
+        }
+
+        function toggleSettings() {
+          if (state.settingsOpen) closeSettings('Settings closed');
+          else openSettings();
+        }
+
+        function focusSettingsSurface() {
+          if (state.variant === 'B' && state.settingsOpen) {
+            var modal = el('settings-modal');
+            if (modal) modal.focus();
+          } else if (state.variant === 'C' && state.settingsOpen) {
+            drawerClose.focus();
+          }
+        }
+
+        function selectProject(projectId) {
+          state.projectId = projectId;
+          state.sessionId = project(projectId).sessions[0].id;
+          state.lastAction = 'Project ' + project(projectId).name + ' — session view';
+          if (state.settingsOpen) {
+            state.settingsOpen = false;
+          }
+          render();
+        }
+
+        function selectSession(sessionId) {
+          state.sessionId = sessionId;
+          state.lastAction = 'Session view';
+          if (state.settingsOpen) {
+            state.settingsOpen = false;
+          }
+          render();
+        }
+
+        /* ---------- Event wiring ---------- */
+        rail.addEventListener('click', function (event) {
+          var target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          if (target.closest('#rail-settings')) {
+            toggleSettings();
+            focusSettingsSurface();
+            return;
+          }
+          if (target.closest('#rail-toggle')) {
+            state.lastAction = 'Sidebar toggle — not wired in prototype';
+            renderDock();
+            return;
+          }
+          if (target.closest('#rail-add')) {
+            state.lastAction = 'New session — not wired in prototype';
+            renderDock();
+            return;
+          }
+          var projectBtn = target.closest('[data-project]');
+          if (projectBtn) {
+            selectProject(projectBtn.getAttribute('data-project'));
+          }
+        });
+
+        sessionRows.addEventListener('click', function (event) {
+          var target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          var row = target.closest('[data-session]');
+          if (row) selectSession(row.getAttribute('data-session'));
+        });
+
+        newSessionBtn.addEventListener('click', function () {
+          state.lastAction = 'New session — not wired in prototype';
+          renderDock();
+        });
+
+        settingsBack.addEventListener('click', function () {
+          closeSettings('Back to session');
+        });
+
+        modalClose.addEventListener('click', function () {
+          closeSettings('Settings closed');
+        });
+
+        overlay.addEventListener('click', function (event) {
+          if (event.target === overlay) closeSettings('Settings closed');
+        });
+
+        drawerClose.addEventListener('click', function () {
+          closeSettings('Settings closed');
+        });
+
+        drawerScrim.addEventListener('click', function () {
+          closeSettings('Settings closed');
+        });
+
+        document.addEventListener('click', function (event) {
+          var target = event.target instanceof Element ? event.target : null;
+          if (!target) return;
+          var sectionBtn = target.closest('[data-section]');
+          if (sectionBtn) {
+            state.sectionId = sectionBtn.getAttribute('data-section');
+            state.lastAction = 'Section: ' + section(state.sectionId).label;
+            render();
+          }
+        });
+
+        el('proto-prev').addEventListener('click', function () {
+          switchVariant(-1);
+        });
+
+        el('proto-next').addEventListener('click', function () {
+          switchVariant(1);
+        });
+
+        function isEditableTarget(target) {
+          if (!(target instanceof Element)) return false;
+          if (target.isContentEditable) return true;
+          return (
+            target.closest(
+              'input, textarea, select, [contenteditable="true"], [contenteditable=""]',
+            ) !== null
+          );
+        }
+
+        document.addEventListener('keydown', function (event) {
+          if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+          if (isEditableTarget(event.target)) return;
+
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            switchVariant(event.key === 'ArrowLeft' ? -1 : 1);
+            return;
+          }
+
+          if (event.key === 'Escape' && state.settingsOpen) {
+            event.preventDefault();
+            closeSettings(state.variant === 'A' ? 'Back to session' : 'Settings closed');
+          }
+        });
+
+        /* ---------- Boot ---------- */
+        render();
+      })();
+    </script>
+  </body>
+</html>
