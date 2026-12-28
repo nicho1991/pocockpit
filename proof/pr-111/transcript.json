@@ -1,0 +1,392 @@
+{
+  "sandbox": "workspace-tuajhm",
+  "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+  "finalPath": "/tmp/sandbox-record-proof/final.webm",
+  "published": [
+    {
+      "kind": "file",
+      "title": "Sandbox recording proof (fix-review)",
+      "ref": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+      "description": "KWrite opening /out/notes-fix.txt, typed lines, saved, closed; recorded via sandbox_record_start/stop with actual duration reported."
+    }
+  ],
+  "toolChain": [
+    "sandbox_status",
+    "sandbox_run",
+    "sandbox_record_start",
+    "sandbox_launch",
+    "sandbox_windows",
+    "sandbox_click",
+    "sandbox_key",
+    "sandbox_key",
+    "sandbox_type",
+    "sandbox_key",
+    "sandbox_type",
+    "sandbox_key",
+    "sandbox_type",
+    "sandbox_key",
+    "sandbox_key",
+    "sandbox_record_stop",
+    "sandbox_record_start",
+    "sandbox_record_stop"
+  ],
+  "transcript": [
+    {
+      "name": "sandbox_status",
+      "params": {},
+      "result": "usable: yes\nsandbox: workspace-tuajhm\nstate: Live\nrepo mount: /work\noutbox: /out\noutbox host dir: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm"
+      }
+    },
+    {
+      "name": "sandbox_run",
+      "params": {
+        "argv": [
+          "sh",
+          "-c",
+          "printf \"Pocockpit fix-review live proof\\n\" > /out/notes-fix.txt"
+        ]
+      },
+      "result": "action: sandbox_run\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_record_start",
+      "params": {
+        "filename": "record-fix-review",
+        "duration": 25,
+        "fps": 10
+      },
+      "result": "action: sandbox_record_start\nsandbox: workspace-tuajhm\nhost path: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm\nduration ceiling: 25s\nfps: 10",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+        "maxDuration": 25,
+        "fps": 10
+      }
+    },
+    {
+      "name": "sandbox_launch",
+      "params": {
+        "app": "kwrite",
+        "args": [
+          "/out/notes-fix.txt"
+        ]
+      },
+      "result": "action: sandbox_launch\nsandbox: workspace-tuajhm\nexit code: 0\nstdout:\n{\"sandbox\": \"workspace-tuajhm\", \"pid\": 3655711, \"window\": {\"title\": \"notes-fix.txt \\u2014 KWrite\", \"app_id\": \"org.kde.kwrite\", \"rect\": {\"x\": 320, \"y\": 114, \"width\": 640, \"height\": 526}, \"pid\": 3655711}, \"log_path\": \"/run/user/1000/kde-sandbox/workspace-tuajhm/logs/launch-3.log\"}",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "{\"sandbox\": \"workspace-tuajhm\", \"pid\": 3655711, \"window\": {\"title\": \"notes-fix.txt \\u2014 KWrite\", \"app_id\": \"org.kde.kwrite\", \"rect\": {\"x\": 320, \"y\": 114, \"width\": 640, \"height\": 526}, \"pid\": 3655711}, \"log_path\": \"/run/user/1000/kde-sandbox/workspace-tuajhm/logs/launch-3.log\"}\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_windows",
+      "params": {},
+      "result": "action: sandbox_windows\nsandbox: workspace-tuajhm\nexit code: 0\nstdout:\n[{\"title\": \"\", \"app_id\": \"plasmashell\", \"rect\": {\"x\": 0, \"y\": 0, \"width\": 1280, \"height\": 800}, \"pid\": 103}, {\"title\": \"\", \"app_id\": \"plasmashell\", \"rect\": {\"x\": 0, \"y\": 738, \"width\": 1280, \"height\": 62}, \"pid\": 103}, {\"title\": \"notes-fix.txt \\u2014 KWrite\", \"app_id\": \"org.kde.kwrite\", \"rect\": {\"x\": 320, \"y\": 114, \"width\": 640, \"height\": 526}, \"pid\": 3655711}]",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "[{\"title\": \"\", \"app_id\": \"plasmashell\", \"rect\": {\"x\": 0, \"y\": 0, \"width\": 1280, \"height\": 800}, \"pid\": 103}, {\"title\": \"\", \"app_id\": \"plasmashell\", \"rect\": {\"x\": 0, \"y\": 738, \"width\": 1280, \"height\": 62}, \"pid\": 103}, {\"title\": \"notes-fix.txt \\u2014 KWrite\", \"app_id\": \"org.kde.kwrite\", \"rect\": {\"x\": 320, \"y\": 114, \"width\": 640, \"height\": 526}, \"pid\": 3655711}]\n",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_click",
+      "params": {
+        "x": 640,
+        "y": 377
+      },
+      "result": "action: sandbox_click\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "ctrl+End"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "Return"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_type",
+      "params": {
+        "text": "recorded by sandbox_record_start"
+      },
+      "result": "action: sandbox_type\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "Return"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_type",
+      "params": {
+        "text": "record-stop reports the actual clip duration"
+      },
+      "result": "action: sandbox_type\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "Return"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_type",
+      "params": {
+        "text": "saved, closed, published as an Artifact"
+      },
+      "result": "action: sandbox_type\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "ctrl+s"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_key",
+      "params": {
+        "combo": "ctrl+q"
+      },
+      "result": "action: sandbox_key\nsandbox: workspace-tuajhm\nexit code: 0",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "exitCode": 0,
+        "stdout": "",
+        "stderr": ""
+      }
+    },
+    {
+      "name": "sandbox_record_stop",
+      "params": {},
+      "result": "action: sandbox_record_stop\nsandbox: workspace-tuajhm\nhost path: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm\nduration: 15.6s\nfps: 10\nframes: 156",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+        "duration": 15.6,
+        "fps": 10,
+        "frames": 156
+      }
+    },
+    {
+      "name": "sandbox_record_start",
+      "params": {
+        "filename": "record-fix-autostop",
+        "duration": 2,
+        "fps": 10
+      },
+      "result": "action: sandbox_record_start\nsandbox: workspace-tuajhm\nhost path: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm\nduration ceiling: 2s\nfps: 10",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm",
+        "maxDuration": 2,
+        "fps": 10
+      }
+    },
+    {
+      "name": "sandbox_record_stop",
+      "params": {},
+      "result": "action: sandbox_record_stop\nsandbox: workspace-tuajhm\nhost path: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm\nduration: 2s\nfps: 10\nframes: 20",
+      "isError": false,
+      "details": {
+        "usable": true,
+        "sandboxName": "workspace-tuajhm",
+        "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm",
+        "duration": 2,
+        "fps": 10,
+        "frames": 20
+      }
+    }
+  ],
+  "presentResult": "Published file \"Sandbox recording proof (fix-review)\" to the Artifacts tab: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+  "autoStop": {
+    "hostPath": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm",
+    "stopDuration": 2,
+    "fps": 10,
+    "frames": 20,
+    "elapsedMs": 3795,
+    "stopResultText": "action: sandbox_record_stop\nsandbox: workspace-tuajhm\nhost path: /home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm\nduration: 2s\nfps: 10\nframes: 20"
+  },
+  "ffprobe": {
+    "final": {
+      "path": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+      "duration": 15.6,
+      "codec_name": "vp9",
+      "width": 1280,
+      "height": 800,
+      "r_frame_rate": "10/1",
+      "size_bytes": 2502723,
+      "format_name": "matroska,webm"
+    },
+    "autoStop": {
+      "path": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-autostop.webm",
+      "duration": 2.0,
+      "frames": 20,
+      "fps": 10
+    }
+  },
+  "player": {
+    "installed_players_found": [
+      "/usr/sbin/ffplay"
+    ],
+    "searched": [
+      "dragonplayer",
+      "mpv",
+      "vlc",
+      "totem",
+      "ffplay",
+      "haruna",
+      "smplayer",
+      "celluloid"
+    ],
+    "command": "kde-harness launch --name workspace-tuajhm -- /usr/sbin/ffplay -loop 0 -ss 6 -window_title \"Pocockpit proof playback\" /out/record-fix-review.webm",
+    "window": {
+      "title": "Pocockpit proof playback",
+      "app_id": "ffplay",
+      "pid": 3663781
+    },
+    "screenshot": "/tmp/sandbox-record-proof/player-playing.png",
+    "observation": "ffplay window plays the recorded clip: the frame shows KWrite (notes-fix.txt) with the typed lines and the Plasma panel/tray from the recording; the real Plasma panel behind shows ffplay running. Closed with key q."
+  },
+  "assets": {
+    "final.webm": {
+      "source": "/home/nicholas/.cache/kde-sandbox/workspace-tuajhm/out/record-fix-review.webm",
+      "bytes": 2502723,
+      "ffprobe_duration": 15.6
+    },
+    "final.gif": {
+      "bytes": 2673670,
+      "probe": {
+        "width": 960,
+        "height": 600,
+        "duration": 15.6
+      }
+    },
+    "contact-sheet.png": {
+      "bytes": 533647,
+      "layout": "fps=1,scale=320:-1,tile=5x3:padding=4:margin=4"
+    },
+    "frames": [
+      "frame-0.5.png",
+      "frame-2.png",
+      "frame-4.png",
+      "frame-6.png",
+      "frame-9.png",
+      "frame-12.png",
+      "frame-15.png"
+    ],
+    "player-playing.png": "/tmp/sandbox-record-proof/player-playing.png"
+  },
+  "inspected": {
+    "contact-sheet": "15 tiles (5x3): desktop with rocket wallpaper; KWrite notes-fix.txt opens; lines typed progressively; saved without modified asterisk; KWrite closed back to the Plasma desktop; final tile shows desktop (no black tile).",
+    "frames": "frame-2.png: KWrite open with first line; frame-9.png: lines 3-4 partially typed with modified asterisk; frame-12.png: all three typed lines with asterisk; frame-15.png: KWrite closed, Plasma panel/tray visible.",
+    "player-playing": "ffplay titled \"Pocockpit proof playback\" displays the recorded KWrite frame and Plasma panel inside letterboxed video; real Plasma panel visible beneath with ffplay task."
+  }
+}
