@@ -41,7 +41,12 @@ Run all commands from the Pocockpit repository root with
   `${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox/<slug>/` (container mount
   `/run/kde-sandbox`); the default Outbox is
   `~/.cache/kde-sandbox/<slug>/out`. `--repo` is optional; omitting it means no
-  `/work` mount and `run`/`launch` start in `/`.
+  `/work` mount and `run`/`launch` start in `/`. Nested Desktop process logs
+  there (`dbus.log`, `sway.log`, `kwin.log`, `kactivitymanagerd.log`,
+  `kded.log`, `plasmashell.log`, `logs/pointer-helper.log`, and
+  `logs/keyboard-helper.log`) are each capped at 2 MiB, keeping the newest
+  tail, so their output cannot fill the runtime state tmpfs; `logs/launch-*.log`
+  and `recording.log` are not capped.
 - Mounts are read-write with `:z`; files written under `/work` or `/out` are
   host-owned. The image and containers are isolated by Sandbox Name; the Harness
   only manages `kde-sandbox-*` containers carrying its managed label and never
