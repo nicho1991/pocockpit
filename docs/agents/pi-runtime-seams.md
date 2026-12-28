@@ -42,9 +42,12 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   custom messages or transcript entries.
 - `sandbox_screenshot`, `sandbox_record_start`, and `sandbox_record_stop`
   require the harness-reported host path to stay inside the attached Outbox
-  (`fileStaysInOutbox`, realpath-based); the two recording tools also match the
-  reported path against an explicit requested target (`sameHostPath`) and the
-  expected `.webm` extension, and the recording tools never publish an Artifact
+  (`fileStaysInOutbox`, realpath-based) and to end with the expected extension
+  (`.png` for screenshots, `.webm` for recordings). When the caller passed an
+  explicit `filename`, `sandbox_screenshot` and `sandbox_record_start` also
+  match the reported path against that requested target (`sameHostPath`);
+  `sandbox_record_stop` takes no filename and only checks Outbox containment
+  and the `.webm` extension. The recording tools never publish an Artifact
   themselves. Harness spawn errors are sanitized (`sanitizeHarnessErrorText`) so
   the absolute Harness path is never returned.
 - Source: `src/main/sandbox-extension.ts` (`createSandboxTools`,

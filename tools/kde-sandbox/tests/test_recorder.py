@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -79,7 +85,6 @@ class EncoderArgumentsTests(unittest.TestCase):
 
 class FramePackingTests(unittest.TestCase):
     def test_packs_rows_with_stride_padding_removed(self) -> None:
-        # 2x2 BGRA image, width row is 8 bytes, stride is 12 bytes (4 padding bytes per row).
         row0 = bytes([1, 2, 3, 4, 5, 6, 7, 8]) + b"pad0"
         row1 = bytes([9, 10, 11, 12, 13, 14, 15, 16]) + b"pad1"
         packed = sandbox_ctl.pack_frame(row0 + row1, 2, 2, 12)
@@ -133,6 +138,129 @@ class RecordingStatusTests(unittest.TestCase):
             sandbox_ctl.fail_recording_status(completed, "late failure")
         with self.assertRaises(ValueError):
             sandbox_ctl.complete_recording_status(failed, 30, 4096)
+
+
+HARNESS_PATH = Path(__file__).resolve().parents[1] / "kde-harness"
+
+
+def load_harness():
+    loader = importlib.machinery.SourceFileLoader("kde_harness_under_test", str(HARNESS_PATH))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+class HarnessRecordingFailureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.harness = load_harness()
+
+    def test_capture_failures_include_stop_start_hint(self) -> None:
+        for error in [
+            "KWin ScreenShot2 CaptureWorkspace failed: org.freedesktop.DBus.Error.UnknownObject",
+            "nested KWin is not reachable on the Sandbox session bus",
+            "resolution changed: Nested Desktop resolution changed from 1280x800 to 1400x900",
+            "capture failed: boom",
+        ]:
+            with self.subTest(error=error):
+                message = self.harness.recording_failure_message("demo", {"error": error})
+                self.assertIn("capture failed in Sandbox 'demo'", message)
+                self.assertIn(
+                    "kde-harness stop --name demo && kde-harness start --name demo", message
+                )
+
+    def test_missing_encoder_failure_has_no_stop_start_hint(self) -> None:
+        message = self.harness.recording_failure_message(
+            "demo", {"error": "encoder missing: ffmpeg is not installed"}
+        )
+        self.assertIn("recording failed in Sandbox 'demo'", message)
+        self.assertNotIn("stop and start", message)
+
+    def test_recorder_died_message_includes_stop_start_hint(self) -> None:
+        message = self.harness.recorder_died_message("demo", 42, Path("/run/demo/recording.log"))
+        self.assertIn("recorder process 42 exited without finalising the clip", message)
+        self.assertIn("kde-harness stop --name demo && kde-harness start --name demo", message)
+
+    def test_stop_wait_deadline_gives_full_finalise_grace(self) -> None:
+        self.assertEqual(self.harness.stop_wait_deadline(100.0), 125.0)
+        self.assertGreaterEqual(
+            self.harness.stop_wait_deadline(0.0), self.harness.RECORD_STOP_FINALISE_GRACE_SECONDS
+        )
+        self.assertGreaterEqual(self.harness.RECORD_STOP_FINALISE_GRACE_SECONDS, 15.0)
+
+
+class RecordStartStateTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.harness = load_harness()
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.slug = "demo"
+        self.outbox = self.root / "out"
+        self.outbox.mkdir()
+        self.alive = False
+        self.harness.runtime_root = lambda: self.root / "state"
+        self.harness.require_podman = lambda: None
+        self.harness.require_running_sandbox = lambda slug, **kwargs: ({}, {})
+        self.harness.outbox_dir_for = lambda slug, info: self.outbox
+        self.harness.nested_env_for = lambda nested: {}
+        self.harness.sandbox_workdir = lambda info: None
+        self.harness.recorder_process_alive = lambda slug, pid: self.alive
+
+        def fake_start(slug, env, helper_args, workdir) -> None:
+            self.harness.write_record_state(
+                self.harness.record_status_path(slug),
+                {
+                    "state": "recording",
+                    "pid": 4242,
+                    "fps": 10,
+                    "duration": 30,
+                    "frames": 1,
+                },
+            )
+
+        self.harness.start_recorder_detached = fake_start
+        self.state_path = self.harness.record_state_path(self.slug)
+        self.state_path.parent.mkdir(parents=True, exist_ok=True)
+        self.harness.write_record_state(
+            self.state_path,
+            {
+                "sandbox": self.slug,
+                "target": str(self.outbox / "stale.webm"),
+                "duration": 5,
+                "fps": 10,
+                "started_at": 0.0,
+                "pid": 111,
+            },
+        )
+
+    def test_stale_state_with_dead_recorder_is_replaced(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = self.harness.cmd_record_start(
+                ["--name", self.slug, "--duration", "3", "--fps", "10"]
+            )
+        self.assertEqual(code, 0)
+        payload = json.loads(out.getvalue())
+        self.assertEqual(payload["maxDuration"], 3)
+        self.assertEqual(payload["fps"], 10)
+        state = json.loads(self.state_path.read_text())
+        self.assertNotEqual(state["target"], str(self.outbox / "stale.webm"))
+        self.assertEqual(state["pid"], 4242)
+
+    def test_live_recorder_blocks_start_and_keeps_state(self) -> None:
+        self.alive = True
+        with self.assertRaises(self.harness.HarnessError) as ctx:
+            self.harness.cmd_record_start(["--name", self.slug, "--duration", "3"])
+        self.assertIn("already in progress", str(ctx.exception))
+        state = json.loads(self.state_path.read_text())
+        self.assertEqual(state["target"], str(self.outbox / "stale.webm"))
+
+    def test_rejects_explicit_target_without_webm_extension(self) -> None:
+        with self.assertRaises(self.harness.HarnessError) as ctx:
+            self.harness.cmd_record_start(
+                ["--name", self.slug, "--duration", "3", str(self.outbox / "clip.mp4")]
+            )
+        self.assertIn(".webm", str(ctx.exception))
 
 
 if __name__ == "__main__":
