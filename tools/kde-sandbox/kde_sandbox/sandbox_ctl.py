@@ -8,9 +8,12 @@ and the Python standard library.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import secrets
+import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -18,6 +21,120 @@ import time
 import zlib
 
 LAUNCH_TIMEOUT_SECONDS = 10.0
+RECORD_MIN_DURATION_SECONDS = 1
+RECORD_MAX_DURATION_SECONDS = 30
+RECORD_MIN_FPS = 2
+RECORD_MAX_FPS = 15
+RECORD_ENCODER_FINALISE_TIMEOUT_SECONDS = 20.0
+RECORD_TERMINAL_STATES = frozenset({"completed", "failed"})
+
+
+def frame_budget(duration: int, fps: int) -> int:
+    if (
+        not isinstance(duration, int)
+        or isinstance(duration, bool)
+        or not RECORD_MIN_DURATION_SECONDS <= duration <= RECORD_MAX_DURATION_SECONDS
+    ):
+        raise ValueError(
+            f"duration must be an integer from {RECORD_MIN_DURATION_SECONDS} to "
+            f"{RECORD_MAX_DURATION_SECONDS} seconds"
+        )
+    if (
+        not isinstance(fps, int)
+        or isinstance(fps, bool)
+        or not RECORD_MIN_FPS <= fps <= RECORD_MAX_FPS
+    ):
+        raise ValueError(f"fps must be an integer from {RECORD_MIN_FPS} to {RECORD_MAX_FPS}")
+    return duration * fps
+
+
+def encoder_args(width: int, height: int, fps: int, target: str) -> list[str]:
+    if width <= 0 or height <= 0:
+        raise ValueError(f"invalid frame geometry {width}x{height}")
+    if fps <= 0:
+        raise ValueError(f"invalid frame rate {fps}")
+    return [
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "bgra",
+        "-s",
+        f"{width}x{height}",
+        "-r",
+        str(fps),
+        "-i",
+        "-",
+        "-c:v",
+        "libvpx-vp9",
+        "-deadline",
+        "realtime",
+        "-cpu-used",
+        "5",
+        "-row-mt",
+        "1",
+        "-b:v",
+        "1200k",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        target,
+    ]
+
+
+def pack_frame(data: bytes, width: int, height: int, stride: int) -> bytes:
+    row_bytes = width * 4
+    if width <= 0 or height <= 0 or stride < row_bytes:
+        raise ValueError(f"invalid frame layout {width}x{height} stride={stride}")
+    if len(data) < stride * height:
+        raise ValueError(
+            f"frame buffer holds {len(data)} bytes, expected at least {stride * height}"
+        )
+    if stride == row_bytes:
+        return bytes(data[: row_bytes * height])
+    packed = bytearray(row_bytes * height)
+    for y in range(height):
+        packed[y * row_bytes : (y + 1) * row_bytes] = data[
+            y * stride : y * stride + row_bytes
+        ]
+    return bytes(packed)
+
+
+def new_recording_status(
+    pid: int, width: int, height: int, fps: int, duration: int, frames: int
+) -> dict:
+    return {
+        "state": "recording",
+        "pid": pid,
+        "width": width,
+        "height": height,
+        "fps": fps,
+        "duration": duration,
+        "frames": frames,
+        "bytes": 0,
+        "error": None,
+    }
+
+
+def complete_recording_status(status: dict, frames: int, bytes_written: int) -> dict:
+    if status.get("state") != "recording":
+        raise ValueError(f"cannot complete a recording in state {status.get('state')!r}")
+    return {**status, "state": "completed", "frames": frames, "bytes": bytes_written, "error": None}
+
+
+def fail_recording_status(status: dict, error: str) -> dict:
+    if status.get("state") in RECORD_TERMINAL_STATES:
+        raise ValueError(f"cannot fail a recording in state {status.get('state')!r}")
+    if not error:
+        raise ValueError("a failed recording needs an error message")
+    return {**status, "state": "failed", "error": error}
+
+
+def recording_status_terminal(status: dict) -> bool:
+    return status.get("state") in RECORD_TERMINAL_STATES
 
 
 def fail(message: str, code: int = 1) -> int:
@@ -192,7 +309,7 @@ def encode_png(width: int, height: int, data: bytes, stride: int) -> bytes:
     )
 
 
-def capture_workspace_png() -> bytes:
+def capture_workspace_raw() -> tuple[int, int, int, bytes]:
     import dbus
 
     bus = dbus.SessionBus()
@@ -248,6 +365,11 @@ def capture_workspace_png() -> bytes:
             f"KWin ScreenShot2 returned {len(data)} bytes, expected {stride * height} "
             f"for {width}x{height} stride {stride}"
         )
+    return width, height, stride, data
+
+
+def capture_workspace_png() -> bytes:
+    width, height, stride, data = capture_workspace_raw()
     return encode_png(width, height, data, stride)
 
 
@@ -259,6 +381,167 @@ def cmd_screenshot() -> int:
     sys.stdout.buffer.write(png)
     sys.stdout.buffer.flush()
     return 0
+
+
+def write_json_atomic(path: str, payload: dict) -> None:
+    directory = os.path.dirname(path) or "."
+    temp = os.path.join(directory, f".{os.path.basename(path)}.tmp-{os.getpid()}")
+    with open(temp, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle, sort_keys=True)
+        handle.write("\n")
+    os.replace(temp, path)
+
+
+def redirect_output(log_path: str | None) -> None:
+    if not log_path:
+        return
+    directory = os.path.dirname(log_path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    fd = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.dup2(fd, 1)
+        os.dup2(fd, 2)
+    finally:
+        if fd > 2:
+            os.close(fd)
+
+
+def wait_for_frame_deadline(
+    target_time: float, stop_path: str | None, stop_requested: dict
+) -> bool:
+    while True:
+        if stop_requested["flag"]:
+            return True
+        if stop_path and os.path.exists(stop_path):
+            return True
+        remaining = target_time - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(remaining, 0.05))
+
+
+def cmd_record(args: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="sandbox_ctl record")
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--fps", type=int, required=True)
+    parser.add_argument("--duration", type=int, required=True)
+    parser.add_argument("--status", required=True)
+    parser.add_argument("--stop")
+    parser.add_argument("--log")
+    parsed = parser.parse_args(args)
+    redirect_output(parsed.log)
+    status = new_recording_status(
+        os.getpid(), 0, 0, parsed.fps, parsed.duration, 0
+    )
+    stop_requested = {"flag": False}
+
+    def handle_signal(_signum, _frame) -> None:
+        stop_requested["flag"] = True
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+    if parsed.stop and os.path.exists(parsed.stop):
+        try:
+            os.unlink(parsed.stop)
+        except OSError:
+            pass
+    encoder = None
+    try:
+        budget = frame_budget(parsed.duration, parsed.fps)
+        if shutil.which("ffmpeg") is None:
+            raise RuntimeError(
+                "encoder missing: ffmpeg is not installed in the Sandbox image "
+                "(declare ffmpeg-free in the Sandbox Containerfile)"
+            )
+        width, height, stride, data = capture_workspace_raw()
+        frame = pack_frame(data, width, height, stride)
+        status = new_recording_status(
+            os.getpid(), width, height, parsed.fps, parsed.duration, 1
+        )
+        encoder = subprocess.Popen(
+            encoder_args(width, height, parsed.fps, parsed.target),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+        )
+        assert encoder.stdin is not None
+        encoder.stdin.write(frame)
+        encoder.stdin.flush()
+        write_json_atomic(parsed.status, status)
+        started = time.monotonic()
+        frames = 1
+        while frames < budget:
+            if time.monotonic() - started >= parsed.duration:
+                break
+            if wait_for_frame_deadline(
+                started + frames / parsed.fps, parsed.stop, stop_requested
+            ):
+                break
+            if time.monotonic() - started >= parsed.duration:
+                break
+            next_width, next_height, next_stride, next_data = capture_workspace_raw()
+            if (next_width, next_height) != (width, height):
+                raise RuntimeError(
+                    f"resolution changed: Nested Desktop resolution changed from "
+                    f"{width}x{height} to {next_width}x{next_height}; recording aborted"
+                )
+            encoder.stdin.write(
+                pack_frame(next_data, next_width, next_height, next_stride)
+            )
+            encoder.stdin.flush()
+            frames += 1
+        encoder.stdin.close()
+        try:
+            returncode = encoder.wait(timeout=RECORD_ENCODER_FINALISE_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError(
+                "encoder failed: ffmpeg did not finalise within "
+                f"{RECORD_ENCODER_FINALISE_TIMEOUT_SECONDS:.0f}s"
+            ) from exc
+        stderr = b""
+        if encoder.stderr is not None:
+            stderr = encoder.stderr.read()
+        encoder = None
+        if returncode != 0:
+            detail = stderr.decode("utf-8", errors="replace").strip() or "no encoder output"
+            raise RuntimeError(f"encoder failed: ffmpeg exited {returncode}: {detail}")
+        if not os.path.isfile(parsed.target) or os.path.getsize(parsed.target) <= 0:
+            raise RuntimeError("encoder failed: ffmpeg did not write the recording file")
+        completed = complete_recording_status(
+            status, frames, os.path.getsize(parsed.target)
+        )
+        write_json_atomic(parsed.status, completed)
+        print(json.dumps(completed), flush=True)
+        return 0
+    except Exception as exc:
+        if encoder is not None:
+            try:
+                if encoder.stdin is not None:
+                    encoder.stdin.close()
+            except Exception:
+                pass
+            encoder.kill()
+            try:
+                encoder.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+        try:
+            if os.path.isfile(parsed.target):
+                os.unlink(parsed.target)
+        except OSError:
+            pass
+        message = str(exc)
+        current = status if status.get("state") == "recording" else new_recording_status(
+            os.getpid(), 0, 0, parsed.fps, parsed.duration, 0
+        )
+        failed = fail_recording_status(current, message)
+        try:
+            write_json_atomic(parsed.status, failed)
+        except OSError:
+            pass
+        print(f"sandbox-ctl: record failed: {message}", file=sys.stderr, flush=True)
+        return 1
 
 
 def cmd_windows() -> int:
@@ -393,11 +676,16 @@ def cmd_launch(args: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     if not argv:
-        return fail("usage: python3 -m kde_sandbox.sandbox_ctl <screenshot|windows|launch> ...", 2)
+        return fail(
+            "usage: python3 -m kde_sandbox.sandbox_ctl <screenshot|record|windows|launch> ...",
+            2,
+        )
     command, rest = argv[0], argv[1:]
     try:
         if command == "screenshot":
             return cmd_screenshot()
+        if command == "record":
+            return cmd_record(rest)
         if command == "windows":
             return cmd_windows()
         if command == "launch":

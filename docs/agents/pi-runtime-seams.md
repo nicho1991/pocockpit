@@ -24,21 +24,32 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 
 ## All `sandbox_*` tools are registered per Session and fail closed
 
-- Every Session worker's pi runtime registers `sandbox_status` plus the ten
-  action tools in `SANDBOX_TOOL_NAMES` through `pi.registerTool`; the action
-  tools use `executionMode: 'sequential'`.
+- Every Session worker's pi runtime registers `sandbox_status` plus the twelve
+  action tools in `SANDBOX_TOOL_NAMES` (`sandbox_run`, `sandbox_launch`,
+  `sandbox_screenshot`, `sandbox_record_start`, `sandbox_record_stop`,
+  `sandbox_windows`, `sandbox_click`, `sandbox_doubleclick`, `sandbox_drag`,
+  `sandbox_scroll`, `sandbox_type`, `sandbox_key`) through `pi.registerTool`;
+  the action tools use `executionMode: 'sequential'`.
 - Each call re-reads the live snapshot via `readSnapshot()` and projects it with
   `sandboxStatusFromSnapshot`. When the Sandbox is absent or not usable, the
   call returns the plain `sandbox_status` text with `isError: true` and never
   invokes the Harness; a snapshot change mid-Session takes effect on the next
   call.
-- Tool descriptions carry no lifecycle verbs (start/stop/terminate/create/share)
-  and no Harness CLI or `KDE_SANDBOX_NAME`; the extension never injects custom
-  messages or transcript entries.
-- `sandbox_screenshot` requires the harness-reported host path to stay inside
-  the attached Outbox (`screenshotStaysInOutbox`, realpath-based), and Harness
-  spawn errors are sanitized (`sanitizeHarnessErrorText`) so the absolute
-  Harness path is never returned.
+- Tool descriptions carry no Sandbox lifecycle verbs (creating, terminating, or
+  sharing a Sandbox) and no Harness CLI or `KDE_SANDBOX_NAME`; the two recording
+  tool descriptions name the start → drive → stop → publish workflow and both
+  `sandbox_record_*` tools plus `present_artifact`. The extension never injects
+  custom messages or transcript entries.
+- `sandbox_screenshot`, `sandbox_record_start`, and `sandbox_record_stop`
+  require the harness-reported host path to stay inside the attached Outbox
+  (`fileStaysInOutbox`, realpath-based) and to end with the expected extension
+  (`.png` for screenshots, `.webm` for recordings). When the caller passed an
+  explicit `filename`, `sandbox_screenshot` and `sandbox_record_start` also
+  match the reported path against that requested target (`sameHostPath`);
+  `sandbox_record_stop` takes no filename and only checks Outbox containment
+  and the `.webm` extension. The recording tools never publish an Artifact
+  themselves. Harness spawn errors are sanitized (`sanitizeHarnessErrorText`) so
+  the absolute Harness path is never returned.
 - Source: `src/main/sandbox-extension.ts` (`createSandboxTools`,
   `actionContextFor`, `failClosedResult`), `src/shared/sandbox-agent.ts`
   (`sandboxStatusFromSnapshot`, `renderSandboxStatus`, the

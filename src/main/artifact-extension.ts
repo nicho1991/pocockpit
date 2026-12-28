@@ -13,7 +13,7 @@ import type { Artifact, ArtifactKind } from '../shared/artifact';
 export const PRESENT_ARTIFACT_TOOL_NAME = 'present_artifact';
 
 export const ARTIFACT_HARNESS_NOTE =
-  "You are running inside pocockpit. When you generate something for the user to look at — a prototype URL, an image, or a report or other file — publish it with the present_artifact tool so it appears in the Session's Artifacts tab, instead of only pasting a link or path into your reply.";
+  "You are running inside pocockpit. When you generate something for the user to look at — a prototype URL, an image, a screen recording, or a report or other file — publish it with the present_artifact tool so it appears in the Session's Artifacts tab, instead of only pasting a link or path into your reply.";
 
 const ARTIFACT_KIND_SCHEMAS = ARTIFACT_KINDS.map((kind) => Type.Literal(kind)) as [
   TLiteral<ArtifactKind>,

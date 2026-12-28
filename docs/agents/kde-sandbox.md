@@ -9,7 +9,7 @@ tray/clock), persistent **Input Helpers**, **Repo Mount** at `/work`, and
 **Outbox** at `/out`. Never touch the host desktop, host config, or host input
 devices for these checks; see the shared workspace docs
 `../docs/agents/live-desktop-testing.md` and
-`../docs/agents/proof-and-review.md`. Live checks still require human-verifiable
+`../../../docs/agents/proof-and-review.md`. Live checks still require human-verifiable
 proof in the PR.
 
 Tool README and quick start: [`tools/kde-sandbox/README.md`](../../tools/kde-sandbox/README.md).
@@ -28,7 +28,8 @@ Run all commands from the Pocockpit repository root with
   container name derives from it: `kde-sandbox-<slug>`.
 - `start` requires `--name <slug>` and does not read `KDE_SANDBOX_NAME`. Every
   other Sandbox-targeted command (`stop`, `run`, `launch`, `screenshot`,
-  `windows`, `click`, `doubleclick`, `drag`, `scroll`, `type`, `key`) accepts
+  `record-start`, `record-stop`, `windows`, `click`, `doubleclick`, `drag`,
+  `scroll`, `type`, `key`) accepts
   `--name <slug>` or falls back to `KDE_SANDBOX_NAME`. An explicit `--name`
   takes precedence over `KDE_SANDBOX_NAME`. Supplying neither is an error;
   there is no implicit default Sandbox Name. `list` takes no selector.
@@ -63,7 +64,9 @@ Run all commands from the Pocockpit repository root with
   based on `quay.io/fedora/fedora-kinoite:43`, adds a real uid 1000 `sandbox`
   user with fixed `/home/sandbox` and XDG tree, and installs only `sway`, `grim`
   (debug outer capture only), `wayland-utils`, `procps-ng`, `psmisc`, `nodejs`,
-  and `npm`. No `wtype`, `wlrctl`, `pnpm`, or app dependencies are baked in.
+  `npm`, and `ffmpeg-free` (declared explicitly for the recorder; it ships the
+  VP9/VP8/AV1/GIF/MPEG-4 encoders and no `libx264`). No `wtype`, `wlrctl`,
+  `pnpm`, or app dependencies are baked in.
 - Starts the Nested Desktop (headless sway, nested KWin, and Plasma shell
   processes `kactivitymanagerd`, `kded6`, `plasmashell`) and both Input Helpers,
   then waits up to 45 s for readiness (Plasma shell startup adds several
@@ -178,6 +181,72 @@ directory must exist and the path cannot be a directory). It prints the absolute
 host path on stdout; diagnostics go to stderr. Capture failures/timeouts return
 nonzero and suggest stop/start if the Nested Desktop is unresponsive.
 
+### `record-start` and `record-stop` (Nested Desktop recording)
+
+```
+./tools/kde-sandbox/kde-harness record-start [--name <slug>] [--duration N] [--fps N] [path]
+./tools/kde-sandbox/kde-harness record-stop [--name <slug>]
+```
+
+`record-start` starts a detached in-container recorder that captures the whole
+Nested Desktop (inner KWin `ScreenShot2` `CaptureWorkspace`, the same primitive
+behind `screenshot`, so the Plasma shell and windows are included) and encodes a
+silent VP9 WebM into the Outbox. It returns promptly once capture has begun,
+printing one JSON object `{"sandbox", "hostPath", "maxDuration", "fps"}`, where
+`maxDuration` echoes the requested auto-stop ceiling. Options:
+
+- `--duration N` is the auto-stop ceiling in whole seconds, 1–30, default 30. A
+  recording that reaches its ceiling finalises itself; `record-stop` still
+  returns the finished clip's host path.
+- `--fps N` is the frame rate, 2–15, default 10. Frames are paced to wall time,
+  so clip length matches wall time; there is no audio.
+- `path` is an optional explicit host path directly inside the Outbox (parent =
+  Outbox) and must end with `.webm`; without it the next unused
+  `$OUT/record-<N>.webm` is used.
+- Out-of-range duration/fps, a path outside the Outbox, and a start while another
+  recording is active are rejected with clear errors. A missing encoder
+  (`ffmpeg`) or an unreachable capture interface fails at start with a clear
+  error; capture failures suggest stop/start.
+
+`record-stop` signals the recorder to finish, waits up to 25 s of finalise grace
+(capped at 45 s), checks that the returned target is a non-empty file inside the
+Outbox (the recorder writes only there and explicit start targets must end in
+`.webm`), and prints one JSON object
+`{"sandbox", "hostPath", "duration", "fps", "frames"}`. `duration` is the actual
+clip length (`frames / fps`), not the requested ceiling. Stopping with no
+recording in progress, or when the recorder died without finalising, fails with
+a clear error and a stop/start hint instead of returning a stale path.
+
+### Recording a multi-step flow
+
+Use `screenshot` for single-frame checks; when proving multi-step GUI behaviour
+prefer one short recording over many screenshots. Agent tools follow the same
+Harness path: `sandbox_record_start` → drive the Nested Desktop with
+`sandbox_launch`/`sandbox_click`/`sandbox_type`/`sandbox_key` → `sandbox_record_stop`
+→ publish the returned host path immediately with `present_artifact` (Artifact
+kind `file`, so it opens in the OS video player). Worked flow:
+
+```bash
+./tools/kde-sandbox/kde-harness record-start --name demo --duration 15 --fps 10
+./tools/kde-sandbox/kde-harness launch --name demo -- kwrite /out/notes.txt
+read -r X Y < <(  # focus the KWrite text area via windows rect, as in Quick start
+  ./tools/kde-sandbox/kde-harness windows --name demo |
+    python3 -c 'import json,sys; w=[x for x in json.load(sys.stdin) if "kwrite" in x["app_id"].lower()][0]; r=w["rect"]; print(r["x"]+r["width"]//2, r["y"]+r["height"]//2)'
+)
+./tools/kde-sandbox/kde-harness click --name demo "$X" "$Y"
+./tools/kde-sandbox/kde-harness type --name demo "recorded from the Nested Desktop"
+./tools/kde-sandbox/kde-harness key --name demo ctrl+s
+./tools/kde-sandbox/kde-harness key --name demo ctrl+q
+./tools/kde-sandbox/kde-harness record-stop --name demo   # prints JSON hostPath in the Outbox
+```
+
+The clip lands in the Outbox (`~/.cache/kde-sandbox/<slug>/out/record-<N>.webm`),
+which is the only artifact route: the video is written into the Outbox mount, not
+streamed over the Harness transport. GitHub cannot embed WebM, so derive PR proof
+from it on the host (see `docs/agents/verification.md`). There is no automatic
+GIF/contact-sheet generation, no audio, and no transcript of actions inside the
+video beyond what the desktop shows.
+
 ### `windows`
 
 ```
@@ -279,6 +348,9 @@ silent respawn; stop and start the Sandbox to recreate both Input Helpers.
 - **No app toolchains beyond Node.js/npm**: no `pnpm` or baked app dependencies;
   install app dependencies in the mounted repo (or inside the Sandbox) as
   needed.
+- **Recording limits**: 1–30 s ceiling, 2–15 fps, silent VP9 WebM in the Outbox
+  only; no audio, no automatic GIF/contact sheet, no recording of a resolution
+  change mid-clip (the recorder aborts with a clear error).
 
 ## VM boundary
 
@@ -347,6 +419,10 @@ cannot prove (see **VM boundary** above and `../docs/agents/live-desktop-testing
   Outbox and prints its absolute host path; `screenshot <host path>` copies
   directly to that explicit host path (parent directory must exist). The
   printed path is safe to capture from stdout.
+- `record-start` writes `record-<N>.webm` (or the explicit `.webm` Outbox path)
+  into the Outbox and prints JSON with `hostPath`, `maxDuration`, and `fps`;
+  `record-stop` finalises it and prints the same `hostPath` plus the actual
+  `duration`, `fps`, and `frames`.
 - **Repo Mount** `/work` is the host directory passed to `start --repo`; writes
   there land directly in the repo. Inside `run`/`launch` commands always use
   `/work` and `/out`, not host paths. Host path arguments to the Harness are
@@ -448,4 +524,4 @@ wallpaper, launcher, task manager, system tray, and clock; manifest fields and
 expected contents are listed in the
 [README](../../tools/kde-sandbox/README.md#clean-kde-desktop-proof)). Do not
 commit the proof PNG; attach it to the PR description as review evidence
-following `../docs/agents/proof-and-review.md`.
+following `../../../docs/agents/proof-and-review.md`.

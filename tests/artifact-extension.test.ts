@@ -175,7 +175,8 @@ describe('Artifact pi extension', () => {
     expect(published).toEqual([]);
   });
 
-  it('ships a non-empty harness note that names the tool', () => {
+  it('ships a non-empty harness note that names the tool and a screen recording', () => {
     expect(ARTIFACT_HARNESS_NOTE).toContain(PRESENT_ARTIFACT_TOOL_NAME);
+    expect(ARTIFACT_HARNESS_NOTE).toContain('screen recording');
   });
 });
