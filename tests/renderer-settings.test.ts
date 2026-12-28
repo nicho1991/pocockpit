@@ -30,6 +30,15 @@ describe('Settings rail button', () => {
     expect(rendererSource).toContain('settingsDialog.toggle()');
   });
 
+  it('activates the Settings trigger once for keyboard input and only for real pointer clicks', () => {
+    expect(rendererSource).toContain("settings.addEventListener('keydown', (event) => {");
+    expect(rendererSource).toContain("event.key !== 'Enter' && event.key !== ' '");
+    expect(rendererSource).toContain('event.repeat');
+    expect(rendererSource).toContain('event.preventDefault();');
+    expect(rendererSource).toContain('event.stopPropagation();');
+    expect(rendererSource).toContain('if (event.detail === 0) {');
+  });
+
   it('toggles the trigger label between Settings and Close settings with expanded state', () => {
     expect(settingsDialogSource).toContain("const label = open ? 'Close settings' : 'Settings';");
     expect(settingsDialogSource).toContain('button.title = label;');
