@@ -236,7 +236,7 @@
 
     .rail-projects {
       display: flex;
-      flex: 1 1 auto;
+      flex: 0 1 auto;
       flex-direction: column;
       align-items: center;
       gap: 6px;
@@ -245,6 +245,16 @@
       padding: 0 0 6px;
       overflow-x: hidden;
       overflow-y: auto;
+    }
+
+    .rail-ungrouped-row {
+      display: flex;
+      flex: 0 0 auto;
+      flex-direction: column;
+      align-items: center;
+      width: 100%;
+      margin-top: auto;
+      padding-top: 6px;
     }
 
     .rail-bottom {
@@ -2132,12 +2142,14 @@
 
         els.rail.innerHTML =
           '<div class="rail-projects" aria-label="Project list">' + activeButtons + '</div>' +
-          '<div class="rail-bottom">' +
-            '<div class="rail-divider" role="separator"></div>' +
+          '<div class="rail-ungrouped-row">' +
             '<button type="button" class="rail-btn rail-ungrouped' + (ungroupedSelected ? ' selected' : '') + '"' +
               ' data-action="select-group" data-group-id="__ungrouped__" data-ungrouped="true"' +
               ' aria-label="Ungrouped" aria-pressed="' + (ungroupedSelected ? 'true' : 'false') + '"' +
               ' title="Ungrouped — ' + ungroupedCountLabel + '">∅</button>' +
+          '</div>' +
+          '<div class="rail-bottom">' +
+            '<div class="rail-divider" role="separator"></div>' +
             '<div class="rail-foot">' +
               '<button type="button" class="rail-btn rail-add" data-action="open-project-create"' +
                 ' aria-label="+ New Project" title="+ New Project">' + ICONS.plus + '</button>' +
