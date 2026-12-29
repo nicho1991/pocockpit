@@ -25,7 +25,7 @@ describe('Settings rail button', () => {
     expect(rendererSource).toContain(
       'applySettingsTriggerState(settings, settingsDialog.isOpen())',
     );
-    expect(rendererSource).toContain('foot.append(toggle, add, settings);');
+    expect(rendererSource).toContain('foot.append(add, settings);');
     expect(rendererSource).toContain("settings.className = 'rail-btn rail-settings'");
     expect(rendererSource).toContain('settingsDialog.toggle()');
   });
@@ -40,11 +40,13 @@ describe('Settings rail button', () => {
     expect(railRender).toContain('document.getElementById(focusedRailId)');
     expect(railRender).toContain('replacement.focus({ preventScroll: true });');
     expect(railRender.indexOf('focusedRailId')).toBeLessThan(
-      railRender.indexOf('rail.replaceChildren(...nodes);'),
+      railRender.indexOf('rail.replaceChildren(projectList, ungroupedRow, bottom);'),
     );
-    expect(railRender.indexOf('rail.replaceChildren(...nodes);')).toBeLessThan(
-      railRender.indexOf('replacement.focus({ preventScroll: true });'),
-    );
+    expect(
+      railRender.indexOf('rail.replaceChildren(projectList, ungroupedRow, bottom);'),
+    ).toBeLessThan(railRender.indexOf('replacement.focus({ preventScroll: true });'));
+    expect(railRender).not.toContain('toggleSidebar');
+    expect(railRender).not.toContain('rail-toggle');
   });
 
   it('toggles the trigger label between Settings and Close settings with expanded state', () => {

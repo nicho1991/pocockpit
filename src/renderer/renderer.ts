@@ -22,15 +22,17 @@ import type { SandboxSnapshot } from '../shared/sandbox';
 import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
-  EMPTY_DRAFT,
   canSendDraft,
-  defaultDraftDirectory,
+  defaultDraftTargetProjectId,
+  defaultDraftWorkingDirectory,
+  openDraft,
   projectDraft,
-  setDraftDirectory,
   setDraftPrompt,
+  setDraftTargetProject,
+  setDraftWorkingDirectory,
   shouldConfirmDiscard,
 } from '../shared/draft';
-import type { DraftProjection, DraftQuickPick, DraftState } from '../shared/draft';
+import type { DraftProjection, DraftState } from '../shared/draft';
 import {
   completeDraftCommand,
   detectSlashCommandQuery,
@@ -54,13 +56,21 @@ import {
   selectProjectInSidebar,
   sessionAttentionDotClass,
   toggleArchivedSection,
-  toggleSidebar,
 } from '../shared/sidebar';
-import type { SidebarProjection, SidebarViewState } from '../shared/sidebar';
+import type { SidebarProjection, SidebarSessionRow, SidebarViewState } from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
+import { countProjectSessions, projectDestinationName } from './project-actions';
+import {
+  NEW_PROJECT_PROVISIONAL_NAME,
+  PROJECT_RENAME_FAILED_ERROR,
+  projectNameCounterLabel,
+  projectNameCounterOver,
+  resolveProjectRenameSubmission,
+  validateProjectNameDraft,
+} from './project-editor';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
 import {
@@ -76,6 +86,7 @@ import {
   focusedSessionRowId,
   getButton,
   getElement,
+  wrapIndex,
 } from './dom';
 
 const appIcon = getElement('app-icon');
@@ -122,9 +133,12 @@ void window.pocockpit.getWindowState().then(applyWindowState);
 const rail = getElement('project-rail');
 const sessionList = getElement('session-list');
 const mainPane = getElement('main-pane');
+const sessionHeader = getElement('session-header');
 const idlePane = getElement('idle-pane');
 const draftPane = getElement('draft-pane');
 const confirmRoot = getElement('confirm-root');
+const overlayRoot = getElement('overlay-root');
+const toastRoot = getElement('toast-root');
 const settingsRoot = getElement('settings-root');
 const settingsDialog = createSettingsDialog(settingsRoot);
 const errorBanner = getElement('session-error');
@@ -168,10 +182,62 @@ let renderedArtifacts: RenderedArtifacts | null = null;
 let currentTheme: ThemeMode = 'dark';
 let catalog: CatalogSnapshot = EMPTY_CATALOG;
 let view: SidebarViewState = {
-  selectedProject: null,
+  selectedProjectId: null,
   collapsed: false,
   archivedExpanded: false,
 };
+const archivedExpandedByGroup = new Map<string, boolean>();
+
+interface ProjectEditorState {
+  readonly projectId: string;
+  readonly origin: 'rail' | 'header' | 'draft';
+  readonly provisional: boolean;
+  readonly x?: number;
+  readonly y?: number;
+  value: string;
+  error: string | null;
+  failed: boolean;
+  saving: boolean;
+}
+
+let projectEditor: ProjectEditorState | null = null;
+
+interface ProjectMenuState {
+  readonly projectId: string;
+  readonly includeNewProject: boolean;
+  readonly x: number;
+  readonly y: number;
+}
+
+let projectMenu: ProjectMenuState | null = null;
+let draftProjectMenuOpen = false;
+let dirChooserOpen = false;
+let deleteConfirm: { readonly projectId: string; readonly returnFocusSelector: string } | null =
+  null;
+let toastState: { readonly id: number; readonly message: string } | null = null;
+let toastTimer: number | null = null;
+let toastSequence = 0;
+let pendingFocusSelector: { readonly selector: string; readonly select: boolean } | null = null;
+
+function focusAfterRender(selector: string, select = false): void {
+  pendingFocusSelector = { selector, select };
+}
+
+function applyPendingFocus(): void {
+  const pending = pendingFocusSelector;
+  if (pending === null) {
+    return;
+  }
+  pendingFocusSelector = null;
+  const target = document.querySelector<HTMLElement>(pending.selector);
+  if (target === null) {
+    return;
+  }
+  target.focus({ preventScroll: true });
+  if (pending.select && target instanceof HTMLInputElement) {
+    target.select();
+  }
+}
 
 interface DraftUiState {
   draft: DraftState | null;
@@ -197,10 +263,11 @@ interface DraftUiState {
 }
 
 interface DraftRenderSnapshot {
-  readonly directory: string | null;
+  readonly workingDirectory: string | null;
+  readonly targetProjectId: string | null;
+  readonly targetLabel: string;
   readonly error: string | null;
   readonly sending: boolean;
-  readonly quickPicks: readonly DraftQuickPick[];
   readonly sandboxChecked: boolean;
   readonly sandboxBlocked: boolean;
   readonly sandboxReasonLine: string | null;
@@ -215,34 +282,21 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
   if (previous === null) {
     return false;
   }
-  if (
-    previous.directory !== next.directory ||
-    previous.error !== next.error ||
-    previous.sending !== next.sending ||
-    previous.quickPicks.length !== next.quickPicks.length ||
-    previous.sandboxChecked !== next.sandboxChecked ||
-    previous.sandboxBlocked !== next.sandboxBlocked ||
-    previous.sandboxReasonLine !== next.sandboxReasonLine ||
-    previous.sandboxFailureLine !== next.sandboxFailureLine ||
-    previous.sandboxTone !== next.sandboxTone ||
-    previous.sandboxStatusLine !== next.sandboxStatusLine ||
-    previous.sandboxBuildingLine !== next.sandboxBuildingLine ||
-    previous.sandboxRetry !== next.sandboxRetry
-  ) {
-    return false;
-  }
-  return previous.quickPicks.every((pick, index) => {
-    const candidate = next.quickPicks[index];
-    if (candidate === undefined) {
-      return false;
-    }
-    return (
-      pick.path === candidate.path &&
-      pick.name === candidate.name &&
-      pick.initial === candidate.initial &&
-      pick.selected === candidate.selected
-    );
-  });
+  return (
+    previous.workingDirectory === next.workingDirectory &&
+    previous.targetProjectId === next.targetProjectId &&
+    previous.targetLabel === next.targetLabel &&
+    previous.error === next.error &&
+    previous.sending === next.sending &&
+    previous.sandboxChecked === next.sandboxChecked &&
+    previous.sandboxBlocked === next.sandboxBlocked &&
+    previous.sandboxReasonLine === next.sandboxReasonLine &&
+    previous.sandboxFailureLine === next.sandboxFailureLine &&
+    previous.sandboxTone === next.sandboxTone &&
+    previous.sandboxStatusLine === next.sandboxStatusLine &&
+    previous.sandboxBuildingLine === next.sandboxBuildingLine &&
+    previous.sandboxRetry === next.sandboxRetry
+  );
 }
 
 const INITIAL_DRAFT_UI: DraftUiState = {
@@ -572,6 +626,7 @@ function syncMainPane(focusTerminal = true): void {
     }
     idlePane.hidden = true;
     errorBanner.hidden = true;
+    sessionHeader.hidden = true;
     draftPane.hidden = false;
     return;
   }
@@ -654,6 +709,8 @@ function syncMainPane(focusTerminal = true): void {
       !settingsDialog.isOpen() &&
       shouldAutoFocusTerminal({
         renameEditorOpen: renameEditor.isOpen(),
+        projectEditorOpen: projectEditor !== null,
+        deleteModalOpen: deleteConfirm !== null,
         rowFocusRestoredSessionId,
       })
     ) {
@@ -907,7 +964,7 @@ function dropDraftSandboxFor(draftId: string | null): void {
   });
 }
 
-function resetDraftSandboxForProjectChange(): void {
+function resetDraftSandboxForWorkingDirectoryChange(): void {
   const draftId = draftUi.draftId;
   draftUi.sandboxOptIn = false;
   draftUi.sandboxError = null;
@@ -919,6 +976,8 @@ function clearDraft(keepSessionId?: string): void {
   const draftId = draftUi.draftId;
   Object.assign(draftUi, INITIAL_DRAFT_UI);
   draftUi.commandRequestId = nextRequestId;
+  draftProjectMenuOpen = false;
+  dirChooserOpen = false;
   dropDraftSandboxFor(draftId);
   cancelPreparedDraft();
   pruneTerminalViews(keepSessionId);
@@ -939,17 +998,17 @@ function resetDraftCommands(cancelRuntime: boolean): void {
   updateSlashMenu();
 }
 
-function isCurrentCommandRequest(requestId: number, directory: string): boolean {
+function isCurrentCommandRequest(requestId: number, workingDirectory: string): boolean {
   if (draftUi.commandRequestId !== requestId || draftUi.draft === null) {
     return false;
   }
-  return draftUi.draft.directory === directory;
+  return draftUi.draft.workingDirectory === workingDirectory;
 }
 
-function requestDraftCommands(directory: string): Promise<void> {
+function requestDraftCommands(workingDirectory: string): Promise<void> {
   const requestId = draftUi.commandRequestId + 1;
   draftUi.commandRequestId = requestId;
-  draftUi.commandsDirectory = directory;
+  draftUi.commandsDirectory = workingDirectory;
   draftUi.commands = [];
   draftUi.commandsStatus = 'loading';
   draftUi.commandsPromise = null;
@@ -958,14 +1017,17 @@ function requestDraftCommands(directory: string): Promise<void> {
   updateSlashMenu();
   const pending = (async (): Promise<void> => {
     try {
-      const commands = await window.pocockpit.prepareDraft(directory);
-      if (!isCurrentCommandRequest(requestId, directory)) {
+      const commands = await window.pocockpit.prepareDraft(
+        workingDirectory,
+        draftUi.draft?.targetProjectId ?? null,
+      );
+      if (!isCurrentCommandRequest(requestId, workingDirectory)) {
         return;
       }
       draftUi.commands = commands;
       draftUi.commandsStatus = 'ready';
     } catch (error: unknown) {
-      if (!isCurrentCommandRequest(requestId, directory)) {
+      if (!isCurrentCommandRequest(requestId, workingDirectory)) {
         return;
       }
       console.error('[pocockpit] failed to prepare Draft commands:', error);
@@ -990,15 +1052,15 @@ function syncDraftCommandsOnInput(): void {
   }
   const action = resolveDraftPreparation(
     {
-      directory: draft.directory,
+      directory: draft.workingDirectory,
       prompt: draft.prompt,
       preparedDirectory: draftUi.commandsDirectory,
       preparedStatus: draftUi.commandsStatus,
     },
     'input',
   );
-  if (action === 'prepare' && draft.directory !== null) {
-    void requestDraftCommands(draft.directory);
+  if (action === 'prepare' && draft.workingDirectory !== null) {
+    void requestDraftCommands(draft.workingDirectory);
   }
 }
 
@@ -1009,41 +1071,48 @@ function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): v
   }
   const action = resolveDraftPreparation(
     {
-      directory: draft.directory,
+      directory: draft.workingDirectory,
       prompt: draft.prompt,
       preparedDirectory: draftUi.commandsDirectory,
       preparedStatus: draftUi.commandsStatus,
     },
     'directory',
   );
-  if (action === 'prepare' && draft.directory !== null) {
-    if (draftUi.commandsDirectory !== null && draftUi.commandsDirectory !== draft.directory) {
+  if (action === 'prepare' && draft.workingDirectory !== null) {
+    if (
+      draftUi.commandsDirectory !== null &&
+      draftUi.commandsDirectory !== draft.workingDirectory
+    ) {
       pruneTerminalViews();
     }
-    void requestDraftCommands(draft.directory);
+    void requestDraftCommands(draft.workingDirectory);
     return;
   }
   if (action === 'cancel') {
     resetDraftCommands(true);
     return;
   }
-  if (previousDirectory !== draft.directory) {
+  if (previousDirectory !== draft.workingDirectory) {
     resetDraftCommands(false);
   }
 }
 
-function openNewSessionDraft(): void {
+function openNewSessionDraft(targetProjectId?: string | null): void {
   if (draftUi.discardOpen) {
     return;
   }
   if (draftUi.draft === null) {
-    const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+    const requestedTarget =
+      targetProjectId === undefined
+        ? defaultDraftTargetProjectId(view.selectedProjectId, catalog.projects)
+        : defaultDraftTargetProjectId(targetProjectId, catalog.projects);
     draftUi.draftId = createDraftId();
     draftUi.sandboxOptIn = false;
     draftUi.sandboxError = null;
-    draftUi.draft = setDraftDirectory(
-      EMPTY_DRAFT,
-      defaultDraftDirectory(view.selectedProject, projection.projects),
+    const fresh = openDraft(null);
+    draftUi.draft = setDraftWorkingDirectory(
+      setDraftTargetProject(fresh, requestedTarget),
+      defaultDraftWorkingDirectory(catalog.lastWorkingDirectory),
     );
   }
   draftUi.error = null;
@@ -1118,7 +1187,7 @@ function renderDiscardDialog(): void {
   dialog.setAttribute('aria-label', 'Discard Draft Session');
   dialog.append(
     createElement('h2', '', 'Discard Draft Session?'),
-    createElement('p', '', 'Your chosen Project and prompt will be lost.'),
+    createElement('p', '', 'Your chosen Project, Working Directory and prompt will be lost.'),
   );
   const actions = createElement('div', 'confirm-actions');
   const keep = createButton('Keep editing', 'btn');
@@ -1135,30 +1204,41 @@ function currentDraft(): DraftState | null {
   return draftUi.draft;
 }
 
-async function chooseProjectForDraft(): Promise<void> {
+function chooseDraftWorkingDirectory(path: string | null): void {
   if (draftUi.draft === null) {
     return;
   }
-  let chosen: string | null;
-  try {
-    chosen = await window.pocockpit.chooseProject(draftUi.draft.directory);
-  } catch (error: unknown) {
-    console.error('[pocockpit] failed to open the Project picker:', error);
-    return;
+  const previousDirectory = draftUi.draft.workingDirectory;
+  if (path !== previousDirectory) {
+    resetDraftSandboxForWorkingDirectoryChange();
   }
-  const latest = currentDraft();
-  if (chosen === null || latest === null) {
-    return;
-  }
-  const previousDirectory = latest.directory;
-  if (chosen !== previousDirectory) {
-    resetDraftSandboxForProjectChange();
-  }
-  draftUi.draft = setDraftDirectory(latest, chosen);
+  draftUi.draft = setDraftWorkingDirectory(draftUi.draft, path);
   draftUi.error = null;
+  dirChooserOpen = false;
   render();
   focusDraftPrompt();
   syncDraftCommandsOnDirectoryChange(previousDirectory);
+}
+
+async function browseForDraftWorkingDirectory(): Promise<void> {
+  if (draftUi.draft === null) {
+    return;
+  }
+  dirChooserOpen = false;
+  render();
+  let chosen: string | null;
+  try {
+    chosen = await window.pocockpit.chooseWorkingDirectory(
+      draftUi.draft.workingDirectory ?? catalog.lastWorkingDirectory,
+    );
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to open the Working Directory picker:', error);
+    return;
+  }
+  if (chosen === null) {
+    return;
+  }
+  chooseDraftWorkingDirectory(chosen);
 }
 
 interface DraftSlashMenuState {
@@ -1389,8 +1469,9 @@ async function sendDraftFromUi(): Promise<void> {
       return;
     }
     const request = {
-      directory: latest.directory ?? '',
+      workingDirectory: latest.workingDirectory ?? '',
       prompt: resolvedPrompt,
+      ...(latest.targetProjectId !== null ? { targetProjectId: latest.targetProjectId } : {}),
       draftId: draftUi.draftId,
     };
     const result = await window.pocockpit.sendDraft(request);
@@ -1419,7 +1500,7 @@ function renderDraftError(): void {
     }
     const node = createElement('div', 'draft-error', draftUi.error);
     node.setAttribute('role', 'alert');
-    draftPane.querySelector('.draft-a-inner')?.append(node);
+    draftPane.querySelector('.draft-inner')?.append(node);
     return;
   }
   if (draftUi.error === null) {
@@ -1442,7 +1523,27 @@ function updateDraftSendState(): void {
   }
 }
 
-function renderDraftPane(projection: SidebarProjection): void {
+function createFolderIcon(): SVGElement {
+  const icon = document.createElementNS(SVG_NS, 'svg');
+  icon.setAttribute('class', 'folder-icon');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('width', '14');
+  icon.setAttribute('height', '14');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute(
+    'd',
+    'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z',
+  );
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.3');
+  icon.append(path);
+  return icon;
+}
+
+function renderDraftPane(): void {
   if (draftUi.draft === null) {
     draftPane.hidden = true;
     draftPane.replaceChildren();
@@ -1454,7 +1555,7 @@ function renderDraftPane(projection: SidebarProjection): void {
     return;
   }
   draftPane.hidden = false;
-  const draftProjection: DraftProjection = projectDraft(draftUi.draft, projection.projects);
+  const draftProjection: DraftProjection = projectDraft(draftUi.draft, catalog.projects);
   const sandboxStatus = draftSandboxStatusFor(sandboxSnapshot, draftUi.draftId);
   const gating = draftSandboxGating(sandboxSnapshot);
   const sandboxChecked = draftUi.sandboxOptIn;
@@ -1466,10 +1567,11 @@ function renderDraftPane(projection: SidebarProjection): void {
       : null;
   const showRetry = sandboxView.retry || sandboxFailureLine !== null;
   const renderState: DraftRenderSnapshot = {
-    directory: draftProjection.directory,
+    workingDirectory: draftProjection.workingDirectory,
+    targetProjectId: draftProjection.targetProjectId,
+    targetLabel: draftProjection.targetLabel,
     error: draftUi.error,
     sending: draftUi.sending,
-    quickPicks: draftProjection.quickPicks,
     sandboxChecked,
     sandboxBlocked: gating.blocked,
     sandboxReasonLine,
@@ -1483,110 +1585,110 @@ function renderDraftPane(projection: SidebarProjection): void {
     sameDraftRender(draftUi.rendered, renderState) &&
     draftPane.querySelector('#draft-prompt') !== null
   ) {
+    document
+      .getElementById('draft-project-trigger')
+      ?.setAttribute('aria-expanded', String(draftProjectMenuOpen));
+    document
+      .getElementById('working-dir-chip')
+      ?.setAttribute('aria-expanded', String(dirChooserOpen));
     updateDraftSendState();
     return;
   }
   draftUi.rendered = renderState;
-  const inner = createElement('div', 'draft-a-inner');
+  const inner = createElement('div', 'draft-inner');
 
   const head = createElement('div', 'draft-head');
-  const headText = createElement('div');
+  const headText = createElement('div', 'draft-head-text');
   headText.append(
-    createElement('h2', '', 'Draft Session'),
+    createElement('h2', 'draft-title', 'Draft Session'),
     createElement(
       'p',
       'draft-sub',
-      'Choose the Project directory pi should start in, then write the first prompt.',
+      'Choose a Project and Working Directory, then write the first prompt.',
     ),
   );
   const cancel = createButton('Cancel', 'btn');
   cancel.addEventListener('click', cancelDraft);
   head.append(headText, cancel);
 
-  const dirSelect = createElement('div', 'dir-select');
-  dirSelect.append(createElement('div', 'dir-select-label', 'Project directory'));
-  const chipRow = createElement('div', 'dir-chip-row');
+  const fields = createElement('div', 'draft-fields');
+
+  const projectField = createElement('div', 'draft-field');
+  const projectLabel = createElement('span', 'field-label', 'Project');
+  projectLabel.id = 'draft-project-label';
+  const projectSelect = createElement('div', 'project-select');
+  const projectTrigger = createElement('button', 'picker-btn');
+  projectTrigger.type = 'button';
+  projectTrigger.id = 'draft-project-trigger';
+  projectTrigger.setAttribute('aria-haspopup', 'menu');
+  projectTrigger.setAttribute('aria-expanded', String(draftProjectMenuOpen));
+  projectTrigger.setAttribute('aria-labelledby', 'draft-project-label draft-project-value');
+  const projectValue = createElement(
+    'span',
+    `picker-value${draftProjection.targetProjectId === null ? ' is-ungrouped' : ''}`,
+    draftProjection.targetLabel,
+  );
+  projectValue.id = 'draft-project-value';
+  const projectChevron = createElement('span', 'picker-chev', '▾');
+  projectChevron.setAttribute('aria-hidden', 'true');
+  projectTrigger.append(projectValue, projectChevron);
+  projectTrigger.title = 'Choose a Project';
+  projectTrigger.addEventListener('click', () => {
+    const opening = !draftProjectMenuOpen;
+    draftProjectMenuOpen = opening;
+    dirChooserOpen = false;
+    projectMenu = null;
+    focusAfterRender('#draft-project-trigger');
+    render();
+  });
+  const clearProject = createElement('button', 'picker-clear', '×');
+  clearProject.type = 'button';
+  clearProject.dataset['action'] = 'clear-draft-project';
+  clearProject.setAttribute('aria-label', 'Clear Project');
+  clearProject.title = 'Clear Project';
+  clearProject.disabled = draftProjection.targetProjectId === null;
+  clearProject.addEventListener('click', () => {
+    if (draftUi.draft === null) {
+      return;
+    }
+    draftUi.draft = setDraftTargetProject(draftUi.draft, null);
+    draftUi.error = null;
+    draftProjectMenuOpen = false;
+    focusAfterRender('#draft-project-trigger');
+    render();
+  });
+  projectSelect.append(projectTrigger, clearProject);
+  projectField.append(projectLabel, projectSelect);
+
+  const directoryField = createElement('div', 'draft-field');
+  const directoryLabel = createElement('span', 'field-label', 'Working Directory');
+  directoryLabel.id = 'draft-dir-label';
   const chip = createElement('button', `dir-chip${draftProjection.chosen ? ' chosen' : ''}`);
   chip.type = 'button';
+  chip.id = 'working-dir-chip';
   chip.setAttribute('aria-haspopup', 'dialog');
-  chip.title = 'Choose a Project directory';
-  const projectIcon = document.createElementNS(SVG_NS, 'svg');
-  projectIcon.setAttribute('class', 'project-icon');
-  projectIcon.setAttribute('viewBox', '0 0 16 16');
-  projectIcon.setAttribute('width', '14');
-  projectIcon.setAttribute('height', '14');
-  projectIcon.setAttribute('aria-hidden', 'true');
-  projectIcon.setAttribute('focusable', 'false');
-  const projectPath = document.createElementNS(SVG_NS, 'path');
-  projectPath.setAttribute(
-    'd',
-    'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z',
-  );
-  projectPath.setAttribute('fill', 'none');
-  projectPath.setAttribute('stroke', 'currentColor');
-  projectPath.setAttribute('stroke-width', '1.3');
-  projectIcon.append(projectPath);
-  chip.append(projectIcon);
-  if (draftProjection.chosen) {
-    chip.append(createElement('span', 'chip-path', draftProjection.directoryLabel));
+  chip.setAttribute('aria-expanded', String(dirChooserOpen));
+  chip.setAttribute('aria-labelledby', 'draft-dir-label');
+  chip.title = 'Choose a Working Directory';
+  chip.append(createFolderIcon());
+  if (draftProjection.chosen && draftProjection.workingDirectory !== null) {
+    const path = createElement('span', 'dir-path', draftProjection.workingDirectory);
+    path.title = draftProjection.workingDirectory;
+    chip.append(path);
   } else {
-    chip.append(createElement('span', 'chip-placeholder', draftProjection.directoryLabel));
+    chip.append(createElement('span', 'dir-placeholder', 'Choose a directory'));
   }
-  chip.append(
-    createElement(
-      'span',
-      'dir-chip-action',
-      draftProjection.chosen ? 'Change…' : 'Choose Project…',
-    ),
-  );
+  chip.append(createElement('span', 'dir-change', draftProjection.chosen ? 'Change…' : 'Browse…'));
   chip.addEventListener('click', () => {
-    void chooseProjectForDraft();
+    const opening = !dirChooserOpen;
+    dirChooserOpen = opening;
+    draftProjectMenuOpen = false;
+    projectMenu = null;
+    focusAfterRender('#working-dir-chip');
+    render();
   });
-  chipRow.append(chip);
-  dirSelect.append(chipRow);
-
-  const quickWrap = createElement('div', 'quick-picks-wrap');
-  quickWrap.append(createElement('span', 'quick-picks-label', 'Existing projects'));
-  const quickPicks = createElement('div', 'quick-picks');
-  quickPicks.setAttribute('role', 'group');
-  quickPicks.setAttribute('aria-label', 'Existing projects');
-  for (const pick of draftProjection.quickPicks) {
-    const button = createElement('button', `quick-pick${pick.selected ? ' selected' : ''}`);
-    button.type = 'button';
-    button.dataset['project'] = pick.path;
-    button.title = pick.path;
-    button.append(
-      createElement('span', 'quick-pick-initial', pick.initial),
-      createElement('span', 'quick-pick-name', pick.name),
-    );
-    if (pick.selected) {
-      button.append(createElement('span', 'choice-check', '✓'));
-    }
-    button.addEventListener('click', () => {
-      if (draftUi.draft === null) {
-        return;
-      }
-      const previousDirectory = draftUi.draft.directory;
-      if (pick.path !== previousDirectory) {
-        resetDraftSandboxForProjectChange();
-      }
-      draftUi.draft = setDraftDirectory(draftUi.draft, pick.path);
-      draftUi.error = null;
-      render();
-      focusDraftPrompt();
-      syncDraftCommandsOnDirectoryChange(previousDirectory);
-    });
-    quickPicks.append(button);
-  }
-  quickWrap.append(quickPicks);
-  dirSelect.append(quickWrap);
-  dirSelect.append(
-    createElement(
-      'div',
-      'dir-note',
-      'Choosing a Project opens the native OS directory picker. It is added to the Sidebar when you send.',
-    ),
-  );
+  directoryField.append(directoryLabel, chip);
+  fields.append(projectField, directoryField);
 
   const composer = createElement('div', 'draft-composer');
   const prompt = createElement('textarea', 'draft-prompt');
@@ -1648,7 +1750,7 @@ function renderDraftPane(projection: SidebarProjection): void {
     draftUi.sandboxError = null;
     render();
     void window.pocockpit
-      .startDraftSandbox({ draftId, directory: draftUi.draft?.directory ?? null })
+      .startDraftSandbox({ draftId, workingDirectory: draftUi.draft?.workingDirectory ?? null })
       .then((result) => {
         if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
           return;
@@ -1721,7 +1823,7 @@ function renderDraftPane(projection: SidebarProjection): void {
           ? window.pocockpit.retryDraftSandbox(draftId)
           : window.pocockpit.startDraftSandbox({
               draftId,
-              directory: draftUi.draft?.directory ?? null,
+              workingDirectory: draftUi.draft?.workingDirectory ?? null,
             })
       )
         .then((result) => {
@@ -1742,31 +1844,37 @@ function renderDraftPane(projection: SidebarProjection): void {
     extra.append(retry);
   }
 
-  const actions = createElement('div', 'composer-actions');
+  const actions = createElement('div', 'draft-actions');
   draftUi.hint = createElement(
     'span',
-    'composer-hint',
-    'Choose a Project directory and write a prompt to send.',
+    'draft-hint',
+    'Choose a Working Directory and write a prompt to send.',
   );
   draftUi.sendButton = createButton('Send', 'btn btn-primary');
+  draftUi.sendButton.id = 'draft-send';
   draftUi.sendButton.disabled = draftUi.sending || !draftProjection.canSend;
   draftUi.sendButton.addEventListener('click', () => {
     void sendDraftFromUi();
   });
   actions.append(draftUi.hint, draftUi.sendButton);
+  composer.append(actions);
 
-  inner.append(head, dirSelect, composer, optIn);
+  inner.append(head, fields, composer, optIn);
   if (extra.childElementCount > 0) {
     inner.append(extra);
   }
-  inner.append(actions);
   if (draftUi.error !== null) {
     const error = createElement('div', 'draft-error', draftUi.error);
     error.setAttribute('role', 'alert');
     inner.append(error);
   }
-  const promptFocused = document.activeElement?.id === 'draft-prompt';
-  const checkboxFocused = document.activeElement?.id === 'draft-sandbox-optin';
+  const activeId = document.activeElement?.id ?? null;
+  const promptFocused = activeId === 'draft-prompt';
+  const checkboxFocused = activeId === 'draft-sandbox-optin';
+  const controlFocused =
+    activeId === 'draft-project-trigger' ||
+    activeId === 'working-dir-chip' ||
+    activeId === 'draft-send';
   draftPane.replaceChildren(inner);
   if (promptFocused) {
     draftUi.promptElement.focus();
@@ -1774,14 +1882,27 @@ function renderDraftPane(projection: SidebarProjection): void {
     draftUi.promptElement.setSelectionRange(end, end);
   } else if (checkboxFocused) {
     draftPane.querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus();
+  } else if (controlFocused) {
+    draftPane.querySelector<HTMLElement>(`#${activeId}`)?.focus();
   }
+  updateDraftSendState();
   updateSlashMenu();
 }
 
 let rowFocusRestoredSessionId: string | null = null;
 
 const renameEditor = createRenameEditor({
-  sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  sessionById: (sessionId) => {
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined) {
+      return undefined;
+    }
+    return {
+      id: session.id,
+      title: session.title,
+      projectName: projectDestinationName(catalog.projects, session.projectId),
+    };
+  },
   renameSession: (sessionId, title) => window.pocockpit.renameSession(sessionId, title),
   onRowFocusRestored: (sessionId) => {
     rowFocusRestoredSessionId = sessionId;
@@ -1801,7 +1922,24 @@ document.addEventListener('focusin', (event) => {
 });
 
 const contextMenu = createContextMenu({
-  sessionById: (sessionId) => catalog.sessions.find((session) => session.id === sessionId),
+  sessionById: (sessionId) => {
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined) {
+      return undefined;
+    }
+    return { id: session.id, archived: session.archived, projectId: session.projectId };
+  },
+  projects: () =>
+    projectSidebar(
+      catalog.projects,
+      catalog.sessions,
+      view,
+      catalog.focusedSessionId,
+    ).projects.flatMap((project) =>
+      project.ungrouped || project.id === null
+        ? []
+        : [{ id: project.id, name: project.name, initial: project.initial }],
+    ),
   sandboxStart: (sessionId) => {
     const session = catalog.sessions.find((entry) => entry.id === sessionId);
     if (session === undefined) {
@@ -1832,19 +1970,183 @@ const contextMenu = createContextMenu({
   rename: (sessionId) => {
     renameEditor.open(sessionId);
   },
+  move: (sessionId, projectId) => {
+    void moveSessionToProject(sessionId, projectId);
+  },
 });
 
-function renderArchivedSection(projection: SidebarProjection): HTMLElement | null {
-  const archived = projection.archived;
-  if (archived.count === 0) {
+function groupKeyFor(projectId: string | null): string {
+  return projectId === null ? 'ungrouped' : `project:${projectId}`;
+}
+
+function archivedExpandedFor(projectId: string | null): boolean {
+  return archivedExpandedByGroup.get(groupKeyFor(projectId)) === true;
+}
+
+function computeProjection(): SidebarProjection {
+  const base = projectSidebar(
+    catalog.projects,
+    catalog.sessions,
+    { ...view, archivedExpanded: false },
+    catalog.focusedSessionId,
+  );
+  const resolvedProjectId = base.sessionList?.project.id ?? null;
+  return projectSidebar(
+    catalog.projects,
+    catalog.sessions,
+    { ...view, archivedExpanded: archivedExpandedFor(resolvedProjectId) },
+    catalog.focusedSessionId,
+  );
+}
+
+function renderSessionRow(
+  row:
+    | SidebarSessionRow
+    | { readonly id: string; readonly title: string; readonly workingDirectory: string },
+  projectId: string | null,
+  archived: boolean,
+): HTMLElement {
+  const activeRow = 'focused' in row ? row : null;
+  const focused = activeRow?.focused === true;
+  const attention = activeRow?.attention;
+  const queuedCount = activeRow?.queuedCount;
+  const error = activeRow?.error;
+  const container = document.createElement('div');
+  const classes = ['session-row'];
+  if (focused) classes.push('focused');
+  if (archived) classes.push('archived-row');
+  if (attention !== undefined) classes.push('attention');
+  if (error !== undefined) classes.push('error');
+  container.className = classes.join(' ');
+  container.dataset['sessionId'] = row.id;
+  container.setAttribute('role', 'listitem');
+  if (archived) {
+    container.setAttribute('aria-label', `${row.title}, ${row.workingDirectory}, archived`);
+  }
+  const metaParts: string[] = [attentionLabel(attention)];
+  if (archived) metaParts.push('archived');
+  if (queuedCount !== undefined) metaParts.push(`${String(queuedCount)} queued`);
+
+  const main = createElement('button', 'session-row-main');
+  main.type = 'button';
+  const baseTitle = error !== undefined ? `${row.title} — ${error}` : row.title;
+  main.title = `${baseTitle} — ${metaParts.join(' · ')}`;
+  main.setAttribute('aria-label', `${row.title}, ${row.workingDirectory}`);
+  if (focused) {
+    main.setAttribute('aria-current', 'true');
+  }
+  const glyph = createElement('span', 'row-glyph');
+  glyph.setAttribute('aria-hidden', 'true');
+  const dot = createElement('span', `status-dot ${sessionAttentionDotClass(attention)}`);
+  dot.setAttribute('aria-hidden', 'true');
+  glyph.append(dot);
+  const body = createElement('span', 'row-main');
+  const rowTitle = createElement('span', 'row-title', row.title);
+  const meta = createElement('span', 'row-meta');
+  const path = createElement('span', 'row-path', row.workingDirectory);
+  path.title = row.workingDirectory;
+  meta.append(path);
+  if (queuedCount !== undefined) {
+    meta.append(createElement('span', 'queued-label', `${String(queuedCount)} queued`));
+  }
+  body.append(rowTitle, meta);
+  main.append(glyph, body);
+
+  const sandboxAffordance = archived
+    ? { kind: 'none' as const }
+    : sessionSandboxAffordance(sandboxSnapshot, {
+        id: row.id,
+        running: sessionRunning(row.id),
+      });
+  if (sandboxAffordance.kind === 'chip') {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = `session-row-chip session-chip-${sandboxAffordance.row.state}`;
+    chip.dataset['sandboxName'] = sandboxAffordance.row.name;
+    chip.textContent = sandboxAffordance.chip;
+    chip.title = `${sandboxAffordance.chip} — open Sandboxes for ${row.title}`;
+    chip.addEventListener('click', (event) => {
+      event.stopPropagation();
+      openSandboxesForSession(row.id);
+    });
+    container.append(main, chip);
+  } else if (sandboxAffordance.kind === 'start') {
+    const start = document.createElement('button');
+    start.type = 'button';
+    start.className = 'session-row-start';
+    start.textContent = 'Start Sandbox';
+    start.dataset['action'] = 'start-sandbox';
+    if (!sandboxAffordance.enabled) {
+      start.disabled = true;
+      start.title = sandboxAffordance.reason ?? '';
+      start.setAttribute('aria-description', sandboxAffordance.reason ?? '');
+    } else {
+      start.title = `Start a Sandbox for ${row.title}`;
+    }
+    start.addEventListener('click', (event) => {
+      event.stopPropagation();
+      if (sandboxAffordance.enabled) {
+        startSandboxForSession(row.id);
+      }
+    });
+    container.append(main, start);
+  } else {
+    container.append(main);
+  }
+  const menuButton = document.createElement('button');
+  menuButton.type = 'button';
+  menuButton.className = 'row-menu-btn';
+  menuButton.dataset['action'] = 'open-session-menu';
+  menuButton.dataset['sessionId'] = row.id;
+  menuButton.setAttribute('aria-label', `Session actions for ${row.title}`);
+  menuButton.title = 'Session actions';
+  menuButton.textContent = '…';
+  menuButton.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const rect = menuButton.getBoundingClientRect();
+    contextMenu.open(row.id, rect.left, rect.bottom + 4);
+  });
+  container.append(menuButton);
+  if (archived) {
+    container.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      contextMenu.open(row.id, event.clientX, event.clientY);
+    });
+    return container;
+  }
+  container.addEventListener('click', () => {
+    rowFocusRestoredSessionId = null;
+    leaveDraftThen(() => {
+      view = { ...view, selectedProjectId: projectId };
+      window.pocockpit.focusSession(row.id);
+      render();
+    });
+  });
+  container.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    contextMenu.open(row.id, event.clientX, event.clientY);
+  });
+  return container;
+}
+
+function renderArchivedSection(
+  projection: SidebarProjection,
+  projectId: string | null,
+): HTMLElement | null {
+  const archived = projection.sessionList?.archived;
+  if (archived === undefined) {
     return null;
   }
-  const foot = document.createElement('div');
-  foot.className = 'sidebar-foot';
+  const section = document.createElement('div');
+  section.className = 'archived-section';
   const toggle = document.createElement('button');
   toggle.type = 'button';
   toggle.className = 'archived-toggle';
+  toggle.dataset['action'] = 'toggle-archived';
   toggle.setAttribute('aria-expanded', String(archived.expanded));
+  toggle.setAttribute('aria-controls', 'archived-session-list');
   toggle.setAttribute('aria-label', archived.toggleLabel);
   toggle.title = archived.toggleLabel;
   const chevron = document.createElement('span');
@@ -1855,52 +2157,31 @@ function renderArchivedSection(projection: SidebarProjection): HTMLElement | nul
   toggleText.textContent = `Archived (${String(archived.count)})`;
   toggle.append(chevron, toggleText);
   toggle.addEventListener('click', () => {
-    view = toggleArchivedSection(view);
+    const key = groupKeyFor(projectId);
+    view = toggleArchivedSection({
+      ...view,
+      archivedExpanded: archivedExpandedFor(projectId),
+    });
+    archivedExpandedByGroup.set(key, view.archivedExpanded === true);
     render();
   });
-  foot.append(toggle);
+  section.append(toggle);
   if (!archived.expanded) {
-    return foot;
+    return section;
   }
-
   const list = document.createElement('div');
   list.className = 'archived-list';
+  list.id = 'archived-session-list';
   list.setAttribute('role', 'list');
-  for (const row of archived.rows) {
-    const rowElement = document.createElement('div');
-    rowElement.className = 'archived-row';
-    rowElement.dataset['sessionId'] = row.id;
-    rowElement.setAttribute('role', 'listitem');
-    rowElement.tabIndex = -1;
-    rowElement.setAttribute('aria-label', `${row.title} — archived in ${row.projectName}`);
-    rowElement.title = `${row.title} — right-click for actions`;
-    const info = document.createElement('div');
-    info.className = 'archived-info';
-    const rowTitle = document.createElement('span');
-    rowTitle.className = 'archived-title';
-    rowTitle.textContent = row.title;
-    const meta = document.createElement('span');
-    meta.className = 'archived-meta';
-    meta.textContent = `${row.projectName} · archived`;
-    info.append(rowTitle, meta);
-    const unarchive = document.createElement('button');
-    unarchive.type = 'button';
-    unarchive.className = 'mini-btn';
-    unarchive.textContent = 'Unarchive';
-    unarchive.title = `Unarchive ${row.title}`;
-    unarchive.addEventListener('click', () => {
-      window.pocockpit.unarchiveSession(row.id);
-    });
-    rowElement.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      contextMenu.open(row.id, event.clientX, event.clientY);
-    });
-    rowElement.append(info, unarchive);
-    list.append(rowElement);
+  if (archived.rows.length === 0) {
+    list.append(createElement('div', 'archived-empty', 'No archived sessions.'));
+  } else {
+    for (const row of archived.rows) {
+      list.append(renderSessionRow(row, projectId, true));
+    }
   }
-  foot.append(list);
-  return foot;
+  section.append(list);
+  return section;
 }
 
 function renderQueuePanel(): void {
@@ -1966,30 +2247,318 @@ function renderQueuePanel(): void {
   queuedTray.replaceChildren(head, list);
 }
 
-function createToggleButton(label: string, className: string): HTMLButtonElement {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = className;
-  button.title = label;
-  button.setAttribute('aria-label', label);
-  button.setAttribute('aria-pressed', String(!view.collapsed));
-  button.addEventListener('click', () => {
-    view = toggleSidebar(view);
-    render();
+function projectInitials(name: string): string {
+  const words = name
+    .trim()
+    .split(/\s+/u)
+    .filter((word) => word.length > 0);
+  if (words.length >= 2) {
+    return `${(words[0]?.charAt(0) ?? '').toUpperCase()}${(words[1]?.charAt(0) ?? '').toUpperCase()}`;
+  }
+  return name.replace(/\s+/gu, '').slice(0, 2).toUpperCase() || 'P';
+}
+
+function kebabIcon(): SVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('fill', 'currentColor');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const cy of ['3.2', '8', '12.8']) {
+    const circle = document.createElementNS(SVG_NS, 'circle');
+    circle.setAttribute('cx', '8');
+    circle.setAttribute('cy', cy);
+    circle.setAttribute('r', '1.2');
+    svg.append(circle);
+  }
+  return svg;
+}
+
+function railProjectButtonId(projectId: string | null): string {
+  return projectId === null ? 'rail-ungrouped' : `rail-project-${projectId}`;
+}
+
+function selectRailGroup(projectId: string | null): void {
+  closeTransientMenus();
+  projectEditor = null;
+  renameEditor.close();
+  view = selectProjectInSidebar(view, projectId);
+  window.pocockpit.selectProject(projectId);
+  focusAfterRender(`#${railProjectButtonId(projectId)}`);
+  render(false);
+}
+
+function selectedGroupProjectId(): string | null {
+  return computeProjection().sessionList?.project.id ?? null;
+}
+
+function openProjectRename(
+  project: { readonly id: string; readonly name: string },
+  origin: 'rail' | 'header',
+  x?: number,
+  y?: number,
+): void {
+  closeTransientMenus();
+  projectEditor = {
+    projectId: project.id,
+    origin,
+    provisional: false,
+    ...(x !== undefined ? { x } : {}),
+    ...(y !== undefined ? { y } : {}),
+    value: project.name,
+    error: null,
+    failed: false,
+    saving: false,
+  };
+  const inSelectedGroup = selectedGroupProjectId() === project.id;
+  focusAfterRender(inSelectedGroup ? '#project-editor-input' : '#rail-project-rename-input', true);
+  render();
+}
+
+async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<void> {
+  closeTransientMenus();
+  projectEditor = null;
+  renameEditor.close();
+  let created: { readonly id: string; readonly name: string } | null;
+  try {
+    created = await window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to create a Project:', error);
+    return;
+  }
+  if (created === null) {
+    return;
+  }
+  if (!catalog.projects.some((project) => project.id === created.id)) {
+    catalog = { ...catalog, projects: [...catalog.projects, created] };
+  }
+  catalog = { ...catalog, selectedProjectId: created.id };
+  view = selectProjectInSidebar(view, created.id);
+  window.pocockpit.selectProject(created.id);
+  if (origin === 'draft' && draftUi.draft !== null) {
+    draftUi.draft = setDraftTargetProject(draftUi.draft, created.id);
+    draftUi.error = null;
+  }
+  projectEditor = {
+    projectId: created.id,
+    origin,
+    provisional: true,
+    value: created.name,
+    error: null,
+    failed: false,
+    saving: false,
+  };
+  focusAfterRender('#project-editor-input', true);
+  render();
+}
+
+function updateProjectEditorDom(): void {
+  const editor = projectEditor;
+  if (editor === null) {
+    return;
+  }
+  const validation = validateProjectNameDraft(editor.value);
+  const error = editor.error ?? (editor.failed ? PROJECT_RENAME_FAILED_ERROR : validation.error);
+  const input =
+    document.getElementById('project-editor-input') ??
+    document.getElementById('rail-project-rename-input');
+  const counter =
+    document.getElementById('project-editor-counter') ??
+    document.getElementById('rail-project-rename-counter');
+  const errorElement =
+    document.getElementById('project-editor-error') ??
+    document.getElementById('rail-project-rename-error');
+  const save =
+    document.getElementById('project-editor-save') ??
+    document.getElementById('rail-project-rename-save');
+  if (input instanceof HTMLInputElement && input.value !== editor.value) {
+    input.value = editor.value;
+  }
+  if (input instanceof HTMLInputElement) {
+    input.classList.toggle('invalid', error !== null);
+    input.setAttribute('aria-invalid', String(error !== null));
+  }
+  if (errorElement !== null) {
+    errorElement.textContent = error ?? '';
+    errorElement.hidden = error === null;
+  }
+  if (counter !== null) {
+    counter.textContent = projectNameCounterLabel(editor.value);
+    counter.classList.toggle('over', projectNameCounterOver(editor.value));
+  }
+  if (save instanceof HTMLButtonElement) {
+    save.disabled = editor.saving || !validation.canSave;
+  }
+}
+
+function projectEditorInputHandlers(input: HTMLInputElement): void {
+  input.addEventListener('input', () => {
+    if (projectEditor === null) {
+      return;
+    }
+    projectEditor.value = input.value;
+    projectEditor.error = null;
+    projectEditor.failed = false;
+    updateProjectEditorDom();
   });
-  return button;
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      void commitProjectEditor();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelProjectEditor();
+    }
+  });
+}
+
+function createProjectEditorFooter(
+  errorId: string,
+  counterId: string,
+): {
+  foot: HTMLDivElement;
+  error: HTMLSpanElement;
+  counter: HTMLSpanElement;
+} {
+  const foot = createElement('div', 'editor-foot');
+  const error = createElement('span', 'editor-error');
+  error.id = errorId;
+  error.setAttribute('role', 'alert');
+  error.hidden = true;
+  const counter = createElement('span', 'editor-counter');
+  counter.id = counterId;
+  foot.append(error, counter);
+  return { foot, error, counter };
+}
+
+function renderProjectEditorHead(): HTMLElement {
+  const editor = projectEditor;
+  const head = document.createElement('div');
+  head.className = 'list-head session-list-head project-editor-head';
+  if (editor === null) {
+    return head;
+  }
+  head.append(
+    createElement(
+      'div',
+      'project-editor-title',
+      editor.provisional ? 'New Project' : 'Rename Project',
+    ),
+  );
+  const validation = validateProjectNameDraft(editor.value);
+  const error = editor.error ?? (editor.failed ? PROJECT_RENAME_FAILED_ERROR : validation.error);
+  const input = createElement('input', `inline-input${error !== null ? ' invalid' : ''}`);
+  input.type = 'text';
+  input.id = 'project-editor-input';
+  input.dataset['editorInput'] = 'project';
+  input.placeholder = 'Project name';
+  input.setAttribute('aria-label', 'Project name');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.value = editor.value;
+  input.setAttribute('aria-invalid', String(error !== null));
+  projectEditorInputHandlers(input);
+  const { foot } = createProjectEditorFooter('project-editor-error', 'project-editor-counter');
+  const actions = createElement('div', 'editor-actions');
+  const cancel = createButton('Cancel', 'btn btn-small');
+  cancel.dataset['action'] = 'cancel-project-editor';
+  cancel.disabled = editor.saving;
+  cancel.addEventListener('click', () => {
+    cancelProjectEditor();
+  });
+  const save = createButton('Save', 'btn btn-primary btn-small');
+  save.id = 'project-editor-save';
+  save.dataset['action'] = 'save-project-editor';
+  save.disabled = editor.saving || !validation.canSave;
+  save.addEventListener('click', () => {
+    void commitProjectEditor();
+  });
+  actions.append(cancel, save);
+  head.append(input, foot, actions);
+  return head;
+}
+
+function renderRailRenameOverlay(): HTMLElement | null {
+  const editor = projectEditor;
+  if (editor === null) {
+    return null;
+  }
+  const project = catalog.projects.find((entry) => entry.id === editor.projectId);
+  if (project === undefined) {
+    return null;
+  }
+  const width = 284;
+  const left = Math.max(8, Math.min(editor.x ?? 64, Math.max(8, window.innerWidth - width - 8)));
+  const top = Math.max(8, Math.min(editor.y ?? 80, Math.max(8, window.innerHeight - 180)));
+  const overlay = createElement('div', 'menu rail-rename-menu inline-create');
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-label', `Rename Project ${project.name}`);
+  overlay.style.left = `${String(left)}px`;
+  overlay.style.top = `${String(top)}px`;
+  overlay.append(createElement('div', 'inline-create-title', 'Rename Project'));
+  const validation = validateProjectNameDraft(editor.value);
+  const error = editor.error ?? (editor.failed ? PROJECT_RENAME_FAILED_ERROR : validation.error);
+  const input = createElement('input', `inline-input${error !== null ? ' invalid' : ''}`);
+  input.type = 'text';
+  input.id = 'rail-project-rename-input';
+  input.dataset['railRenameInput'] = 'true';
+  input.placeholder = 'Project name';
+  input.setAttribute('aria-label', 'Project name');
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.value = editor.value;
+  input.setAttribute('aria-invalid', String(error !== null));
+  projectEditorInputHandlers(input);
+  const { foot } = createProjectEditorFooter(
+    'rail-project-rename-error',
+    'rail-project-rename-counter',
+  );
+  const actions = createElement('div', 'editor-actions');
+  const cancel = createButton('Cancel', 'btn btn-small');
+  cancel.dataset['action'] = 'rail-rename-cancel';
+  cancel.disabled = editor.saving;
+  cancel.addEventListener('click', () => {
+    cancelProjectEditor();
+  });
+  const save = createButton('Save', 'btn btn-primary btn-small');
+  save.id = 'rail-project-rename-save';
+  save.dataset['action'] = 'rail-rename-save';
+  save.disabled = editor.saving || !validation.canSave;
+  save.addEventListener('click', () => {
+    void commitProjectEditor();
+  });
+  actions.append(cancel, save);
+  overlay.append(input, foot, actions);
+  return overlay;
 }
 
 function renderRail(projection: SidebarProjection): void {
-  const nodes: HTMLElement[] = [];
+  const projectList = document.createElement('div');
+  projectList.className = 'rail-projects';
+  projectList.setAttribute('aria-label', 'Project list');
   for (const project of projection.projects) {
+    if (project.ungrouped || project.id === null) {
+      continue;
+    }
+    const projectId = project.id;
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `rail-btn${project.selected ? ' selected' : ''}`;
-    button.dataset['project'] = project.path;
+    button.id = railProjectButtonId(projectId);
+    button.className = `rail-btn project-rail-btn${project.selected ? ' selected' : ''}`;
+    button.dataset['projectId'] = projectId;
+    button.dataset['groupId'] = projectId;
+    button.setAttribute('aria-pressed', String(project.selected));
+    const countLabel =
+      project.sessionCount === 1
+        ? '1 active session'
+        : `${String(project.sessionCount)} active sessions`;
     const projectState =
       project.attention === undefined ? '' : ` — ${attentionLabel(project.attention)}`;
-    button.title = `${project.name} — ${project.path}${projectState}`;
+    button.title = `${project.name} — ${countLabel}${projectState}`;
     button.setAttribute(
       'aria-label',
       project.attention === undefined
@@ -1999,10 +2568,7 @@ function renderRail(projection: SidebarProjection): void {
     if (project.selected) {
       button.setAttribute('aria-current', 'true');
     }
-    const initial = document.createElement('span');
-    initial.className = 'rail-initial';
-    initial.textContent = project.initial;
-    button.append(initial);
+    button.append(createElement('span', 'rail-initial', project.initial));
     const railDotClass = projectAttentionDotClass(project.attention);
     if (railDotClass !== null) {
       const dot = document.createElement('span');
@@ -2011,30 +2577,78 @@ function renderRail(projection: SidebarProjection): void {
       button.append(dot);
     }
     button.addEventListener('click', () => {
-      view = selectProjectInSidebar(view, project.path);
-      window.pocockpit.selectProject(project.path);
+      selectRailGroup(projectId);
+    });
+    button.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTransientMenus();
+      projectMenu = {
+        projectId,
+        includeNewProject: false,
+        x: event.clientX,
+        y: event.clientY,
+      };
       render();
     });
-    nodes.push(button);
+    projectList.append(button);
   }
 
+  const ungrouped = projection.projects.find((project) => project.ungrouped);
+  const ungroupedRow = document.createElement('div');
+  ungroupedRow.className = 'rail-ungrouped-row';
+  if (ungrouped !== undefined) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'rail-ungrouped';
+    button.className = `rail-btn rail-ungrouped${ungrouped.selected ? ' selected' : ''}`;
+    button.dataset['groupId'] = '__ungrouped__';
+    button.dataset['ungrouped'] = 'true';
+    button.setAttribute('aria-pressed', String(ungrouped.selected));
+    const countLabel =
+      ungrouped.sessionCount === 1
+        ? '1 active session'
+        : `${String(ungrouped.sessionCount)} active sessions`;
+    const ungroupedState =
+      ungrouped.attention === undefined ? '' : ` — ${attentionLabel(ungrouped.attention)}`;
+    button.title = `Ungrouped — ${countLabel}${ungroupedState}`;
+    button.setAttribute(
+      'aria-label',
+      ungrouped.attention === undefined
+        ? 'Ungrouped'
+        : `Ungrouped (${attentionLabel(ungrouped.attention)})`,
+    );
+    if (ungrouped.selected) {
+      button.setAttribute('aria-current', 'true');
+    }
+    button.textContent = '∅';
+    const railDotClass = projectAttentionDotClass(ungrouped.attention);
+    if (railDotClass !== null) {
+      const dot = document.createElement('span');
+      dot.className = railDotClass;
+      dot.setAttribute('aria-hidden', 'true');
+      button.append(dot);
+    }
+    button.addEventListener('click', () => {
+      selectRailGroup(null);
+    });
+    ungroupedRow.append(button);
+  }
+
+  const bottom = document.createElement('div');
+  bottom.className = 'rail-bottom';
+  const divider = document.createElement('div');
+  divider.className = 'rail-divider';
+  divider.setAttribute('role', 'separator');
   const foot = document.createElement('div');
   foot.className = 'rail-foot';
-  const toggle = createToggleButton(projection.toggleLabel, 'rail-btn rail-toggle');
-  const chevron = document.createElementNS(SVG_NS, 'svg');
-  chevron.setAttribute('viewBox', '0 0 16 16');
-  chevron.setAttribute('width', '16');
-  chevron.setAttribute('height', '16');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.setAttribute('focusable', 'false');
-  const path = document.createElementNS(SVG_NS, 'path');
-  path.setAttribute('d', projection.collapsed ? 'M6 3.5 10.5 8 6 12.5' : 'M10 3.5 5.5 8 10 12.5');
-  chevron.append(path);
-  toggle.append(chevron);
   const add = createButton('+', 'rail-btn rail-add');
-  add.title = 'New session';
-  add.setAttribute('aria-label', 'New session');
-  add.addEventListener('click', openNewSessionDraft);
+  add.id = 'rail-add-project';
+  add.title = '+ New Project';
+  add.setAttribute('aria-label', '+ New Project');
+  add.addEventListener('click', () => {
+    void createProjectFlow('rail');
+  });
   const settings = document.createElement('button');
   settings.type = 'button';
   settings.className = 'rail-btn rail-settings';
@@ -2060,8 +2674,8 @@ function renderRail(projection: SidebarProjection): void {
   settings.addEventListener('click', () => {
     settingsDialog.toggle();
   });
-  foot.append(toggle, add, settings);
-  nodes.push(foot);
+  foot.append(add, settings);
+  bottom.append(divider, foot);
 
   const activeElement = document.activeElement;
   const focusedRailId =
@@ -2070,7 +2684,7 @@ function renderRail(projection: SidebarProjection): void {
     activeElement.id.length > 0
       ? activeElement.id
       : null;
-  rail.replaceChildren(...nodes);
+  rail.replaceChildren(projectList, ungroupedRow, bottom);
   if (focusedRailId !== null) {
     const replacement = document.getElementById(focusedRailId);
     if (replacement !== null && rail.contains(replacement)) {
@@ -2088,143 +2702,100 @@ function renderSessionList(projection: SidebarProjection): void {
   }
   sessionList.hidden = false;
   const project = model.project;
-  sessionList.setAttribute('aria-label', project ? `Sessions in ${project.name}` : 'Sessions');
+  sessionList.setAttribute('aria-label', `Sessions in ${project.name}`);
 
-  const head = document.createElement('div');
-  head.className = 'session-list-head';
-  const headTop = document.createElement('div');
-  headTop.className = 'session-list-head-top';
-  const headText = document.createElement('div');
-  headText.className = 'session-head-text';
-  const title = document.createElement('div');
-  title.className = 'project-title';
-  title.textContent = project ? project.name : 'No projects yet';
-  const pathLabel = document.createElement('div');
-  pathLabel.className = 'project-path';
-  pathLabel.textContent = project ? project.path : 'Start a session to add one.';
-  headText.append(title, pathLabel);
-  const collapse = createToggleButton(projection.toggleLabel, 'mini-icon-btn');
-  collapse.textContent = '‹';
-  headTop.append(headText, collapse);
-  const newSession = createElement('button', 'new-session-btn');
-  newSession.type = 'button';
-  newSession.append(createElement('span', 'plus', '+'), document.createTextNode(' New session'));
-  newSession.addEventListener('click', openNewSessionDraft);
-  head.append(headTop, newSession);
+  const editingSelected = projectEditor?.projectId === project.id;
+  const head = editingSelected ? renderProjectEditorHead() : document.createElement('div');
+  if (!editingSelected) {
+    head.className = 'session-list-head list-head';
+    const headTop = createElement('div', 'list-head-top');
+    const headText = createElement('div', 'list-head-text');
+    const title = createElement('h2', 'list-title', project.name);
+    title.title = project.name;
+    headText.append(title);
+    const headActions = createElement('div', 'list-head-actions');
+    if (!project.ungrouped && project.id !== null) {
+      const menuProjectId = project.id;
+      const kebab = createElement('button', 'icon-btn');
+      kebab.type = 'button';
+      kebab.dataset['action'] = 'toggle-project-menu';
+      kebab.setAttribute('aria-haspopup', 'menu');
+      const menuOpen =
+        projectMenu !== null &&
+        projectMenu.includeNewProject &&
+        projectMenu.projectId === project.id;
+      kebab.setAttribute('aria-expanded', String(menuOpen));
+      kebab.setAttribute('aria-label', 'Project actions');
+      kebab.title = 'Project actions';
+      kebab.append(kebabIcon());
+      kebab.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const rect = kebab.getBoundingClientRect();
+        const opening = !menuOpen;
+        closeTransientMenus();
+        if (opening) {
+          projectMenu = {
+            projectId: menuProjectId,
+            includeNewProject: true,
+            x: Math.max(8, rect.right - 168),
+            y: rect.bottom + 4,
+          };
+        }
+        focusAfterRender('[data-action="toggle-project-menu"]');
+        render(false);
+      });
+      headActions.append(kebab);
+    }
+    headTop.append(headText, headActions);
+    head.append(headTop);
+    if (model.workingDirectoriesLabel !== null) {
+      head.append(createElement('div', 'list-summary', model.workingDirectoriesLabel));
+    }
+  }
+
+  const newSessionWrap = createElement('div', 'list-new-session');
+  if (!editingSelected) {
+    const newSession = document.createElement('button');
+    newSession.type = 'button';
+    newSession.id = 'new-session-btn';
+    newSession.className = 'new-session-btn';
+    newSession.dataset['action'] = 'open-draft';
+    newSession.setAttribute('aria-label', '+ New Session');
+    newSession.append(createElement('span', 'plus', '+'), document.createTextNode(' New Session'));
+    newSession.addEventListener('click', () => {
+      openNewSessionDraft(model.project.id);
+    });
+    newSessionWrap.append(newSession);
+  }
 
   const scroll = document.createElement('div');
   scroll.className = 'session-list-scroll';
   scroll.setAttribute('role', 'list');
   if (model.rows.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'list-empty';
-    empty.textContent = model.emptyMessage;
+    const empty = createElement('div', 'list-empty');
+    const emptyMessage = model.emptyMessage.length > 0 ? model.emptyMessage : 'No Sessions yet';
+    empty.append(createElement('p', '', emptyMessage));
+    const emptyNew = createButton('New Session', 'btn btn-small');
+    emptyNew.dataset['action'] = 'open-draft';
+    emptyNew.addEventListener('click', () => {
+      openNewSessionDraft(model.project.id);
+    });
+    empty.append(emptyNew);
     scroll.append(empty);
-  }
-  for (const row of model.rows) {
-    const container = document.createElement('div');
-    const classes = ['session-row'];
-    if (row.focused) classes.push('focused');
-    if (row.attention !== undefined) classes.push('attention');
-    if (row.error !== undefined) classes.push('error');
-    container.className = classes.join(' ');
-    container.dataset['sessionId'] = row.id;
-    container.setAttribute('role', 'listitem');
-    const metaParts: string[] = [attentionLabel(row.attention)];
-    if (row.queuedCount !== undefined) metaParts.push(`${String(row.queuedCount)} queued`);
-
-    const main = document.createElement('button');
-    main.type = 'button';
-    main.className = 'session-row-main';
-    const baseTitle = row.error !== undefined ? `${row.title} — ${row.error}` : row.title;
-    main.title = `${baseTitle} — ${metaParts.join(' · ')}`;
-    main.setAttribute('aria-label', `${row.title} (${metaParts.join(', ')})`);
-    if (row.focused) {
-      main.setAttribute('aria-current', 'true');
+  } else {
+    for (const row of model.rows) {
+      scroll.append(renderSessionRow(row, model.project.id, false));
     }
-    const glyph = document.createElement('span');
-    glyph.className = 'row-glyph';
-    const dot = document.createElement('span');
-    dot.className = sessionAttentionDotClass(row.attention);
-    dot.setAttribute('aria-hidden', 'true');
-    glyph.append(dot);
-    const body = document.createElement('span');
-    body.className = 'row-main';
-    const rowTitle = document.createElement('span');
-    rowTitle.className = 'row-title';
-    rowTitle.textContent = row.title;
-    body.append(rowTitle);
-    if (row.queuedCount !== undefined) {
-      const meta = document.createElement('span');
-      meta.className = 'row-meta';
-      const queued = document.createElement('span');
-      queued.className = 'queued-label';
-      queued.textContent = `${String(row.queuedCount)} queued`;
-      meta.append(queued);
-      body.append(meta);
-    }
-    main.append(glyph, body);
-
-    const affordance = sessionSandboxAffordance(sandboxSnapshot, {
-      id: row.id,
-      running: sessionRunning(row.id),
-    });
-    if (affordance.kind === 'chip') {
-      const chip = document.createElement('button');
-      chip.type = 'button';
-      chip.className = `session-row-chip session-chip-${affordance.row.state}`;
-      chip.dataset['sandboxName'] = affordance.row.name;
-      chip.textContent = affordance.chip;
-      chip.title = `${affordance.chip} — open Sandboxes for ${row.title}`;
-      chip.addEventListener('click', (event) => {
-        event.stopPropagation();
-        openSandboxesForSession(row.id);
-      });
-      container.append(main, chip);
-    } else if (affordance.kind === 'start') {
-      const start = document.createElement('button');
-      start.type = 'button';
-      start.className = 'session-row-start';
-      start.textContent = 'Start Sandbox';
-      start.dataset['action'] = 'start-sandbox';
-      if (!affordance.enabled) {
-        start.disabled = true;
-        start.title = affordance.reason ?? '';
-        start.setAttribute('aria-description', affordance.reason ?? '');
-      } else {
-        start.title = `Start a Sandbox for ${row.title}`;
-      }
-      start.addEventListener('click', (event) => {
-        event.stopPropagation();
-        if (affordance.enabled) {
-          startSandboxForSession(row.id);
-        }
-      });
-      container.append(main, start);
-    } else {
-      container.append(main);
-    }
-    container.addEventListener('click', () => {
-      rowFocusRestoredSessionId = null;
-      leaveDraftThen(() => {
-        const projectPath = model.project?.path ?? null;
-        view = { ...view, selectedProject: projectPath };
-        window.pocockpit.focusSession(row.id);
-        render();
-      });
-    });
-    container.addEventListener('contextmenu', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      contextMenu.open(row.id, event.clientX, event.clientY);
-    });
-    scroll.append(container);
   }
 
-  const parts: HTMLElement[] = [head, scroll];
-  const archivedFoot = renderArchivedSection(projection);
-  if (archivedFoot !== null) {
-    parts.push(archivedFoot);
+  const parts: HTMLElement[] = [head];
+  if (!editingSelected) {
+    parts.push(newSessionWrap);
+  }
+  parts.push(scroll);
+  const archivedSection = renderArchivedSection(projection, model.project.id);
+  if (archivedSection !== null) {
+    parts.push(archivedSection);
   }
   const activeRowId = focusedSessionRowId();
   sessionList.replaceChildren(...parts);
@@ -2233,16 +2804,586 @@ function renderSessionList(projection: SidebarProjection): void {
   }
 }
 
+function closeTransientMenus(): void {
+  projectMenu = null;
+  draftProjectMenuOpen = false;
+  dirChooserOpen = false;
+}
+
+function projectEditorReturnFocus(
+  origin: 'rail' | 'header' | 'draft',
+  projectId: string | null,
+): string {
+  if (origin === 'draft') {
+    return '#draft-project-trigger';
+  }
+  if (origin === 'rail' && projectId !== null) {
+    return `#${railProjectButtonId(projectId)}`;
+  }
+  return '[data-action="toggle-project-menu"]';
+}
+
+async function commitProjectEditor(): Promise<void> {
+  const editor = projectEditor;
+  if (editor === null || editor.saving) {
+    return;
+  }
+  const project = catalog.projects.find((entry) => entry.id === editor.projectId);
+  if (project === undefined) {
+    projectEditor = null;
+    render();
+    return;
+  }
+  const submission = resolveProjectRenameSubmission(editor.value, project.name);
+  if (submission.kind === 'invalid') {
+    editor.error = validateProjectNameDraft(editor.value).error;
+    editor.failed = false;
+    updateProjectEditorDom();
+    const input = document.getElementById(
+      editor.origin === 'rail' && selectedGroupProjectId() !== editor.projectId
+        ? 'rail-project-rename-input'
+        : 'project-editor-input',
+    );
+    input?.focus({ preventScroll: true });
+    return;
+  }
+  if (submission.kind === 'unchanged') {
+    projectEditor = null;
+    focusAfterRender(projectEditorReturnFocus(editor.origin, project.id));
+    render(false);
+    return;
+  }
+  editor.saving = true;
+  editor.error = null;
+  editor.failed = false;
+  updateProjectEditorDom();
+  let ok = false;
+  try {
+    ok = await window.pocockpit.renameProject(project.id, submission.name);
+  } catch {
+    ok = false;
+  }
+  if (projectEditor !== editor) {
+    return;
+  }
+  editor.saving = false;
+  if (ok) {
+    projectEditor = null;
+    focusAfterRender(projectEditorReturnFocus(editor.origin, project.id));
+    render(false);
+    return;
+  }
+  editor.failed = true;
+  updateProjectEditorDom();
+  const input = document.getElementById(
+    editor.origin === 'rail' && selectedGroupProjectId() !== editor.projectId
+      ? 'rail-project-rename-input'
+      : 'project-editor-input',
+  );
+  input?.focus({ preventScroll: true });
+}
+
+function cancelProjectEditor(): void {
+  const editor = projectEditor;
+  if (editor === null || editor.saving) {
+    return;
+  }
+  projectEditor = null;
+  if (editor.provisional) {
+    const draft = draftUi.draft;
+    if (draft?.targetProjectId === editor.projectId) {
+      draftUi.draft = setDraftTargetProject(draft, null);
+    }
+    if (view.selectedProjectId === editor.projectId) {
+      view = { ...view, selectedProjectId: null };
+    }
+    archivedExpandedByGroup.delete(groupKeyFor(editor.projectId));
+    catalog = {
+      ...catalog,
+      projects: catalog.projects.filter((project) => project.id !== editor.projectId),
+      sessions: catalog.sessions.map((session) =>
+        session.projectId === editor.projectId ? { ...session, projectId: null } : session,
+      ),
+      selectedProjectId:
+        catalog.selectedProjectId === editor.projectId ? null : catalog.selectedProjectId,
+    };
+    void window.pocockpit.deleteProject(editor.projectId).catch((error: unknown) => {
+      console.error('[pocockpit] failed to discard a new Project:', error);
+    });
+    focusAfterRender(editor.origin === 'draft' ? '#draft-project-trigger' : '#rail-ungrouped');
+  } else {
+    focusAfterRender(projectEditorReturnFocus(editor.origin, editor.projectId));
+  }
+  render(false);
+}
+
+async function moveSessionToProject(sessionId: string, projectId: string | null): Promise<void> {
+  const destination = projectDestinationName(catalog.projects, projectId);
+  let ok = false;
+  try {
+    ok = await window.pocockpit.moveSession(sessionId, projectId);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to move the Session:', error);
+    return;
+  }
+  if (ok) {
+    showToast(`Moved to ${destination} — Working Directory and transcript unchanged.`);
+  }
+}
+
+function renderSessionHeader(): void {
+  const focusedId = catalog.focusedSessionId;
+  const session =
+    focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
+  if (draftUi.draft !== null || session === undefined) {
+    sessionHeader.hidden = true;
+    sessionHeader.replaceChildren();
+    return;
+  }
+  sessionHeader.hidden = false;
+  const isProject = catalog.projects.some((project) => project.id === session.projectId);
+  const projectName = projectDestinationName(catalog.projects, session.projectId);
+  const meta = createElement('div', 'session-header-meta');
+  const pill = createElement('span', `project-pill${isProject ? '' : ' is-ungrouped'}`);
+  pill.title = 'Project';
+  const pillDot = createElement('span', 'pill-dot');
+  pillDot.setAttribute('aria-hidden', 'true');
+  pill.append(pillDot, createElement('span', 'pill-label', projectName));
+  const titleRow = createElement('div', 'session-title-row');
+  const title = createElement('h1', 'session-title', session.title);
+  title.title = session.title;
+  titleRow.append(title);
+  const workdir = createElement('span', 'workdir-inline');
+  workdir.title = session.workingDirectory;
+  workdir.append(createFolderIcon());
+  const code = document.createElement('code');
+  code.textContent = session.workingDirectory;
+  workdir.append(code);
+  meta.append(pill, titleRow, workdir);
+  sessionHeader.replaceChildren(meta);
+}
+
+function showToast(message: string): void {
+  toastSequence += 1;
+  const id = toastSequence;
+  toastState = { id, message };
+  renderToast();
+  if (toastTimer !== null) {
+    window.clearTimeout(toastTimer);
+  }
+  toastTimer = window.setTimeout(() => {
+    toastTimer = null;
+    if (toastState?.id === id) {
+      toastState = null;
+      renderToast();
+    }
+  }, 3000);
+}
+
+function renderToast(): void {
+  if (toastState === null) {
+    toastRoot.replaceChildren();
+    return;
+  }
+  const toast = createElement('div', 'toast');
+  toast.setAttribute('role', 'status');
+  const dot = createElement('span', 'toast-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  toast.append(dot, createElement('span', '', toastState.message));
+  toastRoot.replaceChildren(toast);
+}
+
+function requestDeleteProject(projectId: string, returnFocusSelector: string): void {
+  const project = catalog.projects.find((entry) => entry.id === projectId);
+  if (project === undefined) {
+    return;
+  }
+  closeTransientMenus();
+  deleteConfirm = { projectId, returnFocusSelector };
+  focusAfterRender('[data-action="cancel-delete"]');
+  render(false);
+}
+
+function cancelDeleteProject(): void {
+  const pending = deleteConfirm;
+  if (pending === null) {
+    return;
+  }
+  deleteConfirm = null;
+  focusAfterRender(pending.returnFocusSelector);
+  render(false);
+}
+
+async function confirmDeleteProject(): Promise<void> {
+  const pending = deleteConfirm;
+  if (pending === null) {
+    return;
+  }
+  const projectId = pending.projectId;
+  deleteConfirm = null;
+  const draft = draftUi.draft;
+  if (draft?.targetProjectId === projectId) {
+    draftUi.draft = setDraftTargetProject(draft, null);
+  }
+  if (projectEditor?.projectId === projectId) {
+    projectEditor = null;
+  }
+  archivedExpandedByGroup.delete(groupKeyFor(projectId));
+  if (view.selectedProjectId === projectId) {
+    view = { ...view, selectedProjectId: null };
+  }
+  let ok = false;
+  try {
+    ok = await window.pocockpit.deleteProject(projectId);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to delete the Project:', error);
+  }
+  if (ok) {
+    catalog = {
+      ...catalog,
+      projects: catalog.projects.filter((project) => project.id !== projectId),
+      sessions: catalog.sessions.map((session) =>
+        session.projectId === projectId ? { ...session, projectId: null } : session,
+      ),
+      selectedProjectId: catalog.selectedProjectId === projectId ? null : catalog.selectedProjectId,
+    };
+  }
+  const fallback = draftUi.draft !== null ? '#draft-project-trigger' : '#rail-ungrouped';
+  focusAfterRender(ok ? fallback : pending.returnFocusSelector);
+  render(false);
+}
+
+function cycleDeleteModalFocus(backward: boolean): void {
+  const buttons = [
+    ...overlayRoot.querySelectorAll<HTMLButtonElement>('.modal-actions button:not(:disabled)'),
+  ];
+  if (buttons.length === 0) {
+    return;
+  }
+  const activeIndex = buttons.findIndex((button) => button === document.activeElement);
+  const nextIndex =
+    activeIndex === -1 ? 0 : wrapIndex(activeIndex, buttons.length, backward ? -1 : 1);
+  buttons[nextIndex]?.focus({ preventScroll: true });
+}
+
+function buildMenuButton(label: string, className: string, onClick: () => void): HTMLButtonElement {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = className;
+  button.setAttribute('role', 'menuitem');
+  button.textContent = label;
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function renderProjectMenu(): HTMLElement | null {
+  if (projectMenu === null) {
+    return null;
+  }
+  const project = catalog.projects.find((entry) => entry.id === projectMenu?.projectId);
+  if (project === undefined) {
+    return null;
+  }
+  const width = 168;
+  const left = Math.max(8, Math.min(projectMenu.x, Math.max(8, window.innerWidth - width - 8)));
+  const top = Math.max(8, Math.min(projectMenu.y, Math.max(8, window.innerHeight - 120)));
+  const menu = createElement('div', 'menu header-menu');
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', `Project actions for ${project.name}`);
+  menu.style.left = `${String(Math.round(left))}px`;
+  menu.style.top = `${String(Math.round(top))}px`;
+  const includeNew = projectMenu.includeNewProject;
+  const returnFocusSelector = includeNew
+    ? '[data-action="toggle-project-menu"]'
+    : `#${railProjectButtonId(project.id)}`;
+  if (includeNew) {
+    menu.append(
+      buildMenuButton('New Project…', 'menu-item', () => {
+        projectMenu = null;
+        void createProjectFlow('header');
+      }),
+    );
+  }
+  menu.append(
+    buildMenuButton('Rename', 'menu-item', () => {
+      const origin = includeNew ? 'header' : 'rail';
+      const { x, y } = projectMenu ?? { x: 64, y: 80 };
+      projectMenu = null;
+      openProjectRename(project, origin, x, y);
+    }),
+    buildMenuButton('Delete Project', 'menu-item danger-item', () => {
+      projectMenu = null;
+      requestDeleteProject(project.id, returnFocusSelector);
+    }),
+  );
+  return menu;
+}
+
+function renderDraftProjectMenu(): HTMLElement | null {
+  if (!draftProjectMenuOpen || draftUi.draft === null) {
+    return null;
+  }
+  const trigger = document.getElementById('draft-project-trigger');
+  if (trigger === null) {
+    return null;
+  }
+  const rect = trigger.getBoundingClientRect();
+  const width = 264;
+  const left = Math.max(8, Math.min(rect.left, Math.max(8, window.innerWidth - width - 8)));
+  const top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 80));
+  const menu = createElement('div', 'menu picker-menu');
+  menu.id = 'draft-project-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', 'Project');
+  menu.style.left = `${String(Math.round(left))}px`;
+  menu.style.top = `${String(Math.round(top))}px`;
+  const projection = projectDraft(draftUi.draft, catalog.projects);
+  for (const option of projection.projectOptions) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'menu-item project-option';
+    button.setAttribute('role', 'menuitemradio');
+    button.setAttribute('aria-checked', String(option.selected));
+    button.dataset['target'] = option.id ?? '__ungrouped__';
+    const glyph = createElement(
+      'span',
+      `option-glyph${option.ungrouped ? ' ungrouped-glyph' : ''}`,
+      option.ungrouped ? '∅' : projectInitials(option.name),
+    );
+    glyph.setAttribute('aria-hidden', 'true');
+    const name = createElement('span', 'option-name', option.name);
+    const check = createElement('span', 'menu-check', option.selected ? '✓' : '');
+    check.setAttribute('aria-hidden', 'true');
+    button.append(glyph, name, check);
+    button.addEventListener('click', () => {
+      if (draftUi.draft === null) {
+        return;
+      }
+      draftUi.draft = setDraftTargetProject(draftUi.draft, option.id);
+      draftUi.error = null;
+      draftProjectMenuOpen = false;
+      focusAfterRender('#draft-project-trigger');
+      render();
+    });
+    menu.append(button);
+  }
+  const divider = createElement('div', 'menu-divider');
+  divider.setAttribute('role', 'separator');
+  menu.append(
+    divider,
+    buildMenuButton('+ New Project…', 'menu-item menu-item-accent', () => {
+      draftProjectMenuOpen = false;
+      void createProjectFlow('draft');
+    }),
+  );
+  return menu;
+}
+
+function renderDirChooser(): HTMLElement | null {
+  if (!dirChooserOpen || draftUi.draft === null) {
+    return null;
+  }
+  const trigger = document.getElementById('working-dir-chip');
+  if (trigger === null) {
+    return null;
+  }
+  const rect = trigger.getBoundingClientRect();
+  const width = 380;
+  const left = Math.max(8, Math.min(rect.left, Math.max(8, window.innerWidth - width - 8)));
+  const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - 220));
+  const menu = createElement('div', 'menu dir-chooser');
+  menu.setAttribute('role', 'dialog');
+  menu.setAttribute('aria-label', 'Working Directory');
+  menu.style.left = `${String(Math.round(left))}px`;
+  menu.style.top = `${String(Math.round(top))}px`;
+  const head = createElement('div', 'dir-chooser-head');
+  head.append(
+    createElement('div', 'dir-chooser-title', 'Working Directory'),
+    createElement('div', 'dir-chooser-sub', 'Last used directory'),
+  );
+  menu.append(head);
+  const options = createElement('div', 'dir-options');
+  if (catalog.lastWorkingDirectory !== null) {
+    const lastUsed = catalog.lastWorkingDirectory;
+    const option = createElement(
+      'button',
+      `dir-option${draftUi.draft.workingDirectory === lastUsed ? ' selected' : ''}`,
+    );
+    option.type = 'button';
+    option.dataset['path'] = lastUsed;
+    option.append(createFolderIcon());
+    const path = createElement('span', 'dir-option-path', lastUsed);
+    path.title = lastUsed;
+    option.append(
+      path,
+      createElement('span', 'menu-check', draftUi.draft.workingDirectory === lastUsed ? '✓' : ''),
+    );
+    option.addEventListener('click', () => {
+      chooseDraftWorkingDirectory(lastUsed);
+    });
+    options.append(option);
+  }
+  menu.append(options);
+  const divider = createElement('div', 'menu-divider');
+  divider.setAttribute('role', 'separator');
+  const browse = createElement('button', 'menu-item');
+  browse.type = 'button';
+  browse.setAttribute('role', 'menuitem');
+  browse.dataset['action'] = 'browse-working-directory';
+  browse.append(createFolderIcon(), createElement('span', '', 'Choose directory…'));
+  browse.addEventListener('click', () => {
+    dirChooserOpen = false;
+    render();
+    void browseForDraftWorkingDirectory();
+  });
+  const clear = createElement('button', 'menu-item');
+  clear.type = 'button';
+  clear.setAttribute('role', 'menuitem');
+  clear.dataset['action'] = 'clear-directory';
+  clear.append(createElement('span', '', '× Clear selection'));
+  clear.disabled = draftUi.draft.workingDirectory === null;
+  clear.addEventListener('click', () => {
+    chooseDraftWorkingDirectory(null);
+  });
+  menu.append(divider, browse, clear);
+  return menu;
+}
+
+function renderDeleteModal(): HTMLElement | null {
+  if (deleteConfirm === null) {
+    return null;
+  }
+  const project = catalog.projects.find((entry) => entry.id === deleteConfirm?.projectId);
+  if (project === undefined) {
+    return null;
+  }
+  const count = countProjectSessions(catalog.sessions, project.id);
+  const confirmation =
+    count > 0
+      ? `Delete Project ${project.name}? ${String(count)} Sessions will become Ungrouped.`
+      : `Delete Project ${project.name}?`;
+  const backdrop = createElement('div', 'modal-backdrop');
+  backdrop.dataset['modalBackdrop'] = 'true';
+  const dialog = createElement('div', 'modal');
+  dialog.setAttribute('role', 'alertdialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.setAttribute('aria-labelledby', 'delete-dialog-title');
+  const title = createElement('h2', 'modal-title', confirmation);
+  title.id = 'delete-dialog-title';
+  const actions = createElement('div', 'modal-actions');
+  const cancel = createButton('Cancel', 'btn');
+  cancel.dataset['action'] = 'cancel-delete';
+  cancel.addEventListener('click', cancelDeleteProject);
+  const confirm = createButton('Delete Project', 'btn btn-danger');
+  confirm.dataset['action'] = 'confirm-delete';
+  confirm.addEventListener('click', () => {
+    void confirmDeleteProject();
+  });
+  actions.append(cancel, confirm);
+  dialog.append(title, actions);
+  backdrop.append(dialog);
+  backdrop.addEventListener('click', (event) => {
+    if (event.target === backdrop) {
+      cancelDeleteProject();
+    }
+  });
+  return backdrop;
+}
+
+function renderOverlays(projection: SidebarProjection): void {
+  const nodes: HTMLElement[] = [];
+  const menu = renderProjectMenu();
+  if (menu !== null) {
+    nodes.push(menu);
+  }
+  const draftMenu = renderDraftProjectMenu();
+  if (draftMenu !== null) {
+    nodes.push(draftMenu);
+  }
+  const dirMenu = renderDirChooser();
+  if (dirMenu !== null) {
+    nodes.push(dirMenu);
+  }
+  const selectedId = projection.sessionList?.project.id ?? null;
+  const railRename =
+    projectEditor !== null && projectEditor.projectId !== selectedId
+      ? renderRailRenameOverlay()
+      : null;
+  if (railRename !== null) {
+    nodes.push(railRename);
+  }
+  const deleteModal = renderDeleteModal();
+  if (deleteModal !== null) {
+    nodes.push(deleteModal);
+  }
+  overlayRoot.replaceChildren(...nodes);
+}
+
+interface FocusRestore {
+  readonly selector: string;
+  readonly selectionStart?: number;
+  readonly selectionEnd?: number;
+}
+
+function captureFocusRestore(): FocusRestore | null {
+  const active = document.activeElement;
+  if (!(active instanceof HTMLElement)) {
+    return null;
+  }
+  if (active.id === 'project-editor-input' || active.id === 'rail-project-rename-input') {
+    if (active instanceof HTMLInputElement) {
+      return {
+        selector: `#${active.id}`,
+        selectionStart: active.selectionStart ?? active.value.length,
+        selectionEnd: active.selectionEnd ?? active.value.length,
+      };
+    }
+    return { selector: `#${active.id}` };
+  }
+  if (deleteConfirm !== null && active.closest('.modal') !== null) {
+    const action = active.dataset['action'];
+    if (action !== undefined && action.length > 0) {
+      return { selector: `.modal [data-action="${action}"]` };
+    }
+  }
+  return null;
+}
+
+function restoreFocusRestore(restore: FocusRestore | null): void {
+  if (restore === null) {
+    return;
+  }
+  const target = document.querySelector<HTMLElement>(restore.selector);
+  if (target === null) {
+    return;
+  }
+  target.focus({ preventScroll: true });
+  if (
+    target instanceof HTMLInputElement &&
+    restore.selectionStart !== undefined &&
+    restore.selectionEnd !== undefined
+  ) {
+    target.setSelectionRange(restore.selectionStart, restore.selectionEnd);
+  }
+}
+
 function render(focusTerminal = true): void {
-  const projection = projectSidebar(catalog.sessions, view, catalog.focusedSessionId);
+  const focusRestore = captureFocusRestore();
+  const projection = computeProjection();
   renderRail(projection);
   renderSessionList(projection);
-  renderDraftPane(projection);
+  renderSessionHeader();
+  renderDraftPane();
   renderQueuePanel();
   renderDiscardDialog();
+  renderOverlays(projection);
+  renderToast();
   contextMenu.render();
   renameEditor.render();
+  updateProjectEditorDom();
+  restoreFocusRestore(focusRestore);
   syncMainPane(focusTerminal);
+  applyPendingFocus();
 }
 
 function applyCatalog(snapshot: CatalogSnapshot): void {
@@ -2253,12 +3394,92 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
   }
   pendingMainTab = null;
   catalog = snapshot;
-  view = { ...view, selectedProject: snapshot.selectedProject };
+  view = { ...view, selectedProjectId: snapshot.selectedProjectId };
+  if (
+    draftUi.draft !== null &&
+    draftUi.draft.targetProjectId !== null &&
+    !snapshot.projects.some((project) => project.id === draftUi.draft?.targetProjectId)
+  ) {
+    draftUi.draft = setDraftTargetProject(draftUi.draft, null);
+  }
+  if (
+    projectEditor !== null &&
+    !snapshot.projects.some((project) => project.id === projectEditor?.projectId)
+  ) {
+    projectEditor = null;
+  }
+  if (
+    projectMenu !== null &&
+    !snapshot.projects.some((project) => project.id === projectMenu?.projectId)
+  ) {
+    projectMenu = null;
+  }
+  if (
+    deleteConfirm !== null &&
+    !snapshot.projects.some((project) => project.id === deleteConfirm?.projectId)
+  ) {
+    deleteConfirm = null;
+  }
   contextMenu.close();
   render(focusChanged);
 }
 
-emptyNewSessionButton.addEventListener('click', openNewSessionDraft);
+document.addEventListener(
+  'pointerdown',
+  (event) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest(
+        '.menu, .modal, .modal-backdrop, #draft-project-trigger, #working-dir-chip, [data-action="toggle-project-menu"]',
+      ) !== null
+    ) {
+      return;
+    }
+    if (projectMenu === null && !draftProjectMenuOpen && !dirChooserOpen) {
+      return;
+    }
+    closeTransientMenus();
+    render(false);
+  },
+  true,
+);
+
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (settingsDialog.isOpen()) {
+      return;
+    }
+    if (deleteConfirm !== null) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        cancelDeleteProject();
+        return;
+      }
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        event.stopPropagation();
+        cycleDeleteModalFocus(event.shiftKey);
+      }
+      return;
+    }
+    if (event.key !== 'Escape') {
+      return;
+    }
+    if (projectMenu !== null || draftProjectMenuOpen || dirChooserOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTransientMenus();
+      render();
+    }
+  },
+  true,
+);
+
+emptyNewSessionButton.addEventListener('click', () => {
+  openNewSessionDraft();
+});
 
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);

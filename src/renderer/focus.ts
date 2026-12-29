@@ -1,10 +1,17 @@
 export interface TerminalAutoFocusInput {
   readonly renameEditorOpen: boolean;
+  readonly projectEditorOpen?: boolean;
+  readonly deleteModalOpen?: boolean;
   readonly rowFocusRestoredSessionId: string | null;
 }
 
 export function shouldAutoFocusTerminal(input: TerminalAutoFocusInput): boolean {
-  return !input.renameEditorOpen && input.rowFocusRestoredSessionId === null;
+  return (
+    !input.renameEditorOpen &&
+    input.projectEditorOpen !== true &&
+    input.deleteModalOpen !== true &&
+    input.rowFocusRestoredSessionId === null
+  );
 }
 
 export interface FocusTargetInfo {

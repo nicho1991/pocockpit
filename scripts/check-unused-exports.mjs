@@ -13,32 +13,16 @@ const ALLOWLIST = new Map([
     'loaded by path as a pi-subagents required child extension in sandbox-child-registration.ts',
   ],
   [
-    'src/shared/draft.ts:openDraft',
-    'exercised by tests/draft.test.ts only; the renderer keeps its own draft state',
-  ],
-  [
-    'src/shared/draft.ts:defaultDraftTargetProjectId',
-    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
-  ],
-  [
-    'src/shared/draft.ts:defaultDraftWorkingDirectory',
-    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
-  ],
-  [
-    'src/shared/draft.ts:setDraftTargetProject',
-    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
-  ],
-  [
-    'src/shared/draft.ts:setDraftWorkingDirectory',
-    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
-  ],
-  [
     'src/shared/sandbox-agent.ts:SANDBOX_PROMPT_TEXT',
     'prompt section is assembled in sandbox-extension.ts from its parts; tests assert the rendered prompt',
   ],
   [
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
+  ],
+  [
+    'src/shared/sidebar.ts:toggleSidebar',
+    'collapse-state helper exercised by sidebar tests; refined Variant B removes the collapse toggle',
   ],
 ]);
 
