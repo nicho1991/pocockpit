@@ -139,7 +139,7 @@ function createWiring(containers: () => readonly ContainerRecord[]): Wiring {
     attachmentStore: attachments.store,
     sessions: (sessionId) =>
       sessionId === 's1'
-        ? { id: 's1', title: 'One', project: '/home/tester/demo', running: true }
+        ? { id: 's1', title: 'One', workingDirectory: '/home/tester/demo', running: true }
         : null,
     currentSnapshot: () => observer?.getSnapshot() ?? EMPTY_SANDBOX_SNAPSHOT,
     refreshInventory: () =>

@@ -1,17 +1,22 @@
-import { normalizeProjectPath } from './project';
-import type { ProjectIdentity } from './project';
+import { UNGROUPED_PROJECT_NAME } from './project';
+import type { ProjectSummary } from './project';
 import { queuedMessageCount } from './queue';
 import type { SessionSummary } from './session';
 
 export interface SidebarViewState {
-  readonly selectedProject: string | null;
+  readonly selectedProjectId: string | null;
   readonly collapsed: boolean;
   readonly archivedExpanded?: boolean;
 }
 
-export interface SidebarProject extends ProjectIdentity {
+export interface SidebarProject {
+  readonly id: string | null;
+  readonly name: string;
+  readonly initial: string;
+  readonly ungrouped: boolean;
   readonly selected: boolean;
   readonly sessionCount: number;
+  readonly archivedCount: number;
   readonly attention?: SidebarAttention;
 }
 
@@ -20,11 +25,56 @@ export type SidebarAttention = 'generating' | 'unread';
 export interface SidebarSessionRow {
   readonly id: string;
   readonly title: string;
+  readonly workingDirectory: string;
   readonly focused: boolean;
   readonly modifiedAt: string;
   readonly attention?: SidebarAttention;
   readonly queuedCount?: number;
   readonly error?: string;
+}
+
+export interface SidebarArchivedRow {
+  readonly id: string;
+  readonly title: string;
+  readonly workingDirectory: string;
+  readonly modifiedAt: string;
+}
+
+export interface SidebarArchivedSection {
+  readonly count: number;
+  readonly expanded: boolean;
+  readonly rows: readonly SidebarArchivedRow[];
+  readonly toggleLabel: string;
+}
+
+export interface SidebarSessionList {
+  readonly project: {
+    readonly id: string | null;
+    readonly name: string;
+    readonly ungrouped: boolean;
+  };
+  readonly rows: readonly SidebarSessionRow[];
+  readonly empty: boolean;
+  readonly emptyMessage: string;
+  readonly workingDirectoriesLabel: string | null;
+  readonly archived: SidebarArchivedSection;
+}
+
+export interface SidebarProjection {
+  readonly collapsed: boolean;
+  readonly projects: readonly SidebarProject[];
+  readonly sessionList: SidebarSessionList | null;
+  readonly toggleLabel: string;
+}
+
+interface ProjectGroup {
+  readonly key: string;
+  readonly id: string | null;
+  readonly name: string;
+  readonly ungrouped: boolean;
+  readonly active: readonly SessionSummary[];
+  readonly archived: readonly SessionSummary[];
+  readonly workingDirectoriesLabel: string | null;
 }
 
 export function attentionLabel(attention: SidebarAttention | undefined): string {
@@ -55,54 +105,6 @@ export function projectAttentionDotClass(
   return attention === 'unread' ? 'rail-attention' : null;
 }
 
-export interface SidebarSessionList {
-  readonly project: { readonly path: string; readonly name: string } | null;
-  readonly rows: readonly SidebarSessionRow[];
-  readonly emptyMessage: string;
-}
-
-export interface SidebarArchivedRow {
-  readonly id: string;
-  readonly title: string;
-  readonly project: string;
-  readonly projectName: string;
-  readonly modifiedAt: string;
-}
-
-export interface SidebarArchivedSection {
-  readonly count: number;
-  readonly expanded: boolean;
-  readonly rows: readonly SidebarArchivedRow[];
-  readonly toggleLabel: string;
-}
-
-export interface SidebarProjection {
-  readonly collapsed: boolean;
-  readonly projects: readonly SidebarProject[];
-  readonly sessionList: SidebarSessionList | null;
-  readonly archived: SidebarArchivedSection;
-  readonly toggleLabel: string;
-}
-
-interface VisibleSession extends SessionSummary {
-  readonly normalizedProject: string;
-}
-
-interface ProjectGroup {
-  readonly path: string;
-  readonly sessions: readonly SessionSummary[];
-  readonly latestModified: string;
-  readonly name: string;
-}
-
-export function projectName(path: string): string {
-  if (path === '/') {
-    return 'root';
-  }
-  const parts = path.split('/').filter((part) => part.length > 0);
-  return parts[parts.length - 1] ?? 'root';
-}
-
 function uniqueInitial(name: string, taken: Set<string>): string {
   const letters = name.replace(/[^a-zA-Z0-9]/gu, '').toUpperCase() || 'P';
   for (const length of [1, 2, 3]) {
@@ -126,82 +128,109 @@ function uniqueInitial(name: string, taken: Set<string>): string {
 }
 
 function compareRecency(
-  a: { readonly modifiedAt: string },
-  b: { readonly modifiedAt: string },
+  a: { readonly modifiedAt: string; readonly id: string },
+  b: { readonly modifiedAt: string; readonly id: string },
 ): number {
-  return b.modifiedAt.localeCompare(a.modifiedAt);
+  return b.modifiedAt.localeCompare(a.modifiedAt) || a.id.localeCompare(b.id);
 }
 
-function visibleSessions(sessions: readonly SessionSummary[]): VisibleSession[] {
-  return sessions
-    .filter((session) => !session.archived)
-    .map((session) => {
-      const normalizedProject = normalizeProjectPath(session.project);
-      return { ...session, normalizedProject };
-    })
-    .filter((session) => session.normalizedProject.length > 0);
+function groupKey(projectId: string | null): string {
+  return projectId === null ? 'ungrouped' : `project:${projectId}`;
 }
 
-interface ArchivedEntry {
-  readonly session: SessionSummary;
-  readonly normalizedProject: string;
+function workingDirectoriesLabel(
+  sessions: readonly SessionSummary[],
+  isProject: boolean,
+): string | null {
+  if (!isProject) {
+    return null;
+  }
+  const directories = new Set(sessions.map((session) => session.workingDirectory));
+  return directories.size > 1 ? `Working Directories: ${String(directories.size)}` : null;
 }
 
-function archivedEntries(sessions: readonly SessionSummary[]): ArchivedEntry[] {
-  const entries: ArchivedEntry[] = [];
+interface GroupBuckets {
+  readonly active: SessionSummary[];
+  readonly archived: SessionSummary[];
+}
+
+function buildGroups(
+  projects: readonly ProjectSummary[],
+  sessions: readonly SessionSummary[],
+): readonly ProjectGroup[] {
+  const knownProjectIds = new Set(projects.map((project) => project.id));
+  const buckets = new Map<string, GroupBuckets>();
+  for (const project of projects) {
+    buckets.set(groupKey(project.id), { active: [], archived: [] });
+  }
+  buckets.set(groupKey(null), { active: [], archived: [] });
   for (const session of sessions) {
-    if (!session.archived) {
+    const resolvedId =
+      session.projectId !== null && knownProjectIds.has(session.projectId)
+        ? session.projectId
+        : null;
+    const bucket = buckets.get(groupKey(resolvedId));
+    if (bucket === undefined) {
       continue;
     }
-    const normalizedProject = normalizeProjectPath(session.project);
-    if (normalizedProject.length > 0) {
-      entries.push({ session, normalizedProject });
+    if (session.archived) {
+      bucket.archived.push(session);
+    } else {
+      bucket.active.push(session);
     }
   }
-  return entries;
-}
-
-function archivedRows(
-  entries: readonly ArchivedEntry[],
-  expanded: boolean,
-): readonly SidebarArchivedRow[] {
-  if (!expanded) {
-    return [];
-  }
-  return entries
-    .map(({ session, normalizedProject }) => ({
-      id: session.id,
-      title: session.title,
-      project: normalizedProject,
-      projectName: projectName(normalizedProject),
-      modifiedAt: session.modifiedAt,
-    }))
-    .sort(compareRecency);
-}
-
-function groupByProject(sessions: readonly VisibleSession[]): readonly ProjectGroup[] {
-  const byPath = new Map<string, SessionSummary[]>();
-  for (const session of sessions) {
-    const existing = byPath.get(session.normalizedProject) ?? [];
-    existing.push(session);
-    byPath.set(session.normalizedProject, existing);
-  }
   const groups: ProjectGroup[] = [];
-  for (const [path, projectSessions] of byPath) {
-    const ordered = [...projectSessions].sort(compareRecency);
-    const latest = ordered[0];
+  for (const project of projects) {
+    const bucket = buckets.get(groupKey(project.id)) ?? { active: [], archived: [] };
+    const active = [...bucket.active].sort(compareRecency);
+    const archived = [...bucket.archived].sort(compareRecency);
     groups.push({
-      path,
-      sessions: ordered,
-      latestModified: latest?.modifiedAt ?? '',
-      name: projectName(path),
+      key: groupKey(project.id),
+      id: project.id,
+      name: project.name,
+      ungrouped: false,
+      active,
+      archived,
+      workingDirectoriesLabel: workingDirectoriesLabel([...active, ...archived], true),
     });
   }
-  return groups.sort(
-    (a, b) =>
-      compareRecency({ modifiedAt: a.latestModified }, { modifiedAt: b.latestModified }) ||
-      a.name.localeCompare(b.name),
-  );
+  const ungroupedBucket = buckets.get(groupKey(null)) ?? { active: [], archived: [] };
+  const ungroupedActive = [...ungroupedBucket.active].sort(compareRecency);
+  const ungroupedArchived = [...ungroupedBucket.archived].sort(compareRecency);
+  groups.push({
+    key: groupKey(null),
+    id: null,
+    name: UNGROUPED_PROJECT_NAME,
+    ungrouped: true,
+    active: ungroupedActive,
+    archived: ungroupedArchived,
+    workingDirectoriesLabel: null,
+  });
+  return groups;
+}
+
+function findSelectedGroup(
+  groups: readonly ProjectGroup[],
+  selectedProjectId: string | null,
+  focusedSessionId: string | null,
+): ProjectGroup {
+  const requested = groups.find((group) => group.id === selectedProjectId);
+  if (requested !== undefined) {
+    return requested;
+  }
+  if (focusedSessionId !== null) {
+    const focusedGroup = groups.find((group) =>
+      group.active.some((session) => session.id === focusedSessionId),
+    );
+    if (focusedGroup !== undefined) {
+      return focusedGroup;
+    }
+  }
+  const ungrouped = groups.find((group) => group.ungrouped);
+  if (ungrouped === undefined) {
+    throw new Error('Sidebar projection always includes Ungrouped');
+  }
+  return ungrouped;
 }
 
 function sessionAttention(session: SessionSummary, focused: boolean): SidebarAttention | undefined {
@@ -227,82 +256,85 @@ function projectAttention(
   return attentions.includes('unread') ? 'unread' : undefined;
 }
 
-function findVisibleProject(
-  groups: readonly ProjectGroup[],
-  path: string | null,
-): ProjectGroup | null {
-  if (path === null) {
-    return null;
-  }
-  return groups.find((group) => group.path === path) ?? null;
+function activeRows(
+  sessions: readonly SessionSummary[],
+  focusedSessionId: string | null,
+): readonly SidebarSessionRow[] {
+  return sessions.map((session) => {
+    const focused = session.id === focusedSessionId;
+    const queuedCount = queuedMessageCount(session.queue);
+    const attention = sessionAttention(session, focused);
+    return {
+      id: session.id,
+      title: session.title,
+      workingDirectory: session.workingDirectory,
+      focused,
+      modifiedAt: session.modifiedAt,
+      ...(attention !== undefined ? { attention } : {}),
+      ...(queuedCount > 0 ? { queuedCount } : {}),
+      ...(session.error !== undefined ? { error: session.error } : {}),
+    };
+  });
+}
+
+function archivedRows(sessions: readonly SessionSummary[]): readonly SidebarArchivedRow[] {
+  return sessions.map((session) => ({
+    id: session.id,
+    title: session.title,
+    workingDirectory: session.workingDirectory,
+    modifiedAt: session.modifiedAt,
+  }));
 }
 
 export function projectSidebar(
+  projects: readonly ProjectSummary[],
   sessions: readonly SessionSummary[],
   view: SidebarViewState,
   focusedSessionId: string | null = null,
 ): SidebarProjection {
-  const visible = visibleSessions(sessions);
-  const groups = groupByProject(visible);
-
-  const focusedProject =
-    focusedSessionId !== null
-      ? (visible.find((session) => session.id === focusedSessionId)?.normalizedProject ?? null)
-      : null;
-  const selectedGroup =
-    findVisibleProject(groups, view.selectedProject) ??
-    findVisibleProject(groups, focusedProject) ??
-    groups[0] ??
-    null;
-
+  const groups = buildGroups(projects, sessions);
+  const selectedGroup = findSelectedGroup(groups, view.selectedProjectId, focusedSessionId);
   const takenInitials = new Set<string>();
-  const projects: SidebarProject[] = groups.map((group) => {
-    const attention = projectAttention(group.sessions, focusedSessionId);
+  const sidebarProjects: SidebarProject[] = groups.map((group) => {
+    const attention = projectAttention(group.active, focusedSessionId);
+    const initial = group.ungrouped ? '∅' : uniqueInitial(group.name, takenInitials);
     return {
-      path: group.path,
+      id: group.id,
       name: group.name,
-      initial: uniqueInitial(group.name, takenInitials),
-      selected: group === selectedGroup,
-      sessionCount: group.sessions.length,
+      initial,
+      ungrouped: group.ungrouped,
+      selected: group.key === selectedGroup.key,
+      sessionCount: group.active.length,
+      archivedCount: group.archived.length,
       ...(attention !== undefined ? { attention } : {}),
     };
   });
 
+  const archivedExpanded = view.archivedExpanded === true;
   const sessionList: SidebarSessionList | null = view.collapsed
     ? null
     : {
-        project: selectedGroup ? { path: selectedGroup.path, name: selectedGroup.name } : null,
-        rows:
-          selectedGroup?.sessions.map((session) => {
-            const focused = session.id === focusedSessionId;
-            const queuedCount = queuedMessageCount(session.queue);
-            const attention = sessionAttention(session, focused);
-            return {
-              id: session.id,
-              title: session.title,
-              focused,
-              modifiedAt: session.modifiedAt,
-              ...(attention !== undefined ? { attention } : {}),
-              ...(queuedCount > 0 ? { queuedCount } : {}),
-              ...(session.error !== undefined ? { error: session.error } : {}),
-            };
-          }) ?? [],
-        emptyMessage: 'No sessions yet.',
+        project: {
+          id: selectedGroup.id,
+          name: selectedGroup.name,
+          ungrouped: selectedGroup.ungrouped,
+        },
+        rows: activeRows(selectedGroup.active, focusedSessionId),
+        empty: selectedGroup.active.length === 0,
+        emptyMessage: 'No Sessions yet',
+        workingDirectoriesLabel: selectedGroup.workingDirectoriesLabel,
+        archived: {
+          count: selectedGroup.archived.length,
+          expanded: archivedExpanded,
+          rows: archivedExpanded ? archivedRows(selectedGroup.archived) : [],
+          toggleLabel: `Archived (${String(selectedGroup.archived.length)})`,
+        },
       };
-
-  const archivedExpanded = view.archivedExpanded === true;
-  const archived = archivedEntries(sessions);
 
   return {
     collapsed: view.collapsed,
-    projects,
+    projects: sidebarProjects,
     sessionList,
-    archived: {
-      count: archived.length,
-      expanded: archivedExpanded,
-      rows: archivedRows(archived, archivedExpanded),
-      toggleLabel: archivedExpanded ? 'Hide archived Sessions' : 'Show archived Sessions',
-    },
     toggleLabel: view.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
   };
 }
@@ -313,9 +345,9 @@ export function toggleSidebar(view: SidebarViewState): SidebarViewState {
 
 export function selectProjectInSidebar(
   view: SidebarViewState,
-  projectPath: string,
+  projectId: string | null,
 ): SidebarViewState {
-  return { ...view, selectedProject: projectPath, collapsed: false };
+  return { ...view, selectedProjectId: projectId, collapsed: false };
 }
 
 export function toggleArchivedSection(view: SidebarViewState): SidebarViewState {

@@ -10,7 +10,7 @@ import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
-import { createProjectPicker } from './project-picker';
+import { createWorkingDirectoryPicker } from './project-picker';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -157,7 +157,7 @@ if (!hasSingleInstanceLock) {
       return {
         id: session.id,
         title: session.title,
-        project: session.project,
+        workingDirectory: session.workingDirectory,
         running: session.running === true,
       };
     };
@@ -196,11 +196,11 @@ if (!hasSingleInstanceLock) {
     manager.onCatalogChanged(() => {
       observer.notify();
     });
-    const projectPicker = createProjectPicker((window, options) =>
+    const workingDirectoryPicker = createWorkingDirectoryPicker((window, options) =>
       showOpenDialogForWindow(window, options),
     );
     registerDraftBridge(ipcMain, () => mainWindow, manager, {
-      pickProject: projectPicker,
+      pickWorkingDirectory: workingDirectoryPicker,
       draftSandboxes: {
         start: (request) => sandboxCoordinator.startDraftSandbox(request),
         retry: (draftId) => sandboxCoordinator.retryDraftSandbox(draftId),

@@ -6,7 +6,8 @@ export const SESSION_TITLE_FALLBACK = 'Untitled session';
 export interface SessionSummary {
   readonly id: string;
   readonly path: string;
-  readonly project: string;
+  readonly workingDirectory: string;
+  readonly projectId: string | null;
   readonly title: string;
   readonly modifiedAt: string;
   readonly archived: boolean;

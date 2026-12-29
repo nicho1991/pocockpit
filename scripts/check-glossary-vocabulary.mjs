@@ -8,7 +8,7 @@ const SRC_DIR = join(ROOT, 'src');
 const GLOSSARY_PATH = join(ROOT, 'GLOSSARY.md');
 
 // Machine-checkable subset of GLOSSARY.md `_Avoid_`; context-dependent words stay review judgement.
-const CHECKED_TERMS = ['sandbox link', 'sandbox binding', 'dangling'];
+const CHECKED_TERMS = ['sandbox link', 'sandbox binding', 'dangling', 'project root'];
 
 // Substituted for every `${...}` hole so an exemption matches the whole template, not just its head.
 const TEMPLATE_HOLE = '${}';

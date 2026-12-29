@@ -3,24 +3,31 @@ import { dirname, join } from 'node:path';
 
 import { parseAttachmentsState } from '../shared/attachment-store';
 import type { AttachmentsState } from '../shared/attachment-store';
+import { normalizeOptionalWorkingDirectory } from '../shared/draft';
+import { normalizeProjectName } from '../shared/project';
+import type { ProjectRecord } from '../shared/project';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
 export const APP_STATE_FILENAME = 'state.json';
+export const CATALOG_VERSION = 2;
 
 let tempFileCounter = 0;
 
 export interface RememberedSession {
   readonly id: string;
   readonly path: string;
-  readonly project: string;
   readonly archived: boolean;
+  readonly projectId?: string;
 }
 
 export interface CatalogState {
+  readonly version: typeof CATALOG_VERSION;
+  readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly RememberedSession[];
+  readonly selectedProjectId?: string | null;
+  readonly lastWorkingDirectory?: string;
   readonly focusedSessionId?: string;
-  readonly selectedProject?: string;
 }
 
 export interface AppState {
@@ -53,79 +60,189 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function parseRememberedSession(value: unknown): RememberedSession | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
-  const id = record['id'];
-  const filePath = record['path'];
-  const project = record['project'];
-  const archived = record['archived'];
-  if (
-    !isNonEmptyString(id) ||
-    !isNonEmptyString(filePath) ||
-    !isNonEmptyString(project) ||
-    typeof archived !== 'boolean'
-  ) {
-    return null;
-  }
-  return { id, path: filePath, project, archived };
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function parseCatalogState(value: unknown): CatalogState | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+function parseProjectRecord(value: unknown): ProjectRecord | null {
+  if (!isPlainRecord(value)) {
     return null;
   }
-  const record = value as Record<string, unknown>;
+  const id = value['id'];
+  const rawName = value['name'];
+  if (!isNonEmptyString(id) || typeof rawName !== 'string') {
+    return null;
+  }
+  const name = normalizeProjectName(rawName);
+  if (name === null) {
+    return null;
+  }
+  return { id, name };
+}
+
+function parseProjects(value: unknown): ProjectRecord[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const projects: ProjectRecord[] = [];
+  const seen = new Set<string>();
+  for (const entry of value) {
+    const project = parseProjectRecord(entry);
+    if (project === null || seen.has(project.id)) {
+      continue;
+    }
+    seen.add(project.id);
+    projects.push(project);
+  }
+  return projects;
+}
+
+function parseRememberedSession(
+  value: unknown,
+  knownProjectIds: ReadonlySet<string>,
+): RememberedSession | null {
+  if (!isPlainRecord(value)) {
+    return null;
+  }
+  const id = value['id'];
+  const filePath = value['path'];
+  const archived = value['archived'];
+  if (!isNonEmptyString(id) || !isNonEmptyString(filePath) || typeof archived !== 'boolean') {
+    return null;
+  }
+  const rawProjectId = value['projectId'];
+  if (rawProjectId === undefined) {
+    return { id, path: filePath, archived };
+  }
+  if (!isNonEmptyString(rawProjectId)) {
+    return null;
+  }
+  if (!knownProjectIds.has(rawProjectId)) {
+    return { id, path: filePath, archived };
+  }
+  return { id, path: filePath, archived, projectId: rawProjectId };
+}
+
+function parseRememberedSessions(
+  rawSessions: readonly unknown[],
+  knownProjectIds: ReadonlySet<string>,
+): RememberedSession[] {
+  const sessions: RememberedSession[] = [];
+  for (const entry of rawSessions) {
+    const parsed = parseRememberedSession(entry, knownProjectIds);
+    if (parsed !== null) {
+      sessions.push(parsed);
+    }
+  }
+  return sessions;
+}
+
+function parseV2Catalog(record: Record<string, unknown>): CatalogState | null {
+  const rawSessions = record['sessions'];
+  if (!Array.isArray(rawSessions)) {
+    return null;
+  }
+  const projects = parseProjects(record['projects']);
+  const knownProjectIds = new Set(projects.map((project) => project.id));
+  const sessions = parseRememberedSessions(rawSessions, knownProjectIds);
+  const catalog: {
+    version: typeof CATALOG_VERSION;
+    projects: readonly ProjectRecord[];
+    sessions: readonly RememberedSession[];
+    selectedProjectId?: string | null;
+    lastWorkingDirectory?: string;
+    focusedSessionId?: string;
+  } = { version: CATALOG_VERSION, projects, sessions };
+  if (Object.prototype.hasOwnProperty.call(record, 'selectedProjectId')) {
+    const selected = record['selectedProjectId'];
+    if (selected === null || isNonEmptyString(selected)) {
+      catalog.selectedProjectId = selected;
+    }
+  }
+  if (typeof record['lastWorkingDirectory'] === 'string') {
+    const workingDirectory = normalizeOptionalWorkingDirectory(record['lastWorkingDirectory']);
+    if (workingDirectory !== null) {
+      catalog.lastWorkingDirectory = workingDirectory;
+    }
+  }
+  if (isNonEmptyString(record['focusedSessionId'])) {
+    catalog.focusedSessionId = record['focusedSessionId'];
+  }
+  return catalog;
+}
+
+function migrateV1Catalog(record: Record<string, unknown>): CatalogState | null {
   const rawSessions = record['sessions'];
   if (!Array.isArray(rawSessions)) {
     return null;
   }
   const sessions: RememberedSession[] = [];
   for (const entry of rawSessions) {
-    const parsed = parseRememberedSession(entry);
-    if (parsed !== null) {
-      sessions.push(parsed);
+    if (!isPlainRecord(entry)) {
+      continue;
     }
+    const id = entry['id'];
+    const filePath = entry['path'];
+    const legacyProject = entry['project'];
+    const archived = entry['archived'];
+    if (
+      !isNonEmptyString(id) ||
+      !isNonEmptyString(filePath) ||
+      !isNonEmptyString(legacyProject) ||
+      typeof archived !== 'boolean'
+    ) {
+      continue;
+    }
+    sessions.push({ id, path: filePath, archived });
   }
   const catalog: {
-    sessions: RememberedSession[];
+    version: typeof CATALOG_VERSION;
+    projects: readonly ProjectRecord[];
+    sessions: readonly RememberedSession[];
     focusedSessionId?: string;
-    selectedProject?: string;
-  } = { sessions };
+  } = { version: CATALOG_VERSION, projects: [], sessions };
   if (isNonEmptyString(record['focusedSessionId'])) {
     catalog.focusedSessionId = record['focusedSessionId'];
-  }
-  if (isNonEmptyString(record['selectedProject'])) {
-    catalog.selectedProject = record['selectedProject'];
   }
   return catalog;
 }
 
+export function parseCatalogState(value: unknown): CatalogState | null {
+  if (!isPlainRecord(value)) {
+    return null;
+  }
+  const version = value['version'];
+  if (version === CATALOG_VERSION) {
+    return parseV2Catalog(value);
+  }
+  if (version === undefined) {
+    return migrateV1Catalog(value);
+  }
+  return null;
+}
+
 export function parseAppState(value: unknown): AppState | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isPlainRecord(value)) {
     return null;
   }
 
-  const record = value as Record<string, unknown>;
   const state: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
   } = {};
 
-  const geometry = parseWindowGeometry(record['window']);
+  const geometry = parseWindowGeometry(value['window']);
   if (geometry !== null) {
     state.window = geometry;
   }
 
-  const parsedCatalog = parseCatalogState(record['catalog']);
+  const parsedCatalog = parseCatalogState(value['catalog']);
   if (parsedCatalog !== null) {
     state.catalog = parsedCatalog;
   }
 
-  const parsedAttachments = parseAttachmentsState(record['attachments']);
+  const parsedAttachments = parseAttachmentsState(value['attachments']);
   if (parsedAttachments !== null) {
     state.attachments = parsedAttachments;
   }

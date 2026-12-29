@@ -3,55 +3,92 @@ import { describe, expect, it } from 'vitest';
 import {
   EMPTY_DRAFT,
   canSendDraft,
-  defaultDraftDirectory,
+  defaultDraftTargetProjectId,
+  defaultDraftWorkingDirectory,
   isDraftEmpty,
   openDraft,
   projectDraft,
-  setDraftDirectory,
   setDraftPrompt,
+  setDraftTargetProject,
+  setDraftWorkingDirectory,
   shouldConfirmDiscard,
 } from '../src/shared/draft';
 import { projectSidebar } from '../src/shared/sidebar';
+import type { ProjectSummary } from '../src/shared/project';
 import type { SessionSummary } from '../src/shared/session';
 
-const projects = [
-  { path: '/work/alpha', name: 'alpha', initial: 'A' },
-  { path: '/work/beta', name: 'beta', initial: 'B' },
+const projects: readonly ProjectSummary[] = [
+  { id: 'p_alpha', name: 'Alpha' },
+  { id: 'p_beta', name: 'Beta' },
 ];
 
 describe('Draft Session state', () => {
   it('opens one Draft at a time and keeps an existing Draft', () => {
     const first = openDraft(null);
     expect(first).toEqual(EMPTY_DRAFT);
-    expect(openDraft(null)).toEqual({ directory: null, prompt: '' });
+    expect(openDraft(null)).toEqual({
+      workingDirectory: null,
+      targetProjectId: null,
+      prompt: '',
+    });
 
-    const edited = setDraftPrompt(setDraftDirectory(first, '/work/alpha'), 'Fix the tests');
+    const edited = setDraftPrompt(setDraftWorkingDirectory(first, '/work/alpha'), 'Fix the tests');
     expect(openDraft(edited)).toBe(edited);
   });
 
-  it('holds a chosen directory in the Draft only and normalizes the path', () => {
-    expect(setDraftDirectory(EMPTY_DRAFT, ' /work/new/ ')).toEqual({
-      directory: '/work/new',
+  it('holds a chosen Working Directory in the Draft only and normalizes the path', () => {
+    expect(setDraftWorkingDirectory(EMPTY_DRAFT, ' /work/new/ ')).toEqual({
+      workingDirectory: '/work/new',
+      targetProjectId: null,
       prompt: '',
     });
-    expect(setDraftDirectory(EMPTY_DRAFT, '/')).toEqual({ directory: '/', prompt: '' });
-    expect(setDraftDirectory(EMPTY_DRAFT, '   ')).toEqual({ directory: null, prompt: '' });
-    expect(setDraftDirectory(EMPTY_DRAFT, null)).toEqual({ directory: null, prompt: '' });
+    expect(setDraftWorkingDirectory(EMPTY_DRAFT, '/')).toEqual({
+      workingDirectory: '/',
+      targetProjectId: null,
+      prompt: '',
+    });
+    expect(setDraftWorkingDirectory(EMPTY_DRAFT, '   ')).toEqual(EMPTY_DRAFT);
+    expect(setDraftWorkingDirectory(EMPTY_DRAFT, null)).toEqual(EMPTY_DRAFT);
   });
 
-  it('disables Send until a Project and a non-empty prompt are present', () => {
+  it('keeps Working Directory and target Project independent and clearable', () => {
+    const withDirectory = setDraftWorkingDirectory(EMPTY_DRAFT, '/work/alpha');
+    const withTarget = setDraftTargetProject(withDirectory, 'p_beta');
+    expect(withTarget).toEqual({
+      workingDirectory: '/work/alpha',
+      targetProjectId: 'p_beta',
+      prompt: '',
+    });
+    expect(setDraftWorkingDirectory(withTarget, '/work/gamma')).toEqual({
+      workingDirectory: '/work/gamma',
+      targetProjectId: 'p_beta',
+      prompt: '',
+    });
+    expect(setDraftTargetProject(withTarget, null)).toEqual({
+      workingDirectory: '/work/alpha',
+      targetProjectId: null,
+      prompt: '',
+    });
+    expect(setDraftTargetProject(withTarget, '   ')).toEqual({
+      workingDirectory: '/work/alpha',
+      targetProjectId: null,
+      prompt: '',
+    });
+  });
+
+  it('disables Send until a Working Directory and a non-empty prompt are present', () => {
     expect(canSendDraft(EMPTY_DRAFT)).toBe(false);
-    expect(canSendDraft(setDraftDirectory(EMPTY_DRAFT, '/work/alpha'))).toBe(false);
+    expect(canSendDraft(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/alpha'))).toBe(false);
     expect(canSendDraft(setDraftPrompt(EMPTY_DRAFT, 'Fix it'))).toBe(false);
     expect(canSendDraft(setDraftPrompt(EMPTY_DRAFT, '   \n\t '))).toBe(false);
     expect(canSendDraft(setDraftPrompt(EMPTY_DRAFT, '\n  \t'))).toBe(false);
 
-    const ready = setDraftPrompt(setDraftDirectory(EMPTY_DRAFT, '/work/new'), 'Fix it');
+    const ready = setDraftPrompt(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/new'), 'Fix it');
     expect(canSendDraft(ready)).toBe(true);
   });
 
   it('treats whitespace-only prompts as empty for Send', () => {
-    const draft = setDraftPrompt(setDraftDirectory(EMPTY_DRAFT, '/work/alpha'), '   \n  ');
+    const draft = setDraftPrompt(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/alpha'), '   \n  ');
     expect(canSendDraft(draft)).toBe(false);
   });
 
@@ -59,108 +96,111 @@ describe('Draft Session state', () => {
     expect(isDraftEmpty(EMPTY_DRAFT)).toBe(true);
     expect(shouldConfirmDiscard(EMPTY_DRAFT)).toBe(false);
     expect(shouldConfirmDiscard(setDraftPrompt(EMPTY_DRAFT, '   '))).toBe(false);
-    expect(shouldConfirmDiscard(setDraftDirectory(EMPTY_DRAFT, '/work/alpha'))).toBe(true);
+    expect(shouldConfirmDiscard(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/alpha'))).toBe(true);
     expect(shouldConfirmDiscard(setDraftPrompt(EMPTY_DRAFT, 'work'))).toBe(true);
   });
 
-  it('projects directory chip, quick picks and Send gating', () => {
-    const draft = setDraftPrompt(setDraftDirectory(EMPTY_DRAFT, '/work/beta'), 'Add a toggle');
+  it('projects the Working Directory chooser, target Project picker and Send gating', () => {
+    const draft = setDraftPrompt(
+      setDraftTargetProject(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/beta'), 'p_beta'),
+      'Add a toggle',
+    );
     const projection = projectDraft(draft, projects);
 
     expect(projection).toEqual({
-      directory: '/work/beta',
-      directoryLabel: '/work/beta',
+      workingDirectory: '/work/beta',
+      workingDirectoryLabel: '/work/beta',
       chosen: true,
       prompt: 'Add a toggle',
       canSend: true,
       confirmOnDiscard: true,
-      quickPicks: [
-        { path: '/work/alpha', name: 'alpha', initial: 'A', selected: false },
-        { path: '/work/beta', name: 'beta', initial: 'B', selected: true },
+      targetProjectId: 'p_beta',
+      targetLabel: 'Beta',
+      projectOptions: [
+        { id: 'p_alpha', name: 'Alpha', ungrouped: false, selected: false },
+        { id: 'p_beta', name: 'Beta', ungrouped: false, selected: true },
+        { id: null, name: 'Ungrouped', ungrouped: true, selected: false },
       ],
     });
   });
 
-  it('projects a brand-new Project without adding it to quick picks', () => {
-    const draft = setDraftDirectory(EMPTY_DRAFT, '/work/brand-new');
+  it('projects a deleted target Project as Ungrouped', () => {
+    const draft = setDraftTargetProject(
+      setDraftWorkingDirectory(EMPTY_DRAFT, '/work/new'),
+      'p_gone',
+    );
     const projection = projectDraft(draft, projects);
 
-    expect(projection.directory).toBe('/work/brand-new');
-    expect(projection.chosen).toBe(true);
+    expect(projection.targetProjectId).toBeNull();
+    expect(projection.targetLabel).toBe('Ungrouped');
     expect(projection.canSend).toBe(false);
-    expect(projection.quickPicks.map((pick) => pick.path)).toEqual(['/work/alpha', '/work/beta']);
-    expect(projection.quickPicks.every((pick) => !pick.selected)).toBe(true);
+    expect(projection.projectOptions.at(-1)).toEqual({
+      id: null,
+      name: 'Ungrouped',
+      ungrouped: true,
+      selected: true,
+    });
+    expect(projection.projectOptions.slice(0, 2).every((option) => !option.selected)).toBe(true);
   });
 
-  it('labels an unchosen directory chip', () => {
+  it('labels an unchosen Working Directory chooser', () => {
     const projection = projectDraft(EMPTY_DRAFT, projects);
-    expect(projection.directory).toBeNull();
-    expect(projection.directoryLabel).toBe('No Project selected');
+    expect(projection.workingDirectory).toBeNull();
+    expect(projection.workingDirectoryLabel).toBe('No Working Directory');
     expect(projection.chosen).toBe(false);
     expect(projection.confirmOnDiscard).toBe(false);
+    expect(projection.targetProjectId).toBeNull();
+    expect(projection.targetLabel).toBe('Ungrouped');
   });
 });
 
-describe('Draft Session default Project preselection', () => {
-  const sidebarProjects = projects.map((project) => ({
-    ...project,
-    selected: project.path === '/work/beta',
-  }));
-
-  it('pre-fills a new Draft with the remembered visible Project', () => {
-    expect(defaultDraftDirectory('/work/alpha', sidebarProjects)).toBe('/work/alpha');
-    expect(defaultDraftDirectory(' /work/beta/ ', sidebarProjects)).toBe('/work/beta');
+describe('Draft Session defaults', () => {
+  it('preselects the selected Project or Ungrouped and validates it against the catalog', () => {
+    expect(defaultDraftTargetProjectId('p_alpha', projects)).toBe('p_alpha');
+    expect(defaultDraftTargetProjectId(null, projects)).toBeNull();
+    expect(defaultDraftTargetProjectId('p_gone', projects)).toBeNull();
+    expect(defaultDraftTargetProjectId('p_alpha', [])).toBeNull();
   });
 
-  it('uses the Sidebar selected Project when no Project is remembered', () => {
-    expect(defaultDraftDirectory(null, sidebarProjects)).toBe('/work/beta');
+  it('defaults the Working Directory to the last used directory when present', () => {
+    expect(defaultDraftWorkingDirectory(' /work/beta/ ')).toBe('/work/beta');
+    expect(defaultDraftWorkingDirectory(null)).toBeNull();
+    expect(defaultDraftWorkingDirectory('   ')).toBeNull();
   });
 
-  it('falls back to unselected when the remembered Project is missing or hidden', () => {
-    expect(defaultDraftDirectory('/work/gone', sidebarProjects)).toBeNull();
-    expect(defaultDraftDirectory('/work/archived-only', sidebarProjects)).toBeNull();
-    expect(defaultDraftDirectory('   ', sidebarProjects)).toBeNull();
-  });
-
-  it('stays unselected at empty startup with no Projects', () => {
-    expect(defaultDraftDirectory(null, [])).toBeNull();
-    expect(defaultDraftDirectory('/work/gone', [])).toBeNull();
-  });
-
-  it('pre-fills from the Sidebar projection so typing a prompt enables Send', () => {
+  it('builds Draft defaults from the Sidebar projection selection', () => {
     const sessions: SessionSummary[] = [
       {
         id: 'a1',
         path: '/sessions/a1.jsonl',
-        project: '/work/alpha',
+        workingDirectory: '/work/alpha',
+        projectId: 'p_alpha',
         title: 'Alpha',
         modifiedAt: '2025-01-02T00:00:00.000Z',
         archived: false,
       },
-      {
-        id: 'b1',
-        path: '/sessions/b1.jsonl',
-        project: '/work/beta',
-        title: 'Beta',
-        modifiedAt: '2025-01-01T00:00:00.000Z',
-        archived: false,
-      },
     ];
-    const projection = projectSidebar(sessions, { selectedProject: null, collapsed: false });
-    const remembered = projectSidebar(sessions, {
-      selectedProject: '/work/beta',
+    const projection = projectSidebar(projects, sessions, {
+      selectedProjectId: 'p_beta',
       collapsed: false,
     });
-
-    expect(defaultDraftDirectory(null, projection.projects)).toBe('/work/alpha');
-    expect(defaultDraftDirectory('/work/beta', remembered.projects)).toBe('/work/beta');
-    expect(defaultDraftDirectory('/work/gone', remembered.projects)).toBeNull();
+    expect(defaultDraftTargetProjectId('p_beta', projects)).toBe('p_beta');
+    expect(defaultDraftTargetProjectId(null, projects)).toBeNull();
+    expect(projection.sessionList?.project).toEqual({
+      id: 'p_beta',
+      name: 'Beta',
+      ungrouped: false,
+    });
 
     const draft = setDraftPrompt(
-      setDraftDirectory(EMPTY_DRAFT, defaultDraftDirectory('/work/beta', remembered.projects)),
+      setDraftTargetProject(
+        setDraftWorkingDirectory(EMPTY_DRAFT, defaultDraftWorkingDirectory('/work/last')),
+        defaultDraftTargetProjectId('p_beta', projects),
+      ),
       'Add a toggle',
     );
     expect(canSendDraft(draft)).toBe(true);
-    expect(projectDraft(draft, remembered.projects).quickPicks[1]?.selected).toBe(true);
+    expect(projectDraft(draft, projects).targetProjectId).toBe('p_beta');
+    expect(projectDraft(draft, projects).projectOptions[1]?.selected).toBe(true);
   });
 });

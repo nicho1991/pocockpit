@@ -6,7 +6,7 @@ export async function discoverPiSessions(): Promise<readonly DiscoveredSession[]
   return sessions.map((info) => ({
     id: info.id,
     path: info.path,
-    project: info.cwd,
+    workingDirectory: info.cwd,
     firstMessage: info.firstMessage,
     modifiedAt: info.modified.toISOString(),
     ...(info.name !== undefined ? { name: info.name } : {}),

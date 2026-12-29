@@ -17,6 +17,22 @@ const ALLOWLIST = new Map([
     'exercised by tests/draft.test.ts only; the renderer keeps its own draft state',
   ],
   [
+    'src/shared/draft.ts:defaultDraftTargetProjectId',
+    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
+  ],
+  [
+    'src/shared/draft.ts:defaultDraftWorkingDirectory',
+    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
+  ],
+  [
+    'src/shared/draft.ts:setDraftTargetProject',
+    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
+  ],
+  [
+    'src/shared/draft.ts:setDraftWorkingDirectory',
+    'exercised by tests/draft.test.ts only; the renderer adopts it in Stage 2',
+  ],
+  [
     'src/shared/sandbox-agent.ts:SANDBOX_PROMPT_TEXT',
     'prompt section is assembled in sandbox-extension.ts from its parts; tests assert the rendered prompt',
   ],

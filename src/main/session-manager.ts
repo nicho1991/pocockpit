@@ -10,7 +10,9 @@ import type {
 } from '../shared/bridge';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
-import { normalizeOptionalProjectPath, normalizeProjectPath } from '../shared/project';
+import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
+import { normalizeProjectName } from '../shared/project';
+import type { ProjectSummary } from '../shared/project';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -70,9 +72,13 @@ export interface SessionManagerOptions {
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
-  prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
+  prepareDraft(workingDirectory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
-  selectProject(projectPath: string): void;
+  selectProject(projectId: string | null): void;
+  createProject(name: string): ProjectSummary | null;
+  renameProject(projectId: string, name: string): boolean;
+  deleteProject(projectId: string): boolean;
+  moveSession(sessionId: string, projectId: string | null): boolean;
   archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
   renameSession(sessionId: string, title: string): Promise<boolean>;
@@ -461,7 +467,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const size = sizes.get(session.id) ?? lastSize;
     spawnRuntime({
       sessionId: session.id,
-      cwd: session.project,
+      cwd: session.workingDirectory,
       resumeFile: session.path,
       cols: size.cols,
       rows: size.rows,
@@ -586,8 +592,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return true;
     }
     errors.delete(sessionId);
-    if (!directoryExists(session.project)) {
-      errors.set(sessionId, `Project directory is missing: ${session.project}`);
+    if (!directoryExists(session.workingDirectory)) {
+      errors.set(sessionId, `Working Directory is missing: ${session.workingDirectory}`);
       notifyCatalog();
       return false;
     }
@@ -682,12 +688,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   return {
     snapshot,
     focusSession,
-    async prepareDraft(directory: string | null): Promise<readonly DraftCommand[]> {
+    async prepareDraft(workingDirectory: string | null): Promise<readonly DraftCommand[]> {
       if (shuttingDown) {
         cancelDraftRuntime();
         return [];
       }
-      const normalized = normalizeOptionalProjectPath(directory);
+      const normalized = normalizeOptionalWorkingDirectory(workingDirectory);
       if (normalized === null || !directoryExists(normalized)) {
         cancelDraftRuntime();
         return [];
@@ -732,22 +738,22 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     },
     async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
-      const directory = normalizeProjectPath(request.directory);
+      const workingDirectory = normalizeWorkingDirectory(request.workingDirectory);
       const prompt = request.prompt.trim();
-      if (directory.length === 0 || prompt.length === 0) {
-        return { ok: false, error: 'Choose a Project directory and write a prompt first.' };
+      if (workingDirectory.length === 0 || prompt.length === 0) {
+        return { ok: false, error: 'Choose a Working Directory and write a prompt first.' };
       }
       if (shuttingDown) {
         return { ok: false, error: 'Pocockpit is shutting down.' };
       }
-      if (!directoryExists(directory)) {
-        return { ok: false, error: `Project directory is missing: ${directory}` };
+      if (!directoryExists(workingDirectory)) {
+        return { ok: false, error: `Working Directory is missing: ${workingDirectory}` };
       }
       let runtime: SessionRuntime;
       let sessionId: string;
       const prepared = draftRuntime;
       if (
-        prepared?.directory === directory &&
+        prepared?.directory === workingDirectory &&
         !prepared.runtime.exited &&
         !prepared.runtime.stopping
       ) {
@@ -760,10 +766,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         sessionId = createSessionId();
         const size = lastSize;
         runtime = spawnRuntime(
-          { sessionId, cwd: directory, cols: size.cols, rows: size.rows },
+          { sessionId, cwd: workingDirectory, cols: size.cols, rows: size.rows },
           { draft: true },
         );
-        draftRuntime = { sessionId, directory, runtime };
+        draftRuntime = { sessionId, directory: workingDirectory, runtime };
       }
       try {
         const sessionFile = await awaitReady(runtime);
@@ -775,10 +781,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           draftRuntime = null;
         }
         clearDraftIdleTimer();
+        const requestedProjectId = request.targetProjectId ?? null;
+        const projectId =
+          requestedProjectId !== null &&
+          store.snapshot().projects.some((project) => project.id === requestedProjectId)
+            ? requestedProjectId
+            : null;
+        store.setLastWorkingDirectory(workingDirectory);
         store.addSession({
           id: sessionId,
           path: sessionFile,
-          project: directory,
+          workingDirectory,
+          projectId,
           title: deriveSessionTitle({ firstMessage: prompt }),
           modifiedAt: now().toISOString(),
         });
@@ -800,12 +814,65 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         };
       }
     },
-    selectProject(projectPath: string): void {
+    selectProject(projectId: string | null): void {
       const before = store.snapshot();
-      const next = store.selectProject(projectPath);
+      const next = store.selectProject(projectId);
       if (next !== before) {
         notifyCatalog();
       }
+    },
+    createProject(name: string): ProjectSummary | null {
+      const before = store.snapshot();
+      const next = store.createProject(name);
+      if (next === before) {
+        return null;
+      }
+      const created = next.projects[next.projects.length - 1] ?? null;
+      notifyCatalog();
+      return created;
+    },
+    renameProject(projectId: string, name: string): boolean {
+      const normalized = normalizeProjectName(name);
+      if (normalized === null) {
+        return false;
+      }
+      const before = store.snapshot();
+      const target = before.projects.find((project) => project.id === projectId);
+      if (target === undefined) {
+        return false;
+      }
+      if (target.name === normalized) {
+        return true;
+      }
+      store.renameProject(projectId, normalized);
+      notifyCatalog();
+      return true;
+    },
+    deleteProject(projectId: string): boolean {
+      const before = store.snapshot();
+      if (!before.projects.some((project) => project.id === projectId)) {
+        return false;
+      }
+      const next = store.deleteProject(projectId);
+      if (next !== before) {
+        notifyCatalog();
+      }
+      return true;
+    },
+    moveSession(sessionId: string, projectId: string | null): boolean {
+      const before = store.snapshot();
+      const target = before.sessions.find((session) => session.id === sessionId);
+      if (target === undefined) {
+        return false;
+      }
+      if (projectId !== null && !before.projects.some((project) => project.id === projectId)) {
+        return false;
+      }
+      const next = store.moveSession(sessionId, projectId);
+      if (next !== before) {
+        notifyCatalog();
+      }
+      return true;
     },
     archiveSession,
     renameSession,

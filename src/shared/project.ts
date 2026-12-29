@@ -1,21 +1,32 @@
-export interface ProjectIdentity {
-  readonly path: string;
+import { collapseWhitespace } from './session';
+
+export const PROJECT_NAME_MAX_LENGTH = 60;
+export const UNGROUPED_PROJECT_NAME = 'Ungrouped';
+
+export interface ProjectSummary {
+  readonly id: string;
   readonly name: string;
-  readonly initial: string;
 }
 
-export function normalizeProjectPath(value: string): string {
-  const collapsed = value.trim().replace(/\/+/gu, '/');
-  if (collapsed.length > 1 && collapsed.endsWith('/')) {
-    return collapsed.slice(0, -1);
+export type ProjectRecord = ProjectSummary;
+
+type ProjectNameCheck =
+  | { readonly status: 'valid'; readonly name: string }
+  | { readonly status: 'empty' }
+  | { readonly status: 'too-long' };
+
+function checkProjectName(value: string): ProjectNameCheck {
+  const normalized = collapseWhitespace(value);
+  if (normalized.length === 0) {
+    return { status: 'empty' };
   }
-  return collapsed;
+  if (normalized.length > PROJECT_NAME_MAX_LENGTH) {
+    return { status: 'too-long' };
+  }
+  return { status: 'valid', name: normalized };
 }
 
-export function normalizeOptionalProjectPath(value: string | null): string | null {
-  if (value === null) {
-    return null;
-  }
-  const normalized = normalizeProjectPath(value);
-  return normalized.length === 0 ? null : normalized;
+export function normalizeProjectName(value: string): string | null {
+  const check = checkProjectName(value);
+  return check.status === 'valid' ? check.name : null;
 }

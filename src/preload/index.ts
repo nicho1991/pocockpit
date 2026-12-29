@@ -4,11 +4,13 @@ import {
   EMPTY_CATALOG,
   IPC_CHANNELS,
   isClipboardText,
-  isProjectPath,
+  isProjectSelection,
   isSessionIdentifier,
   parseArtifactSnapshot,
   parseCatalogSnapshot,
-  parseChooseProjectRequest,
+  parseChooseWorkingDirectoryRequest,
+  parseCreateProjectRequest,
+  parseDeleteProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
   parseDraftSandboxDropRequest,
@@ -17,10 +19,12 @@ import {
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseMoveSessionRequest,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
-  parseProjectPickPath,
+  parseProjectSummary,
   parseRemoveQueuedMessage,
+  parseRenameProjectRequest,
   parseSandboxSnapshot,
   parseSandboxStartRequest,
   parseSandboxStartResult,
@@ -32,9 +36,11 @@ import {
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseWindowState,
+  parseWorkingDirectoryPick,
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
+import type { ProjectSummary } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -154,11 +160,43 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.catalogFocusSession, sessionId);
   },
-  selectProject(projectPath: string): void {
-    if (!isProjectPath(projectPath)) {
-      throw new Error('Refused to send an invalid project path');
+  selectProject(projectId: string | null): void {
+    if (!isProjectSelection(projectId)) {
+      throw new Error('Refused to send an invalid Project selection');
     }
-    ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectPath);
+    ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectId);
+  },
+  async createProject(name: string): Promise<ProjectSummary | null> {
+    const parsed = parseCreateProjectRequest({ name });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project name');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogCreateProject, parsed);
+    return parseProjectSummary(payload);
+  },
+  async renameProject(projectId: string, name: string): Promise<boolean> {
+    const parsed = parseRenameProjectRequest({ projectId, name });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project rename payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogRenameProject, parsed);
+    return payload === true;
+  },
+  async deleteProject(projectId: string): Promise<boolean> {
+    const parsed = parseDeleteProjectRequest({ projectId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project identifier');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogDeleteProject, parsed);
+    return payload === true;
+  },
+  async moveSession(sessionId: string, projectId: string | null): Promise<boolean> {
+    const parsed = parseMoveSessionRequest({ sessionId, projectId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Session move payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogMoveSession, parsed);
+    return payload === true;
   },
   archiveSession(sessionId: string): void {
     if (!isSessionIdentifier(sessionId)) {
@@ -180,22 +218,31 @@ const bridge: PocockpitBridge = {
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogRenameSession, parsed);
     return payload === true;
   },
-  async chooseProject(defaultPath?: string | null): Promise<string | null> {
-    const parsed = parseChooseProjectRequest(
+  async chooseWorkingDirectory(defaultPath?: string | null): Promise<string | null> {
+    const parsed = parseChooseWorkingDirectoryRequest(
       defaultPath === undefined || defaultPath === null ? {} : { defaultPath },
     );
     if (parsed === null) {
-      throw new Error('Refused to send an invalid Project picker request');
+      throw new Error('Refused to send an invalid Working Directory picker request');
     }
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftChooseProject, parsed);
-    return parseProjectPickPath(payload);
+    const payload: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.draftChooseWorkingDirectory,
+      parsed,
+    );
+    return parseWorkingDirectoryPick(payload);
   },
-  async prepareDraft(directory: string | null): Promise<readonly DraftCommand[]> {
-    const request = parseDraftPrepareRequest(directory);
+  async prepareDraft(
+    workingDirectory: string | null,
+    targetProjectId?: string | null,
+  ): Promise<readonly DraftCommand[]> {
+    const request = parseDraftPrepareRequest({
+      workingDirectory,
+      ...(targetProjectId === undefined || targetProjectId === null ? {} : { targetProjectId }),
+    });
     if (request === null) {
       throw new Error('Refused to send an invalid Draft prepare request');
     }
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftPrepare, request.directory);
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.draftPrepare, request);
     return parseDraftCommandsResponse(payload) ?? [];
   },
   async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {

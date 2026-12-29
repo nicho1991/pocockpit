@@ -183,7 +183,7 @@ function findPackageRoot(packageName: string): string | undefined {
   }
 }
 
-function findProjectRoot(cwd: string): string | null {
+function findAgentRoot(cwd: string): string | null {
   let directory = cwd;
   for (;;) {
     if (existsSync(join(directory, '.pi')) || existsSync(join(directory, '.agents'))) {
@@ -204,9 +204,9 @@ function agentDefinitionDirs(sourceAgentDir: string, cwd: string, packageRoot?: 
     directories.push(join(subagentsPackage, 'agents'));
   }
   directories.push(join(sourceAgentDir, 'agents'), join(homedir(), '.agents'));
-  const projectRoot = findProjectRoot(cwd);
-  if (projectRoot !== null) {
-    directories.push(join(projectRoot, '.agents'), join(projectRoot, '.pi', 'agents'));
+  const agentRoot = findAgentRoot(cwd);
+  if (agentRoot !== null) {
+    directories.push(join(agentRoot, '.agents'), join(agentRoot, '.pi', 'agents'));
   }
   return directories;
 }

@@ -296,7 +296,7 @@ describe('createSandboxObserver', () => {
   it('carries Harness availability and pending Draft Sandbox statuses in the snapshot', async () => {
     const draft = {
       draftId: 'draft-1',
-      directory: '/home/tester/demo',
+      workingDirectory: '/home/tester/demo',
       sandboxName: 'demo-aaaaaa',
       state: 'starting' as const,
       building: false,

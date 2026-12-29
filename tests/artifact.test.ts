@@ -44,7 +44,7 @@ describe('buildArtifact', () => {
     });
   });
 
-  it('resolves a relative image ref against the Project root', () => {
+  it('resolves a relative image ref against the Working Directory', () => {
     expect(
       buildArtifact(
         { kind: 'image', title: 'Hero screenshot', ref: '.worktrees/checkout/hero-shot.png' },
@@ -89,7 +89,7 @@ describe('buildArtifact', () => {
     });
   });
 
-  it('keeps relative references inside the Project root and rejects escapes', () => {
+  it('keeps relative references inside the Working Directory and rejects escapes', () => {
     expect(
       buildArtifact({ kind: 'file', title: 'Report', ref: 'reports/../summary.csv' }, PROJECT_ROOT),
     ).toEqual({
@@ -104,7 +104,7 @@ describe('buildArtifact', () => {
       expect(buildArtifact({ kind: 'file', title: 'Report', ref }, PROJECT_ROOT)).toEqual({
         ok: false,
         error:
-          'Relative image and file artifacts must stay inside the Project root; use an absolute path otherwise.',
+          'Relative image and file artifacts must stay inside the Working Directory; use an absolute path otherwise.',
       });
     }
   });
