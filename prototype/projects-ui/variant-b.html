@@ -805,19 +805,21 @@
 
     .session-header {
       flex: 0 0 auto;
-      padding: 12px 16px 10px;
+      padding: 10px 16px 9px;
       border-bottom: 1px solid var(--border);
       background: var(--surface);
     }
 
     .session-title-row {
       display: flex;
+      flex: 0 1 auto;
       align-items: center;
       gap: 8px;
       min-width: 0;
     }
 
     .session-title {
+      min-width: 0;
       margin: 0;
       overflow: hidden;
       color: var(--text);
@@ -832,14 +834,14 @@
     .session-header-meta {
       display: flex;
       align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
+      flex-wrap: nowrap;
+      gap: 10px;
       min-width: 0;
-      margin-top: 7px;
     }
 
     .project-pill {
       display: inline-flex;
+      flex: 0 0 auto;
       align-items: center;
       gap: 5px;
       max-width: 180px;
@@ -875,6 +877,7 @@
 
     .archived-pill {
       display: inline-flex;
+      flex: 0 0 auto;
       align-items: center;
       height: 20px;
       padding: 0 7px;
@@ -903,6 +906,7 @@
     }
 
     .workdir-inline code {
+      min-width: 0;
       overflow: hidden;
       font: inherit;
       text-overflow: ellipsis;
@@ -2404,15 +2408,15 @@
 
         return (
           '<header class="session-header">' +
-            '<div class="session-title-row">' +
-              '<h1 class="session-title" title="' + esc(session.title) + '">' + esc(session.title) + '</h1>' +
-              (session.archived ? '<span class="archived-pill">Archived</span>' : '') +
-            '</div>' +
             '<div class="session-header-meta">' +
               '<span class="project-pill' + (isProject ? '' : ' is-ungrouped') + '" title="Project">' +
                 '<span class="pill-dot" aria-hidden="true"></span>' +
                 '<span class="pill-label">' + esc(projectLabel) + '</span>' +
               '</span>' +
+              '<div class="session-title-row">' +
+                '<h1 class="session-title" title="' + esc(session.title) + '">' + esc(session.title) + '</h1>' +
+                (session.archived ? '<span class="archived-pill">Archived</span>' : '') +
+              '</div>' +
               '<span class="workdir-inline" title="' + esc(session.directory) + '">' +
                 ICONS.folder + '<code>' + esc(session.directory) + '</code>' +
               '</span>' +
