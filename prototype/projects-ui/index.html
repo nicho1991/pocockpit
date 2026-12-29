@@ -1,0 +1,160 @@
+<!doctype html>
+<!-- PROTOTYPE — throwaway. Not part of the Pocockpit app; no build step, no backend, no persistence.
+     Question: What should first-version Projects look like and behave like in Pocockpit?
+     Variants: A = grouped accordion sidebar · B = project rail + focused session list · C = project tabs + dense session table + overlay Draft -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pocockpit Projects UI — Prototype</title>
+  <style>
+    :root {
+      --app-bg: #12141a;
+      --surface: #171a21;
+      --border: #2a2f3a;
+      --text: #e6e9ef;
+      --muted: #9aa3b2;
+      --accent: #3daee9;
+      --accent-fg: #07131b;
+    }
+    html, body {
+      margin: 0;
+      height: 100%;
+      overflow: hidden;
+      background: #0f1115;
+      color: var(--text);
+      font: 13px/1.35 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    #frame {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: var(--app-bg);
+    }
+    .switcher {
+      position: fixed;
+      left: 50%;
+      bottom: 18px;
+      transform: translateX(-50%);
+      z-index: 100;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border: 1px solid #3a4150;
+      border-radius: 999px;
+      background: #1b1f27;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+      color: var(--text);
+      user-select: none;
+    }
+    .switcher button {
+      width: 28px;
+      height: 28px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid #3a4150;
+      border-radius: 999px;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .switcher button:hover { background: rgba(255, 255, 255, .08); }
+    .switcher button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .switcher-label {
+      display: inline-flex;
+      align-items: baseline;
+      gap: 7px;
+      padding: 0 4px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .switcher-label strong { color: var(--accent); font-size: 12.5px; }
+    .switcher-label span { color: var(--muted); }
+    .switcher-tag {
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(61, 174, 233, .14);
+      color: var(--accent) !important;
+      font-size: 10px !important;
+      font-weight: 700;
+      letter-spacing: .04em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <iframe id="frame" title="Pocockpit Projects UI prototype"></iframe>
+  <div class="switcher" role="group" aria-label="Prototype variant switcher">
+    <button id="prev" type="button" aria-label="Previous variant">‹</button>
+    <div class="switcher-label">
+      <strong id="label">A</strong>
+      <span id="name">Grouped accordion sidebar</span>
+      <span class="switcher-tag">prototype</span>
+    </div>
+    <button id="next" type="button" aria-label="Next variant">›</button>
+  </div>
+  <script>
+    (function () {
+      var variants = [
+        { key: 'A', file: 'variant-a.html', name: 'Grouped accordion sidebar' },
+        { key: 'B', file: 'variant-b.html', name: 'Project rail + focused session list' },
+        { key: 'C', file: 'variant-c.html', name: 'Project tabs + dense table + overlay Draft' }
+      ];
+      var frame = document.getElementById('frame');
+      var label = document.getElementById('label');
+      var nameEl = document.getElementById('name');
+      var index = 0;
+
+      function requestedIndex() {
+        try {
+          var key = new URLSearchParams(location.search).get('variant');
+          var found = variants.findIndex(function (variant) {
+            return variant.key === (key || '').toUpperCase();
+          });
+          return found < 0 ? 0 : found;
+        } catch (error) {
+          return 0;
+        }
+      }
+
+      function show(nextIndex, push) {
+        index = (nextIndex + variants.length) % variants.length;
+        var variant = variants[index];
+        frame.src = variant.file;
+        label.textContent = variant.key;
+        nameEl.textContent = variant.name;
+        document.title = 'Pocockpit Projects UI — Variant ' + variant.key + ' (' + variant.name + ')';
+        if (push) {
+          try {
+            var url = new URL(location.href);
+            url.searchParams.set('variant', variant.key);
+            history.replaceState(null, '', url);
+          } catch (error) {
+            /* Some browsers block replaceState on file:// URLs; state still cycles in memory. */
+          }
+        }
+      }
+
+      document.getElementById('prev').addEventListener('click', function () { show(index - 1, true); });
+      document.getElementById('next').addEventListener('click', function () { show(index + 1, true); });
+      window.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        var target = event.target;
+        if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+        event.preventDefault();
+        show(index + (event.key === 'ArrowRight' ? 1 : -1), true);
+      });
+      window.addEventListener('message', function (event) {
+        if (!event.data || event.data.type !== 'prototype-key') return;
+        show(index + (event.data.key === 'ArrowRight' ? 1 : -1), true);
+      });
+
+      show(requestedIndex(), false);
+    }());
+  </script>
+</body>
+</html>
