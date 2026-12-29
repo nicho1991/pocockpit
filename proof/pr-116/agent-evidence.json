@@ -1,0 +1,189 @@
+{
+  "before_move_beta": {
+    "lastUser": "PROJECTS-DEMO initial session in Beta",
+    "projectSection": "<projects>\nPocockpit Projects: This Session belongs to Project \"Beta\" (id: p_6d398dde-06ef-46a2-a092-8e0e5e6307e8).\nA Project is a user-defined grouping of Sessions, independent of the Working Directory.\nCall project_state to read the current Projects and Sessions.\n</projects>",
+    "toolNames": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "subagent",
+      "contact_supervisor",
+      "bg_wait",
+      "present_artifact",
+      "project_state",
+      "sandbox_status",
+      "sandbox_run",
+      "sandbox_launch",
+      "sandbox_screenshot",
+      "sandbox_record_start",
+      "sandbox_record_stop",
+      "sandbox_windows",
+      "sandbox_click",
+      "sandbox_doubleclick",
+      "sandbox_drag",
+      "sandbox_scroll",
+      "sandbox_type",
+      "sandbox_key",
+      "subagent_supervisor"
+    ],
+    "plan": {
+      "kind": "text",
+      "text": "Project state JSON:\n{\"projects\":[{\"id\":\"p_11111111-1111-4111-8111-111111111111\",\"name\":\"Acme Labs\"},{\"id\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"name\":\"Beta\"}],\"sessions\":[{\"id\":\"2d9a881f-622c-4f4f-8f2b-031b1665be65\",\"title\":\"PROJECTS-DEMO initial session in Beta\",\"projectId\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"archived\":false,\"running\":true,\"focused\":true,\"modifiedAt\":\"2026-12-29T21:54:54.232Z\"},{\"id\":\"legacy-session-1\",\"title\":\"Legacy Session\",\"projectId\":null,\"archived\":false,\"running\":false,\"focused\":false,\"modifiedAt\":\"2025-12-29T18:00:00.000Z\"}]}"
+    },
+    "toolResult": "{\"projects\":[{\"id\":\"p_11111111-1111-4111-8111-111111111111\",\"name\":\"Acme Labs\"},{\"id\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"name\":\"Beta\"}],\"sessions\":[{\"id\":\"2d9a881f-622c-4f4f-8f2b-031b1665be65\",\"title\":\"PROJECTS-DEMO initial session in Beta\",\"projectId\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"archived\":false,\"running\":true,\"focused\":true,\"modifiedAt\":\"2026-12-29T21:54:54.232Z\"},{\"id\":\"legacy-session-1\",\"title\":\"Legacy Session\",\"projectId\":null,\"archived\":false,\"running\":false,\"focused\":false,\"modifiedAt\":\"2025-12-29T18:00:00.000Z\"}]}"
+  },
+  "after_move_acme": {
+    "lastUser": "PROJECTS-DEMO after move to Acme Labs",
+    "projectSection": "<projects>\nPocockpit Projects: This Session belongs to Project \"Acme Labs\" (id: p_11111111-1111-4111-8111-111111111111).\nA Project is a user-defined grouping of Sessions, independent of the Working Directory.\nCall project_state to read the current Projects and Sessions.\n</projects>",
+    "toolNames": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "subagent",
+      "contact_supervisor",
+      "bg_wait",
+      "present_artifact",
+      "project_state",
+      "sandbox_status",
+      "sandbox_run",
+      "sandbox_launch",
+      "sandbox_screenshot",
+      "sandbox_record_start",
+      "sandbox_record_stop",
+      "sandbox_windows",
+      "sandbox_click",
+      "sandbox_doubleclick",
+      "sandbox_drag",
+      "sandbox_scroll",
+      "sandbox_type",
+      "sandbox_key",
+      "subagent_supervisor"
+    ],
+    "plan": {
+      "kind": "text",
+      "text": "Project state JSON:\n{\"projects\":[{\"id\":\"p_11111111-1111-4111-8111-111111111111\",\"name\":\"Acme Labs\"},{\"id\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"name\":\"Beta\"}],\"sessions\":[{\"id\":\"2d9a881f-622c-4f4f-8f2b-031b1665be65\",\"title\":\"PROJECTS-DEMO initial session in Beta\",\"projectId\":\"p_11111111-1111-4111-8111-111111111111\",\"archived\":false,\"running\":true,\"focused\":true,\"modifiedAt\":\"2026-12-29T22:13:41.265Z\"},{\"id\":\"legacy-session-1\",\"title\":\"Legacy Session\",\"projectId\":null,\"archived\":false,\"running\":false,\"focused\":false,\"modifiedAt\":\"2025-12-29T18:00:00.000Z\"}]}"
+    },
+    "toolResult": "{\"projects\":[{\"id\":\"p_11111111-1111-4111-8111-111111111111\",\"name\":\"Acme Labs\"},{\"id\":\"p_6d398dde-06ef-46a2-a092-8e0e5e6307e8\",\"name\":\"Beta\"}],\"sessions\":[{\"id\":\"2d9a881f-622c-4f4f-8f2b-031b1665be65\",\"title\":\"PROJECTS-DEMO initial session in Beta\",\"projectId\":\"p_11111111-1111-4111-8111-111111111111\",\"archived\":false,\"running\":true,\"focused\":true,\"modifiedAt\":\"2026-12-29T22:13:41.265Z\"},{\"id\":\"legacy-session-1\",\"title\":\"Legacy Session\",\"projectId\":null,\"archived\":false,\"running\":false,\"focused\":false,\"modifiedAt\":\"2025-12-29T18:00:00.000Z\"}]}"
+  },
+  "relative_artifact": {
+    "lastUser": "ARTIFACT-DEMO relative artifact",
+    "projectSection": "<projects>\nPocockpit Projects: This Session belongs to Project \"Acme Labs\" (id: p_11111111-1111-4111-8111-111111111111).\nA Project is a user-defined grouping of Sessions, independent of the Working Directory.\nCall project_state to read the current Projects and Sessions.\n</projects>",
+    "toolNames": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "subagent",
+      "contact_supervisor",
+      "bg_wait",
+      "present_artifact",
+      "project_state",
+      "sandbox_status",
+      "sandbox_run",
+      "sandbox_launch",
+      "sandbox_screenshot",
+      "sandbox_record_start",
+      "sandbox_record_stop",
+      "sandbox_windows",
+      "sandbox_click",
+      "sandbox_doubleclick",
+      "sandbox_drag",
+      "sandbox_scroll",
+      "sandbox_type",
+      "sandbox_key",
+      "subagent_supervisor"
+    ],
+    "plan": {
+      "kind": "text",
+      "text": "Artifact tool result: Published image \"Relative artifact proof\" to the Artifacts tab: /tmp/projects-proof/acme-workdir/proof-relative.png"
+    },
+    "toolResult": "Published image \"Relative artifact proof\" to the Artifacts tab: /tmp/projects-proof/acme-workdir/proof-relative.png"
+  },
+  "sandbox_status": {
+    "lastUser": "SANDBOX-DEMO status check",
+    "projectSection": "<projects>\nPocockpit Projects: This Session belongs to Project \"Acme Labs\" (id: p_11111111-1111-4111-8111-111111111111).\nA Project is a user-defined grouping of Sessions, independent of the Working Directory.\nCall project_state to read the current Projects and Sessions.\n</projects>",
+    "toolNames": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "subagent",
+      "contact_supervisor",
+      "bg_wait",
+      "present_artifact",
+      "project_state",
+      "sandbox_status",
+      "sandbox_run",
+      "sandbox_launch",
+      "sandbox_screenshot",
+      "sandbox_record_start",
+      "sandbox_record_stop",
+      "sandbox_windows",
+      "sandbox_click",
+      "sandbox_doubleclick",
+      "sandbox_drag",
+      "sandbox_scroll",
+      "sandbox_type",
+      "sandbox_key",
+      "subagent_supervisor"
+    ],
+    "plan": {
+      "kind": "text",
+      "text": "Sandbox status result: usable: no\nreason: no sandbox attached"
+    },
+    "toolResult": "usable: no\nreason: no sandbox attached"
+  },
+  "truncation": {
+    "lastUser": "TRUNCATION-DEMO over bounds",
+    "projectSection": "<projects>\nPocockpit Projects: This Session is not in a Project (Ungrouped).\nA Project is a user-defined grouping of Sessions, independent of the Working Directory.\nCall project_state to read the current Projects and Sessions.\n</projects>",
+    "toolNames": [
+      "read",
+      "bash",
+      "edit",
+      "write",
+      "subagent",
+      "contact_supervisor",
+      "bg_wait",
+      "subagents_enable",
+      "present_artifact",
+      "project_state",
+      "sandbox_status",
+      "sandbox_run",
+      "sandbox_launch",
+      "sandbox_screenshot",
+      "sandbox_record_start",
+      "sandbox_record_stop",
+      "sandbox_windows",
+      "sandbox_click",
+      "sandbox_doubleclick",
+      "sandbox_drag",
+      "sandbox_scroll",
+      "sandbox_type",
+      "sandbox_key",
+      "subagent_supervisor"
+    ],
+    "plan": {
+      "kind": "text",
+      "text": "Project state summary: truncated=True projectsTotal=1 sessionsTotal=205 returnedSessions=200 hasWorkingDirectoryField=False"
+    },
+    "toolResult": "{\"projects\":[{\"id\":\"p_22222222-2222-4222-8222-222222222222\",\"name\":\"Bulk Project\"}],\"sessions\":[{\"id\":\"bulk-session-205\",\"title\":\"Bulk Session 205\",\"projectId\":null,\"archived\":false,\"running\":true,\"focused\":true,\"modifiedAt\":\"2026-12-29T22:18:42.592Z\"},{\"id\":\"bulk-session-204\",\"title\":\"Bulk Session ...TRUNCATED_FOR_DISPLAY",
+    "truncationSummary": {
+      "keys": [
+        "projects",
+        "sessions",
+        "truncated",
+        "projectsTotal",
+        "sessionsTotal"
+      ],
+      "truncated": true,
+      "projectsTotal": 1,
+      "sessionsTotal": 205,
+      "returnedSessions": 200,
+      "hasWorkingDirectoryField": false,
+      "hasPathField": false,
+      "payloadBytes": 31950
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 746
+  },
+  "catalog": {
+    "version": 2,
+    "projects": [
+      {
+        "id": "p_11111111-1111-4111-8111-111111111111",
+        "name": "Acme Labs"
+      },
+      {
+        "id": "p_6d398dde-06ef-46a2-a092-8e0e5e6307e8",
+        "name": "Beta"
+      },
+      {
+        "id": "p_65a7de76-74a1-4746-9a0b-6a2d3ec62c20",
+        "name": "Gamma"
+      }
+    ],
+    "sessions": [
+      {
+        "id": "2d9a881f-622c-4f4f-8f2b-031b1665be65",
+        "path": "/tmp/projects-proof/agent/sessions/--tmp-projects-proof-acme-workdir--/2026-12-29T21-54-53-979Z_2d9a881f-622c-4f4f-8f2b-031b1665be65.jsonl",
+        "archived": false,
+        "projectId": "p_11111111-1111-4111-8111-111111111111"
+      },
+      {
+        "id": "legacy-session-1",
+        "path": "/tmp/projects-proof/agent/sessions/legacy/legacy-session-1.jsonl",
+        "archived": false
+      }
+    ],
+    "selectedProjectId": "p_65a7de76-74a1-4746-9a0b-6a2d3ec62c20",
+    "lastWorkingDirectory": "/tmp/projects-proof/acme-workdir",
+    "focusedSessionId": "2d9a881f-622c-4f4f-8f2b-031b1665be65"
+  },
+  "attachments": {
+    "sessions": {
+      "2d9a881f-622c-4f4f-8f2b-031b1665be65": {
+        "artifacts": [
+          {
+            "kind": "image",
+            "title": "Relative artifact proof",
+            "ref": "/tmp/projects-proof/acme-workdir/proof-relative.png",
+            "description": "Resolved relative to the Session Working Directory"
+          }
+        ]
+      }
+    }
+  }
+}

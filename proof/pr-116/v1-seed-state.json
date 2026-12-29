@@ -1,0 +1,18 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 746
+  },
+  "catalog": {
+    "sessions": [
+      {
+        "id": "legacy-session-1",
+        "path": "/tmp/projects-proof-mig/agent/sessions/legacy/legacy-session-1.jsonl",
+        "project": "/tmp/projects-proof-mig/legacy-workdir",
+        "archived": false
+      }
+    ],
+    "focusedSessionId": "legacy-session-1",
+    "selectedProject": "/tmp/projects-proof-mig/legacy-workdir"
+  }
+}
