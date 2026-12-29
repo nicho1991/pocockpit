@@ -2191,6 +2191,9 @@
         const isProject = !!project;
         const title = isProject ? project.name : 'Ungrouped';
         const wdCount = workingDirectoryCount(isProject ? project.id : null);
+        const summaryHtml = isProject && wdCount > 1
+          ? '<div class="list-summary">Working Directories: ' + wdCount + '</div>'
+          : '';
         return (
           '<div class="list-head">' +
             '<div class="list-head-top">' +
@@ -2205,7 +2208,7 @@
                   : '') +
               '</div>' +
             '</div>' +
-            '<div class="list-summary">Working Directories: ' + wdCount + '</div>' +
+            summaryHtml +
           '</div>'
         );
       }
