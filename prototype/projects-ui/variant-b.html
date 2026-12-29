@@ -362,7 +362,7 @@
 
     .list-head-top {
       display: flex;
-      align-items: flex-start;
+      align-items: center;
       justify-content: space-between;
       gap: 6px;
       min-width: 0;
@@ -382,7 +382,7 @@
     }
 
     .list-title {
-      margin: 2px 0 0;
+      margin: 0;
       overflow: hidden;
       color: var(--text);
       font-size: 14px;
@@ -2195,7 +2195,6 @@
           '<div class="list-head">' +
             '<div class="list-head-top">' +
               '<div class="list-head-text">' +
-                '<div class="eyebrow">' + (isProject ? 'Project' : 'Group') + '</div>' +
                 '<h2 class="list-title" title="' + esc(title) + '">' + esc(title) + '</h2>' +
               '</div>' +
               '<div class="list-head-actions">' +
