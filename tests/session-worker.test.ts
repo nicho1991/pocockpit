@@ -4,6 +4,8 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { runSessionWorker } from '../src/main/session-worker';
 import type { WorkerMessagePort, SessionStarter } from '../src/main/session-worker';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
+import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../src/shared/project-context';
+import type { ProjectSummary } from '../src/shared/project';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type {
@@ -42,6 +44,8 @@ interface FakeSession {
     readonly resumeFile?: string;
     readonly sessionId?: string;
     readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
+    readonly projectContext?: () => ProjectSummary | null;
+    readonly requestProjectState?: () => Promise<string>;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -678,6 +682,141 @@ describe('Session Worker wrapper', () => {
 
     expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
     expect(exits).toEqual([0]);
+  });
+
+  it('pushes live Project context to pi and re-evaluates the reader after updates', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    const readContext = sessions[0]?.options.projectContext;
+    if (readContext === undefined) {
+      throw new Error('worker did not pass a Project context reader to pi');
+    }
+    expect(readContext()).toBeNull();
+
+    const acme: ProjectSummary = { id: 'p_acme', name: 'Acme' };
+    port.emit({ type: 'project-context', project: acme });
+    expect(readContext()).toEqual(acme);
+
+    const renamed: ProjectSummary = { id: 'p_acme', name: 'Acme Labs' };
+    port.emit({ type: 'project-context', project: renamed });
+    expect(readContext()).toEqual(renamed);
+
+    port.emit({ type: 'project-context', project: null });
+    expect(readContext()).toBeNull();
+
+    port.emit({
+      type: 'project-context',
+      project: { id: '', name: 'Bad' },
+    } as unknown as MainToWorkerMessage);
+    expect(readContext()).toBeNull();
+    expect(sessions).toHaveLength(1);
+  });
+
+  it('round-trips a correlated projects-state request and response payload', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const requestProjectState = sessions[0]?.options.requestProjectState;
+    if (requestProjectState === undefined) {
+      throw new Error('worker did not pass a project_state requester to pi');
+    }
+
+    const first = requestProjectState();
+    const second = requestProjectState();
+    const requests = port.sent.flatMap((message) =>
+      message.type === 'projects-state-request' ? [message] : [],
+    );
+    expect(requests).toHaveLength(2);
+    const [firstRequest, secondRequest] = requests;
+    if (firstRequest === undefined || secondRequest === undefined) {
+      throw new Error('expected projects-state requests');
+    }
+    expect(firstRequest.requestId).toBeGreaterThan(0);
+    expect(secondRequest.requestId).toBeGreaterThan(firstRequest.requestId);
+
+    port.emit({
+      type: 'projects-state-response',
+      requestId: secondRequest.requestId,
+      payload: '{"projects":[{"id":"p_2","name":"Beta"}],"sessions":[]}',
+    });
+    await expect(second).resolves.toBe('{"projects":[{"id":"p_2","name":"Beta"}],"sessions":[]}');
+
+    port.emit({
+      type: 'projects-state-response',
+      requestId: firstRequest.requestId,
+      payload: '{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[]}',
+    });
+    await expect(first).resolves.toBe('{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[]}');
+  });
+
+  it('rejects a projects-state request on a bounded timeout', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({
+      port,
+      startSession,
+      exitProcess: () => undefined,
+      projectStateTimeoutMs: 5,
+    });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectState?.();
+
+    await expect(pending).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
+    expect(port.sent.filter((message) => message.type === 'projects-state-request')).toHaveLength(
+      1,
+    );
+  });
+
+  it('rejects a pending projects-state request on a malformed response', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectState?.();
+    const request = port.sent.find((message) => message.type === 'projects-state-request');
+    if (request?.type !== 'projects-state-request') {
+      throw new Error('expected a projects-state request');
+    }
+
+    port.emit({
+      type: 'projects-state-response',
+      requestId: request.requestId,
+      payload: '',
+    } as unknown as MainToWorkerMessage);
+
+    await expect(pending).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
+  });
+
+  it('rejects pending and later projects-state requests after the worker stops or exits', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestProjectState = sessions[0]?.options.requestProjectState;
+    if (requestProjectState === undefined) {
+      throw new Error('worker did not pass a project_state requester to pi');
+    }
+    const pending = requestProjectState();
+
+    port.emit({ type: 'stop' });
+    await expect(pending).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
+    await tick();
+    expect(exits).toEqual([0]);
+
+    await expect(requestProjectState()).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
   });
 
   it('reports start failures and pi crashes as errors with a non-zero exit', async () => {

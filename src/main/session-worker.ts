@@ -6,6 +6,8 @@ import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './p
 import { WorkerTerminal } from './worker-terminal';
 import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
+import type { ProjectSummary } from '../shared/project';
+import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
@@ -26,12 +28,15 @@ const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = n
   'rename-result',
 ]);
 
+export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
+
 export type SessionStarter = (options: StartPiSessionOptions) => Promise<PiSessionHandle>;
 
 export interface SessionWorkerOptions {
   readonly port: WorkerMessagePort;
   readonly startSession?: SessionStarter;
   readonly exitProcess?: (code: number) => void;
+  readonly projectStateTimeoutMs?: number;
 }
 
 export interface SessionWorkerRuntime {
@@ -55,16 +60,81 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let queueOps: Promise<void> = Promise.resolve();
   let submitOps: Promise<void> = Promise.resolve();
   let renameOps: Promise<void> = Promise.resolve();
+  let projectContext: ProjectSummary | null = null;
+  let nextProjectStateRequestId = 1;
+  let stopRequested = false;
+  const pendingProjectStates = new Map<
+    number,
+    {
+      readonly resolve: (payload: string) => void;
+      readonly reject: (error: Error) => void;
+    }
+  >();
 
-  const post = (message: WorkerToMainMessage): void => {
+  const post = (message: WorkerToMainMessage): boolean => {
     if (finished && !DELIVERABLE_AFTER_EXIT_TYPES.has(message.type)) {
-      return;
+      return false;
     }
     try {
       port.postMessage(message);
+      return true;
     } catch {
       // The parent may already be gone during shutdown.
+      return false;
     }
+  };
+
+  const failPendingProjectStates = (): void => {
+    const pending = [...pendingProjectStates.values()];
+    pendingProjectStates.clear();
+    for (const entry of pending) {
+      entry.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+    }
+  };
+
+  const requestProjectState = (): Promise<string> => {
+    if (finished || stopRequested) {
+      return Promise.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+    }
+    const requestId = nextProjectStateRequestId;
+    nextProjectStateRequestId += 1;
+    return new Promise<string>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = (): void => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        pendingProjectStates.delete(requestId);
+      };
+      pendingProjectStates.set(requestId, {
+        resolve: (payload) => {
+          cleanup();
+          resolve(payload);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+      });
+      if (!post({ type: 'projects-state-request', requestId })) {
+        cleanup();
+        reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+        return;
+      }
+      if (!pendingProjectStates.has(requestId)) {
+        return;
+      }
+      const timeoutMs = options.projectStateTimeoutMs ?? DEFAULT_PROJECT_STATE_TIMEOUT_MS;
+      timer = setTimeout(
+        () => {
+          const pending = pendingProjectStates.get(requestId);
+          pending?.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+        },
+        Math.max(0, timeoutMs),
+      );
+      timer.unref();
+    });
   };
 
   const finish = (code: number): void => {
@@ -72,6 +142,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       return;
     }
     finished = true;
+    failPendingProjectStates();
     post({ type: 'exited', code });
     terminal?.close();
     exitProcess(code);
@@ -180,6 +251,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   };
 
   const stopHandle = async (): Promise<void> => {
+    stopRequested = true;
+    failPendingProjectStates();
     await queueOps;
     await renameOps;
     stopping = true;
@@ -212,6 +285,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
           onEvent: onSessionEvent,
           sandboxSnapshot: () => sandboxSnapshot,
+          projectContext: () => projectContext,
+          requestProjectState,
         });
         handle = sessionHandle;
         void sessionHandle.done.then(
@@ -233,13 +308,22 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   port.subscribe((raw) => {
     const message = parseMainToWorkerMessage(raw);
     if (message === null) {
-      if (
-        typeof raw === 'object' &&
-        raw !== null &&
-        (raw as { readonly type?: unknown }).type === 'sandbox-snapshot'
-      ) {
-        sandboxSnapshot = EMPTY_WORKER_SANDBOX_SNAPSHOT;
-        notifySandboxSnapshot(sandboxSnapshot);
+      if (typeof raw === 'object' && raw !== null) {
+        const record = raw as { readonly type?: unknown; readonly requestId?: unknown };
+        if (record.type === 'sandbox-snapshot') {
+          sandboxSnapshot = EMPTY_WORKER_SANDBOX_SNAPSHOT;
+          notifySandboxSnapshot(sandboxSnapshot);
+        }
+        if (
+          record.type === 'projects-state-response' &&
+          typeof record.requestId === 'number' &&
+          Number.isInteger(record.requestId) &&
+          record.requestId > 0
+        ) {
+          pendingProjectStates
+            .get(record.requestId)
+            ?.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+        }
       }
       return;
     }
@@ -262,6 +346,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       case 'rename':
         scheduleRename(message.requestId, message.name);
         return;
+      case 'project-context':
+        projectContext = message.project;
+        return;
+      case 'projects-state-response': {
+        const pending = pendingProjectStates.get(message.requestId);
+        if (pending !== undefined) {
+          pending.resolve(message.payload);
+        }
+        return;
+      }
       case 'sandbox-snapshot':
         sandboxSnapshot = message.snapshot;
         notifySandboxSnapshot(sandboxSnapshot);

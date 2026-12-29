@@ -4,6 +4,7 @@ import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
+import type { ProjectSummary } from './project';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
@@ -31,6 +32,12 @@ export type MainToWorkerMessage =
       readonly text: string;
     }
   | { readonly type: 'rename'; readonly requestId: number; readonly name: string }
+  | { readonly type: 'project-context'; readonly project: ProjectSummary | null }
+  | {
+      readonly type: 'projects-state-response';
+      readonly requestId: number;
+      readonly payload: string;
+    }
   | { readonly type: 'sandbox-snapshot'; readonly snapshot: WorkerSandboxSnapshot }
   | { readonly type: 'stop' };
 
@@ -44,6 +51,7 @@ export type WorkerToMainMessage =
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
+  | { readonly type: 'projects-state-request'; readonly requestId: number }
   | {
       readonly type: 'rename-result';
       readonly requestId: number;
@@ -62,6 +70,23 @@ function isNonEmptyString(value: unknown): value is string {
 
 function isPositiveInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value > 0;
+}
+
+function parseProjectSummaryField(
+  value: unknown,
+): { readonly ok: true; readonly project: ProjectSummary | null } | { readonly ok: false } {
+  if (value === null) {
+    return { ok: true, project: null };
+  }
+  if (!isRecord(value)) {
+    return { ok: false };
+  }
+  const id = value['id'];
+  const name = value['name'];
+  if (!isNonEmptyString(id) || !isNonEmptyString(name)) {
+    return { ok: false };
+  }
+  return { ok: true, project: { id, name } };
 }
 
 function parseSizeFields(
@@ -131,6 +156,18 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       return null;
     }
     return { type: 'rename', requestId, name };
+  }
+  if (type === 'project-context') {
+    const parsed = parseProjectSummaryField(value['project']);
+    return parsed.ok ? { type: 'project-context', project: parsed.project } : null;
+  }
+  if (type === 'projects-state-response') {
+    const requestId = value['requestId'];
+    const payload = value['payload'];
+    if (!isPositiveInteger(requestId) || !isNonEmptyString(payload)) {
+      return null;
+    }
+    return { type: 'projects-state-response', requestId, payload };
   }
   if (type === 'sandbox-snapshot') {
     const snapshot = parseWorkerSandboxSnapshot(value['snapshot']);
@@ -223,6 +260,10 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       return error === undefined ? { type: 'rename-result', requestId, ok: true } : null;
     }
     return isNonEmptyString(error) ? { type: 'rename-result', requestId, ok: false, error } : null;
+  }
+  if (type === 'projects-state-request') {
+    const requestId = value['requestId'];
+    return isPositiveInteger(requestId) ? { type: 'projects-state-request', requestId } : null;
   }
   if (type === 'exited') {
     const code = value['code'];

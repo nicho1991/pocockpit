@@ -13,6 +13,7 @@ import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
 import type { ProjectSummary } from '../shared/project';
+import { buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -118,6 +119,7 @@ interface SessionRuntime {
   commands: readonly DraftCommand[];
   generating: boolean;
   queue: SessionQueueState;
+  projectContext: ProjectSummary | null;
   readonly pendingRenames: Map<number, (ok: boolean) => void>;
   stopping: boolean;
   exited: boolean;
@@ -178,6 +180,33 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   let lastSize: TerminalSize = DEFAULT_TERMINAL_SIZE;
   let shuttingDown = false;
 
+  const sameProject = (a: ProjectSummary | null, b: ProjectSummary | null): boolean =>
+    a?.id === b?.id && a?.name === b?.name;
+
+  const projectContextFor = (sessionId: string): ProjectSummary | null => {
+    const catalog = store.snapshot();
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined || session.projectId === null) {
+      return null;
+    }
+    const project = catalog.projects.find((entry) => entry.id === session.projectId);
+    return project === undefined ? null : { id: project.id, name: project.name };
+  };
+
+  const syncProjectContexts = (): void => {
+    for (const [sessionId, runtime] of runtimes) {
+      if (runtime.exited || runtime.stopping) {
+        continue;
+      }
+      const next = projectContextFor(sessionId);
+      if (sameProject(runtime.projectContext, next)) {
+        continue;
+      }
+      runtime.projectContext = next;
+      runtime.worker.postMessage({ type: 'project-context', project: next });
+    }
+  };
+
   const overlay = (session: SessionSummary): SessionSummary => {
     const runtime = runtimes.get(session.id);
     const error = errors.get(session.id);
@@ -201,6 +230,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     for (const listener of catalogListeners) {
       listener(catalog);
     }
+    syncProjectContexts();
   };
 
   const emitOutput = (event: TerminalOutputEvent): void => {
@@ -348,6 +378,32 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
         return;
       }
+      if (message.type === 'projects-state-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectStatePayload({
+            projects: catalog.projects,
+            sessions: catalog.sessions,
+            focusedSessionId: catalog.focusedSessionId,
+          });
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'projects-state-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
       if (message.type === 'rename-result') {
         const resolve = runtime.pendingRenames.get(message.requestId);
         if (resolve !== undefined) {
@@ -438,6 +494,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       commands: EMPTY_DRAFT_COMMANDS,
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
+      projectContext: projectContextFor(start.sessionId),
       pendingRenames: new Map(),
       stopping: false,
       exited: false,
@@ -456,6 +513,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     worker.postMessage({
       type: 'sandbox-snapshot',
       snapshot: sandboxSnapshotFor(start.sessionId),
+    });
+    worker.postMessage({
+      type: 'project-context',
+      project: runtime.projectContext,
     });
     if (!draft) {
       notifyCatalog();

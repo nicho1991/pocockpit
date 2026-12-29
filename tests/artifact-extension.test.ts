@@ -10,7 +10,7 @@ import {
 import type { Artifact } from '../src/shared/artifact';
 import { createFakeExtensionApi } from './fake-extension-api';
 
-const PROJECT_ROOT = '/home/sandbox/workspace/alpha';
+const WORKING_DIRECTORY = '/home/sandbox/workspace/alpha';
 const toolContext = {} as unknown as ExtensionToolContext;
 
 function resultText(result: {
@@ -22,7 +22,7 @@ function resultText(result: {
 describe('present_artifact tool', () => {
   it('publishes a validated link and returns a clear result', async () => {
     const published: Artifact[] = [];
-    const tool = createPresentArtifactTool(PROJECT_ROOT, (artifact) => {
+    const tool = createPresentArtifactTool(WORKING_DIRECTORY, (artifact) => {
       published.push(artifact);
     });
 
@@ -52,9 +52,9 @@ describe('present_artifact tool', () => {
     expect(resultText(result)).toContain('http://localhost:5173/checkout');
   });
 
-  it('resolves a relative file reference against the Project root before publishing', async () => {
+  it('resolves a relative file reference against the Working Directory before publishing', async () => {
     const published: Artifact[] = [];
-    const tool = createPresentArtifactTool(PROJECT_ROOT, (artifact) => {
+    const tool = createPresentArtifactTool(WORKING_DIRECTORY, (artifact) => {
       published.push(artifact);
     });
 
@@ -78,7 +78,7 @@ describe('present_artifact tool', () => {
 
   it('rejects an unknown kind or malformed reference without publishing', async () => {
     const published: Artifact[] = [];
-    const tool = createPresentArtifactTool(PROJECT_ROOT, (artifact) => {
+    const tool = createPresentArtifactTool(WORKING_DIRECTORY, (artifact) => {
       published.push(artifact);
     });
 
@@ -109,7 +109,7 @@ describe('present_artifact tool', () => {
   });
 
   it('uses present_artifact as the tool name and exposes a prompt snippet', () => {
-    const tool = createPresentArtifactTool(PROJECT_ROOT, () => undefined);
+    const tool = createPresentArtifactTool(WORKING_DIRECTORY, () => undefined);
 
     expect(PRESENT_ARTIFACT_TOOL_NAME).toBe('present_artifact');
     expect(tool.name).toBe(PRESENT_ARTIFACT_TOOL_NAME);
@@ -130,7 +130,7 @@ describe('Artifact pi extension', () => {
   it('registers present_artifact on the extension API', async () => {
     const fake = createFakeExtensionApi();
 
-    await createArtifactExtension(PROJECT_ROOT, () => undefined)(fake.api);
+    await createArtifactExtension(WORKING_DIRECTORY, () => undefined)(fake.api);
 
     expect(fake.registered).toHaveLength(1);
     expect(fake.registered[0]?.name).toBe('present_artifact');
@@ -139,7 +139,7 @@ describe('Artifact pi extension', () => {
   it('publishes without writing a transcript custom entry', async () => {
     const fake = createFakeExtensionApi();
     const published: Artifact[] = [];
-    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
+    await createArtifactExtension(WORKING_DIRECTORY, (artifact) => {
       published.push(artifact);
     })(fake.api);
     const tool = fake.registered[0];
@@ -167,7 +167,7 @@ describe('Artifact pi extension', () => {
   it('does not replay legacy Artifact transcript custom entries on session_start', async () => {
     const fake = createFakeExtensionApi();
     const published: Artifact[] = [];
-    await createArtifactExtension(PROJECT_ROOT, (artifact) => {
+    await createArtifactExtension(WORKING_DIRECTORY, (artifact) => {
       published.push(artifact);
     })(fake.api);
 
