@@ -104,6 +104,27 @@ export function shouldConfirmDiscard(draft: DraftState): boolean {
   return !isDraftEmpty(draft);
 }
 
+export function draftForNewSession(
+  current: DraftState | null,
+  targetProjectId: string | null,
+  lastWorkingDirectory: string | null,
+  projects: readonly ProjectSummary[],
+): DraftState {
+  const target = defaultDraftTargetProjectId(targetProjectId, projects);
+  const fallbackWorkingDirectory = defaultDraftWorkingDirectory(lastWorkingDirectory);
+  if (current === null) {
+    return setDraftWorkingDirectory(
+      setDraftTargetProject(openDraft(null), target),
+      fallbackWorkingDirectory,
+    );
+  }
+  const retargeted = setDraftTargetProject(current, target);
+  if (retargeted.workingDirectory === null && fallbackWorkingDirectory !== null) {
+    return setDraftWorkingDirectory(retargeted, fallbackWorkingDirectory);
+  }
+  return retargeted;
+}
+
 export function projectDraft(
   draft: DraftState,
   projects: readonly ProjectSummary[],

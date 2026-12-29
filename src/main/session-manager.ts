@@ -888,7 +888,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (next === before) {
         return null;
       }
-      const created = next.projects[next.projects.length - 1] ?? null;
+      const beforeIds = new Set(before.projects.map((project) => project.id));
+      const created = next.projects.find((project) => !beforeIds.has(project.id)) ?? null;
       notifyCatalog();
       return created;
     },

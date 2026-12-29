@@ -1,3 +1,4 @@
+import { UNGROUPED_PROJECT_NAME } from '../shared/project';
 import { wrapIndex } from './dom';
 
 export interface ContextMenuSession {
@@ -172,7 +173,7 @@ export function createContextMenu(options: ContextMenuOptions): ContextMenuContr
     const ungroupedCurrent = session.projectId === null || !knownProjectIds.has(session.projectId);
     submenu.append(
       createSubmenuOption(
-        'Ungrouped',
+        UNGROUPED_PROJECT_NAME,
         '∅',
         ungroupedCurrent,
         'Current group',

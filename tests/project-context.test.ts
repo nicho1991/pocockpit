@@ -8,6 +8,7 @@ import {
 } from '../src/shared/project-context';
 import type { ProjectStatePayload } from '../src/shared/project-context';
 import type { ProjectSummary } from '../src/shared/project';
+import { projectSidebar } from '../src/shared/sidebar';
 import type { SessionSummary } from '../src/shared/session';
 
 function session(
@@ -150,6 +151,27 @@ describe('project_state payload builder', () => {
     expect('truncated' in payload).toBe(false);
     expect('projectsTotal' in payload).toBe(false);
     expect('sessionsTotal' in payload).toBe(false);
+  });
+
+  it('uses the same recency comparator and tie-break as the Sidebar projection', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('z', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+      session('a', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+      session('invalid', { projectId: 'p_acme', modifiedAt: 'not-a-date' }),
+      session('newest', { projectId: 'p_acme', modifiedAt: '2025-01-03T00:00:00.000Z' }),
+    ];
+    const payload = parsePayload(
+      buildProjectStatePayload({ projects, sessions, focusedSessionId: null }),
+    );
+    const projection = projectSidebar(projects, sessions, { selectedProjectId: 'p_acme' });
+
+    expect(payload.sessions.map((entry) => entry.id)).toEqual(['newest', 'a', 'z', 'invalid']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual([
+      'newest',
+      'a',
+      'z',
+      'invalid',
+    ]);
   });
 
   it('handles an empty catalog and deterministic recency ties', () => {

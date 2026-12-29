@@ -232,6 +232,31 @@ describe('parseAppState catalog v2', () => {
     });
   });
 
+  it('treats explicit projectId null as absent Ungrouped and persists it omitted', () => {
+    const parsed = parseAppState({
+      catalog: {
+        version: 2,
+        projects: [{ id: 'p_acme', name: 'Acme' }],
+        sessions: [
+          { id: 'explicit-null', path: '/pi/null.jsonl', archived: false, projectId: null },
+        ],
+      },
+    });
+    expect(parsed).toEqual({
+      catalog: {
+        version: 2,
+        projects: [{ id: 'p_acme', name: 'Acme' }],
+        sessions: [{ id: 'explicit-null', path: '/pi/null.jsonl', archived: false }],
+      },
+    });
+
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    expect(writeAppState(statePath, parsed ?? {})).toBe(true);
+    expect(readAppState(statePath)).toEqual(parsed);
+    expect(readFileSync(statePath, 'utf8')).not.toContain('projectId');
+  });
+
   it('migrates an unversioned v1 catalog without creating Projects or keeping legacy paths', () => {
     expect(
       parseAppState({

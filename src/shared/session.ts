@@ -67,3 +67,23 @@ function truncateTitle(value: string): string {
   }
   return `${value.slice(0, SESSION_TITLE_MAX_LENGTH - 1)}…`;
 }
+
+export function compareSessionRecency(
+  a: { readonly modifiedAt: string; readonly id: string },
+  b: { readonly modifiedAt: string; readonly id: string },
+): number {
+  const aTime = Date.parse(a.modifiedAt);
+  const bTime = Date.parse(b.modifiedAt);
+  const aValid = Number.isFinite(aTime);
+  const bValid = Number.isFinite(bTime);
+  if (aValid && bValid && aTime !== bTime) {
+    return bTime - aTime;
+  }
+  if (aValid !== bValid) {
+    return aValid ? -1 : 1;
+  }
+  if (a.id < b.id) {
+    return -1;
+  }
+  return a.id > b.id ? 1 : 0;
+}

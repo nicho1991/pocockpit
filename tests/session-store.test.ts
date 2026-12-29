@@ -769,6 +769,23 @@ describe('createSessionStore addSession and title', () => {
     ).toBe(before);
   });
 
+  it('uses the Session title fallback when addSession receives a blank title', async () => {
+    const directory = tempDirectory();
+    const { store } = createStore(directory, []);
+    await store.refresh();
+
+    const added = store.addSession({
+      id: 'fallback',
+      path: '/pi/sessions/fallback.jsonl',
+      workingDirectory: '/work/x',
+      title: '   ',
+      modifiedAt: '2025-02-01T00:00:00.000Z',
+    });
+    expect(added.sessions.find((session) => session.id === 'fallback')?.title).toBe(
+      'Untitled session',
+    );
+  });
+
   it('updates only the title of a Session without persisting or changing other state', async () => {
     const directory = tempDirectory();
     const sessions = [

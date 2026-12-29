@@ -473,7 +473,6 @@ describe('Session Manager archiving', () => {
     const snapshot = harness.manager.snapshot();
     const projection = projectSidebar(snapshot.projects, snapshot.sessions, {
       selectedProjectId: snapshot.selectedProjectId,
-      collapsed: false,
       archivedExpanded: true,
     });
 
@@ -484,16 +483,15 @@ describe('Session Manager archiving', () => {
       sessionCount: 0,
       archivedCount: 1,
     });
-    expect(projection.sessionList?.project.id).toBe(project?.id);
-    expect(projection.sessionList?.rows).toEqual([]);
-    expect(projection.sessionList?.archived.rows.map((row) => row.id)).toEqual(['a1']);
+    expect(projection.sessionList.project.id).toBe(project?.id);
+    expect(projection.sessionList.rows).toEqual([]);
+    expect(projection.sessionList.archived.rows.map((row) => row.id)).toEqual(['a1']);
     expect(snapshot.selectedProjectId).toBe(project?.id);
 
     harness.manager.unarchiveSession('a1');
     const restored = harness.manager.snapshot();
     const restoredProjection = projectSidebar(restored.projects, restored.sessions, {
       selectedProjectId: restored.selectedProjectId,
-      collapsed: false,
       archivedExpanded: true,
     });
     expect(restoredProjection.projects[0]).toMatchObject({
@@ -501,7 +499,7 @@ describe('Session Manager archiving', () => {
       sessionCount: 1,
       archivedCount: 0,
     });
-    expect(restoredProjection.sessionList?.archived.count).toBe(0);
+    expect(restoredProjection.sessionList.archived.count).toBe(0);
     expect(sessionOf(harness, 'a1')?.archived).toBe(false);
     expect(sessionOf(harness, 'a1')?.projectId).toBe(project?.id);
   });
@@ -1142,6 +1140,39 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.manager.snapshot().selectedProjectId).toBeNull();
     expect(harness.manager.deleteProject('p_missing')).toBe(false);
     expect(harness.notifyCount()).toBe(notifications + 3);
+  });
+
+  it('returns the exact created Project even when the store does not append it last', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const base = harness.store;
+    const existing = base.createProject('Existing');
+    const reorderedStore: SessionStore = {
+      ...base,
+      createProject(name) {
+        const before = base.snapshot();
+        const next = base.createProject(name);
+        const created = next.projects.at(-1);
+        if (next === before || created === undefined) {
+          return next;
+        }
+        return {
+          ...next,
+          projects: [created, ...next.projects.slice(0, -1)],
+        };
+      },
+    };
+    const manager = createSessionManager({
+      store: reorderedStore,
+      attachments: harness.attachments,
+      spawnWorker: harness.workers.factory,
+    });
+
+    const created = manager.createProject('  Acme  ');
+    expect(created?.name).toBe('Acme');
+    expect(created?.id).toMatch(/^p_/u);
+    expect(created?.id).not.toBe(existing.projects[0]?.id);
+    expect(manager.snapshot().projects.map((project) => project.id)).toContain(created?.id);
   });
 
   it('moves active and archived Sessions without touching focus, selection, runtime or archive state', async () => {

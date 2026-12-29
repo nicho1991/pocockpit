@@ -9,7 +9,6 @@ import {
   selectProjectInSidebar,
   sessionAttentionDotClass,
   toggleArchivedSection,
-  toggleSidebar,
 } from '../src/shared/sidebar';
 import type { SidebarAttention } from '../src/shared/sidebar';
 import type { SidebarViewState } from '../src/shared/sidebar';
@@ -36,7 +35,6 @@ const projects: readonly ProjectSummary[] = [
 
 const expanded: SidebarViewState = {
   selectedProjectId: null,
-  collapsed: false,
 };
 
 describe('projectSidebar grouping', () => {
@@ -88,12 +86,12 @@ describe('projectSidebar grouping', () => {
       ['p_empty', 'Empty', false, false, 0, 0],
       [null, 'Ungrouped', true, false, 1, 0],
     ]);
-    expect(projection.sessionList?.project).toEqual({
+    expect(projection.sessionList.project).toEqual({
       id: 'p_alpha',
       name: 'Alpha',
       ungrouped: false,
     });
-    expect(projection.sessionList?.rows.map((row) => row.id)).toEqual(['a1', 'a2']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['a1', 'a2']);
   });
 
   it('orders Sessions within a group by recency with a deterministic id tie-break', () => {
@@ -114,7 +112,7 @@ describe('projectSidebar grouping', () => {
       { ...expanded, selectedProjectId: 'p_alpha' },
     );
 
-    expect(projection.sessionList?.rows.map((row) => row.id)).toEqual(['a', 'z']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['a', 'z']);
   });
 
   it('hides archived Sessions from active lists and counts them per group', () => {
@@ -140,10 +138,10 @@ describe('projectSidebar grouping', () => {
       sessionCount: 0,
       archivedCount: 1,
     });
-    expect(projection.sessionList?.rows).toEqual([]);
-    expect(projection.sessionList?.empty).toBe(true);
-    expect(projection.sessionList?.emptyMessage).toBe('No Sessions yet');
-    expect(projection.sessionList?.archived).toEqual({
+    expect(projection.sessionList.rows).toEqual([]);
+    expect(projection.sessionList.empty).toBe(true);
+    expect(projection.sessionList.emptyMessage).toBe('No Sessions yet');
+    expect(projection.sessionList.archived).toEqual({
       count: 1,
       expanded: false,
       rows: [],
@@ -176,12 +174,12 @@ describe('projectSidebar grouping', () => {
       'b1',
     );
 
-    expect(projection.sessionList?.project).toEqual({
+    expect(projection.sessionList.project).toEqual({
       id: 'p_beta',
       name: 'Beta',
       ungrouped: false,
     });
-    expect(projection.sessionList?.rows.map((row) => row.id)).toEqual(['b1']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['b1']);
   });
 
   it('falls back to Ungrouped when no Project is selected or focused', () => {
@@ -194,12 +192,12 @@ describe('projectSidebar grouping', () => {
       { ...expanded, selectedProjectId: 'p_gone' },
     );
 
-    expect(projection.sessionList?.project).toEqual({
+    expect(projection.sessionList.project).toEqual({
       id: null,
       name: 'Ungrouped',
       ungrouped: true,
     });
-    expect(projection.sessionList?.rows.map((row) => row.id)).toEqual(['u1']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['u1']);
   });
 
   it('treats Sessions with an unknown Project id as Ungrouped', () => {
@@ -208,8 +206,8 @@ describe('projectSidebar grouping', () => {
       selectedProjectId: null,
     });
 
-    expect(projection.sessionList?.rows.map((row) => row.id)).toEqual(['orphan']);
-    expect(projection.sessionList?.project.ungrouped).toBe(true);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['orphan']);
+    expect(projection.sessionList.project.ungrouped).toBe(true);
   });
 
   it('always includes Ungrouped even when empty and no Projects exist', () => {
@@ -237,17 +235,17 @@ describe('projectSidebar grouping', () => {
       ],
       { ...expanded, selectedProjectId: 'p_alpha' },
     );
-    expect(multi.sessionList?.workingDirectoriesLabel).toBe('Working Directories: 2');
+    expect(multi.sessionList.workingDirectoriesLabel).toBe('Working Directories: 2');
 
     const single = projectSidebar(
       projects,
       [session({ id: 'a1', projectId: 'p_alpha', workingDirectory: '/work/one' })],
       { ...expanded, selectedProjectId: 'p_alpha' },
     );
-    expect(single.sessionList?.workingDirectoriesLabel).toBeNull();
+    expect(single.sessionList.workingDirectoriesLabel).toBeNull();
 
     const empty = projectSidebar(projects, [], { ...expanded, selectedProjectId: 'p_alpha' });
-    expect(empty.sessionList?.workingDirectoriesLabel).toBeNull();
+    expect(empty.sessionList.workingDirectoriesLabel).toBeNull();
 
     const ungrouped = projectSidebar(
       projects,
@@ -257,7 +255,7 @@ describe('projectSidebar grouping', () => {
       ],
       { ...expanded, selectedProjectId: null },
     );
-    expect(ungrouped.sessionList?.workingDirectoriesLabel).toBeNull();
+    expect(ungrouped.sessionList.workingDirectoriesLabel).toBeNull();
   });
 
   it('gives colliding Project initials a unique label', () => {
@@ -274,65 +272,45 @@ describe('projectSidebar grouping', () => {
   });
 });
 
-describe('projectSidebar collapse and selection', () => {
+describe('projectSidebar selection', () => {
   const sessions = [session({ id: 'a1', projectId: 'p_alpha' })];
 
-  it('keeps the Project rail and hides the Session list while collapsed', () => {
-    const projection = projectSidebar(projects, sessions, {
-      ...expanded,
-      collapsed: true,
-      selectedProjectId: 'p_alpha',
-    });
-
-    expect(projection.collapsed).toBe(true);
-    expect(projection.projects.map((project) => project.id)).toEqual(['p_alpha', 'p_beta', null]);
-    expect(projection.sessionList).toBeNull();
-    expect(projection.toggleLabel).toBe('Expand sidebar');
-  });
-
-  it('shows the Session list while expanded', () => {
-    const projection = projectSidebar(projects, sessions, expanded);
-
-    expect(projection.sessionList).not.toBeNull();
-    expect(projection.toggleLabel).toBe('Collapse sidebar');
-  });
-
-  it('toggles collapsed without losing selection or focus', () => {
+  it('selects the clicked Project or Ungrouped without changing other view state', () => {
     const state: SidebarViewState = {
       selectedProjectId: 'p_alpha',
-      collapsed: false,
-    };
-
-    expect(toggleSidebar(state)).toEqual({ ...state, collapsed: true });
-    expect(toggleSidebar({ ...state, collapsed: true })).toEqual(state);
-  });
-
-  it('re-expands the Sidebar with the clicked Project or Ungrouped selected', () => {
-    const state: SidebarViewState = {
-      selectedProjectId: 'p_alpha',
-      collapsed: true,
+      archivedExpanded: true,
     };
 
     expect(selectProjectInSidebar(state, 'p_beta')).toEqual({
       selectedProjectId: 'p_beta',
-      collapsed: false,
+      archivedExpanded: true,
     });
     expect(selectProjectInSidebar(state, null)).toEqual({
       selectedProjectId: null,
-      collapsed: false,
+      archivedExpanded: true,
     });
   });
 
-  it('keeps an expanded Sidebar expanded when a Project is clicked', () => {
-    const state: SidebarViewState = {
+  it('always returns the selected group session list', () => {
+    const projection = projectSidebar(projects, sessions, {
+      ...expanded,
       selectedProjectId: 'p_alpha',
-      collapsed: false,
-    };
-
-    expect(selectProjectInSidebar(state, 'p_beta')).toEqual({
-      selectedProjectId: 'p_beta',
-      collapsed: false,
     });
+
+    expect(projection.projects.map((project) => project.id)).toEqual(['p_alpha', 'p_beta', null]);
+    expect(projection.sessionList.project.id).toBe('p_alpha');
+  });
+
+  it('does not expose a top-level global Archived section on the projection', () => {
+    const projection = projectSidebar(
+      projects,
+      [session({ id: 'a1', projectId: 'p_alpha', archived: true })],
+      { ...expanded, selectedProjectId: 'p_alpha' },
+    );
+
+    expect('archived' in projection).toBe(false);
+    expect(Object.keys(projection)).toEqual(['projects', 'sessionList']);
+    expect(projection.sessionList.archived).toMatchObject({ count: 1, expanded: false });
   });
 });
 
@@ -368,7 +346,7 @@ describe('projectSidebar per-group Archived section', () => {
       archivedExpanded: true,
     });
 
-    expect(projection.sessionList?.archived).toEqual({
+    expect(projection.sessionList.archived).toEqual({
       count: 2,
       expanded: true,
       rows: [
@@ -389,13 +367,13 @@ describe('projectSidebar per-group Archived section', () => {
     });
   });
 
-  it('keeps the archived count while collapsed but hides the rows', () => {
+  it('keeps the archived count while the Archived section is closed but hides the rows', () => {
     const projection = projectSidebar(projects, sessions, {
       ...expanded,
       selectedProjectId: 'p_alpha',
     });
 
-    expect(projection.sessionList?.archived).toEqual({
+    expect(projection.sessionList.archived).toEqual({
       count: 2,
       expanded: false,
       rows: [],
@@ -410,7 +388,7 @@ describe('projectSidebar per-group Archived section', () => {
       archivedExpanded: true,
     });
 
-    expect(projection.sessionList?.archived).toEqual({
+    expect(projection.sessionList.archived).toEqual({
       count: 1,
       expanded: true,
       rows: [
@@ -428,7 +406,6 @@ describe('projectSidebar per-group Archived section', () => {
   it('toggles the Archived section without touching focus or selection', () => {
     const state: SidebarViewState = {
       selectedProjectId: 'p_beta',
-      collapsed: false,
       archivedExpanded: false,
     };
 
@@ -448,7 +425,7 @@ describe('projectSidebar attention dot semantics', () => {
     ];
 
     const projection = projectSidebar(projects, sessions, alphaView, 'focused-seen');
-    const rows = projection.sessionList?.rows ?? [];
+    const rows = projection.sessionList.rows;
 
     expect(rows.map((row) => row.attention)).toEqual([undefined, undefined, undefined]);
     expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
@@ -480,7 +457,7 @@ describe('projectSidebar attention dot semantics', () => {
     ];
 
     const projection = projectSidebar(projects, sessions, alphaView, 'fg');
-    const rows = projection.sessionList?.rows ?? [];
+    const rows = projection.sessionList.rows;
 
     expect(
       rows.map((row) => ({ id: row.id, focused: row.focused, attention: row.attention })),
@@ -510,7 +487,7 @@ describe('projectSidebar attention dot semantics', () => {
       alphaView,
       'a1',
     );
-    const row = projection.sessionList?.rows[0];
+    const row = projection.sessionList.rows[0];
 
     expect(row?.focused).toBe(true);
     expect(row?.attention).toBeUndefined();
@@ -526,7 +503,7 @@ describe('projectSidebar attention dot semantics', () => {
     ];
 
     const unfocused = projectSidebar(projects, sessions, alphaView, 'other-session');
-    const unreadRow = unfocused.sessionList?.rows[0];
+    const unreadRow = unfocused.sessionList.rows[0];
     expect(unreadRow?.focused).toBe(false);
     expect(unreadRow?.attention).toBe('unread');
     expect(attentionLabel(unreadRow?.attention)).toBe('Unread reply');
@@ -541,8 +518,8 @@ describe('projectSidebar attention dot semantics', () => {
     ).toBe('rail-attention');
 
     const focused = projectSidebar(projects, sessions, alphaView, 'a1');
-    expect(focused.sessionList?.rows[0]?.attention).toBeUndefined();
-    expect(sessionAttentionDotClass(focused.sessionList?.rows[0]?.attention)).toBe('plain-dot');
+    expect(focused.sessionList.rows[0]?.attention).toBeUndefined();
+    expect(sessionAttentionDotClass(focused.sessionList.rows[0]?.attention)).toBe('plain-dot');
     expect(
       projectAttentionDotClass(
         focused.projects.find((project) => project.id === 'p_alpha')?.attention,
@@ -578,7 +555,7 @@ describe('projectSidebar attention dot semantics', () => {
     ];
 
     const projection = projectSidebar(projects, sessions, alphaView);
-    const dotClasses = (projection.sessionList?.rows ?? []).map((row) =>
+    const dotClasses = projection.sessionList.rows.map((row) =>
       sessionAttentionDotClass(row.attention),
     );
     const railClasses = projection.projects
@@ -612,7 +589,7 @@ describe('projectSidebar attention dot semantics', () => {
     ];
 
     const projection = projectSidebar(projects, sessions, alphaView, 'other-session');
-    const rows = projection.sessionList?.rows ?? [];
+    const rows = projection.sessionList.rows;
 
     expect(rows.map((row) => ({ id: row.id, attention: row.attention }))).toEqual([
       { id: 'a1', attention: 'generating' },
@@ -635,7 +612,7 @@ describe('projectSidebar attention dot semantics', () => {
   it('carries a Session error for recoverable failures', () => {
     const sessions = [session({ id: 'a1', projectId: 'p_alpha', error: 'Project missing' })];
     const projection = projectSidebar(projects, sessions, alphaView);
-    expect(projection.sessionList?.rows[0]?.error).toBe('Project missing');
+    expect(projection.sessionList.rows[0]?.error).toBe('Project missing');
   });
 
   it('shows Working Directory on Session rows and archived rows', () => {
@@ -652,8 +629,8 @@ describe('projectSidebar attention dot semantics', () => {
       ],
       { ...alphaView, archivedExpanded: true },
     );
-    expect(projection.sessionList?.rows[0]?.workingDirectory).toBe('/work/alpha');
-    expect(projection.sessionList?.archived.rows[0]?.workingDirectory).toBe('/work/old');
+    expect(projection.sessionList.rows[0]?.workingDirectory).toBe('/work/alpha');
+    expect(projection.sessionList.archived.rows[0]?.workingDirectory).toBe('/work/old');
   });
 });
 
@@ -729,7 +706,7 @@ describe('projectSidebar queued counts', () => {
       'a2',
     );
 
-    const rows = projection.sessionList?.rows ?? [];
+    const rows = projection.sessionList.rows;
     expect(rows.find((row) => row.id === 'a1')?.queuedCount).toBe(3);
     expect(rows.find((row) => row.id === 'a2')?.queuedCount).toBeUndefined();
   });
@@ -741,6 +718,6 @@ describe('projectSidebar queued counts', () => {
       expanded,
     );
 
-    expect(projection.sessionList?.rows[0]?.queuedCount).toBeUndefined();
+    expect(projection.sessionList.rows[0]?.queuedCount).toBeUndefined();
   });
 });

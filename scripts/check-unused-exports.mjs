@@ -20,10 +20,6 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
-  [
-    'src/shared/sidebar.ts:toggleSidebar',
-    'collapse-state helper exercised by sidebar tests; refined Variant B removes the collapse toggle',
-  ],
 ]);
 
 function listSourceFiles(directory) {

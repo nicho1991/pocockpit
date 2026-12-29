@@ -5,6 +5,7 @@ import {
   canSendDraft,
   defaultDraftTargetProjectId,
   defaultDraftWorkingDirectory,
+  draftForNewSession,
   isDraftEmpty,
   openDraft,
   projectDraft,
@@ -182,11 +183,10 @@ describe('Draft Session defaults', () => {
     ];
     const projection = projectSidebar(projects, sessions, {
       selectedProjectId: 'p_beta',
-      collapsed: false,
     });
     expect(defaultDraftTargetProjectId('p_beta', projects)).toBe('p_beta');
     expect(defaultDraftTargetProjectId(null, projects)).toBeNull();
-    expect(projection.sessionList?.project).toEqual({
+    expect(projection.sessionList.project).toEqual({
       id: 'p_beta',
       name: 'Beta',
       ungrouped: false,
@@ -202,5 +202,54 @@ describe('Draft Session defaults', () => {
     expect(canSendDraft(draft)).toBe(true);
     expect(projectDraft(draft, projects).targetProjectId).toBe('p_beta');
     expect(projectDraft(draft, projects).projectOptions[1]?.selected).toBe(true);
+  });
+});
+
+describe('New Session affordance targeting an open Draft', () => {
+  it('opens a fresh Draft with the requested target and last Working Directory', () => {
+    expect(draftForNewSession(null, 'p_beta', '/work/last', projects)).toEqual({
+      workingDirectory: '/work/last',
+      targetProjectId: 'p_beta',
+      prompt: '',
+    });
+    expect(draftForNewSession(null, null, null, projects)).toEqual(EMPTY_DRAFT);
+    expect(draftForNewSession(null, 'p_gone', '/work/last', projects)).toEqual({
+      workingDirectory: '/work/last',
+      targetProjectId: null,
+      prompt: '',
+    });
+  });
+
+  it('retargets an open Draft without losing its prompt or chosen Working Directory', () => {
+    const open = setDraftPrompt(
+      setDraftWorkingDirectory(setDraftTargetProject(EMPTY_DRAFT, 'p_alpha'), '/work/chosen'),
+      'Keep this prompt',
+    );
+
+    expect(draftForNewSession(open, 'p_beta', '/work/last', projects)).toEqual({
+      workingDirectory: '/work/chosen',
+      targetProjectId: 'p_beta',
+      prompt: 'Keep this prompt',
+    });
+    expect(draftForNewSession(open, null, '/work/last', projects)).toEqual({
+      workingDirectory: '/work/chosen',
+      targetProjectId: null,
+      prompt: 'Keep this prompt',
+    });
+  });
+
+  it('fills an unset Working Directory from the last used one and keeps explicit Ungrouped', () => {
+    const open = setDraftPrompt(setDraftTargetProject(EMPTY_DRAFT, 'p_alpha'), 'Draft text');
+
+    expect(draftForNewSession(open, null, '/work/last', projects)).toEqual({
+      workingDirectory: '/work/last',
+      targetProjectId: null,
+      prompt: 'Draft text',
+    });
+    expect(draftForNewSession(open, 'p_beta', null, projects)).toEqual({
+      workingDirectory: null,
+      targetProjectId: 'p_beta',
+      prompt: 'Draft text',
+    });
   });
 });

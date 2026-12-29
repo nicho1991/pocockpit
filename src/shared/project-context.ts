@@ -1,4 +1,5 @@
 import type { ProjectSummary } from './project';
+import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
 export const PROJECT_PROMPT_SECTION_NAME = 'projects';
@@ -49,20 +50,6 @@ export function projectPromptContext(project: ProjectSummary | null): string {
   ].join('\n');
 }
 
-function compareRecency(a: string, b: string): number {
-  const aTime = Date.parse(a);
-  const bTime = Date.parse(b);
-  const aValid = Number.isFinite(aTime);
-  const bValid = Number.isFinite(bTime);
-  if (aValid && bValid && aTime !== bTime) {
-    return bTime - aTime;
-  }
-  if (aValid !== bValid) {
-    return aValid ? -1 : 1;
-  }
-  return 0;
-}
-
 interface OrderedSession {
   readonly session: SessionSummary;
   readonly projectId: string | null;
@@ -89,14 +76,7 @@ function orderSessions(
     if (a.projectRank !== b.projectRank) {
       return a.projectRank - b.projectRank;
     }
-    const byRecency = compareRecency(a.session.modifiedAt, b.session.modifiedAt);
-    if (byRecency !== 0) {
-      return byRecency;
-    }
-    if (a.session.id < b.session.id) {
-      return -1;
-    }
-    return a.session.id > b.session.id ? 1 : 0;
+    return compareSessionRecency(a.session, b.session);
   });
   return ordered;
 }

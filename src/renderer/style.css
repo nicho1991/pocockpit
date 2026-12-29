@@ -282,7 +282,7 @@ button:focus-visible {
   color: var(--accent);
 }
 
-/* Session list: fixed width, hides without affecting the rail when collapsed. */
+/* Session list: fixed width column beside the Project rail. */
 .session-list {
   display: flex;
   flex-direction: column;

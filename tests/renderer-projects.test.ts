@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { countProjectSessions, projectDestinationName } from '../src/renderer/project-actions';
+import {
+  countProjectSessions,
+  projectDestinationName,
+  restoredProjectSelection,
+} from '../src/renderer/project-actions';
 import {
   NEW_PROJECT_PROVISIONAL_NAME,
   PROJECT_NAME_EMPTY_ERROR,
@@ -17,6 +21,11 @@ import {
 const root = path.resolve(__dirname, '..');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
 const contextMenuSource = readFileSync(path.join(root, 'src/renderer/context-menu.ts'), 'utf8');
+const projectActionsSource = readFileSync(
+  path.join(root, 'src/renderer/project-actions.ts'),
+  'utf8',
+);
+const projectEditorSource = readFileSync(path.join(root, 'src/renderer/project-editor.ts'), 'utf8');
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const htmlSource = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
@@ -26,6 +35,14 @@ describe('Project inline editor validation', () => {
     expect(PROJECT_NAME_EMPTY_ERROR).toBe('Enter a Project name.');
     expect(PROJECT_NAME_TOO_LONG_ERROR).toBe('Project name must be 60 characters or fewer.');
     expect(PROJECT_RENAME_FAILED_ERROR).toBe('Couldn’t rename Project.');
+  });
+
+  it('delegates Project name checks and length limits to the shared Project module', () => {
+    expect(projectEditorSource).toContain('checkProjectName(draft)');
+    expect(projectEditorSource).toContain('projectNameLength(draft)');
+    expect(projectEditorSource).toContain('PROJECT_NAME_MAX_LENGTH');
+    expect(projectEditorSource).not.toContain('collapseWhitespace');
+    expect(projectEditorSource).not.toContain('Project name must be 60');
   });
 
   it('trims, collapses whitespace and accepts 1-60 characters including duplicates and Ungrouped', () => {
@@ -94,6 +111,21 @@ describe('Projects Variant B actions helpers', () => {
         'p_one',
       ),
     ).toBe(2);
+  });
+
+  it('restores the remembered previous selection only while that Project still exists', () => {
+    const remaining = [{ id: 'p_one' }, { id: 'p_two' }];
+    expect(restoredProjectSelection('p_one', remaining)).toBe('p_one');
+    expect(restoredProjectSelection('p_gone', remaining)).toBeNull();
+    expect(restoredProjectSelection(null, remaining)).toBeNull();
+  });
+
+  it('uses the shared Ungrouped constant in renderer action helpers and menus', () => {
+    expect(projectActionsSource).toContain('UNGROUPED_PROJECT_NAME');
+    expect(projectActionsSource).not.toContain("'Ungrouped'");
+    expect(contextMenuSource).toContain('UNGROUPED_PROJECT_NAME');
+    expect(contextMenuSource).not.toContain("'Ungrouped'");
+    expect(rendererSource).not.toContain("dataset['groupId']");
   });
 
   it('names the Project or Ungrouped destination, including unknown ids', () => {
@@ -235,6 +267,44 @@ describe('Projects Variant B exact copy and actions', () => {
     expect(rendererSource).toContain(
       "counter.classList.toggle('over', projectNameCounterOver(editor.value));",
     );
+  });
+
+  it('remembers the previous selection before create and restores it when a provisional Project is cancelled', () => {
+    const createFlow = rendererSource.slice(
+      rendererSource.indexOf('async function createProjectFlow'),
+      rendererSource.indexOf('function updateProjectEditorDom'),
+    );
+    expect(createFlow).toContain('const previousSelectedProjectId = view.selectedProjectId;');
+    expect(createFlow).toContain('previousSelectedProjectId,');
+    expect(createFlow).toContain('window.pocockpit.selectProject(created.id);');
+
+    const cancel = rendererSource.slice(
+      rendererSource.indexOf('function cancelProjectEditor'),
+      rendererSource.indexOf('async function moveSessionToProject'),
+    );
+    expect(cancel).toContain('restoredProjectSelection(');
+    expect(cancel).toContain('editor.previousSelectedProjectId');
+    expect(cancel).toContain('const deletion = window.pocockpit.deleteProject(editor.projectId);');
+    expect(cancel).toContain('window.pocockpit.selectProject(restoredSelection);');
+    expect(cancel).toContain('setDraftTargetProject(draft, null)');
+    expect(cancel).not.toContain('selectedProjectId: null');
+  });
+
+  it('targets the newly created inline Draft Project and retargets an existing Draft from New Session actions', () => {
+    const createFlow = rendererSource.slice(
+      rendererSource.indexOf('async function createProjectFlow'),
+      rendererSource.indexOf('function updateProjectEditorDom'),
+    );
+    expect(createFlow).toContain("if (origin === 'draft' && draftUi.draft !== null)");
+    expect(createFlow).toContain('setDraftTargetProject(draftUi.draft, created.id)');
+
+    const openDraft = rendererSource.slice(
+      rendererSource.indexOf('function openNewSessionDraft'),
+      rendererSource.indexOf('function focusDraftPrompt'),
+    );
+    expect(openDraft).toContain('draftForNewSession(');
+    expect(openDraft).toContain('previousDraft');
+    expect(openDraft).not.toContain('if (draftUi.draft === null) {\n    const requestedTarget');
   });
 
   it('focuses Cancel in the delete modal, traps Tab, cancels on Escape and restores focus', () => {

@@ -1,3 +1,4 @@
+import { UNGROUPED_PROJECT_NAME } from '../shared/project';
 import type { SessionSummary } from '../shared/session';
 
 export function countProjectSessions(
@@ -12,7 +13,19 @@ export function projectDestinationName(
   projectId: string | null,
 ): string {
   if (projectId === null) {
-    return 'Ungrouped';
+    return UNGROUPED_PROJECT_NAME;
   }
-  return projects.find((project) => project.id === projectId)?.name ?? 'Ungrouped';
+  return projects.find((project) => project.id === projectId)?.name ?? UNGROUPED_PROJECT_NAME;
+}
+
+export function restoredProjectSelection(
+  previousSelectedProjectId: string | null,
+  projects: readonly { readonly id: string }[],
+): string | null {
+  if (previousSelectedProjectId === null) {
+    return null;
+  }
+  return projects.some((project) => project.id === previousSelectedProjectId)
+    ? previousSelectedProjectId
+    : null;
 }

@@ -1,11 +1,11 @@
 import { UNGROUPED_PROJECT_NAME } from './project';
 import type { ProjectSummary } from './project';
 import { queuedMessageCount } from './queue';
+import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
 export interface SidebarViewState {
   readonly selectedProjectId: string | null;
-  readonly collapsed: boolean;
   readonly archivedExpanded?: boolean;
 }
 
@@ -61,10 +61,8 @@ export interface SidebarSessionList {
 }
 
 export interface SidebarProjection {
-  readonly collapsed: boolean;
   readonly projects: readonly SidebarProject[];
-  readonly sessionList: SidebarSessionList | null;
-  readonly toggleLabel: string;
+  readonly sessionList: SidebarSessionList;
 }
 
 interface ProjectGroup {
@@ -127,13 +125,6 @@ function uniqueInitial(name: string, taken: Set<string>): string {
   return candidate;
 }
 
-function compareRecency(
-  a: { readonly modifiedAt: string; readonly id: string },
-  b: { readonly modifiedAt: string; readonly id: string },
-): number {
-  return b.modifiedAt.localeCompare(a.modifiedAt) || a.id.localeCompare(b.id);
-}
-
 function groupKey(projectId: string | null): string {
   return projectId === null ? 'ungrouped' : `project:${projectId}`;
 }
@@ -182,8 +173,8 @@ function buildGroups(
   const groups: ProjectGroup[] = [];
   for (const project of projects) {
     const bucket = buckets.get(groupKey(project.id)) ?? { active: [], archived: [] };
-    const active = [...bucket.active].sort(compareRecency);
-    const archived = [...bucket.archived].sort(compareRecency);
+    const active = [...bucket.active].sort(compareSessionRecency);
+    const archived = [...bucket.archived].sort(compareSessionRecency);
     groups.push({
       key: groupKey(project.id),
       id: project.id,
@@ -195,8 +186,8 @@ function buildGroups(
     });
   }
   const ungroupedBucket = buckets.get(groupKey(null)) ?? { active: [], archived: [] };
-  const ungroupedActive = [...ungroupedBucket.active].sort(compareRecency);
-  const ungroupedArchived = [...ungroupedBucket.archived].sort(compareRecency);
+  const ungroupedActive = [...ungroupedBucket.active].sort(compareSessionRecency);
+  const ungroupedArchived = [...ungroupedBucket.archived].sort(compareSessionRecency);
   groups.push({
     key: groupKey(null),
     id: null,
@@ -311,43 +302,35 @@ export function projectSidebar(
   });
 
   const archivedExpanded = view.archivedExpanded === true;
-  const sessionList: SidebarSessionList | null = view.collapsed
-    ? null
-    : {
-        project: {
-          id: selectedGroup.id,
-          name: selectedGroup.name,
-          ungrouped: selectedGroup.ungrouped,
-        },
-        rows: activeRows(selectedGroup.active, focusedSessionId),
-        empty: selectedGroup.active.length === 0,
-        emptyMessage: 'No Sessions yet',
-        workingDirectoriesLabel: selectedGroup.workingDirectoriesLabel,
-        archived: {
-          count: selectedGroup.archived.length,
-          expanded: archivedExpanded,
-          rows: archivedExpanded ? archivedRows(selectedGroup.archived) : [],
-          toggleLabel: `Archived (${String(selectedGroup.archived.length)})`,
-        },
-      };
+  const sessionList: SidebarSessionList = {
+    project: {
+      id: selectedGroup.id,
+      name: selectedGroup.name,
+      ungrouped: selectedGroup.ungrouped,
+    },
+    rows: activeRows(selectedGroup.active, focusedSessionId),
+    empty: selectedGroup.active.length === 0,
+    emptyMessage: 'No Sessions yet',
+    workingDirectoriesLabel: selectedGroup.workingDirectoriesLabel,
+    archived: {
+      count: selectedGroup.archived.length,
+      expanded: archivedExpanded,
+      rows: archivedExpanded ? archivedRows(selectedGroup.archived) : [],
+      toggleLabel: `Archived (${String(selectedGroup.archived.length)})`,
+    },
+  };
 
   return {
-    collapsed: view.collapsed,
     projects: sidebarProjects,
     sessionList,
-    toggleLabel: view.collapsed ? 'Expand sidebar' : 'Collapse sidebar',
   };
-}
-
-export function toggleSidebar(view: SidebarViewState): SidebarViewState {
-  return { ...view, collapsed: !view.collapsed };
 }
 
 export function selectProjectInSidebar(
   view: SidebarViewState,
   projectId: string | null,
 ): SidebarViewState {
-  return { ...view, selectedProjectId: projectId, collapsed: false };
+  return { ...view, selectedProjectId: projectId };
 }
 
 export function toggleArchivedSection(view: SidebarViewState): SidebarViewState {

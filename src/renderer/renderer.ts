@@ -23,9 +23,7 @@ import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   canSendDraft,
-  defaultDraftTargetProjectId,
-  defaultDraftWorkingDirectory,
-  openDraft,
+  draftForNewSession,
   projectDraft,
   setDraftPrompt,
   setDraftTargetProject,
@@ -62,7 +60,11 @@ import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
-import { countProjectSessions, projectDestinationName } from './project-actions';
+import {
+  countProjectSessions,
+  projectDestinationName,
+  restoredProjectSelection,
+} from './project-actions';
 import {
   NEW_PROJECT_PROVISIONAL_NAME,
   PROJECT_RENAME_FAILED_ERROR,
@@ -183,7 +185,6 @@ let currentTheme: ThemeMode = 'dark';
 let catalog: CatalogSnapshot = EMPTY_CATALOG;
 let view: SidebarViewState = {
   selectedProjectId: null,
-  collapsed: false,
   archivedExpanded: false,
 };
 const archivedExpandedByGroup = new Map<string, boolean>();
@@ -192,6 +193,7 @@ interface ProjectEditorState {
   readonly projectId: string;
   readonly origin: 'rail' | 'header' | 'draft';
   readonly provisional: boolean;
+  readonly previousSelectedProjectId: string | null;
   readonly x?: number;
   readonly y?: number;
   value: string;
@@ -1101,19 +1103,21 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
   if (draftUi.discardOpen) {
     return;
   }
-  if (draftUi.draft === null) {
-    const requestedTarget =
-      targetProjectId === undefined
-        ? defaultDraftTargetProjectId(view.selectedProjectId, catalog.projects)
-        : defaultDraftTargetProjectId(targetProjectId, catalog.projects);
+  const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
+  const previousDraft = draftUi.draft;
+  if (previousDraft === null) {
     draftUi.draftId = createDraftId();
     draftUi.sandboxOptIn = false;
     draftUi.sandboxError = null;
-    const fresh = openDraft(null);
-    draftUi.draft = setDraftWorkingDirectory(
-      setDraftTargetProject(fresh, requestedTarget),
-      defaultDraftWorkingDirectory(catalog.lastWorkingDirectory),
-    );
+  }
+  draftUi.draft = draftForNewSession(
+    previousDraft,
+    requestedTarget,
+    catalog.lastWorkingDirectory,
+    catalog.projects,
+  );
+  if (previousDraft !== null && previousDraft.workingDirectory !== draftUi.draft.workingDirectory) {
+    resetDraftSandboxForWorkingDirectoryChange();
   }
   draftUi.error = null;
   draftUi.discardOpen = false;
@@ -1990,7 +1994,7 @@ function computeProjection(): SidebarProjection {
     { ...view, archivedExpanded: false },
     catalog.focusedSessionId,
   );
-  const resolvedProjectId = base.sessionList?.project.id ?? null;
+  const resolvedProjectId = base.sessionList.project.id;
   return projectSidebar(
     catalog.projects,
     catalog.sessions,
@@ -2134,11 +2138,8 @@ function renderSessionRow(
 function renderArchivedSection(
   projection: SidebarProjection,
   projectId: string | null,
-): HTMLElement | null {
-  const archived = projection.sessionList?.archived;
-  if (archived === undefined) {
-    return null;
-  }
+): HTMLElement {
+  const archived = projection.sessionList.archived;
   const section = document.createElement('div');
   section.className = 'archived-section';
   const toggle = document.createElement('button');
@@ -2291,7 +2292,7 @@ function selectRailGroup(projectId: string | null): void {
 }
 
 function selectedGroupProjectId(): string | null {
-  return computeProjection().sessionList?.project.id ?? null;
+  return computeProjection().sessionList.project.id;
 }
 
 function openProjectRename(
@@ -2305,6 +2306,7 @@ function openProjectRename(
     projectId: project.id,
     origin,
     provisional: false,
+    previousSelectedProjectId: null,
     ...(x !== undefined ? { x } : {}),
     ...(y !== undefined ? { y } : {}),
     value: project.name,
@@ -2321,6 +2323,7 @@ async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<v
   closeTransientMenus();
   projectEditor = null;
   renameEditor.close();
+  const previousSelectedProjectId = view.selectedProjectId;
   let created: { readonly id: string; readonly name: string } | null;
   try {
     created = await window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME);
@@ -2345,6 +2348,7 @@ async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<v
     projectId: created.id,
     origin,
     provisional: true,
+    previousSelectedProjectId,
     value: created.name,
     error: null,
     failed: false,
@@ -2550,7 +2554,6 @@ function renderRail(projection: SidebarProjection): void {
     button.id = railProjectButtonId(projectId);
     button.className = `rail-btn project-rail-btn${project.selected ? ' selected' : ''}`;
     button.dataset['projectId'] = projectId;
-    button.dataset['groupId'] = projectId;
     button.setAttribute('aria-pressed', String(project.selected));
     const countLabel =
       project.sessionCount === 1
@@ -2602,7 +2605,6 @@ function renderRail(projection: SidebarProjection): void {
     button.type = 'button';
     button.id = 'rail-ungrouped';
     button.className = `rail-btn rail-ungrouped${ungrouped.selected ? ' selected' : ''}`;
-    button.dataset['groupId'] = '__ungrouped__';
     button.dataset['ungrouped'] = 'true';
     button.setAttribute('aria-pressed', String(ungrouped.selected));
     const countLabel =
@@ -2695,11 +2697,6 @@ function renderRail(projection: SidebarProjection): void {
 
 function renderSessionList(projection: SidebarProjection): void {
   const model = projection.sessionList;
-  if (model === null) {
-    sessionList.hidden = true;
-    sessionList.replaceChildren();
-    return;
-  }
   sessionList.hidden = false;
   const project = model.project;
   sessionList.setAttribute('aria-label', `Sessions in ${project.name}`);
@@ -2793,10 +2790,7 @@ function renderSessionList(projection: SidebarProjection): void {
     parts.push(newSessionWrap);
   }
   parts.push(scroll);
-  const archivedSection = renderArchivedSection(projection, model.project.id);
-  if (archivedSection !== null) {
-    parts.push(archivedSection);
-  }
+  parts.push(renderArchivedSection(projection, model.project.id));
   const activeRowId = focusedSessionRowId();
   sessionList.replaceChildren(...parts);
   if (activeRowId !== null) {
@@ -2894,23 +2888,34 @@ function cancelProjectEditor(): void {
     if (draft?.targetProjectId === editor.projectId) {
       draftUi.draft = setDraftTargetProject(draft, null);
     }
-    if (view.selectedProjectId === editor.projectId) {
-      view = { ...view, selectedProjectId: null };
-    }
+    const remainingProjects = catalog.projects.filter((project) => project.id !== editor.projectId);
+    const restoredSelection = restoredProjectSelection(
+      editor.previousSelectedProjectId,
+      remainingProjects,
+    );
+    view = { ...view, selectedProjectId: restoredSelection };
     archivedExpandedByGroup.delete(groupKeyFor(editor.projectId));
     catalog = {
       ...catalog,
-      projects: catalog.projects.filter((project) => project.id !== editor.projectId),
+      projects: remainingProjects,
       sessions: catalog.sessions.map((session) =>
         session.projectId === editor.projectId ? { ...session, projectId: null } : session,
       ),
-      selectedProjectId:
-        catalog.selectedProjectId === editor.projectId ? null : catalog.selectedProjectId,
+      selectedProjectId: restoredSelection,
     };
-    void window.pocockpit.deleteProject(editor.projectId).catch((error: unknown) => {
-      console.error('[pocockpit] failed to discard a new Project:', error);
-    });
-    focusAfterRender(editor.origin === 'draft' ? '#draft-project-trigger' : '#rail-ungrouped');
+    const deletion = window.pocockpit.deleteProject(editor.projectId);
+    void deletion
+      .then(() => {
+        window.pocockpit.selectProject(restoredSelection);
+      })
+      .catch((error: unknown) => {
+        console.error('[pocockpit] failed to discard a new Project:', error);
+      });
+    focusAfterRender(
+      editor.origin === 'draft'
+        ? '#draft-project-trigger'
+        : `#${railProjectButtonId(restoredSelection)}`,
+    );
   } else {
     focusAfterRender(projectEditorReturnFocus(editor.origin, editor.projectId));
   }
@@ -3304,7 +3309,7 @@ function renderOverlays(projection: SidebarProjection): void {
   if (dirMenu !== null) {
     nodes.push(dirMenu);
   }
-  const selectedId = projection.sessionList?.project.id ?? null;
+  const selectedId = projection.sessionList.project.id;
   const railRename =
     projectEditor !== null && projectEditor.projectId !== selectedId
       ? renderRailRenameOverlay()

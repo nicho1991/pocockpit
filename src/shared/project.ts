@@ -15,7 +15,11 @@ type ProjectNameCheck =
   | { readonly status: 'empty' }
   | { readonly status: 'too-long' };
 
-function checkProjectName(value: string): ProjectNameCheck {
+export function projectNameLength(value: string): number {
+  return collapseWhitespace(value).length;
+}
+
+export function checkProjectName(value: string): ProjectNameCheck {
   const normalized = collapseWhitespace(value);
   if (normalized.length === 0) {
     return { status: 'empty' };

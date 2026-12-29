@@ -111,7 +111,7 @@ function parseRememberedSession(
     return null;
   }
   const rawProjectId = value['projectId'];
-  if (rawProjectId === undefined) {
+  if (rawProjectId === undefined || rawProjectId === null) {
     return { id, path: filePath, archived };
   }
   if (!isNonEmptyString(rawProjectId)) {
