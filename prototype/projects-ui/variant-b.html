@@ -311,16 +311,6 @@
       font-weight: 600;
     }
 
-    .rail-add {
-      background: var(--surface-2);
-      color: var(--accent);
-    }
-
-    .rail-add:hover {
-      border-color: var(--accent);
-      background: var(--hover);
-    }
-
     .rail-settings {
       background: var(--surface-2);
       color: var(--text-muted);
@@ -1835,7 +1825,6 @@
       'use strict';
 
       const ICONS = {
-        plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" /></svg>',
         gear: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.1" /><path d="M8 1.7v1.5M8 12.8v1.5M1.7 8h1.5M12.8 8h1.5M3.55 3.55l1.06 1.06M11.39 11.39l1.06 1.06M12.45 3.55l-1.06 1.06M4.61 11.39l-1.06 1.06" /></svg>',
         kebab: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="8" cy="3.2" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="8" cy="12.8" r="1.2" /></svg>',
         chevronDown: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" /></svg>',
@@ -2135,8 +2124,6 @@
               ' aria-label="Ungrouped" aria-pressed="' + (ungroupedSelected ? 'true' : 'false') + '"' +
               ' title="Ungrouped — ' + ungroupedCountLabel + '">∅</button>' +
             '<div class="rail-foot">' +
-              '<button type="button" class="rail-btn rail-add" data-action="open-project-create"' +
-                ' aria-label="+ New Project" title="+ New Project">' + ICONS.plus + '</button>' +
               '<button type="button" class="rail-btn rail-settings" data-action="settings"' +
                 ' aria-label="Settings" title="Settings">' + ICONS.gear + '</button>' +
             '</div>' +
@@ -2183,8 +2170,6 @@
                 '<h2 class="list-title" title="' + esc(title) + '">' + esc(title) + '</h2>' +
               '</div>' +
               '<div class="list-head-actions">' +
-                '<button type="button" class="icon-btn" data-action="open-project-create"' +
-                  ' aria-label="+ New Project" title="+ New Project">' + ICONS.plus + '</button>' +
                 (isProject
                   ? '<button type="button" class="icon-btn" data-action="toggle-header-menu" data-popover-trigger="header-menu"' +
                     ' aria-haspopup="menu" aria-expanded="' + (ui.headerMenu ? 'true' : 'false') + '"' +
@@ -2532,9 +2517,13 @@
           left = clamp(rect.right - width, 8, Math.max(8, window.innerWidth - width - 8));
           top = Math.max(8, Math.min(rect.bottom + 4, window.innerHeight - 100));
         }
+        const isHeaderMenu = typeof ui.headerMenu.x !== 'number' && typeof ui.headerMenu.y !== 'number';
         return (
           '<div class="menu header-menu" role="menu" aria-label="Project actions for ' + esc(project.name) + '"' +
             ' style="left:' + Math.round(left) + 'px;top:' + Math.round(top) + 'px">' +
+            (isHeaderMenu
+              ? '<button type="button" class="menu-item" role="menuitem" data-action="open-project-create">New Project…</button>'
+              : '') +
             '<button type="button" class="menu-item" role="menuitem" data-action="start-project-rename">Rename</button>' +
             '<button type="button" class="menu-item danger-item" role="menuitem" data-action="open-delete-confirm">Delete Project</button>' +
           '</div>'
@@ -2900,7 +2889,7 @@
       function cancelProjectEditor() {
         if (!ui.projectEditor) return;
         ui.projectEditor = null;
-        focusAfterRender('[data-action="open-project-create"]');
+        focusAfterRender('[data-action="toggle-header-menu"]');
         render();
       }
 
@@ -3222,11 +3211,6 @@
           return;
         }
 
-        if (action === 'open-project-create') {
-          openProjectCreateEditor();
-          return;
-        }
-
         if (action === 'settings') {
           closeTransientMenus();
           renderOverlays();
@@ -3291,11 +3275,6 @@
 
         if (action === 'open-draft') {
           openDraft();
-          return;
-        }
-
-        if (action === 'open-project-create') {
-          openProjectCreateEditor();
           return;
         }
 
@@ -3496,6 +3475,11 @@
         if (!actionEl || actionEl.disabled) return;
         const action = actionEl.dataset.action;
         const sessionId = actionEl.dataset.sessionId;
+
+        if (action === 'open-project-create') {
+          openProjectCreateEditor();
+          return;
+        }
 
         if (action === 'start-project-rename') {
           const menu = ui.headerMenu;

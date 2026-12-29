@@ -115,9 +115,9 @@
           var found = variants.findIndex(function (variant) {
             return variant.key === (key || '').toUpperCase();
           });
-          return found < 0 ? 0 : found;
+          return found < 0 ? 1 : found;
         } catch (error) {
-          return 0;
+          return 1;
         }
       }
 
