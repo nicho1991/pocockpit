@@ -311,6 +311,16 @@
       font-weight: 600;
     }
 
+    .rail-add {
+      background: var(--surface-2);
+      color: var(--accent);
+    }
+
+    .rail-add:hover {
+      border-color: var(--accent);
+      background: var(--hover);
+    }
+
     .rail-settings {
       background: var(--surface-2);
       color: var(--text-muted);
@@ -1829,6 +1839,7 @@
       'use strict';
 
       const ICONS = {
+        plus: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 3v10M3 8h10" /></svg>',
         gear: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="2.1" /><path d="M8 1.7v1.5M8 12.8v1.5M1.7 8h1.5M12.8 8h1.5M3.55 3.55l1.06 1.06M11.39 11.39l1.06 1.06M12.45 3.55l-1.06 1.06M4.61 11.39l-1.06 1.06" /></svg>',
         kebab: '<svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="8" cy="3.2" r="1.2" /><circle cx="8" cy="8" r="1.2" /><circle cx="8" cy="12.8" r="1.2" /></svg>',
         chevronDown: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 6l4 4 4-4" /></svg>',
@@ -2128,6 +2139,8 @@
               ' aria-label="Ungrouped" aria-pressed="' + (ungroupedSelected ? 'true' : 'false') + '"' +
               ' title="Ungrouped — ' + ungroupedCountLabel + '">∅</button>' +
             '<div class="rail-foot">' +
+              '<button type="button" class="rail-btn rail-add" data-action="open-project-create"' +
+                ' aria-label="+ New Project" title="+ New Project">' + ICONS.plus + '</button>' +
               '<button type="button" class="rail-btn rail-settings" data-action="settings"' +
                 ' aria-label="Settings" title="Settings">' + ICONS.gear + '</button>' +
             '</div>' +
@@ -3212,6 +3225,11 @@
           state.selectedGroupId = groupId;
           focusAfterRender('.rail-btn[data-group-id="' + raw + '"]');
           render();
+          return;
+        }
+
+        if (action === 'open-project-create') {
+          openProjectCreateEditor();
           return;
         }
 
