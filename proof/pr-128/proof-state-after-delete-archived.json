@@ -1,0 +1,54 @@
+{
+  "window": {
+    "width": 1180,
+    "height": 680
+  },
+  "catalog": {
+    "version": 3,
+    "projects": [
+      {
+        "id": "p_beta",
+        "name": "Beta",
+        "archived": false
+      },
+      {
+        "id": "p_gamma",
+        "name": "Gamma",
+        "archived": false
+      }
+    ],
+    "sessions": [
+      {
+        "id": "s_ungrouped1",
+        "path": "/tmp/pocockpit-archiving/agent/sessions/proof/s_ungrouped1.jsonl",
+        "archived": false
+      },
+      {
+        "id": "s_beta1",
+        "path": "/tmp/pocockpit-archiving/agent/sessions/proof/s_beta1.jsonl",
+        "archived": false,
+        "projectId": "p_beta"
+      },
+      {
+        "id": "s_alpha2",
+        "path": "/tmp/pocockpit-archiving/agent/sessions/proof/s_alpha2.jsonl",
+        "archived": true
+      },
+      {
+        "id": "s_alpha1",
+        "path": "/tmp/pocockpit-archiving/agent/sessions/proof/s_alpha1.jsonl",
+        "archived": false
+      },
+      {
+        "id": "b88ead9c-39f1-47c1-bcc3-b5697588d71b",
+        "path": "/tmp/pocockpit-agent-0ZSjZl/sessions/--tmp--/2026-12-30T17-40-21-596Z_b88ead9c-39f1-47c1-bcc3-b5697588d71b.jsonl",
+        "archived": false
+      }
+    ],
+    "selectedProjectId": "p_beta",
+    "lastWorkingDirectory": "/tmp"
+  },
+  "attachments": {
+    "sessions": {}
+  }
+}
