@@ -251,7 +251,7 @@ export function parseQuestionnaireRecord(value: unknown): QuestionnaireRecord | 
   const context = optionalTrimmedText(value['context']);
   const remarks = optionalTrimmedText(value['remarks']);
   const resolvedAt = nonEmptyText(value['resolvedAt']);
-  const record: QuestionnaireRecord = {
+  return {
     id,
     status,
     ...(context !== undefined ? { context } : {}),
@@ -260,10 +260,13 @@ export function parseQuestionnaireRecord(value: unknown): QuestionnaireRecord | 
     createdAt,
     ...(resolvedAt !== undefined ? { resolvedAt } : {}),
   };
-  if (record.status === 'Pending') {
-    return { ...record, status: 'Stale', resolvedAt: record.resolvedAt ?? record.createdAt };
+}
+
+function stalePersistedRecord(record: QuestionnaireRecord): QuestionnaireRecord {
+  if (record.status !== 'Pending') {
+    return record;
   }
-  return record;
+  return { ...record, status: 'Stale', resolvedAt: record.resolvedAt ?? record.createdAt };
 }
 
 export function parseQuestionnairesState(value: unknown): QuestionnairesState | null {
@@ -287,7 +290,7 @@ export function parseQuestionnairesState(value: unknown): QuestionnairesState | 
         continue;
       }
       seen.add(record.id);
-      records.push(record);
+      records.push(stalePersistedRecord(record));
     }
     if (records.length > 0) {
       sessions[sessionId] = records;

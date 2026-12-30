@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_CATALOG,
+  EMPTY_QUESTIONNAIRE_SNAPSHOT,
   isClipboardText,
   isPositiveInteger,
   isProjectSelection,
@@ -25,6 +26,10 @@ import {
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectSummary,
+  parseQuestionnaireDismissRequest,
+  parseQuestionnaireSnapshot,
+  parseQuestionnaireSnapshotRequest,
+  parseQuestionnaireSubmitRequest,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
   parseWorkingDirectoryPick,
@@ -914,5 +919,151 @@ describe('Draft Sandbox IPC payload validators', () => {
         draftSandboxes: [{ ...snapshot.draftSandboxes[0], state: 'stopped' }],
       }),
     ).toBeNull();
+  });
+});
+
+describe('Questionnaire IPC payload validators', () => {
+  const pendingRecord = {
+    id: 'q-1',
+    status: 'Pending',
+    questions: [{ prompt: 'First?' }, { prompt: 'Second?', recommendation: 'Recommended' }],
+    createdAt: '2026-12-30T10:00:00.000Z',
+  };
+  const answeredRecord = {
+    id: 'q-2',
+    status: 'Answered',
+    questions: [
+      { prompt: 'First?', answer: 'A' },
+      { prompt: 'Second?', answer: '' },
+    ],
+    remarks: 'Ready',
+    createdAt: '2026-12-30T09:00:00.000Z',
+    resolvedAt: '2026-12-30T09:05:00.000Z',
+  };
+
+  it('parses snapshot requests and rejects empty or malformed session ids', () => {
+    expect(parseQuestionnaireSnapshotRequest({ sessionId: 's1' })).toEqual({ sessionId: 's1' });
+    for (const value of [null, undefined, 's1', [], {}, { sessionId: '' }, { sessionId: 7 }]) {
+      expect(parseQuestionnaireSnapshotRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses snapshots with Pending and resolved records preserved', () => {
+    expect(EMPTY_QUESTIONNAIRE_SNAPSHOT).toEqual({ sessionId: '', records: [] });
+    expect(
+      parseQuestionnaireSnapshot({ sessionId: 's1', records: [pendingRecord, answeredRecord] }),
+    ).toEqual({ sessionId: 's1', records: [pendingRecord, answeredRecord] });
+    expect(parseQuestionnaireSnapshot({ sessionId: 's1', records: [] })).toEqual({
+      sessionId: 's1',
+      records: [],
+    });
+  });
+
+  it('rejects malformed snapshots when any record is invalid', () => {
+    for (const value of [
+      null,
+      undefined,
+      [],
+      'snapshot',
+      {},
+      { sessionId: '', records: [] },
+      { sessionId: 's1', records: 'nope' },
+      { sessionId: 's1' },
+    ]) {
+      expect(parseQuestionnaireSnapshot(value)).toBeNull();
+    }
+    expect(
+      parseQuestionnaireSnapshot({
+        sessionId: 's1',
+        records: [pendingRecord, { id: 'bad', status: 'Pending?' }],
+      }),
+    ).toBeNull();
+    expect(
+      parseQuestionnaireSnapshot({
+        sessionId: 's1',
+        records: [pendingRecord, { ...pendingRecord, questions: [] }],
+      }),
+    ).toBeNull();
+    expect(parseQuestionnaireSnapshot({ sessionId: 's1', records: ['not-a-record'] })).toBeNull();
+  });
+
+  it('parses Questionnaire submit requests and enforces answer and remarks limits', () => {
+    expect(
+      parseQuestionnaireSubmitRequest({
+        sessionId: 's1',
+        id: 'q-1',
+        answers: ['PostgreSQL', ''],
+        remarks: 'Ready when you are',
+      }),
+    ).toEqual({
+      sessionId: 's1',
+      id: 'q-1',
+      answers: ['PostgreSQL', ''],
+      remarks: 'Ready when you are',
+    });
+    expect(
+      parseQuestionnaireSubmitRequest({ sessionId: 's1', id: 'q-1', answers: [], remarks: '' }),
+    ).toEqual({ sessionId: 's1', id: 'q-1', answers: [], remarks: '' });
+
+    const twentyAnswers = Array.from({ length: 20 }, (_, index) => `answer-${String(index)}`);
+    expect(
+      parseQuestionnaireSubmitRequest({
+        sessionId: 's1',
+        id: 'q-1',
+        answers: twentyAnswers,
+        remarks: 'r'.repeat(20000),
+      }),
+    ).not.toBeNull();
+    expect(
+      parseQuestionnaireSubmitRequest({
+        sessionId: 's1',
+        id: 'q-1',
+        answers: ['a'.repeat(20000)],
+        remarks: '',
+      }),
+    ).not.toBeNull();
+
+    const base = { sessionId: 's1', id: 'q-1', answers: ['A'], remarks: '' };
+    for (const value of [
+      null,
+      undefined,
+      [],
+      'submit',
+      {},
+      { ...base, sessionId: '' },
+      { ...base, sessionId: 7 },
+      { ...base, id: '' },
+      { ...base, id: 7 },
+      { ...base, answers: 'nope' },
+      { ...base, answers: [7] },
+      { ...base, answers: ['ok', null] },
+      { ...base, answers: [...twentyAnswers, 'one-too-many'] },
+      { ...base, answers: ['a'.repeat(20001)] },
+      { ...base, remarks: undefined },
+      { ...base, remarks: 7 },
+      { ...base, remarks: 'r'.repeat(20001) },
+    ]) {
+      expect(parseQuestionnaireSubmitRequest(value)).toBeNull();
+    }
+  });
+
+  it('validates Questionnaire dismiss requests', () => {
+    expect(parseQuestionnaireDismissRequest({ sessionId: 's1', id: 'q-1' })).toEqual({
+      sessionId: 's1',
+      id: 'q-1',
+    });
+    for (const value of [
+      null,
+      undefined,
+      's1',
+      [],
+      {},
+      { sessionId: '', id: 'q-1' },
+      { sessionId: 's1', id: '' },
+      { sessionId: 's1', id: 7 },
+      { sessionId: 7, id: 'q-1' },
+    ]) {
+      expect(parseQuestionnaireDismissRequest(value)).toBeNull();
+    }
   });
 });

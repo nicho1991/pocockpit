@@ -310,15 +310,10 @@ describe('parseQuestionnaireRecord', () => {
     });
   });
 
-  it('normalizes a persisted Pending record to Stale with a deterministic resolvedAt', () => {
-    expect(parseQuestionnaireRecord(makePending())).toEqual({
-      ...makePending(),
-      status: 'Stale',
-      resolvedAt: CREATED_AT,
-    });
+  it('preserves Pending status for live IPC snapshots', () => {
+    expect(parseQuestionnaireRecord(makePending())).toEqual(makePending());
     expect(parseQuestionnaireRecord({ ...makePending(), resolvedAt: RESOLVED_AT })).toEqual({
       ...makePending(),
-      status: 'Stale',
       resolvedAt: RESOLVED_AT,
     });
   });

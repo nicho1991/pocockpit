@@ -261,8 +261,10 @@ describe('AttachmentStore persistence', () => {
       getWindowGeometry: () => null,
       getCatalog: () => null,
       getAttachments: () => null,
+      getQuestionnaires: () => null,
       saveWindowGeometry: () => true,
       saveCatalog: () => true,
+      saveQuestionnaires: () => true,
       saveAttachments(attachments) {
         writes.push(attachments);
         if (failuresLeft > 0) {
