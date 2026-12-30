@@ -415,6 +415,16 @@ reconciles stale app-owned/legacy containers on startup.
 - **No app toolchains beyond Node.js/npm**: no `pnpm` or baked app dependencies;
   install app dependencies in the mounted repo (or inside the Sandbox) as
   needed.
+- **Native file dialogs go through the KDE portal**: native file dialogs use
+  `org.freedesktop.portal.FileChooser` on the Sandbox session bus. The Nested
+  Desktop's D-Bus activation environment must carry the KDE session env
+  (`XDG_CURRENT_DESKTOP=KDE`, nested `WAYLAND_DISPLAY`/`DISPLAY`,
+  `QT_QPA_PLATFORM=wayland`); `nested_bootstrap.py` builds that env before
+  `dbus-daemon` starts and starts `/usr/libexec/xdg-desktop-portal` when nothing
+  owns the portal name. Without it, `kde.portal` (`UseIn=KDE`) does not match,
+  the portal frontend omits `FileChooser`, Electron falls back to its GTK
+  dialog, and the GTK/glycin SVG loader's `bwrap` fails inside the container,
+  aborting the app (SIGABRT, exit 134).
 - **Recording limits**: 1–30 s ceiling, 2–15 fps, silent VP9 WebM in the Outbox
   only; no audio, no automatic GIF/contact sheet, no recording of a resolution
   change mid-clip (the recorder aborts with a clear error).
@@ -430,8 +440,9 @@ feel profile applied and the Welcome Center kded module disabled. This makes
 panel/launcher/tray rendering and StatusNotifier tray items observable (the
 panel's system tray host registers with `org.kde.StatusNotifierWatcher`), but it
 is not a full session: there is **no** SDDM/login or display manager, logind
-seat, systemd user session, xdg-desktop-portal, kernel/driver/firmware/boot
-stack, or reboot behavior, and it cannot prove host-specific desktop startup or
+seat, systemd user session, general portal stack (only the portal frontend
+used for native file dialogs is started), kernel/driver/firmware/boot stack,
+or reboot behavior, and it cannot prove host-specific desktop startup or
 portal behavior. Use a **VM** for claims about boot/reboot, login/SDDM, logind
 seats, systemd user sessions, portals, kernel/driver/firmware, or OS-level
 installs; use the host-desktop fallback only under the explicit handoff rules

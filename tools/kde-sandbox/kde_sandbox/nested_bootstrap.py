@@ -35,6 +35,11 @@ PLASMA_SHELL_TIMEOUT = 30.0
 PLASMA_WELCOME_KDED_MODULE = "kded_plasma_welcome"
 BLUEDEVIL_KDED_MODULE = "bluedevil"
 DISABLED_KDED_MODULES = (PLASMA_WELCOME_KDED_MODULE, BLUEDEVIL_KDED_MODULE)
+PORTAL_SERVICE = "org.freedesktop.portal.Desktop"
+PORTAL_OBJECT_PATH = "/org/freedesktop/portal/desktop"
+PORTAL_FILE_CHOOSER_INTERFACE = "org.freedesktop.portal.FileChooser"
+PORTAL_FRONTEND_EXECUTABLE = "/usr/libexec/xdg-desktop-portal"
+PORTAL_FILE_CHOOSER_TIMEOUT = 10.0
 
 
 def log(message: str) -> None:
@@ -123,6 +128,140 @@ def plasma_shell_ready(bus_address: str) -> bool:
         except Exception:
             pass
     return "shell-ready" in output
+
+
+def introspection_exports_interface(introspection_xml: str, interface: str) -> bool:
+    return f'name="{interface}"' in introspection_xml
+
+
+def portal_file_chooser_available(bus_address: str) -> bool:
+    """True once the portal frontend exports org.freedesktop.portal.FileChooser."""
+    import dbus
+
+    try:
+        connection = dbus.bus.BusConnection(bus_address)
+    except Exception:
+        return False
+    try:
+        obj = connection.get_object(PORTAL_SERVICE, PORTAL_OBJECT_PATH)
+        iface = dbus.Interface(obj, "org.freedesktop.DBus.Introspectable")
+        introspection = str(iface.Introspect())
+    except Exception:
+        return False
+    finally:
+        try:
+            connection.close()
+        except Exception:
+            pass
+    return introspection_exports_interface(introspection, PORTAL_FILE_CHOOSER_INTERFACE)
+
+
+def nested_desktop_env(
+    base_env: dict[str, str],
+    *,
+    runtime_dir: Path,
+    bus_address: str,
+    wayland_display: str,
+    xwayland_display: str | None,
+) -> dict[str, str]:
+    """The Nested Desktop session environment, shared by D-Bus activation and shells.
+
+    Built before dbus-daemon starts so D-Bus-activated services (notably
+    xdg-desktop-portal and its KDE backend) inherit the KDE session env.
+    """
+    home_dir = base_env.get("HOME", "/home/sandbox")
+    env = {
+        "HOME": home_dir,
+        "USER": base_env.get("USER", "sandbox"),
+        "LOGNAME": base_env.get("LOGNAME", "sandbox"),
+        "XDG_RUNTIME_DIR": str(runtime_dir),
+        "XDG_CONFIG_HOME": base_env.get("XDG_CONFIG_HOME", str(Path(home_dir) / ".config")),
+        "XDG_CACHE_HOME": base_env.get("XDG_CACHE_HOME", str(Path(home_dir) / ".cache")),
+        "XDG_DATA_HOME": base_env.get("XDG_DATA_HOME", str(Path(home_dir) / ".local/share")),
+        "XDG_STATE_HOME": base_env.get("XDG_STATE_HOME", str(Path(home_dir) / ".local/state")),
+        "XDG_CONFIG_DIRS": KDE_PROFILE_XDG_CONFIG_DIRS,
+        "XDG_DATA_DIRS": KDE_PROFILE_XDG_DATA_DIRS,
+        "XDG_MENU_PREFIX": "kf5-",
+        "DBUS_SESSION_BUS_ADDRESS": bus_address,
+        "WAYLAND_DISPLAY": wayland_display,
+        "QT_QPA_PLATFORM": "wayland",
+        "QT_ACCESSIBILITY": "1",
+        "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1",
+        "XDG_SESSION_TYPE": "wayland",
+        "XDG_CURRENT_DESKTOP": "KDE",
+        "KDE_SESSION_VERSION": "6",
+        "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
+    }
+    if xwayland_display is not None:
+        env["DISPLAY"] = xwayland_display
+    return env
+
+
+def dbus_activation_env(base_env: dict[str, str], nested_env: dict[str, str]) -> dict[str, str]:
+    """Environment for dbus-daemon so activated services inherit the KDE session env."""
+    env = dict(base_env)
+    env.update(nested_env)
+    if "DISPLAY" not in nested_env:
+        env.pop("DISPLAY", None)
+    return env
+
+
+def update_activation_environment(bus_address: str, env: dict[str, str]) -> bool:
+    """Push env to the session bus so later D-Bus-activated services inherit it."""
+    import dbus
+
+    try:
+        connection = dbus.bus.BusConnection(bus_address)
+    except Exception:
+        return False
+    try:
+        bus = connection.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
+        iface = dbus.Interface(bus, "org.freedesktop.DBus")
+        iface.UpdateActivationEnvironment(dbus.Dictionary(env, signature="ss"))
+        return True
+    except Exception:
+        return False
+    finally:
+        try:
+            connection.close()
+        except Exception:
+            pass
+
+
+def ensure_portal_file_chooser(
+    bus_address: str,
+    env: dict[str, str],
+    drainers: list[BoundedLogDrainer],
+    *,
+    home_dir: Path,
+    timeout: float = PORTAL_FILE_CHOOSER_TIMEOUT,
+) -> subprocess.Popen | None:
+    """Start the portal frontend if needed and wait for portal FileChooser."""
+    proc: subprocess.Popen | None = None
+    if not bus_name_has_owner(bus_address, PORTAL_SERVICE):
+        proc = spawn_logged_process(
+            [PORTAL_FRONTEND_EXECUTABLE],
+            LOG_DIR / "portal.log",
+            drainers,
+            env=env,
+            cwd=str(home_dir),
+        )
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if STOP_REQUESTED:
+            return proc
+        if portal_file_chooser_available(bus_address):
+            log(f"{PORTAL_SERVICE} exports {PORTAL_FILE_CHOOSER_INTERFACE}")
+            return proc
+        if proc is not None and proc.poll() is not None:
+            break
+        time.sleep(0.2)
+    log(
+        f"warning: {PORTAL_SERVICE} does not export {PORTAL_FILE_CHOOSER_INTERFACE}; "
+        "native file dialogs may fall back to GTK and abort "
+        f"(see {LOG_DIR / 'portal.log'})"
+    )
+    return proc
 
 
 def disable_kded_module(content: str, module: str) -> str:
@@ -291,9 +430,20 @@ def main() -> int:
     except OSError:
         pass
 
-    env = os.environ.copy()
-    env["DBUS_SESSION_BUS_ADDRESS"] = bus_address
+    base_env = os.environ.copy()
+    # Build the Nested Desktop session env before dbus-daemon starts: D-Bus-activated
+    # services (xdg-desktop-portal and its KDE backend) inherit the daemon's env,
+    # and the portal only exports FileChooser when XDG_CURRENT_DESKTOP=KDE.
+    nested_env = nested_desktop_env(
+        base_env,
+        runtime_dir=RUNTIME_DIR,
+        bus_address=bus_address,
+        wayland_display=INNER_DISPLAY,
+        xwayland_display=None,
+    )
+    activation_env = dbus_activation_env(base_env, nested_env)
 
+    portal_proc = None
     dbus_proc = sway_proc = kwin_proc = pointer_proc = keyboard_proc = None
     activity_proc = kded_proc = plasmashell_proc = None
     drainers: list[BoundedLogDrainer] = []
@@ -302,7 +452,7 @@ def main() -> int:
             ["dbus-daemon", "--session", f"--address={bus_address}", "--nofork", "--nopidfile"],
             LOG_DIR / "dbus.log",
             drainers,
-            env=env,
+            env=activation_env,
         )
         wait_for(lambda: is_socket(str(bus_path)), dbus_proc, "session D-Bus socket", timeout=10.0)
         wait_for(
@@ -318,9 +468,10 @@ def main() -> int:
             "default_border none\n"
             f"output HEADLESS-1 resolution {width}x{height} bg #336699 solid_color\n"
         )
-        sway_env = env.copy()
+        sway_env = dict(base_env)
         sway_env.update(
             {
+                "DBUS_SESSION_BUS_ADDRESS": bus_address,
                 "WLR_BACKENDS": "headless",
                 "WLR_RENDERER": "gles2",
                 "WLR_LIBINPUT_NO_DEVICES": "1",
@@ -357,9 +508,10 @@ def main() -> int:
 
         Path("/tmp/.X11-unix").mkdir(parents=True, exist_ok=True)
         os.chmod("/tmp/.X11-unix", 0o1777)
-        kwin_env = env.copy()
+        kwin_env = dict(base_env)
         kwin_env.update(
             {
+                "DBUS_SESSION_BUS_ADDRESS": bus_address,
                 "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
                 "WAYLAND_DISPLAY": outer_display,
                 "XDG_SESSION_TYPE": "wayland",
@@ -414,6 +566,12 @@ def main() -> int:
         )
         xwayland_display = find_xwayland_display()
         assert xwayland_display is not None
+        nested_env["DISPLAY"] = xwayland_display
+        activation_env = dbus_activation_env(base_env, nested_env)
+        if update_activation_environment(bus_address, nested_env):
+            log(f"session D-Bus activation env updated (DISPLAY={xwayland_display})")
+        else:
+            log("warning: failed to update the session D-Bus activation environment")
 
         def spawn_input_helper(
             label: str,
@@ -433,14 +591,15 @@ def main() -> int:
                     helper_socket.unlink()
             except OSError:
                 pass
-            helper_env = env.copy()
+            helper_env = dict(base_env)
             helper_env.update(
                 {
+                    "DBUS_SESSION_BUS_ADDRESS": bus_address,
                     "PYTHONPATH": str(STATE_DIR),
                     "WAYLAND_DISPLAY": outer_display,
                     "SWAYSOCK": sway_socket or "",
                     "XDG_RUNTIME_DIR": str(RUNTIME_DIR),
-                    "HOME": env.get("HOME", "/home/sandbox"),
+                    "HOME": base_env.get("HOME", "/home/sandbox"),
                 }
             )
             if extra_env:
@@ -487,30 +646,10 @@ def main() -> int:
             extra_env={"DBUS_SESSION_BUS_ADDRESS": bus_address},
         )
 
-        home_dir = Path(env.get("HOME", "/home/sandbox"))
-        config_home = Path(env.get("XDG_CONFIG_HOME", str(home_dir / ".config")))
+        home_dir = Path(nested_env["HOME"])
+        config_home = Path(nested_env["XDG_CONFIG_HOME"])
         seed_plasma_config(config_home)
-        shell_env = env.copy()
-        shell_env.update(
-            {
-                "HOME": str(home_dir),
-                "XDG_RUNTIME_DIR": str(RUNTIME_DIR),
-                "XDG_CONFIG_HOME": str(config_home),
-                "XDG_CACHE_HOME": env.get("XDG_CACHE_HOME", str(home_dir / ".cache")),
-                "XDG_DATA_HOME": env.get("XDG_DATA_HOME", str(home_dir / ".local/share")),
-                "XDG_STATE_HOME": env.get("XDG_STATE_HOME", str(home_dir / ".local/state")),
-                "XDG_CONFIG_DIRS": KDE_PROFILE_XDG_CONFIG_DIRS,
-                "XDG_DATA_DIRS": KDE_PROFILE_XDG_DATA_DIRS,
-                "XDG_MENU_PREFIX": "kf5-",
-                "WAYLAND_DISPLAY": INNER_DISPLAY,
-                "DISPLAY": xwayland_display,
-                "QT_QPA_PLATFORM": "wayland",
-                "XDG_SESSION_TYPE": "wayland",
-                "XDG_CURRENT_DESKTOP": "KDE",
-                "KDE_SESSION_VERSION": "6",
-                "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
-            }
-        )
+        shell_env = activation_env
         activity_proc = spawn_logged_process(
             ["/usr/libexec/kactivitymanagerd"],
             LOG_DIR / "kactivitymanagerd.log",
@@ -556,27 +695,12 @@ def main() -> int:
             "Plasma shell desktop/panel/system tray",
             timeout=PLASMA_SHELL_TIMEOUT,
         )
-
-        nested_env = {
-            "HOME": env.get("HOME", "/home/sandbox"),
-            "USER": env.get("USER", "sandbox"),
-            "LOGNAME": env.get("LOGNAME", "sandbox"),
-            "XDG_RUNTIME_DIR": str(RUNTIME_DIR),
-            "XDG_CONFIG_HOME": env.get("XDG_CONFIG_HOME", "/home/sandbox/.config"),
-            "XDG_CACHE_HOME": env.get("XDG_CACHE_HOME", "/home/sandbox/.cache"),
-            "XDG_DATA_HOME": env.get("XDG_DATA_HOME", "/home/sandbox/.local/share"),
-            "XDG_STATE_HOME": env.get("XDG_STATE_HOME", "/home/sandbox/.local/state"),
-            "DBUS_SESSION_BUS_ADDRESS": bus_address,
-            "WAYLAND_DISPLAY": INNER_DISPLAY,
-            "DISPLAY": xwayland_display,
-            "QT_QPA_PLATFORM": "wayland",
-            "QT_ACCESSIBILITY": "1",
-            "QT_LINUX_ACCESSIBILITY_ALWAYS_ON": "1",
-            "XDG_SESSION_TYPE": "wayland",
-            "XDG_CURRENT_DESKTOP": "KDE",
-            "KDE_SESSION_VERSION": "6",
-            "KWIN_SCREENSHOT_NO_PERMISSION_CHECKS": "1",
-        }
+        portal_proc = ensure_portal_file_chooser(
+            bus_address,
+            activation_env,
+            drainers,
+            home_dir=home_dir,
+        )
         ready = {
             "ready": True,
             "size": f"{width}x{height}",
@@ -648,6 +772,7 @@ def main() -> int:
         traceback.print_exc()
         return 1
     finally:
+        terminate(portal_proc)
         terminate(plasmashell_proc)
         terminate(kded_proc)
         terminate(activity_proc)
