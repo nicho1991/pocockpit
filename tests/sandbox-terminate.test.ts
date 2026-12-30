@@ -666,16 +666,22 @@ describe('Terminate orchestration', () => {
     expect(gone.attachments.sandboxNames.size).toBe(0);
   });
 
-  it('removes only the link for a Missing Sandbox without stopping anything', async () => {
+  it('clears a Missing Sandbox runtime state through the Harness and unlinks it', async () => {
     const harness = createHarness({
       snapshot: snapshotWith([], { attachments: [ATTACHMENT] }),
       attachments: [['s1', 'demo-aaaaaa']],
     });
 
-    await expect(
-      harness.coordinator.terminateSandbox({ sandboxName: 'demo-aaaaaa', sessionId: 's1' }),
-    ).resolves.toEqual({ ok: true });
-    expect(harness.spawns).toHaveLength(0);
+    const pending = harness.coordinator.terminateSandbox({
+      sandboxName: 'demo-aaaaaa',
+      sessionId: 's1',
+    });
+    await flushMicrotasks();
+    expect(harness.spawns).toHaveLength(1);
+    expect(harness.spawns[0]?.args).toEqual(['stop', '--name', 'demo-aaaaaa']);
+    harness.children[0]?.exit(0);
+
+    await expect(pending).resolves.toEqual({ ok: true });
     expect(harness.attachments.sandboxNames.size).toBe(0);
     expect(harness.coordinator.operations()).toEqual([]);
   });

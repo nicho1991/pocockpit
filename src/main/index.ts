@@ -193,6 +193,7 @@ if (!hasSingleInstanceLock) {
       manager.refreshSandboxSnapshots();
     });
     observer.start();
+    void sandboxCoordinator.reconcileStaleSandboxes();
     manager.onCatalogChanged(() => {
       observer.notify();
     });
@@ -213,7 +214,7 @@ if (!hasSingleInstanceLock) {
       },
     });
     registerShutdownHook(async () => {
-      await manager.shutdown();
+      await Promise.all([manager.shutdown(), sandboxCoordinator.stopOwnedSandboxes()]);
       await attachments.flush();
     });
     registerShutdownHook(() => {

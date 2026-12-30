@@ -1,13 +1,15 @@
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statfsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 
 import {
+  SANDBOX_APP_OWNER,
   SANDBOX_DRM_MISSING_REASON,
   SANDBOX_DRM_RENDER_NODE,
   SANDBOX_MANAGED_BY_LABEL,
   SANDBOX_MANAGED_BY_VALUE,
+  SANDBOX_OWNER_ENV,
   emptySandboxInventory,
   managedSandboxName,
   observeSandbox,
@@ -15,6 +17,7 @@ import {
   parsePodmanInspect,
   resolveSandboxEnvironment,
   sandboxRuntimeDir,
+  sandboxRuntimeRoot,
   sortObservedSandboxes,
 } from '../shared/sandbox';
 import type { DraftSandboxStatus } from '../shared/draft-sandbox';
@@ -54,6 +57,7 @@ export interface SandboxObserverOptions {
   readonly operations?: (inventory: SandboxInventory) => readonly SandboxOperation[];
   readonly draftSandboxes?: () => readonly DraftSandboxStatus[];
   readonly harnessAvailable?: () => boolean;
+  readonly runtimeFreeBytes?: (environment: SandboxEnvironment) => number | null;
 }
 
 export interface SandboxObserver {
@@ -70,6 +74,7 @@ export function sandboxChildEnv(environment: SandboxEnvironment): NodeJS.Process
     ...process.env,
     XDG_RUNTIME_DIR: environment.XDG_RUNTIME_DIR,
     HOME: environment.HOME,
+    [SANDBOX_OWNER_ENV]: SANDBOX_APP_OWNER,
   };
 }
 
@@ -102,6 +107,23 @@ export function runPodman(
 async function defaultReadTextFile(path: string): Promise<string | null> {
   try {
     return await readFile(path, 'utf8');
+  } catch {
+    return null;
+  }
+}
+
+function defaultRuntimeFreeBytes(environment: SandboxEnvironment): number | null {
+  let probe = sandboxRuntimeRoot(environment);
+  while (!existsSync(probe)) {
+    const parent = probe.replace(/\/[^/]*$/u, '');
+    if (parent === probe || parent.length === 0) {
+      return null;
+    }
+    probe = parent;
+  }
+  try {
+    const stats = statfsSync(probe);
+    return stats.bavail * stats.bsize;
   } catch {
     return null;
   }
@@ -192,7 +214,8 @@ function sameObservation(left: SandboxObservation, right: SandboxObservation): b
     left.outbox === right.outbox &&
     left.size === right.size &&
     left.createdAt === right.createdAt &&
-    left.runtimeStateDir === right.runtimeStateDir
+    left.runtimeStateDir === right.runtimeStateDir &&
+    left.owner === right.owner
   );
 }
 
@@ -288,6 +311,7 @@ function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
     left.drmAvailable === right.drmAvailable &&
     left.drmReason === right.drmReason &&
     left.harnessAvailable === right.harnessAvailable &&
+    left.runtimeFreeBytes === right.runtimeFreeBytes &&
     sameInventory(left.inventory, right.inventory) &&
     sameAttachments(left.attachments, right.attachments) &&
     sameOperations(left.operations, right.operations) &&
@@ -308,6 +332,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
   const operations = options.operations ?? (() => []);
   const draftSandboxes = options.draftSandboxes ?? (() => []);
   const harnessAvailable = options.harnessAvailable ?? (() => true);
+  const runtimeFreeBytes = options.runtimeFreeBytes ?? defaultRuntimeFreeBytes;
   const listeners = new Set<(snapshot: SandboxSnapshot) => void>();
   let current: SandboxSnapshot | null = null;
   let timer: NodeJS.Timeout | null = null;
@@ -320,6 +345,7 @@ export function createSandboxObserver(options: SandboxObserverOptions = {}): San
       drmAvailable,
       drmReason: drmAvailable ? null : SANDBOX_DRM_MISSING_REASON,
       harnessAvailable: harnessAvailable(),
+      runtimeFreeBytes: runtimeFreeBytes(environment),
       refreshedAt: now(),
       attachments: attachments(),
       operations: operations(inventory),

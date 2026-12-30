@@ -227,6 +227,20 @@ describe('deriveSandboxState', () => {
 });
 
 describe('observeSandbox', () => {
+  it('reads the owner label when present', () => {
+    const base = inspect();
+    const withOwner = inspect({
+      labels: { ...base.labels, 'org.kde-sandbox.owner': 'pocockpit' },
+    });
+    const observed = observeSandbox(
+      withOwner,
+      'demo-app',
+      { nestedReady: JSON.stringify({ ready: true }), state: null },
+      ENV,
+    );
+    expect(observed.owner).toBe('pocockpit');
+  });
+
   it('combines Podman inspect with runtime files and never marks origin', () => {
     const observed = observeSandbox(
       inspect(),

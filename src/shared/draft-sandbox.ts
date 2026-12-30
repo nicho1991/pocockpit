@@ -1,4 +1,8 @@
-import { SANDBOX_DRM_MISSING_REASON, SANDBOX_HARNESS_UNAVAILABLE_REASON } from './sandbox';
+import {
+  SANDBOX_DRM_MISSING_REASON,
+  SANDBOX_HARNESS_UNAVAILABLE_REASON,
+  sandboxRuntimeSpaceReason,
+} from './sandbox';
 import type { SandboxSnapshot } from './sandbox';
 
 export const DRAFT_SANDBOX_OPT_IN_TITLE = 'Start a Sandbox now';
@@ -39,6 +43,10 @@ export function draftSandboxBlockReason(snapshot: SandboxSnapshot): string | nul
   }
   if (!snapshot.drmAvailable) {
     return snapshot.drmReason ?? SANDBOX_DRM_MISSING_REASON;
+  }
+  const runtimeSpaceReason = sandboxRuntimeSpaceReason(snapshot.runtimeFreeBytes);
+  if (runtimeSpaceReason !== null) {
+    return runtimeSpaceReason;
   }
   return null;
 }

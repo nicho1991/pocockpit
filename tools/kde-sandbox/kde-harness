@@ -17,8 +17,23 @@ from collections.abc import Callable
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
+if str(SCRIPT_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPT_DIR))
+
+from kde_sandbox.runtime_guard import (
+    disk_free_bytes,
+    is_no_space_error,
+    runtime_full_message,
+    runtime_space_error,
+)
+
 CONTAINERFILE = SCRIPT_DIR / "Containerfile"
 CONTAINER_STATE_MOUNT = "/run/kde-sandbox"
+CONTAINER_LOG_MOUNT = "/run/kde-sandbox-logs"
+CONTAINER_LOG_DIR_ENV = "KDE_SANDBOX_LOG_DIR"
+SANDBOX_OWNER_ENV = "KDE_SANDBOX_OWNER"
+SANDBOX_OWNER_LABEL = "org.kde-sandbox.owner"
+DEFAULT_OWNER = "manual"
 CONTAINER_OUTBOX = "/out"
 CONTAINER_PACKAGE_NAME = "kde_sandbox"
 CONTAINER_PACKAGE_DIR = SCRIPT_DIR / CONTAINER_PACKAGE_NAME
@@ -28,6 +43,7 @@ CONTAINER_PACKAGE_MODULES = (
     "pointer_helper",
     "keyboard_helper",
     "input_helper_core",
+    "bounded_log",
 )
 IMAGE = "localhost/kde-sandbox:43"
 CONTAINER_PREFIX = "kde-sandbox-"
@@ -137,6 +153,10 @@ def runtime_root() -> Path:
 
 def state_dir(slug: str) -> Path:
     return runtime_root() / slug
+
+
+def log_dir(slug: str) -> Path:
+    return Path.home() / ".cache" / "kde-sandbox" / slug / "logs"
 
 
 def default_outbox(slug: str) -> Path:
@@ -298,14 +318,40 @@ def remove_state_dir(slug: str) -> None:
     shutil.rmtree(state_dir(slug), ignore_errors=True)
 
 
+def remove_log_dir(slug: str) -> None:
+    shutil.rmtree(log_dir(slug), ignore_errors=True)
+
+
+def remove_runtime_state(slug: str) -> None:
+    remove_state_dir(slug)
+    remove_log_dir(slug)
+
+
 def create_state_dir(slug: str) -> None:
     directory = state_dir(slug)
-    directory.mkdir(parents=True, exist_ok=True)
     try:
+        directory.mkdir(parents=True, exist_ok=True)
         os.chmod(directory, 0o700)
-    except OSError:
-        pass
-    (directory / "logs").mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        if is_no_space_error(exc):
+            raise HarnessError(runtime_full_message(runtime_root())) from exc
+        raise
+
+
+def create_log_dir(slug: str) -> None:
+    directory = log_dir(slug)
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        os.chmod(directory, 0o700)
+    except OSError as exc:
+        raise HarnessError(f"cannot create Sandbox log directory {directory}: {exc}") from exc
+
+
+def check_runtime_space() -> None:
+    root = runtime_root()
+    reason = runtime_space_error(root, disk_free_bytes(root))
+    if reason is not None:
+        raise HarnessError(reason)
 
 
 def install_container_package(slug: str) -> None:
@@ -444,6 +490,8 @@ def start_container(
     if repo is not None:
         cmd += ["--label", f"org.kde-sandbox.repo={repo}"]
     cmd += [
+        "--label",
+        f"{SANDBOX_OWNER_LABEL}={os.environ.get(SANDBOX_OWNER_ENV, '').strip() or DEFAULT_OWNER}",
         "--cap-add=sys_nice",
         "--device",
         str(RENDER_NODE),
@@ -455,8 +503,10 @@ def start_container(
         cmd += ["-v", f"{repo}:/work:z"]
     cmd += ["-v", f"{outbox}:/out:z"]
     cmd += ["-v", f"{state_dir(slug)}:{CONTAINER_STATE_MOUNT}:z"]
+    cmd += ["-v", f"{log_dir(slug)}:{CONTAINER_LOG_MOUNT}:z"]
     for key, value in SANDBOX_ENV.items():
         cmd += ["-e", f"{key}={value}"]
+    cmd += ["-e", f"{CONTAINER_LOG_DIR_ENV}={CONTAINER_LOG_MOUNT}"]
     cmd += ["-e", f"KDE_SANDBOX_NAME={slug}"]
     cmd += [
         IMAGE,
@@ -537,6 +587,7 @@ def cmd_start(argv: list[str]) -> int:
     outbox = resolve_outbox(slug, args.out)
     require_podman()
     check_render_node()
+    check_runtime_space()
 
     cname = container_name(slug)
     info = podman_inspect_container(cname)
@@ -575,24 +626,34 @@ def cmd_start(argv: list[str]) -> int:
             file=sys.stderr,
         )
         remove_container_force(cname)
-        remove_state_dir(slug)
+        remove_runtime_state(slug)
     else:
-        remove_state_dir(slug)
+        remove_runtime_state(slug)
 
     ensure_outbox_dir(outbox)
     ensure_image()
 
     create_state_dir(slug)
     try:
+        create_log_dir(slug)
         install_container_package(slug)
         cid = start_container(slug, cname, repo, outbox, size)
         nested = wait_nested_ready(slug, cname)
+    except OSError as exc:
+        try:
+            remove_container_force(cname)
+        except Exception:
+            pass
+        remove_runtime_state(slug)
+        if is_no_space_error(exc):
+            raise HarnessError(runtime_full_message(runtime_root())) from exc
+        raise
     except Exception:
         try:
             remove_container_force(cname)
         except Exception:
             pass
-        remove_state_dir(slug)
+        remove_runtime_state(slug)
         raise
     write_state(slug, cname, cid, repo, outbox, size, nested=nested)
     print_start(slug, cname, cid, repo, outbox, size, existing=False)
@@ -650,7 +711,7 @@ def cmd_stop(argv: list[str]) -> int:
             )
         remove_container_force(cname)
         removed = True
-    remove_state_dir(slug)
+    remove_runtime_state(slug)
     if removed:
         print(f"Stopped Sandbox '{slug}' (container {cname} removed).")
     else:
@@ -999,7 +1060,7 @@ def record_stop_path(slug: str) -> Path:
 
 
 def record_log_path(slug: str) -> Path:
-    return state_dir(slug) / RECORD_LOG_FILE
+    return log_dir(slug) / RECORD_LOG_FILE
 
 
 def cleanup_record_state(slug: str) -> None:
@@ -1137,7 +1198,7 @@ def cmd_record_start(argv: list[str]) -> int:
         "--stop",
         f"{CONTAINER_STATE_MOUNT}/{RECORD_STOP_FILE}",
         "--log",
-        f"{CONTAINER_STATE_MOUNT}/{RECORD_LOG_FILE}",
+        f"{CONTAINER_LOG_MOUNT}/{RECORD_LOG_FILE}",
     ]
     try:
         start_recorder_detached(slug, env, helper_args, sandbox_workdir(info))
@@ -1367,15 +1428,11 @@ def cmd_launch(argv: list[str]) -> int:
     require_podman()
     info, nested = require_running_sandbox(slug)
     env = nested_env_for(nested)
-    logs_dir = state_dir(slug) / "logs"
-    logs_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(logs_dir, 0o700)
-    except OSError:
-        pass
+    logs_dir = log_dir(slug)
+    create_log_dir(slug)
     number = next_unused_index(logs_dir, "launch-", ".log")
     host_log = (logs_dir / f"launch-{number}.log").resolve()
-    container_log = f"{CONTAINER_STATE_MOUNT}/logs/launch-{number}.log"
+    container_log = f"{CONTAINER_LOG_MOUNT}/launch-{number}.log"
     workdir = sandbox_workdir(info)
     try:
         proc = exec_sandbox_helper(

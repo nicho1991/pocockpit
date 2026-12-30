@@ -23,6 +23,7 @@ from .bounded_log import BoundedLogDrainer, BoundedLogFile, DEFAULT_MAX_BYTES
 STATE_DIR = Path(os.environ.get("KDE_SANDBOX_STATE_DIR", "/run/kde-sandbox"))
 PACKAGE_DIR = STATE_DIR / "kde_sandbox"
 RUNTIME_DIR = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/1000"))
+LOG_DIR = Path(os.environ.get("KDE_SANDBOX_LOG_DIR", str(STATE_DIR / "logs")))
 INNER_DISPLAY = "wayland-kwin"
 READY_FILE = STATE_DIR / "nested-ready.json"
 STOP_REQUESTED = False
@@ -32,6 +33,8 @@ KDE_PROFILE_XDG_DATA_DIRS = (
 )
 PLASMA_SHELL_TIMEOUT = 30.0
 PLASMA_WELCOME_KDED_MODULE = "kded_plasma_welcome"
+BLUEDEVIL_KDED_MODULE = "bluedevil"
+DISABLED_KDED_MODULES = (PLASMA_WELCOME_KDED_MODULE, BLUEDEVIL_KDED_MODULE)
 
 
 def log(message: str) -> None:
@@ -122,21 +125,42 @@ def plasma_shell_ready(bus_address: str) -> bool:
     return "shell-ready" in output
 
 
+def disable_kded_module(content: str, module: str) -> str:
+    section = f"[Module-{module}]"
+    lines = content.splitlines()
+    start = next((index for index, line in enumerate(lines) if line.strip() == section), None)
+    if start is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([section, "autoload=false"])
+        return "\n".join(lines) + "\n"
+    end = start + 1
+    while end < len(lines):
+        stripped = lines[end].strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            break
+        end += 1
+    replaced = False
+    for index in range(start + 1, end):
+        if lines[index].split("=", 1)[0].strip() == "autoload":
+            lines[index] = "autoload=false"
+            replaced = True
+    if not replaced:
+        lines.insert(start + 1, "autoload=false")
+    return "\n".join(lines) + "\n"
+
+
 def seed_plasma_config(config_home: Path) -> None:
-    """Disable the Fedora Welcome Center kded autoload module for this Sandbox."""
+    """Disable kded modules that misbehave without a full host session."""
     config_home.mkdir(parents=True, exist_ok=True)
     # kded6 reads kded5rc per kded6(8); the filename keeps the KF5 name.
     kdedrc = config_home / "kded5rc"
-    section = f"[Module-{PLASMA_WELCOME_KDED_MODULE}]"
     existing = kdedrc.read_text() if kdedrc.is_file() else ""
-    if section in existing:
-        return
     content = existing
-    if content and not content.endswith("\n"):
-        content += "\n"
-    if content:
-        content += "\n"
-    content += f"{section}\nautoload=false\n"
+    for module in DISABLED_KDED_MODULES:
+        content = disable_kded_module(content, module)
+    if content == existing:
+        return
     kdedrc.write_text(content)
     try:
         os.chmod(kdedrc, 0o600)
@@ -247,6 +271,7 @@ def main() -> int:
     # child processes do not inherit the Harness's package path.
     os.environ.pop("PYTHONPATH", None)
     STATE_DIR.mkdir(parents=True, exist_ok=True)
+    LOG_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     RUNTIME_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
     os.environ["XDG_RUNTIME_DIR"] = str(RUNTIME_DIR)
 
@@ -275,7 +300,7 @@ def main() -> int:
     try:
         dbus_proc = spawn_logged_process(
             ["dbus-daemon", "--session", f"--address={bus_address}", "--nofork", "--nopidfile"],
-            STATE_DIR / "dbus.log",
+            LOG_DIR / "dbus.log",
             drainers,
             env=env,
         )
@@ -303,7 +328,7 @@ def main() -> int:
         )
         sway_proc = spawn_logged_process(
             ["sway", "--unsupported-gpu", "-c", str(sway_conf)],
-            STATE_DIR / "sway.log",
+            LOG_DIR / "sway.log",
             drainers,
             env=sway_env,
             cwd=os.environ.get("HOME", "/home/sandbox"),
@@ -355,7 +380,7 @@ def main() -> int:
                 "--socket",
                 INNER_DISPLAY,
             ],
-            STATE_DIR / "kwin.log",
+            LOG_DIR / "kwin.log",
             drainers,
             env=kwin_env,
             cwd=os.environ.get("HOME", "/home/sandbox"),
@@ -402,8 +427,8 @@ def main() -> int:
             if not module.is_file():
                 raise RuntimeError(f"{label} Input Helper module missing: {module}")
             helper_socket = STATE_DIR / socket_name
-            helper_log = STATE_DIR / "logs" / log_name
-            helper_log.parent.mkdir(parents=True, exist_ok=True)
+            helper_log = LOG_DIR / log_name
+            LOG_DIR.mkdir(parents=True, exist_ok=True)
             try:
                 if helper_socket.exists() or helper_socket.is_socket():
                     helper_socket.unlink()
@@ -489,7 +514,7 @@ def main() -> int:
         )
         activity_proc = spawn_logged_process(
             ["/usr/libexec/kactivitymanagerd"],
-            STATE_DIR / "kactivitymanagerd.log",
+            LOG_DIR / "kactivitymanagerd.log",
             drainers,
             env=shell_env,
             cwd=str(home_dir),
@@ -502,7 +527,7 @@ def main() -> int:
         )
         kded_proc = spawn_logged_process(
             ["kded6"],
-            STATE_DIR / "kded.log",
+            LOG_DIR / "kded.log",
             drainers,
             env=shell_env,
             cwd=str(home_dir),
@@ -521,7 +546,7 @@ def main() -> int:
         )
         plasmashell_proc = spawn_logged_process(
             ["plasmashell"],
-            STATE_DIR / "plasmashell.log",
+            LOG_DIR / "plasmashell.log",
             drainers,
             env=shell_env,
             cwd=str(home_dir),
