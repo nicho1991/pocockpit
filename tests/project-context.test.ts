@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  PROJECT_NOTES_UNGROUPED_TEXT,
   PROJECT_STATE_MAX_BYTES,
   PROJECT_STATE_MAX_SESSIONS,
+  buildProjectNotesPayload,
   buildProjectStatePayload,
+  parseProjectNotesPayload,
+  projectNotesText,
   projectPromptContext,
 } from '../src/shared/project-context';
-import type { ProjectStatePayload } from '../src/shared/project-context';
-import type { ProjectSummary } from '../src/shared/project';
+import type { ProjectNotesPayload, ProjectStatePayload } from '../src/shared/project-context';
+import type { ProjectRecord, ProjectSummary } from '../src/shared/project';
 import { projectSidebar } from '../src/shared/sidebar';
 import type { SessionSummary } from '../src/shared/session';
 
@@ -347,5 +351,145 @@ describe('project_state payload builder', () => {
     expect(payload.sessions.length).toBeGreaterThan(0);
     expect(payload.sessions.length).toBeLessThan(PROJECT_STATE_MAX_SESSIONS);
     expect(payload.sessions[0]?.id).toBe('big-000');
+  });
+});
+
+describe('project_notes payload', () => {
+  const notesProjects: readonly ProjectRecord[] = [
+    { id: 'p_acme', name: 'Acme', notes: 'Ship small PRs.\nAsk before reading notes.' },
+    { id: 'p_empty', name: 'Empty', notes: '' },
+    { id: 'p_blank', name: 'Blank', notes: '   \n\t ' },
+  ];
+  const notesSessions: readonly SessionSummary[] = [
+    session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    session('e1', { projectId: 'p_empty', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    session('b1', { projectId: 'p_blank', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    session('u1', { projectId: null, modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    session('orphan', { projectId: 'p_missing', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+  ];
+  const catalog = { projects: notesProjects, sessions: notesSessions };
+
+  function notesPayload(sessionId: string): ProjectNotesPayload {
+    const parsed = parseProjectNotesPayload(buildProjectNotesPayload(catalog, sessionId));
+    if (parsed === null) {
+      throw new Error(`expected a valid project_notes payload for ${sessionId}`);
+    }
+    return parsed;
+  }
+
+  it('builds the live Project name and notes for the calling Session', () => {
+    expect(buildProjectNotesPayload(catalog, 'a1')).toBe(
+      '{"status":"project","project":{"id":"p_acme","name":"Acme"},"notes":"Ship small PRs.\\nAsk before reading notes."}',
+    );
+    expect(notesPayload('a1')).toEqual({
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      notes: 'Ship small PRs.\nAsk before reading notes.',
+    });
+  });
+
+  it('keeps empty and whitespace notes on the Project payload', () => {
+    expect(notesPayload('e1')).toEqual({
+      status: 'project',
+      project: { id: 'p_empty', name: 'Empty' },
+      notes: '',
+    });
+    expect(notesPayload('b1')).toEqual({
+      status: 'project',
+      project: { id: 'p_blank', name: 'Blank' },
+      notes: '   \n\t ',
+    });
+  });
+
+  it('builds the Ungrouped payload for ungrouped, unknown, or orphaned Sessions', () => {
+    expect(buildProjectNotesPayload(catalog, 'u1')).toBe('{"status":"ungrouped"}');
+    expect(notesPayload('orphan')).toEqual({ status: 'ungrouped' });
+    expect(notesPayload('missing-session')).toEqual({ status: 'ungrouped' });
+  });
+
+  it('rejects malformed payload text', () => {
+    for (const text of [
+      '',
+      'not json',
+      '{}',
+      '[]',
+      'null',
+      '"ungrouped"',
+      '{"status":"unknown"}',
+      '{"status":"project"}',
+      '{"status":"project","project":null,"notes":"x"}',
+      '{"status":"project","project":[],"notes":"x"}',
+      '{"status":"project","project":{"id":"","name":"Acme"},"notes":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"  "},"notes":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"}}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"notes":7}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"notes":null}',
+    ]) {
+      expect(parseProjectNotesPayload(text)).toBeNull();
+    }
+  });
+
+  it('renders readable notes text, a no-notes message and an Ungrouped message', () => {
+    expect(
+      projectNotesText({
+        status: 'project',
+        project: { id: 'p_acme', name: 'Acme' },
+        notes: 'Ship small PRs.\nAsk before reading notes.',
+      }),
+    ).toBe('Project: Acme\nNotes:\nShip small PRs.\nAsk before reading notes.');
+    expect(
+      projectNotesText({ status: 'project', project: { id: 'p_empty', name: 'Empty' }, notes: '' }),
+    ).toBe('Project "Empty" has no notes.');
+    expect(
+      projectNotesText({
+        status: 'project',
+        project: { id: 'p_blank', name: 'Blank' },
+        notes: '  \n\t ',
+      }),
+    ).toBe('Project "Blank" has no notes.');
+    expect(projectNotesText({ status: 'ungrouped' })).toBe(PROJECT_NOTES_UNGROUPED_TEXT);
+  });
+});
+
+describe('Project notes stay out of prompts and project_state', () => {
+  it('never renders notes in the prompt section', () => {
+    const project: ProjectRecord = {
+      id: 'p_acme',
+      name: 'Acme',
+      notes: 'Ship small PRs.\nAsk before reading notes.',
+    };
+    const text = projectPromptContext(project);
+    expect(text).toBe(projectPromptContext({ id: 'p_acme', name: 'Acme' }));
+    expect(text).not.toContain('Ship small PRs.');
+  });
+
+  it('never includes notes in the project_state payload', () => {
+    const projects: readonly ProjectRecord[] = [
+      { id: 'p_acme', name: 'Acme', notes: 'Ship small PRs.\nAsk before reading notes.' },
+      { id: 'p_empty', name: 'Empty', notes: '' },
+    ];
+    const sessions: readonly SessionSummary[] = [
+      session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    ];
+    const text = buildProjectStatePayload({ projects, sessions, focusedSessionId: null });
+    expect(JSON.parse(text)).toEqual({
+      projects: [
+        { id: 'p_acme', name: 'Acme' },
+        { id: 'p_empty', name: 'Empty' },
+      ],
+      sessions: [
+        {
+          id: 'a1',
+          title: 'Session a1',
+          projectId: 'p_acme',
+          archived: false,
+          running: false,
+          focused: false,
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(text).not.toContain('Ship small PRs.');
+    expect(text).not.toContain('notes');
   });
 });
