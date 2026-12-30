@@ -1,0 +1,42 @@
+[
+  {
+    "session": "seed-acme",
+    "toolName": "project_notes",
+    "toolCallId": "call_mock_project_notes",
+    "text": "Project: Acme\nNotes:\nShip Project Notes slice 2: read-only project_notes tool. Retro scope: UI + persistence + tool + retro opt-in.",
+    "details": {
+      "ok": true
+    },
+    "isError": false
+  },
+  {
+    "session": "seed-acme",
+    "toolName": "project_notes",
+    "toolCallId": "call_mock_project_notes",
+    "text": "Project: Acme\nNotes:\nShip Project Notes slice 2: read-only project_notes tool. Retro scope: UI + persistence + tool + retro opt-in. Updated live: note edited in UI.",
+    "details": {
+      "ok": true
+    },
+    "isError": false
+  },
+  {
+    "session": "seed-beta",
+    "toolName": "project_notes",
+    "toolCallId": "call_mock_project_notes",
+    "text": "Project \"Beta\" has no notes.",
+    "details": {
+      "ok": true
+    },
+    "isError": false
+  },
+  {
+    "session": "seed-ungrouped",
+    "toolName": "project_notes",
+    "toolCallId": "call_mock_project_notes",
+    "text": "This Session is not in a Project (Ungrouped); there are no Project notes.",
+    "details": {
+      "ok": true
+    },
+    "isError": false
+  }
+]

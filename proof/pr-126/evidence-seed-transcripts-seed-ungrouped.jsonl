@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"seed-ungrouped","timestamp":"2026-12-27T18:00:00.000Z","cwd":"/tmp/notes-agent-work"}
+{"type":"session_info","id":"seed-ungrouped-e1","parentId":null,"timestamp":"2026-12-27T18:00:00.000Z","name":"Ungrouped Notes Session"}
+{"type":"message","id":"seed-ungrouped-e2","parentId":"seed-ungrouped-e1","timestamp":"2026-12-27T18:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Seeded session for the ungrouped Project Notes proof."}],"timestamp":1766858400000}}

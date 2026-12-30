@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"seed-beta","timestamp":"2026-12-27T18:00:00.000Z","cwd":"/tmp/notes-agent-work"}
+{"type":"session_info","id":"seed-beta-e1","parentId":null,"timestamp":"2026-12-27T18:00:00.000Z","name":"Beta Notes Session"}
+{"type":"message","id":"seed-beta-e2","parentId":"seed-beta-e1","timestamp":"2026-12-27T18:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Seeded session for the p_beta Project Notes proof."}],"timestamp":1766858400000}}

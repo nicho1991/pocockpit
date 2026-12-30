@@ -1,0 +1,16 @@
+{
+  "catalog": {
+    "version": 3,
+    "projects": [
+      { "id": "p_acme", "name": "Acme", "notes": "Ship Project Notes slice 2: read-only project_notes tool. Retro scope: UI + persistence + tool + retro opt-in." },
+      { "id": "p_beta", "name": "Beta", "notes": "" }
+    ],
+    "sessions": [
+      { "id": "seed-acme", "path": "/tmp/pi-notes-agent/agent/sessions/seed/seed-acme.jsonl", "archived": false, "projectId": "p_acme" },
+      { "id": "seed-beta", "path": "/tmp/pi-notes-agent/agent/sessions/seed/seed-beta.jsonl", "archived": false, "projectId": "p_beta" },
+      { "id": "seed-ungrouped", "path": "/tmp/pi-notes-agent/agent/sessions/seed/seed-ungrouped.jsonl", "archived": false }
+    ],
+    "selectedProjectId": "p_acme",
+    "focusedSessionId": "seed-acme"
+  }
+}
