@@ -29,19 +29,21 @@ commands and limits.
 **A recording runs on wall-clock time, including the seconds between your tool
 calls.** A 12 s clip can auto-stop while the model is still thinking before the
 next click lands, leaving a blank clip. Prepare the flow so the whole sequence
-executes in one `sandbox_run` script (a shell sequence of `kde-harness
-click`/`type`/`key`/`sleep` commands) while the recording runs; do not rely on
-one agent tool call per click inside a clip. Stop the recording after the script,
-then check the clip's returned duration/frame count and extract one or two
-frames to confirm it shows the states.
+executes in one host-side bash command (a shell sequence of
+`./tools/kde-sandbox/kde-harness click`/`type`/`key`/`sleep` commands) while the
+recording runs; `sandbox_run` executes inside the container, where the Harness
+is not installed. Do not rely on one agent tool call per click inside a clip.
+Stop the recording after the script, then check the clip's returned
+duration/frame count and extract one or two frames to confirm it shows the
+states.
 
 **Assert state as text before reading an image.** First call `sandbox_a11y` for
-the Nested Desktop's accessibility tree as text (roles, names, text/value, and
-node bounds; `kde-harness a11y` for the same data as JSON); then read the app's
-`state.json`, mock log, or `sandbox_windows` output through `sandbox_run`. Read
-a screenshot or video frame only to confirm what text cannot show, and prefer
-assertions on the `sandbox_a11y` text over per-step screenshots. Most clicks
-need no image read at all.
+the Nested Desktop's accessibility tree as text (roles, names, text, and node
+bounds; `kde-harness a11y` for the same data as JSON); also read the app's
+`state.json`, mock log, or `sandbox_windows` output directly. Read a screenshot
+or video frame only to confirm what text cannot show, and prefer assertions on
+the `sandbox_a11y` text over per-step screenshots. Most clicks need no image
+read at all.
 
 GitHub cannot embed WebM, so attach proof derived on the host from the Outbox
 `.webm` (the recording itself stays out of the repository):

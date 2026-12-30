@@ -97,10 +97,9 @@ def load_pyatspi() -> Any:
         if os.path.exists(SYSTEM_PYTHON) and os.path.realpath(sys.executable) != os.path.realpath(
             SYSTEM_PYTHON
         ):
-            os.execv(
-                SYSTEM_PYTHON,
-                [SYSTEM_PYTHON, "-m", "kde_sandbox.accessibility", *sys.argv[1:]],
-            )
+            args = list(sys.argv[1:])
+            module = "kde_sandbox.sandbox_ctl" if args[:1] == ["a11y"] else "kde_sandbox.accessibility"
+            os.execv(SYSTEM_PYTHON, [SYSTEM_PYTHON, "-m", module, *args])
         raise
 
 

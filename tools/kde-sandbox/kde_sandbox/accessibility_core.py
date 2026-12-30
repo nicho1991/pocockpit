@@ -14,6 +14,9 @@ MAX_NAME_CHARS = 120
 MAX_TEXT_CHARS = 120
 MAX_NODES_PER_WINDOW = 300
 MAX_PAYLOAD_BYTES = 16384
+# pyatspi DESKTOP_COORDS measured in this Nested Desktop: window-content-relative
+# (0,0 at the window's content top-left), not screen. The payload pairs bounds
+# with KWin's screen rect so callers can map to click coordinates.
 COORDINATE_ORIGIN = "window"
 
 

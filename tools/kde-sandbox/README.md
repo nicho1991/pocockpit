@@ -9,8 +9,9 @@ Kickoff launcher, task manager, system tray, and clock) as directly launched
 processes (`kactivitymanagerd`, `kded6`, `plasmashell`) with the Fedora look-and-
 feel profile; the Fedora Welcome Center and the `bluedevil` kded module (which
 otherwise retries `org.bluez.obex` without BlueZ) are suppressed. It is still not a booted
-session: there is no SDDM/login, logind seat, systemd user session, or
-xdg-desktop-portal.
+session: there is no SDDM/login, logind seat, or systemd user session. Native
+file dialogs use the `org.freedesktop.portal.FileChooser` portal, which the
+Nested Desktop's D-Bus activation environment supports.
 
 The agent-facing operating rules, limits, and failure modes live in
 [`docs/agents/kde-sandbox.md`](../../docs/agents/kde-sandbox.md). Domain terms are

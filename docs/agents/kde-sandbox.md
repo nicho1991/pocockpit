@@ -250,11 +250,14 @@ kind `file`, so it opens in the OS video player).
 **Recordings run on wall-clock time, including the seconds between agent tool
 calls.** A clip's `--duration` ceiling keeps counting while the model thinks, so
 a 12 s clip can auto-stop before the next `sandbox_click` lands. Prepare the
-flow, start the recording, then run the whole click/type/sleep sequence in one
-`sandbox_run` script (calling `kde-harness click`/`type`/`key` in order) and stop
-the recording after it — never rely on one agent tool call per click inside a
-clip. Verify state as text (app `state.json`, mock log, `windows`) before
-reading any image. Worked flow:
+flow, start the recording, then run the whole click/type/sleep sequence from one
+host-side bash command (chaining `./tools/kde-sandbox/kde-harness
+click`/`type`/`key`/`sleep` calls in order) and stop the recording after it.
+`sandbox_run` executes inside the container, where the Harness is not
+installed; the Harness click/type/key calls run from the host. Do not rely on
+one agent tool call per click inside a clip. Verify state as text (`sandbox_a11y`,
+app `state.json`, mock log, `sandbox_windows`) before reading any image. Worked
+flow:
 
 ```bash
 ./tools/kde-sandbox/kde-harness record-start --name demo --duration 15 --fps 10
@@ -291,6 +294,38 @@ plasmashell`) for the desktop background and bottom panel; do not assume every
 entry is an application window. Use the rectangles to target pointer commands
 and to check window placement; `launch` also returns the launched pid's window
 object.
+
+### `a11y`
+
+```
+./tools/kde-sandbox/kde-harness a11y [--name <slug>] [--window <substring>] [--max-chars N]
+```
+
+Read the Nested Desktop's AT-SPI accessibility tree as compact JSON:
+`{"origin":"window","windows":[{"app","title","pid","rect","screen","nodes":[{"role","name","text","x","y","width","height"}]}],"truncated","note"}`.
+Read-only; it does not inject input.
+
+- `--window <substring>` keeps only applications or windows whose app name or
+  title contains the substring (case-insensitive). No match returns `windows:
+[]` with a `note`.
+- `--max-chars N` is a JSON byte budget for the payload, 400–64000 (default
+  16384). The `sandbox_a11y` agent tool clamps its own `maxChars` to 500–30000
+  (default 12000) and renders the same tree as text lines
+  (`role "name" ["text"] @x,y WxH`).
+- Node extents come from `pyatspi` `DESKTOP_COORDS`. In this Nested Desktop
+  they are window-content-relative (observed `0,0` for a window KWin placed at
+  `320,114`), so the payload reports `origin: "window"`: add the matching
+  window's `screen` rect (KWin screen pixels, the same frame as `click`,
+  allowing for window decoration) to aim a click. Structural widgets that
+  report zero extents omit bounds.
+- Caps: 120 characters per name/text, 300 nodes per window, and the payload
+  byte budget; `truncated: true` marks a cut. A missing accessibility bus or
+  `pyatspi` returns an empty payload with a `note` instead of failing.
+- Electron apps expose their tree only when started with
+  `--force-renderer-accessibility`; canvas/WebGL/custom-painted UI and terminal
+  content beyond the `Text` interface are not covered. Prefer `sandbox_a11y`
+  (or this verb) to assert UI state as text before reading a screenshot; see
+  the AT-SPI section below for semantic write/action scripts.
 
 ### Pointer commands
 
@@ -401,8 +436,6 @@ reconciles stale app-owned/legacy containers on startup.
   64 MiB free, naming the runtime directory and cleanup commands; write
   failures caused by `ENOSPC` surface the same `$XDG_RUNTIME_DIR ... is full`
   diagnostic.
-- **No AT-SPI CLI verb**: there is no `atspi` command in v1; see the fallback
-  route below.
 - **No X11 host session or xdotool**: the Sandbox uses its own Nested Desktop
   (with nested Xwayland for Electron); host X11/xdotool/ydotool and
   `/dev/uinput` are not available or used.

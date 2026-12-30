@@ -42,20 +42,25 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   post-compaction run.
 - `project_state` is registered by the same inline extension with label
   `Read Project State`, `executionMode: 'sequential'`, annotations
-  `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`, zero
-  parameters, and `promptSnippet`/`promptGuidelines`. `execute` sends
-  `projects-state-request { requestId }` and resolves only from the correlated
-  `projects-state-response { requestId, payload }`; on timeout, malformed
-  response, stop or exit it returns an `isError` result saying current Project
-  state is unavailable with no cached fallback.
+  `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`, an
+  optional `projectId` string parameter, and
+  `promptSnippet`/`promptGuidelines`. `execute` sends
+  `projects-state-request { requestId, projectId? }` (the worker trims and omits
+  a blank `projectId`; main validates it again) and resolves only from the
+  correlated `projects-state-response { requestId, payload }`; on timeout,
+  malformed response, stop or exit it returns an `isError` result saying current
+  Project state is unavailable with no cached fallback.
 - Main builds the payload from the live in-memory catalog (`snapshot()` with the
   running/focus overlay) through `buildProjectStatePayload`, never from
   `state.json` or a per-worker copy. It includes Projects in creation order and
   discovered Sessions only (Draft Sessions and dormant missing-transcript records
   are absent), ordered by Project creation then `modifiedAt` descending with an id
-  tie-break and Ungrouped last, with no paths or Working Directory. It caps at 200
-  Sessions and 50 KB / 2000 lines, dropping whole trailing Sessions and adding
-  `truncated`, `projectsTotal`, `sessionsTotal` only when truncated.
+  tie-break and Ungrouped last, with no paths or Working Directory. With a
+  `projectId`, both Projects and Sessions are filtered to that Project (archived
+  Sessions included), an unknown id returns empty lists, and
+  `projectsTotal`/`sessionsTotal`/truncation describe the filtered set. It caps
+  at 200 Sessions and 50 KB / 2000 lines, dropping whole trailing Sessions and
+  adding `truncated`, `projectsTotal`, `sessionsTotal` only when truncated.
 - Subagents: pi-subagents children build their own `DefaultResourceLoader` with
   `extensionFactories: [...launch.hooks, ...commands, ...codemode, ...builtinMcp]`
   and `appendSystemPrompt` only from the launch's tagged prompt
@@ -81,7 +86,7 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 ## All `sandbox_*` tools are registered per Session and fail closed
 
 - Every Session worker's pi runtime registers `sandbox_status` plus the thirteen
-  action tools in `SANDBOX_TOOL_NAMES` (`sandbox_run`, `sandbox_launch`,
+  action tools in `SANDBOX_ACTION_TOOL_NAMES` (`sandbox_run`, `sandbox_launch`,
   `sandbox_screenshot`, `sandbox_record_start`, `sandbox_record_stop`,
   `sandbox_windows`, `sandbox_a11y`, `sandbox_click`, `sandbox_doubleclick`,
   `sandbox_drag`, `sandbox_scroll`, `sandbox_type`, `sandbox_key`) through
