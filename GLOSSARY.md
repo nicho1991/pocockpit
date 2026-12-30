@@ -8,6 +8,10 @@ A desktop cockpit for running pi coding sessions in local Working Directories.
 A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**. Within a **Project**, work happens on one feature branch per repo for the whole **Project** and opens one PR per repo, unless the user explicitly asks otherwise.
 _Avoid_: workspace, repo, folder
 
+**Project Note**:
+Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it.
+_Avoid_: scratchpad, memo, project description
+
 **Working Directory**:
 The filesystem directory a **Session**'s pi runtime runs in (`cwd`), chosen when its **Draft Session** is sent and fixed for the **Session**'s lifetime. Independent of **Projects**; relative **Artifact** paths resolve against it.
 _Avoid_: project, project root, folder
