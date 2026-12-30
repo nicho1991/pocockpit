@@ -977,7 +977,7 @@ describe('Session Manager Questionnaires', () => {
     alpha?.emit({ type: 'questionnaire-pending', pending });
 
     const record = pendingRecordOf({ id: 'q-1', context: 'Choose the stack' });
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([record]);
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([record]);
     expect(harness.questionnaires.snapshot('a1')).toEqual({ sessionId: 'a1', records: [record] });
     expect(harness.manager.getQuestionnaireSnapshot('a1')).toEqual({
       sessionId: 'a1',
@@ -1011,7 +1011,7 @@ describe('Session Manager Questionnaires', () => {
 
     draftWorker?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire() });
 
-    expect(harness.questionnaires.recordsFor('new-1')).toEqual([]);
+    expect(harness.questionnaires.snapshot('new-1').records).toEqual([]);
     expect(harness.manager.getQuestionnaireSnapshot('new-1').records).toEqual([]);
     expect(harness.manager.submitQuestionnaire('new-1', 'q-1', ['A', ''], '')).toBe(false);
     expect(harness.manager.dismissQuestionnaire('new-1', 'q-1')).toBe(false);
@@ -1049,7 +1049,7 @@ describe('Session Manager Questionnaires', () => {
         remarks: '  Ready when you are  ',
       },
     ]);
-    const records = harness.questionnaires.recordsFor('a1');
+    const records = harness.questionnaires.snapshot('a1').records;
     expect(records).toEqual([
       {
         id: 'q-1',
@@ -1084,9 +1084,9 @@ describe('Session Manager Questionnaires', () => {
     const alpha = harness.workers.spawned[0]?.worker;
     alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-2' }) });
 
-    expect(harness.manager.submitQuestionnaire('a1', 'q-2', ['   '], '   ')).toBe(true);
+    expect(harness.manager.submitQuestionnaire('a1', 'q-2', ['   ', '   '], '   ')).toBe(true);
 
-    const record = harness.questionnaires.recordsFor('a1')[0];
+    const record = harness.questionnaires.snapshot('a1').records[0];
     expect(record).toEqual({
       id: 'q-2',
       status: 'Answered',
@@ -1102,6 +1102,31 @@ describe('Session Manager Questionnaires', () => {
       resolvedAt: '2025-02-01T00:00:00.000Z',
     });
     expect(record !== undefined && 'remarks' in record).toBe(false);
+  });
+
+  it('rejects submit when answers do not match the pending Question count', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    const notifications = harness.notifyCount();
+    const events: unknown[] = [];
+    const unsubscribe = harness.manager.onQuestionnaireChanged((snapshot) => {
+      events.push(snapshot);
+    });
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['   '], '')).toBe(false);
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', '', 'extra'], '')).toBe(false);
+
+    expect(alpha?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(false);
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([pendingRecordOf({ id: 'q-1' })]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(
+      pendingQuestionnaire({ id: 'q-1' }),
+    );
+    expect(harness.notifyCount()).toBe(notifications);
+    expect(events).toEqual([]);
+    unsubscribe();
   });
 
   it('dismisses a pending Questionnaire without answers', async () => {
@@ -1121,7 +1146,7 @@ describe('Session Manager Questionnaires', () => {
     expect(alpha?.sent.filter((message) => message.type === 'questionnaire-resolve')).toEqual([
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed' },
     ]);
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([
       {
         id: 'q-1',
         status: 'Dismissed',
@@ -1156,7 +1181,7 @@ describe('Session Manager Questionnaires', () => {
     expect(harness.manager.dismissQuestionnaire('a1', 'q-wrong')).toBe(false);
     expect(harness.manager.submitQuestionnaire('b1', 'q-1', ['A', ''], '')).toBe(false);
     expect(alpha?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(false);
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([record]);
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([record]);
     expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(
       pendingQuestionnaire({ id: 'q-1' }),
     );
@@ -1190,7 +1215,7 @@ describe('Session Manager Questionnaires', () => {
     expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
     expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(false);
 
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([pendingRecordOf({ id: 'q-1' })]);
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([pendingRecordOf({ id: 'q-1' })]);
     expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(
       pendingQuestionnaire({ id: 'q-1' }),
     );
@@ -1211,7 +1236,7 @@ describe('Session Manager Questionnaires', () => {
 
     alpha?.emitExit(1);
 
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([
       {
         ...pendingRecordOf({ id: 'q-1' }),
         status: 'Stale',
@@ -1241,7 +1266,7 @@ describe('Session Manager Questionnaires', () => {
 
     alpha?.emit({ type: 'error', message: 'pi failed' });
 
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([
       {
         ...pendingRecordOf({ id: 'q-1' }),
         status: 'Stale',
@@ -1265,7 +1290,7 @@ describe('Session Manager Questionnaires', () => {
 
     alpha?.emit({ type: 'questionnaire-stale', id: 'q-1' });
 
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([
       {
         ...pendingRecordOf({ id: 'q-1' }),
         status: 'Stale',
@@ -1279,7 +1304,7 @@ describe('Session Manager Questionnaires', () => {
     const after = harness.notifyCount();
     alpha?.emit({ type: 'questionnaire-stale', id: 'q-missing' });
     expect(harness.notifyCount()).toBe(after);
-    expect(harness.questionnaires.recordsFor('a1').map((record) => record.status)).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records.map((record) => record.status)).toEqual([
       'Stale',
     ]);
   });
@@ -1297,7 +1322,7 @@ describe('Session Manager Questionnaires', () => {
     expect(await harness.manager.archiveSession('a1')).toBe(true);
 
     expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
-    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+    expect(harness.questionnaires.snapshot('a1').records).toEqual([
       {
         ...pendingRecordOf({ id: 'q-1' }),
         status: 'Stale',
@@ -1317,7 +1342,7 @@ describe('Session Manager Questionnaires', () => {
 
     expect(await harness.manager.archiveSession('b1')).toBe(true);
 
-    expect(harness.questionnaires.recordsFor('b1')).toEqual([
+    expect(harness.questionnaires.snapshot('b1').records).toEqual([
       {
         ...pendingRecordOf({ id: 'q-b' }),
         status: 'Stale',
@@ -1343,7 +1368,7 @@ describe('Session Manager Questionnaires', () => {
     await harness.manager.shutdown();
 
     for (const sessionId of ['a1', 'b1']) {
-      const records = harness.questionnaires.recordsFor(sessionId);
+      const records = harness.questionnaires.snapshot(sessionId).records;
       expect(records).toHaveLength(1);
       expect(records[0]?.status).toBe('Stale');
       expect(records[0]?.resolvedAt).toBe('2025-02-02T07:00:00.000Z');

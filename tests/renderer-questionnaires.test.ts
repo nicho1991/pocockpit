@@ -12,6 +12,7 @@ import {
   QUESTIONNAIRE_COPY,
   buildQuestionnaireEntries,
   resolveQuestionnaireSelection,
+  updateQuestionnaireSelection,
 } from '../src/renderer/questionnaire-model';
 
 const root = path.resolve(__dirname, '..');
@@ -138,6 +139,57 @@ describe('Questionnaire entry helpers', () => {
     expect(resolveQuestionnaireSelection(history, null)).toBe('q-stale');
     expect(resolveQuestionnaireSelection([], null)).toBeNull();
   });
+
+  it('selects a newly pending Questionnaire even after a history record was selected', () => {
+    const history = buildQuestionnaireEntries(null, [ANSWERED, STALE]);
+    const withPending = buildQuestionnaireEntries(PENDING, [ANSWERED, STALE]);
+    const historySelection = updateQuestionnaireSelection(history, {
+      selectedId: 'q-answered',
+      pendingId: null,
+    });
+    expect(historySelection).toEqual({ selectedId: 'q-answered', pendingId: null });
+
+    expect(updateQuestionnaireSelection(withPending, historySelection)).toEqual({
+      selectedId: 'q-pending',
+      pendingId: 'q-pending',
+    });
+
+    const nextPending: PendingQuestionnaire = { ...PENDING, id: 'q-next' };
+    expect(
+      updateQuestionnaireSelection(buildQuestionnaireEntries(nextPending, [ANSWERED, STALE]), {
+        selectedId: 'q-pending',
+        pendingId: 'q-pending',
+      }),
+    ).toEqual({ selectedId: 'q-next', pendingId: 'q-next' });
+  });
+
+  it('keeps a clicked history record selected while the pending id is unchanged', () => {
+    const withPending = buildQuestionnaireEntries(PENDING, [ANSWERED, STALE]);
+    expect(
+      updateQuestionnaireSelection(withPending, {
+        selectedId: 'q-answered',
+        pendingId: 'q-pending',
+      }),
+    ).toEqual({ selectedId: 'q-answered', pendingId: 'q-pending' });
+  });
+
+  it('falls back to the next pending or newest history when the pending Questionnaire resolves', () => {
+    const history = buildQuestionnaireEntries(null, [ANSWERED, STALE]);
+    expect(
+      updateQuestionnaireSelection(history, {
+        selectedId: 'q-pending',
+        pendingId: 'q-pending',
+      }),
+    ).toEqual({ selectedId: 'q-stale', pendingId: null });
+
+    const nextPending: PendingQuestionnaire = { ...PENDING, id: 'q-next' };
+    expect(
+      updateQuestionnaireSelection(buildQuestionnaireEntries(nextPending, [ANSWERED, STALE]), {
+        selectedId: 'q-pending',
+        pendingId: 'q-pending',
+      }),
+    ).toEqual({ selectedId: 'q-next', pendingId: 'q-next' });
+  });
 });
 
 describe('Questions tab shell', () => {
@@ -261,6 +313,17 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(applyCatalog).not.toContain('pendingQuestionnaire');
   });
 
+  it('retries a failed snapshot request instead of caching the rejection forever', () => {
+    const ensure = functionBody(rendererSource, 'ensureQuestionnaireSnapshot');
+    const catchIndex = ensure.indexOf('.catch(');
+    expect(catchIndex).toBeGreaterThan(-1);
+    const retryIndex = ensure.indexOf('questionnaireSnapshotRequested.delete(sessionId)');
+    expect(retryIndex).toBeGreaterThan(catchIndex);
+    expect(ensure.indexOf('questionnaireSnapshotRequested.add(sessionId)')).toBeLessThan(
+      catchIndex,
+    );
+  });
+
   it('keeps typed drafts in memory keyed by pending Questionnaire id and clears resolved ones', () => {
     expect(rendererSource).toContain(
       'const questionnaireDrafts = new Map<string, QuestionnaireDraft>();',
@@ -294,7 +357,8 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(sync).toContain('questionnaireEntries.length');
     const renderPane = functionBody(rendererSource, 'renderQuestionsPaneForFocused');
     expect(renderPane).toContain('buildQuestionnaireEntries(');
-    expect(renderPane).toContain('resolveQuestionnaireSelection(');
+    expect(renderPane).toContain('updateQuestionnaireSelection(');
+    expect(renderPane).toContain('selectedQuestionnairePendingId');
     expect(renderPane).toContain('render(false)');
     expect(renderPane).toContain('questionnaireDrafts.set(entry.id, draft)');
     expect(renderPane).toContain('renderQuestionsPane(questionsPane');
@@ -366,8 +430,15 @@ describe('Terminal waiting notice and blocked input', () => {
     const sync = functionBody(rendererSource, 'syncMainPane');
     expect(sync).toContain('syncTerminalWaiting(');
     expect(sync).toContain('hideTerminalWaiting();');
+    const selectPending = functionBody(
+      rendererSource,
+      'selectPendingQuestionnaireForFocusedSession',
+    );
+    expect(selectPending).toContain('pendingQuestionnaire');
+    expect(selectPending).toContain('selectedQuestionnaireId = pending.id');
+    expect(selectPending).toContain('selectedQuestionnairePendingId = pending.id');
     expect(rendererSource).toMatch(
-      /openQuestionsButton\.addEventListener\('click', \(\) => \{\s*activeMainTab = 'questions';\s*render\(\);\s*\}\);/u,
+      /openQuestionsButton\.addEventListener\('click', \(\) => \{\s*selectPendingQuestionnaireForFocusedSession\(\);\s*activeMainTab = 'questions';\s*render\(\);\s*\}\);/u,
     );
     for (const source of [rendererSource, questionsSource, html]) {
       expect(source).not.toContain('No pending Questionnaire — the terminal is ready for input.');

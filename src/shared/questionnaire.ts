@@ -174,7 +174,7 @@ export function validateQuestionnaireParams(raw: unknown): ValidateQuestionnaire
   };
 }
 
-function isQuestionnaireStatus(value: unknown): value is QuestionnaireStatus {
+export function isQuestionnaireStatus(value: unknown): value is QuestionnaireStatus {
   return QUESTIONNAIRE_STATUSES.some((status) => status === value);
 }
 

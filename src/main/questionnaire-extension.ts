@@ -11,8 +11,7 @@ import type { Static } from 'typebox';
 import { errorMessage } from './error-message';
 import { isRecord } from '../shared/record';
 import {
-  QUESTIONNAIRE_MAX_QUESTIONS,
-  QUESTIONNAIRE_MIN_QUESTIONS,
+  isQuestionnaireStatus,
   questionnaireDismissedTranscriptRow,
   questionnairePendingTranscriptRow,
   questionnaireResultText,
@@ -51,8 +50,6 @@ const QUESTIONNAIRE_PARAMETERS = Type.Object({
       ),
     }),
     {
-      minItems: QUESTIONNAIRE_MIN_QUESTIONS,
-      maxItems: QUESTIONNAIRE_MAX_QUESTIONS,
       description: 'Two or more Questions to ask in one round',
     },
   ),
@@ -103,10 +100,6 @@ class QuestionnaireTranscriptRow implements Component {
 
 function transcriptRow(text: string): Component {
   return new QuestionnaireTranscriptRow(text);
-}
-
-function isQuestionnaireStatus(value: unknown): value is QuestionnaireRecord['status'] {
-  return value === 'Pending' || value === 'Answered' || value === 'Stale' || value === 'Dismissed';
 }
 
 function transcriptRecordFromDetails(details: unknown): QuestionnaireRecord | null {

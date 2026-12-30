@@ -5,7 +5,7 @@ import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
-import { parsePendingQuestionnaire } from './questionnaire';
+import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
@@ -104,8 +104,6 @@ function parseProjectSummaryField(
   return { ok: true, project: { id, name } };
 }
 
-const MAX_QUESTIONNAIRE_ANSWERS = 20;
-
 function parseSizeFields(
   record: Record<string, unknown>,
 ): { readonly cols: number; readonly rows: number } | null {
@@ -198,7 +196,7 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     }
     if (outcome === 'Answered') {
       const rawAnswers = value['answers'];
-      if (!Array.isArray(rawAnswers) || rawAnswers.length > MAX_QUESTIONNAIRE_ANSWERS) {
+      if (!Array.isArray(rawAnswers) || rawAnswers.length > QUESTIONNAIRE_MAX_QUESTIONS) {
         return null;
       }
       const answers: string[] = [];

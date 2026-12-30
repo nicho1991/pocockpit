@@ -131,10 +131,10 @@ describe('createQuestionnaireStore recordPending', () => {
     const record = harness.store.recordPending('s1', pendingQuestionnaire());
 
     expect(record).toEqual(expectedPendingRecord());
-    expect(harness.store.recordsFor('s1')).toEqual([record]);
+    expect(harness.store.snapshot('s1').records).toEqual([record]);
     expect(harness.store.pendingRecord('s1')).toEqual(record);
     expect(harness.store.snapshot('s1')).toEqual({ sessionId: 's1', records: [record] });
-    expect(harness.store.recordsFor('s2')).toEqual([]);
+    expect(harness.store.snapshot('s2').records).toEqual([]);
     expect(harness.store.pendingRecord('s2')).toBeNull();
 
     const raw = readRawState(harness.statePath);
@@ -147,7 +147,7 @@ describe('createQuestionnaireStore recordPending', () => {
       appState: createStateStore(harness.statePath, () => undefined),
       logError: () => undefined,
     });
-    expect(reloaded.recordsFor('s1')).toEqual([
+    expect(reloaded.snapshot('s1').records).toEqual([
       { ...record, status: 'Stale', resolvedAt: CREATED_AT },
     ]);
     expect(reloaded.pendingRecord('s1')).toBeNull();
@@ -168,7 +168,7 @@ describe('createQuestionnaireStore recordPending', () => {
     );
 
     expect(duplicate).toBe(first);
-    expect(harness.store.recordsFor('s1')).toEqual([first]);
+    expect(harness.store.snapshot('s1').records).toEqual([first]);
     expect(events).toEqual([]);
     expect(readRawState(harness.statePath)['questionnaires']).toEqual({
       version: QUESTIONNAIRES_STATE_VERSION,
@@ -206,7 +206,7 @@ describe('createQuestionnaireStore resolve', () => {
       createdAt: CREATED_AT,
       resolvedAt: RESOLVED_AT,
     });
-    expect(harness.store.recordsFor('s1')).toEqual([resolved]);
+    expect(harness.store.snapshot('s1').records).toEqual([resolved]);
     expect(harness.store.pendingRecord('s1')).toBeNull();
     expect(harness.store.resolve('s1', 'q-1', 'Dismissed')).toBeNull();
   });
@@ -280,7 +280,7 @@ describe('createQuestionnaireStore resolve', () => {
     expect(harness.store.resolve('s1', 'missing', 'Answered', ['A', 'B'])).toBeNull();
     expect(harness.store.resolve('s2', 'q-1', 'Dismissed')).toBeNull();
     expect(events).toEqual([]);
-    expect(harness.store.recordsFor('s1')).toEqual([answered]);
+    expect(harness.store.snapshot('s1').records).toEqual([answered]);
     expect(readRawState(harness.statePath)['questionnaires']).toEqual({
       version: QUESTIONNAIRES_STATE_VERSION,
       sessions: { s1: [answered] },
@@ -314,7 +314,7 @@ describe('createQuestionnaireStore markStale', () => {
     expect(changed).toEqual([
       { ...expectedPendingRecord({ id: 'q-1' }), status: 'Stale', resolvedAt: RESOLVED_AT },
     ]);
-    expect(harness.store.recordsFor('s1').map((record) => record.status)).toEqual([
+    expect(harness.store.snapshot('s1').records.map((record) => record.status)).toEqual([
       'Stale',
       'Answered',
     ]);
@@ -364,7 +364,7 @@ describe('createQuestionnaireStore load and ordering', () => {
       },
     });
 
-    expect(harness.store.recordsFor('s1')).toEqual([
+    expect(harness.store.snapshot('s1').records).toEqual([
       { ...pending, status: 'Stale', resolvedAt: CREATED_AT },
     ]);
     expect(harness.store.pendingRecord('s1')).toBeNull();
@@ -398,12 +398,6 @@ describe('createQuestionnaireStore load and ordering', () => {
       pendingQuestionnaire({ id: 'q-pending', createdAt: '2026-12-30T08:00:00.000Z' }),
     );
 
-    expect(harness.store.recordsFor('s1').map((record) => record.id)).toEqual([
-      'q-old',
-      'q-new',
-      'q-dismissed',
-      'q-pending',
-    ]);
     expect(harness.store.snapshot('s1').records.map((record) => record.id)).toEqual([
       'q-pending',
       'q-new',
@@ -432,7 +426,7 @@ describe('createQuestionnaireStore without appState', () => {
 
     const resolved = store.resolve('s1', 'q-1', 'Answered', ['PostgreSQL', '']);
     expect(resolved?.status).toBe('Answered');
-    expect(store.recordsFor('s1')).toEqual([resolved]);
+    expect(store.snapshot('s1').records).toEqual([resolved]);
 
     store.recordPending('s1', pendingQuestionnaire({ id: 'q-2' }));
     expect(store.markStale('s1', 'q-2')).toHaveLength(1);
@@ -461,8 +455,7 @@ describe('createQuestionnaireStore onChanged and persistence isolation', () => {
     expect(events[1]).toEqual(harness.store.snapshot('s1'));
     expect((events[1] as { sessionId: string }).sessionId).toBe('s1');
 
-    harness.store.snapshot('s1');
-    harness.store.recordsFor('s1');
+    expect(harness.store.snapshot('s1').records).toHaveLength(1);
     harness.store.pendingRecord('s1');
     expect(events).toHaveLength(2);
 
@@ -558,7 +551,7 @@ describe('createQuestionnaireStore onChanged and persistence isolation', () => {
       },
     });
 
-    expect(harness.store.recordsFor('s1')).toEqual(existing.sessions['s1']);
+    expect(harness.store.snapshot('s1').records).toEqual(existing.sessions['s1']);
     expect(harness.store.snapshot('s1')).toEqual({
       sessionId: 's1',
       records: existing.sessions['s1'],

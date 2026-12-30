@@ -22,7 +22,11 @@ import { normalizeProjectName } from './project';
 import type { ProjectSummary } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
-import { parsePendingQuestionnaire, parseQuestionnaireRecord } from './questionnaire';
+import {
+  QUESTIONNAIRE_MAX_QUESTIONS,
+  parsePendingQuestionnaire,
+  parseQuestionnaireRecord,
+} from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
 
 export type { DraftCommand } from './draft-command';
@@ -1159,7 +1163,6 @@ export function parseDraftSandboxDropResult(value: unknown): boolean {
   return value === true;
 }
 
-const MAX_QUESTIONNAIRE_ANSWERS = 20;
 const MAX_QUESTIONNAIRE_TEXT_LENGTH = 20000;
 
 export function parseQuestionnaireSnapshotRequest(
@@ -1203,7 +1206,7 @@ export function parseQuestionnaireSubmitRequest(value: unknown): QuestionnaireSu
   if (!isNonEmptyString(sessionId) || !isNonEmptyString(id)) {
     return null;
   }
-  if (!Array.isArray(rawAnswers) || rawAnswers.length > MAX_QUESTIONNAIRE_ANSWERS) {
+  if (!Array.isArray(rawAnswers) || rawAnswers.length > QUESTIONNAIRE_MAX_QUESTIONS) {
     return null;
   }
   const answers: string[] = [];

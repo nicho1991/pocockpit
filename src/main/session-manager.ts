@@ -134,7 +134,6 @@ interface SessionRuntime {
   generating: boolean;
   queue: SessionQueueState;
   projectContext: ProjectSummary | null;
-  pendingQuestionnaireId: string | null;
   readonly pendingRenames: Map<number, (ok: boolean) => void>;
   stopping: boolean;
   exited: boolean;
@@ -290,7 +289,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return;
     }
     runtime.exited = true;
-    runtime.pendingQuestionnaireId = null;
     const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
     failPendingRenames(runtime);
     if (runtime.killTimer !== null) {
@@ -333,7 +331,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const stopRuntime = (sessionId: string, runtime: SessionRuntime): Promise<void> => {
     if (!runtime.stopping) {
       runtime.stopping = true;
-      runtime.pendingQuestionnaireId = null;
       const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
       runtime.worker.postMessage({ type: 'stop' });
       if (!runtime.exited) {
@@ -465,7 +462,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         if (isCurrent()) {
           errors.set(sessionId, message.message);
-          runtime.pendingQuestionnaireId = null;
           questionnaires.markStale(sessionId);
           if (!runtime.readySettled) {
             runtime.readySettled = true;
@@ -481,7 +477,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (message.type === 'questionnaire-pending') {
         if (isCurrent() && !runtime.draft) {
-          runtime.pendingQuestionnaireId = message.pending.id;
           questionnaires.recordPending(sessionId, message.pending);
           notifyCatalog();
         }
@@ -489,9 +484,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (message.type === 'questionnaire-stale') {
         const changed = questionnaires.markStale(sessionId, message.id);
-        if (runtime.pendingQuestionnaireId === message.id) {
-          runtime.pendingQuestionnaireId = null;
-        }
         if (changed.length > 0) {
           notifyCatalog();
         }
@@ -552,7 +544,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
       projectContext: projectContextFor(start.sessionId),
-      pendingQuestionnaireId: null,
       pendingRenames: new Map(),
       stopping: false,
       exited: false,
@@ -723,22 +714,55 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const findSession = (sessionId: string): SessionSummary | undefined =>
     store.snapshot().sessions.find((entry) => entry.id === sessionId);
 
-  const canResolveQuestionnaire = (sessionId: string, id: string): SessionRuntime | null => {
+  type QuestionnaireResolutionRequest =
+    | {
+        readonly outcome: 'Answered';
+        readonly answers: readonly string[];
+        readonly remarks: string;
+      }
+    | { readonly outcome: 'Dismissed' };
+
+  const resolveQuestionnaire = (
+    sessionId: string,
+    id: string,
+    request: QuestionnaireResolutionRequest,
+  ): boolean => {
+    // Pending state lives only in QuestionnaireStore, so every caller resolves against the store.
     const runtime = runtimes.get(sessionId);
-    if (
-      runtime === undefined ||
-      runtime.exited ||
-      runtime.stopping ||
-      runtime.draft ||
-      runtime.pendingQuestionnaireId !== id
-    ) {
-      return null;
+    if (runtime === undefined || runtime.exited || runtime.stopping || runtime.draft) {
+      return false;
     }
     const pending = questionnaires.pendingRecord(sessionId);
     if (pending?.id !== id) {
-      return null;
+      return false;
     }
-    return runtime;
+    if (request.outcome === 'Answered' && request.answers.length !== pending.questions.length) {
+      return false;
+    }
+    const message: MainToWorkerMessage =
+      request.outcome === 'Answered'
+        ? {
+            type: 'questionnaire-resolve',
+            id,
+            outcome: 'Answered',
+            answers: [...request.answers],
+            remarks: request.remarks,
+          }
+        : { type: 'questionnaire-resolve', id, outcome: 'Dismissed' };
+    try {
+      runtime.worker.postMessage(message);
+    } catch {
+      return false;
+    }
+    const resolved =
+      request.outcome === 'Answered'
+        ? questionnaires.resolve(sessionId, id, 'Answered', request.answers, request.remarks)
+        : questionnaires.resolve(sessionId, id, 'Dismissed');
+    if (resolved === null) {
+      return false;
+    }
+    notifyCatalog();
+    return true;
   };
 
   const archiveSession = async (sessionId: string): Promise<boolean> => {
@@ -1130,46 +1154,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       answers: readonly string[],
       remarks: string,
     ): boolean {
-      const runtime = canResolveQuestionnaire(sessionId, id);
-      if (runtime === null) {
-        return false;
-      }
-      try {
-        runtime.worker.postMessage({
-          type: 'questionnaire-resolve',
-          id,
-          outcome: 'Answered',
-          answers: [...answers],
-          remarks,
-        });
-      } catch {
-        return false;
-      }
-      const resolved = questionnaires.resolve(sessionId, id, 'Answered', answers, remarks);
-      if (resolved === null) {
-        return false;
-      }
-      runtime.pendingQuestionnaireId = null;
-      notifyCatalog();
-      return true;
+      return resolveQuestionnaire(sessionId, id, { outcome: 'Answered', answers, remarks });
     },
     dismissQuestionnaire(sessionId: string, id: string): boolean {
-      const runtime = canResolveQuestionnaire(sessionId, id);
-      if (runtime === null) {
-        return false;
-      }
-      try {
-        runtime.worker.postMessage({ type: 'questionnaire-resolve', id, outcome: 'Dismissed' });
-      } catch {
-        return false;
-      }
-      const resolved = questionnaires.resolve(sessionId, id, 'Dismissed');
-      if (resolved === null) {
-        return false;
-      }
-      runtime.pendingQuestionnaireId = null;
-      notifyCatalog();
-      return true;
+      return resolveQuestionnaire(sessionId, id, { outcome: 'Dismissed' });
     },
     onQuestionnaireChanged(listener) {
       return questionnaires.onChanged(listener);

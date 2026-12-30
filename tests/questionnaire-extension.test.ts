@@ -8,6 +8,7 @@ import {
   createQuestionnaireTool,
 } from '../src/main/questionnaire-extension';
 import {
+  QUESTIONNAIRE_MAX_QUESTIONS,
   questionnaireDismissedTranscriptRow,
   questionnairePendingTranscriptRow,
   questionnaireResultText,
@@ -125,8 +126,7 @@ describe('questionnaire tool', () => {
         readonly context: { readonly type: string };
         readonly questions: {
           readonly type: string;
-          readonly minItems: number;
-          readonly maxItems: number;
+          readonly description: string;
           readonly items: {
             readonly required: readonly string[];
             readonly properties: Record<string, unknown>;
@@ -138,8 +138,10 @@ describe('questionnaire tool', () => {
     expect(schema.required).toEqual(['questions']);
     expect(schema.properties.context.type).toBe('string');
     expect(schema.properties.questions.type).toBe('array');
-    expect(schema.properties.questions.minItems).toBe(2);
-    expect(schema.properties.questions.maxItems).toBe(20);
+    expect(schema.properties.questions.description).toContain('Two or more Questions');
+    // pi validates the TypeBox schema before execute(), so min/max stay out of it for clear errors.
+    expect('minItems' in schema.properties.questions).toBe(false);
+    expect('maxItems' in schema.properties.questions).toBe(false);
     expect(schema.properties.questions.items.required).toEqual(['prompt']);
     expect(Object.keys(schema.properties.questions.items.properties)).toEqual([
       'prompt',
@@ -184,6 +186,17 @@ describe('questionnaire tool', () => {
       undefined,
       createToolContext(),
     );
+    const tooManyQuestions = await tool.execute(
+      'call-2b',
+      {
+        questions: Array.from({ length: QUESTIONNAIRE_MAX_QUESTIONS + 1 }, (_, index) => ({
+          prompt: `Question ${String(index + 1)}?`,
+        })),
+      },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
     for (const params of [
       {},
       { questions: 'nope' },
@@ -209,6 +222,8 @@ describe('questionnaire tool', () => {
         'A Questionnaire needs at least two Questions; ask a single question in chat instead.',
       );
     }
+    expect(tooManyQuestions.isError).toBe(true);
+    expect(resultText(tooManyQuestions)).toBe('A Questionnaire can have at most 20 Questions.');
   });
 
   it('normalizes valid params, forwards the signal, and returns the Answered prose and details', async () => {

@@ -24,7 +24,6 @@ export interface QuestionnaireStoreOptions {
 }
 
 export interface QuestionnaireStore {
-  recordsFor(sessionId: string): readonly QuestionnaireRecord[];
   snapshot(sessionId: string): QuestionnaireSnapshot;
   pendingRecord(sessionId: string): QuestionnaireRecord | null;
   recordPending(sessionId: string, pending: PendingQuestionnaire): QuestionnaireRecord;
@@ -101,7 +100,6 @@ export function createQuestionnaireStore(options: QuestionnaireStoreOptions): Qu
   };
 
   return {
-    recordsFor,
     snapshot(sessionId) {
       return snapshotFor(sessionId);
     },
@@ -144,6 +142,7 @@ export function createQuestionnaireStore(options: QuestionnaireStoreOptions): Qu
     },
     markStale(sessionId, id) {
       const records = recordsFor(sessionId);
+      // Only still-Pending records can become Stale; resolved history stays immutable.
       const hasMatch = records.some(
         (record) => record.status === 'Pending' && (id === undefined || record.id === id),
       );

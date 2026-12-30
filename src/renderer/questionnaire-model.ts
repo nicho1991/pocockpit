@@ -1,4 +1,4 @@
-import { orderQuestionnaires } from '../shared/questionnaire';
+import { orderQuestionnaires, questionnaireAnswerCount } from '../shared/questionnaire';
 import type {
   PendingQuestionnaire,
   QuestionnaireRecord,
@@ -70,11 +70,7 @@ function answerSummary(record: QuestionnaireRecord): string {
   if (record.status === 'Dismissed') {
     return 'skipped';
   }
-  const filled = record.questions.filter((question) => {
-    const answer = question.answer;
-    return typeof answer === 'string' && answer.trim().length > 0;
-  }).length;
-  return `${String(filled)} of ${String(record.questions.length)} answered`;
+  return `${String(questionnaireAnswerCount(record))} of ${String(record.questions.length)} answered`;
 }
 
 export function buildQuestionnaireEntries(
@@ -125,4 +121,25 @@ export function resolveQuestionnaireSelection(
     return selectedId;
   }
   return entries[0]?.id ?? null;
+}
+
+export interface QuestionnaireSelectionState {
+  readonly selectedId: string | null;
+  // The pending id last observed by this view; a new pending id claims selection.
+  readonly pendingId: string | null;
+}
+
+export function updateQuestionnaireSelection(
+  entries: readonly QuestionnaireEntry[],
+  previous: QuestionnaireSelectionState,
+): QuestionnaireSelectionState {
+  const pending = entries.find((entry) => entry.kind === 'pending');
+  const pendingId = pending?.id ?? null;
+  if (pending !== undefined && pending.id !== previous.pendingId) {
+    return { selectedId: pending.id, pendingId };
+  }
+  return {
+    selectedId: resolveQuestionnaireSelection(entries, previous.selectedId),
+    pendingId,
+  };
 }

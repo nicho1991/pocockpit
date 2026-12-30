@@ -82,7 +82,7 @@ import {
 } from './project-editor';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
-import { buildQuestionnaireEntries, resolveQuestionnaireSelection } from './questionnaire-model';
+import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -192,6 +192,7 @@ const sessionQuestionnaires = new Map<string, readonly QuestionnaireRecord[]>();
 const questionnaireDrafts = new Map<string, QuestionnaireDraft>();
 const questionnaireSnapshotRequested = new Set<string>();
 let selectedQuestionnaireId: string | null = null;
+let selectedQuestionnairePendingId: string | null = null;
 let selectedQuestionnaireSessionId: string | null = null;
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
@@ -511,7 +512,19 @@ sandboxesTab.addEventListener('click', () => {
   render(false);
 });
 
+function selectPendingQuestionnaireForFocusedSession(): void {
+  const session = catalog.sessions.find((entry) => entry.id === catalog.focusedSessionId);
+  const pending = session?.pendingQuestionnaire;
+  if (pending === undefined) {
+    return;
+  }
+  selectedQuestionnaireSessionId = catalog.focusedSessionId;
+  selectedQuestionnaireId = pending.id;
+  selectedQuestionnairePendingId = pending.id;
+}
+
 openQuestionsButton.addEventListener('click', () => {
+  selectPendingQuestionnaireForFocusedSession();
   activeMainTab = 'questions';
   render();
 });
@@ -650,6 +663,8 @@ function ensureQuestionnaireSnapshot(sessionId: string | null): void {
   questionnaireSnapshotRequested.add(sessionId);
   const request = window.pocockpit.getQuestionnaireSnapshot(sessionId);
   void request.then(applyQuestionnaireSnapshot).catch((error: unknown) => {
+    // Drop the dedupe marker so a later focus or render can retry the snapshot.
+    questionnaireSnapshotRequested.delete(sessionId);
     console.error('[pocockpit] failed to load Questionnaire history:', error);
   });
 }
@@ -736,9 +751,15 @@ function renderQuestionsPaneForFocused(
   if (selectedQuestionnaireSessionId !== focusedId) {
     selectedQuestionnaireSessionId = focusedId;
     selectedQuestionnaireId = null;
+    selectedQuestionnairePendingId = null;
   }
-  const selectedId = resolveQuestionnaireSelection(entries, selectedQuestionnaireId);
-  selectedQuestionnaireId = selectedId;
+  const selection = updateQuestionnaireSelection(entries, {
+    selectedId: selectedQuestionnaireId,
+    pendingId: selectedQuestionnairePendingId,
+  });
+  selectedQuestionnaireId = selection.selectedId;
+  selectedQuestionnairePendingId = selection.pendingId;
+  const selectedId = selectedQuestionnaireId;
   const actions: QuestionnairePaneActions = {
     select: (id: string): void => {
       selectedQuestionnaireId = id;
