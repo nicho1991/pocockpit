@@ -1,0 +1,36 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 750
+  },
+  "catalog": {
+    "version": 3,
+    "projects": [
+      {
+        "id": "p_acme",
+        "name": "Acme",
+        "notes": "Acme Project Note: ship the Notes tab and autosave."
+      },
+      {
+        "id": "p_beta",
+        "name": "Beta",
+        "notes": "Beta note: check the retro skill."
+      },
+      {
+        "id": "p_f707d8cf-1e98-4524-87bc-a2f743ba4661",
+        "name": "Gamma",
+        "notes": "Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. Retro context for Gamma. The Project Note is a durable, free-form place for human-authored context about this Project across its Sessions. It is saved automatically while typing and is never injected into Session prompts; an agent can read it only on request through the project_notes tool. End of long Project Note fixture."
+      }
+    ],
+    "sessions": [
+      {
+        "id": "seed-session-122",
+        "path": "/tmp/pi-notes/agent/sessions/seed/seed-session-122.jsonl",
+        "archived": false,
+        "projectId": "p_acme"
+      }
+    ],
+    "selectedProjectId": "p_f707d8cf-1e98-4524-87bc-a2f743ba4661",
+    "focusedSessionId": "seed-session-122"
+  }
+}

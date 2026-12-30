@@ -1,0 +1,14 @@
+{
+  "catalog": {
+    "version": 2,
+    "projects": [
+      { "id": "p_acme", "name": "Acme" },
+      { "id": "p_beta", "name": "Beta" }
+    ],
+    "sessions": [
+      { "id": "seed-session-122", "path": "/tmp/pi-notes/agent/sessions/seed/seed-session-122.jsonl", "archived": false, "projectId": "p_acme" }
+    ],
+    "selectedProjectId": "p_acme",
+    "focusedSessionId": "seed-session-122"
+  }
+}

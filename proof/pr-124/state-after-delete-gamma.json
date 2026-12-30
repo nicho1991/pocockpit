@@ -1,0 +1,31 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 750
+  },
+  "catalog": {
+    "version": 3,
+    "projects": [
+      {
+        "id": "p_acme",
+        "name": "Acme",
+        "notes": "Acme Project Note: ship the Notes tab and autosave."
+      },
+      {
+        "id": "p_beta",
+        "name": "Beta",
+        "notes": "Beta note: check the retro skill."
+      }
+    ],
+    "sessions": [
+      {
+        "id": "seed-session-122",
+        "path": "/tmp/pi-notes/agent/sessions/seed/seed-session-122.jsonl",
+        "archived": false,
+        "projectId": "p_acme"
+      }
+    ],
+    "selectedProjectId": null,
+    "focusedSessionId": "seed-session-122"
+  }
+}

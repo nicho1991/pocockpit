@@ -1,0 +1,47 @@
+{
+  "description": "Live flush-timing tests driven directly through the Sandbox Input Helper sockets (/run/kde-sandbox/keyboard-input.sock, /run/kde-sandbox/pointer-input.sock) from inside the Sandbox, so blur/close/switch input lands inside the 350 ms autosave debounce window (host Harness CLI latency is ~0.4-0.8 s per command).",
+  "debounce_ms": 350,
+  "tests": [
+    {
+      "name": "blur_flush",
+      "input": "Type 'B' into Beta Notes editor, then immediately click the subtitle to blur",
+      "keyboard_reply": "{\"ok\": true}",
+      "pointer_reply": "{\"ok\": true}",
+      "type_done_after_t0_s": 0.053,
+      "blur_click_done_after_t0_s": 0.282,
+      "saved_after_type_done_s": 0.229,
+      "debounce_deadline_after_type_done_s": 0.35,
+      "persisted_within_debounce": true,
+      "note_after": "Beta note: check the retro skill.QB"
+    },
+    {
+      "name": "close_quit_flush_within_debounce",
+      "input": "Type 'R' into Beta Notes editor, then immediately click the window Close button",
+      "keyboard_reply": "{\"ok\": true}",
+      "pointer_reply": "{\"ok\": true}",
+      "type_done_after_t0_s": 0.053,
+      "close_click_done_after_t0_s": 0.279,
+      "saved_after_type_done_s": 0.226,
+      "persisted_within_debounce": true,
+      "app_window_after": "closed (only plasmashell surfaces remained)",
+      "note_after": "Beta note: check the retro skill.QBR"
+    },
+    {
+      "name": "project_switch_attempt_from_editor",
+      "input": "Type 'W' into Beta Notes editor, then immediately click the Acme rail button via pointer socket",
+      "keyboard_reply": "{\"ok\": true}",
+      "pointer_reply": "{\"ok\": true}",
+      "type_done_after_t0_s": 0.070,
+      "switch_click_done_after_t0_s": 0.318,
+      "saved_after_type_done_s": 0.248,
+      "persisted_within_debounce": true,
+      "observed": "Save persisted within the debounce window; the rail click blurred the editor and flushed, but the selection did not change until a normal Harness click at the same coordinates (state selectedProjectId stayed p_beta, then changed to p_acme on the Harness click). Same effect reproduced in reverse (Acme->Beta): 'V' persisted 0.225 s after type done, selection stayed p_acme; a following Harness click switched to Beta and displayed 'Beta note: check the retro skill.QBRW'.",
+      "note_after": "Beta note: check the retro skill.QBRW (Acme: Acme Project Note: ship the Notes tab and autosave.ZSV)"
+    },
+    {
+      "name": "harness_driven_blur_switch_close",
+      "input": "Host Harness click/type sequences (recordings 01, 02, flush steps)",
+      "observed": "Every edit persisted to state.json; the state watcher showed writes ~0.24-0.30 s after the type command returned, i.e. around the debounce deadline because each Harness command costs ~0.4 s. Project switch, blur and window close via Harness clicks all persisted the pending note."
+    }
+  ]
+}
