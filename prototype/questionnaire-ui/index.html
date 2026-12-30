@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pocockpit — Questionnaire UI prototype (issue #120)</title>
+<style>
+  *,*::before,*::after{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;background:#0d0f14;color:#e6e9ef;font:13px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+  iframe.shell{position:fixed;inset:0;width:100%;height:100%;border:0;display:block;background:#12141a}
+
+  /* prototype switcher pill — deliberately distinct from the app chrome */
+  .switcher{
+    position:fixed;left:50%;bottom:14px;transform:translateX(-50%);
+    display:flex;align-items:center;gap:8px;height:40px;padding:0 10px 0 8px;
+    border-radius:999px;background:#161922;border:1px solid rgba(255,255,255,.16);
+    box-shadow:0 10px 28px rgba(0,0,0,.55),0 1px 0 rgba(255,255,255,.06) inset;
+    z-index:10;white-space:nowrap;user-select:none;
+  }
+  .proto-tag{
+    display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;
+    background:rgba(61,174,233,.16);border:1px solid rgba(61,174,233,.5);color:#3daee9;
+    font-size:9.5px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;
+  }
+  .switcher button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+  .nav{width:26px;height:26px;border-radius:999px;display:grid;place-items:center;color:#c3cad6}
+  .nav:hover{background:rgba(255,255,255,.08);color:#fff}
+  .nav:focus-visible,.mock:focus-visible{outline:2px solid #3daee9;outline-offset:1px}
+  .vlabel{font-size:12px;font-weight:600;letter-spacing:.01em;color:#e6e9ef;min-width:168px;text-align:center}
+  .sep{width:1px;height:20px;background:rgba(255,255,255,.14);margin:0 2px}
+  .mock{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 10px;border-radius:999px;
+    background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12)!important;font-size:11.5px;color:#c3cad6}
+  .mock:hover{background:rgba(255,255,255,.12);color:#fff}
+  .mock .mock-k{color:#8b93a3;font-weight:600}
+  .mock .mock-v{color:#e6e9ef;font-weight:600}
+  .hint{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);font-size:10.5px;letter-spacing:.03em;
+    color:#8b93a3;background:rgba(13,15,20,.72);padding:2px 8px;border-radius:999px;pointer-events:none;z-index:9;
+    opacity:0;transition:opacity .18s ease}
+  .hint.show{opacity:1}
+</style>
+</head>
+<body>
+<iframe class="shell" id="frame" title="Questionnaire UI prototype variant" src="about:blank"></iframe>
+
+<div class="switcher" role="group" aria-label="Prototype variant switcher">
+  <span class="proto-tag">Prototype</span>
+  <button class="nav" id="prev" type="button" aria-label="Previous variant" title="Previous variant (←)">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M8.6 2.9 4.5 7l4.1 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <span class="vlabel" id="vlabel" aria-live="polite">A — Stacked form</span>
+  <button class="nav" id="next" type="button" aria-label="Next variant" title="Next variant (→)">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5.4 2.9 9.5 7l-4.1 4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <span class="sep" aria-hidden="true"></span>
+  <button class="mock" id="mock" type="button" title="Cycle the mock scenario in the iframe">
+    <span class="mock-k">Mock:</span><span class="mock-v" id="mockv">Default</span>
+  </button>
+</div>
+<div class="hint" id="hint">← → to switch variant</div>
+
+<script>
+  var VARIANTS = [
+    { key: 'A', label: 'A — Stacked form', name: 'Stacked form, inline history', file: 'variant-a.html' },
+    { key: 'B', label: 'B — Master-detail split', name: 'Master-detail split', file: 'variant-b.html' },
+    { key: 'C', label: 'C — Dense ledger', name: 'Dense ledger with sticky action bar', file: 'variant-c.html' },
+    { key: 'D', label: 'D — Focus stepper', name: 'Focus stepper', file: 'variant-d.html' }
+  ];
+
+  var SCENARIOS = [
+    { key: 'default', label: 'Default' },
+    { key: 'no-pending', label: 'No pending' },
+    { key: 'empty', label: 'Empty' }
+  ];
+
+  var state = { variant: 'A', scenario: 'default' };
+
+  function readParam(name) {
+    return new URLSearchParams(location.search).get(name);
+  }
+
+  function variantIndex(key) {
+    for (var i = 0; i < VARIANTS.length; i++) {
+      if (VARIANTS[i].key === String(key || '').toUpperCase()) return i;
+    }
+    return 0;
+  }
+
+  function scenarioIndex(key) {
+    for (var i = 0; i < SCENARIOS.length; i++) {
+      if (SCENARIOS[i].key === key) return i;
+    }
+    return 0;
+  }
+
+  function syncUrl() {
+    var params = new URLSearchParams(location.search);
+    params.set('variant', state.variant);
+    if (state.scenario === 'default') params.delete('scenario');
+    else params.set('scenario', state.scenario);
+    var query = params.toString();
+    try {
+      history.replaceState(null, '', location.pathname + (query ? '?' + query : ''));
+    } catch (err) {
+      /* file:// or sandboxed hosts may refuse replaceState — the pill still works */
+    }
+  }
+
+  function render() {
+    var v = VARIANTS[variantIndex(state.variant)];
+    var s = SCENARIOS[scenarioIndex(state.scenario)];
+    state.variant = v.key;
+    state.scenario = s.key;
+    document.getElementById('vlabel').textContent = v.label;
+    document.getElementById('vlabel').title = v.name;
+    document.getElementById('mockv').textContent = s.label;
+    var frame = document.getElementById('frame');
+    var src = v.file + '?scenario=' + encodeURIComponent(s.key);
+    if (frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+    syncUrl();
+  }
+
+  function stepVariant(delta) {
+    var i = variantIndex(state.variant);
+    i = (i + delta + VARIANTS.length) % VARIANTS.length;
+    state.variant = VARIANTS[i].key;
+    render();
+  }
+
+  function stepScenario() {
+    var i = scenarioIndex(state.scenario);
+    i = (i + 1) % SCENARIOS.length;
+    state.scenario = SCENARIOS[i].key;
+    render();
+  }
+
+  function isEditable(el) {
+    if (!el) return false;
+    var tag = (el.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return true;
+    if (el.isContentEditable) return true;
+    return false;
+  }
+
+  var hintTimer = null;
+  function showHint() {
+    var hint = document.getElementById('hint');
+    hint.classList.add('show');
+    if (hintTimer) clearTimeout(hintTimer);
+    hintTimer = setTimeout(function () { hint.classList.remove('show'); }, 1800);
+  }
+
+  document.getElementById('prev').addEventListener('click', function () { stepVariant(-1); });
+  document.getElementById('next').addEventListener('click', function () { stepVariant(1); });
+  document.getElementById('mock').addEventListener('click', stepScenario);
+
+  document.addEventListener('keydown', function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (isEditable(event.target) || isEditable(document.activeElement)) return;
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      stepVariant(-1);
+      showHint();
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      stepVariant(1);
+      showHint();
+    }
+  });
+
+  /* arrow keys pressed while focus is inside the variant iframe */
+  window.addEventListener('message', function (event) {
+    var payload = event.data;
+    if (!payload || payload.type !== 'qproto-step') return;
+    if (event.source !== document.getElementById('frame').contentWindow) return;
+    stepVariant(payload.dir === -1 ? -1 : 1);
+    showHint();
+  });
+
+  state.variant = String(readParam('variant') || 'A').toUpperCase();
+  state.scenario = readParam('scenario') || 'default';
+  render();
+</script>
+</body>
+</html>
