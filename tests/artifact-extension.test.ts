@@ -117,6 +117,13 @@ describe('present_artifact tool', () => {
     expect(tool.promptSnippet?.trim().length).toBeGreaterThan(0);
     expect(tool.description.trim().length).toBeGreaterThan(0);
   });
+
+  it('tells agents to pass the path directly without reading the image or file into context', () => {
+    const tool = createPresentArtifactTool(WORKING_DIRECTORY, () => undefined);
+
+    expect(tool.description).toMatch(/without reading/i);
+    expect(tool.description).toContain('context');
+  });
 });
 
 const PROJECT_LINK: Artifact = {
