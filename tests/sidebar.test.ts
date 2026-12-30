@@ -12,6 +12,7 @@ import {
 } from '../src/shared/sidebar';
 import type { SidebarAttention } from '../src/shared/sidebar';
 import type { SidebarViewState } from '../src/shared/sidebar';
+import type { PendingQuestionnaire } from '../src/shared/questionnaire';
 import type { ProjectSummary } from '../src/shared/project';
 import type { SessionSummary } from '../src/shared/session';
 
@@ -631,6 +632,66 @@ describe('projectSidebar attention dot semantics', () => {
     );
     expect(projection.sessionList.rows[0]?.workingDirectory).toBe('/work/alpha');
     expect(projection.sessionList.archived.rows[0]?.workingDirectory).toBe('/work/old');
+  });
+});
+
+describe('projectSidebar pending Questionnaire marker', () => {
+  const pending: PendingQuestionnaire = {
+    id: 'q-1',
+    createdAt: '2025-01-04T00:00:00.000Z',
+    questions: [{ prompt: 'Which tab?' }, { prompt: 'Which copy?' }],
+  };
+  const alphaView: SidebarViewState = { ...expanded, selectedProjectId: 'p_alpha' };
+
+  it('adds the additive pendingQuestionnaire flag without replacing attention', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'plain', projectId: 'p_alpha', pendingQuestionnaire: pending }),
+      session({
+        id: 'generating',
+        projectId: 'p_alpha',
+        generating: true,
+        pendingQuestionnaire: pending,
+      }),
+      session({ id: 'unread', projectId: 'p_alpha', unread: true, pendingQuestionnaire: pending }),
+    ];
+    const projection = projectSidebar(projects, sessions, alphaView, 'other-session');
+    const rows = projection.sessionList.rows;
+    const row = (id: string) => rows.find((entry) => entry.id === id);
+
+    expect(row('plain')?.pendingQuestionnaire).toBe(true);
+    expect(row('plain')?.attention).toBeUndefined();
+    expect(sessionAttentionDotClass(row('plain')?.attention)).toBe('plain-dot');
+    expect(row('generating')?.pendingQuestionnaire).toBe(true);
+    expect(row('generating')?.attention).toBe('generating');
+    expect(sessionAttentionDotClass(row('generating')?.attention)).toBe('generating-dot');
+    expect(row('unread')?.pendingQuestionnaire).toBe(true);
+    expect(row('unread')?.attention).toBe('unread');
+    expect(sessionAttentionDotClass(row('unread')?.attention)).toBe('attention-dot');
+    expect(attentionLabel(row('generating')?.attention)).toBe('Generating reply');
+    expect(projection.projects.find((project) => project.id === 'p_alpha')?.attention).toBe(
+      'generating',
+    );
+  });
+
+  it('omits the pending flag for rows without a pending Questionnaire and never marks Projects', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'no-pending', projectId: 'p_alpha' }),
+      session({ id: 'pending', projectId: 'p_alpha', pendingQuestionnaire: pending }),
+    ];
+    const projection = projectSidebar(projects, sessions, alphaView, 'pending');
+    const row = (id: string) => projection.sessionList.rows.find((entry) => entry.id === id);
+
+    expect(row('no-pending')?.pendingQuestionnaire).toBeUndefined();
+    expect(row('pending')?.pendingQuestionnaire).toBe(true);
+    expect(projection.projects.every((project) => !('pendingQuestionnaire' in project))).toBe(true);
+    expect(
+      projection.projects.find((project) => project.id === 'p_alpha')?.attention,
+    ).toBeUndefined();
+    expect(
+      projectAttentionDotClass(
+        projection.projects.find((project) => project.id === 'p_alpha')?.attention,
+      ),
+    ).toBeNull();
   });
 });
 

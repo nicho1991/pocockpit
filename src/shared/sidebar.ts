@@ -30,6 +30,7 @@ export interface SidebarSessionRow {
   readonly modifiedAt: string;
   readonly attention?: SidebarAttention;
   readonly queuedCount?: number;
+  readonly pendingQuestionnaire?: boolean;
   readonly error?: string;
 }
 
@@ -263,6 +264,7 @@ function activeRows(
       modifiedAt: session.modifiedAt,
       ...(attention !== undefined ? { attention } : {}),
       ...(queuedCount > 0 ? { queuedCount } : {}),
+      ...(session.pendingQuestionnaire !== undefined ? { pendingQuestionnaire: true } : {}),
       ...(session.error !== undefined ? { error: session.error } : {}),
     };
   });

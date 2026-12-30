@@ -1,6 +1,6 @@
 import type { Artifact } from './artifact';
 
-export const MAIN_TABS = ['terminal', 'artifacts', 'sandboxes'] as const;
+export const MAIN_TABS = ['terminal', 'artifacts', 'questions', 'sandboxes'] as const;
 
 export type MainTab = (typeof MAIN_TABS)[number];
 
@@ -8,6 +8,8 @@ export interface MainTabState {
   readonly activeTab: MainTab;
   readonly artifactCount: number;
   readonly sandboxCount: number;
+  readonly questionnaireCount: number;
+  readonly questionnairePending: boolean;
 }
 
 export interface MainTabVisibilityInput {
@@ -18,25 +20,42 @@ export interface MainTabVisibilityInput {
 export interface MainTabVisibility {
   readonly visible: boolean;
   readonly artifactsEnabled: boolean;
+  readonly questionsEnabled: boolean;
 }
 
 export function mainTabState(
   activeTab: MainTab,
   artifacts: readonly Artifact[],
   sandboxCount = 0,
+  questionnaireCount = 0,
+  questionnairePending = false,
 ): MainTabState {
-  return { activeTab, artifactCount: artifacts.length, sandboxCount };
+  return {
+    activeTab,
+    artifactCount: artifacts.length,
+    sandboxCount,
+    questionnaireCount,
+    questionnairePending,
+  };
 }
 
 export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibility {
   if (input.draftOpen) {
-    return { visible: false, artifactsEnabled: false };
+    return { visible: false, artifactsEnabled: false, questionsEnabled: false };
   }
-  return { visible: true, artifactsEnabled: input.focusedSessionId !== null };
+  const enabled = input.focusedSessionId !== null;
+  return { visible: true, artifactsEnabled: enabled, questionsEnabled: enabled };
 }
 
-export function resolveMainTab(activeTab: MainTab, artifactsEnabled: boolean): MainTab {
+export function resolveMainTab(
+  activeTab: MainTab,
+  artifactsEnabled: boolean,
+  questionsEnabled: boolean = artifactsEnabled,
+): MainTab {
   if (activeTab === 'artifacts' && !artifactsEnabled) {
+    return 'terminal';
+  }
+  if (activeTab === 'questions' && !questionsEnabled) {
     return 'terminal';
   }
   return activeTab;

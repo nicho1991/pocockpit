@@ -11,6 +11,7 @@ import type { ArtifactSnapshot } from '../shared/attachment-store';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import type {
   CatalogSnapshot,
+  QuestionnaireSnapshot,
   SessionArtifact,
   SessionTerminalOutput,
   WindowState,
@@ -19,6 +20,12 @@ import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-
 import type { MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
+import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
+import type {
+  PendingQuestionnaire,
+  QuestionnaireDraft,
+  QuestionnaireRecord,
+} from '../shared/questionnaire';
 import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
@@ -75,6 +82,9 @@ import {
 } from './project-editor';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
+import { buildQuestionnaireEntries, resolveQuestionnaireSelection } from './questionnaire-model';
+import { renderQuestionsPane } from './questions';
+import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
   SETTINGS_RAIL_BUTTON_ID,
   applySettingsTriggerState,
@@ -151,10 +161,17 @@ const terminalTab = getButton('tab-terminal');
 const artifactsTab = getButton('tab-artifacts');
 const artifactCount = getElement('artifact-count');
 const artifactsPane = getElement('artifacts-pane');
+const questionsTab = getButton('tab-questions');
+const questionnaireCount = getElement('questionnaire-count');
+const questionsPane = getElement('questions-pane');
 const sandboxesTab = getButton('tab-sandboxes');
 const sandboxCount = getElement('sandbox-count');
 const sandboxesPane = getElement('sandboxes-pane');
 const sandboxesPaneView = createSandboxesPane(sandboxesPane);
+const terminalWaiting = getElement('terminal-waiting');
+const terminalWaitingText = getElement('terminal-waiting-text');
+const terminalPausedPrompt = getElement('terminal-paused-prompt');
+const openQuestionsButton = getButton('open-questions');
 const queuePanel = getElement('queue-panel');
 const queuedTray = getElement('queued-tray');
 const messageHint = getElement('message-hint');
@@ -171,6 +188,11 @@ interface TerminalView {
 
 const terminalViews = new Map<string, TerminalView>();
 const sessionArtifacts = new Map<string, readonly Artifact[]>();
+const sessionQuestionnaires = new Map<string, readonly QuestionnaireRecord[]>();
+const questionnaireDrafts = new Map<string, QuestionnaireDraft>();
+const questionnaireSnapshotRequested = new Set<string>();
+let selectedQuestionnaireId: string | null = null;
+let selectedQuestionnaireSessionId: string | null = null;
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
@@ -370,7 +392,10 @@ function copySelection(terminal: Terminal): void {
   window.pocockpit.writeClipboardText(selection);
 }
 
-async function pasteClipboard(terminal: Terminal): Promise<void> {
+async function pasteClipboard(sessionId: string, terminal: Terminal): Promise<void> {
+  if (sessionHasPendingQuestionnaire(sessionId)) {
+    return;
+  }
   let text: string | null;
   try {
     text = await window.pocockpit.readClipboardText();
@@ -422,6 +447,9 @@ function createTerminalView(sessionId: string): TerminalView {
     ready: false,
   };
   terminal.onData((data) => {
+    if (sessionHasPendingQuestionnaire(sessionId)) {
+      return;
+    }
     window.pocockpit.sendTerminalInput(sessionId, data);
   });
   terminal.onResize(({ cols, rows }) => {
@@ -434,7 +462,10 @@ function createTerminalView(sessionId: string): TerminalView {
   });
   container.addEventListener('contextmenu', (event) => {
     event.preventDefault();
-    void pasteClipboard(terminal);
+    if (sessionHasPendingQuestionnaire(sessionId)) {
+      return;
+    }
+    void pasteClipboard(sessionId, terminal);
   });
   terminalViews.set(sessionId, terminalView);
   return terminalView;
@@ -470,9 +501,19 @@ artifactsTab.addEventListener('click', () => {
   render();
 });
 
+questionsTab.addEventListener('click', () => {
+  activeMainTab = 'questions';
+  render();
+});
+
 sandboxesTab.addEventListener('click', () => {
   activeMainTab = 'sandboxes';
   render(false);
+});
+
+openQuestionsButton.addEventListener('click', () => {
+  activeMainTab = 'questions';
+  render();
 });
 
 sandboxesPane.addEventListener('keydown', (event) => {
@@ -501,8 +542,8 @@ window.addEventListener(
     event.stopPropagation();
     if (copy) {
       copySelection(terminalView.terminal);
-    } else {
-      void pasteClipboard(terminalView.terminal);
+    } else if (!sessionHasPendingQuestionnaire(terminalView.sessionId)) {
+      void pasteClipboard(terminalView.sessionId, terminalView.terminal);
     }
   },
   true,
@@ -543,6 +584,9 @@ window.addEventListener(
     }
     event.preventDefault();
     event.stopPropagation();
+    if (sessionHasPendingQuestionnaire(sessionId)) {
+      return;
+    }
     window.pocockpit.sendTerminalInput(sessionId, SHIFT_ENTER_SEQUENCE);
   },
   true,
@@ -557,6 +601,167 @@ function hideArtifactsPane(): void {
 function hideSandboxesPane(): void {
   sandboxesPane.hidden = true;
   sandboxesPane.replaceChildren();
+}
+
+function hideQuestionsPane(): void {
+  questionsPane.hidden = true;
+  questionsPane.replaceChildren();
+}
+
+function hideTerminalWaiting(): void {
+  terminalWaiting.hidden = true;
+  terminalWaitingText.textContent = '';
+}
+
+function syncTerminalWaiting(
+  pending: PendingQuestionnaire | null,
+  workingDirectory: string | null,
+): void {
+  if (pending === null) {
+    hideTerminalWaiting();
+    return;
+  }
+  terminalWaiting.hidden = false;
+  terminalWaitingText.textContent = `Waiting for your answers — ${String(pending.questions.length)} questions pending in the Questions tab.`;
+  terminalPausedPrompt.textContent = `${workingDirectory ?? ''} $`;
+}
+
+function sessionHasPendingQuestionnaire(sessionId: string): boolean {
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  return session?.pendingQuestionnaire !== undefined;
+}
+
+function questionnaireDraftFor(pending: PendingQuestionnaire): QuestionnaireDraft {
+  const existing = questionnaireDrafts.get(pending.id);
+  if (existing !== undefined) {
+    if (existing.answers.length === pending.questions.length) {
+      return existing;
+    }
+  }
+  const draft = createQuestionnaireDraft(pending);
+  questionnaireDrafts.set(pending.id, draft);
+  return draft;
+}
+
+function ensureQuestionnaireSnapshot(sessionId: string | null): void {
+  if (sessionId === null || questionnaireSnapshotRequested.has(sessionId)) {
+    return;
+  }
+  questionnaireSnapshotRequested.add(sessionId);
+  const request = window.pocockpit.getQuestionnaireSnapshot(sessionId);
+  void request.then(applyQuestionnaireSnapshot).catch((error: unknown) => {
+    console.error('[pocockpit] failed to load Questionnaire history:', error);
+  });
+}
+
+function applyQuestionnaireSnapshot(snapshot: QuestionnaireSnapshot): void {
+  sessionQuestionnaires.set(snapshot.sessionId, snapshot.records);
+  for (const record of snapshot.records) {
+    if (record.status !== 'Pending') {
+      questionnaireDrafts.delete(record.id);
+    }
+  }
+  if (snapshot.sessionId === catalog.focusedSessionId) {
+    render(false);
+  }
+}
+
+function pruneResolvedQuestionnaireDrafts(snapshot: CatalogSnapshot): void {
+  const pendingIds = new Set<string>();
+  for (const session of snapshot.sessions) {
+    const pending = session.pendingQuestionnaire;
+    if (pending !== undefined) {
+      pendingIds.add(pending.id);
+    }
+  }
+  for (const id of [...questionnaireDrafts.keys()]) {
+    if (!pendingIds.has(id)) {
+      questionnaireDrafts.delete(id);
+    }
+  }
+}
+
+async function submitPendingQuestionnaire(
+  sessionId: string,
+  pending: PendingQuestionnaire,
+): Promise<void> {
+  const draft = questionnaireDraftFor(pending);
+  const submission = draftSubmission(draft);
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.submitQuestionnaire(
+      sessionId,
+      pending.id,
+      submission.answers,
+      submission.remarks,
+    );
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to submit the Questionnaire:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  questionnaireDrafts.delete(pending.id);
+  showToast('Questionnaire submitted');
+  activeMainTab = 'terminal';
+  render(true);
+}
+
+async function dismissPendingQuestionnaire(
+  sessionId: string,
+  pending: PendingQuestionnaire,
+): Promise<void> {
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.dismissQuestionnaire(sessionId, pending.id);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to dismiss the Questionnaire:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  questionnaireDrafts.delete(pending.id);
+  showToast('Questionnaire dismissed');
+  activeMainTab = 'terminal';
+  render(true);
+}
+
+function renderQuestionsPaneForFocused(
+  focusedId: string,
+  pending: PendingQuestionnaire | null,
+  records: readonly QuestionnaireRecord[],
+): void {
+  questionsPane.hidden = false;
+  const entries = buildQuestionnaireEntries(pending, records);
+  if (selectedQuestionnaireSessionId !== focusedId) {
+    selectedQuestionnaireSessionId = focusedId;
+    selectedQuestionnaireId = null;
+  }
+  const selectedId = resolveQuestionnaireSelection(entries, selectedQuestionnaireId);
+  selectedQuestionnaireId = selectedId;
+  const actions: QuestionnairePaneActions = {
+    select: (id: string): void => {
+      selectedQuestionnaireId = id;
+      render(false);
+    },
+    draftFor: questionnaireDraftFor,
+    storeDraft: (entry: PendingQuestionnaire, draft: QuestionnaireDraft): void => {
+      questionnaireDrafts.set(entry.id, draft);
+    },
+    submit: (entry: PendingQuestionnaire): void => {
+      void submitPendingQuestionnaire(focusedId, entry);
+    },
+    dismiss: (entry: PendingQuestionnaire): void => {
+      void dismissPendingQuestionnaire(focusedId, entry);
+    },
+  };
+  const model: QuestionnairePaneModel = {
+    pending,
+    records,
+    selectedId,
+    actions,
+  };
+  renderQuestionsPane(questionsPane, model);
 }
 
 function renderSandboxesPane(): void {
@@ -620,7 +825,9 @@ function syncMainPane(focusTerminal = true): void {
   if (!visibility.visible) {
     mainTabs.hidden = true;
     hideArtifactsPane();
+    hideQuestionsPane();
     hideSandboxesPane();
+    hideTerminalWaiting();
     terminalViewsElement.hidden = true;
     for (const terminalView of terminalViews.values()) {
       terminalView.visible = false;
@@ -639,27 +846,43 @@ function syncMainPane(focusTerminal = true): void {
     terminalView.container.hidden = true;
   }
   const artifacts = focusedId === null ? [] : (sessionArtifacts.get(focusedId) ?? []);
+  const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
+  const pendingQuestionnaire = focusedSession?.pendingQuestionnaire ?? null;
+  const questionnaireRecords =
+    focusedId === null ? [] : (sessionQuestionnaires.get(focusedId) ?? []);
+  const questionnaireEntries = buildQuestionnaireEntries(
+    pendingQuestionnaire,
+    questionnaireRecords,
+  );
   const {
     activeTab,
     artifactCount: count,
     sandboxCount: totalSandboxes,
+    questionnaireCount: totalQuestionnaires,
+    questionnairePending: pendingQuestionnaireFlag,
   } = mainTabState(
-    resolveMainTab(activeMainTab, visibility.artifactsEnabled),
+    resolveMainTab(activeMainTab, visibility.artifactsEnabled, visibility.questionsEnabled),
     artifacts,
     sandboxSnapshot.inventory.sandboxes.length,
+    questionnaireEntries.length,
+    pendingQuestionnaire !== null,
   );
   mainTabs.hidden = false;
   artifactsTab.disabled = !visibility.artifactsEnabled;
   artifactCount.textContent = String(count);
   sandboxCount.textContent = String(totalSandboxes);
+  questionsTab.disabled = !visibility.questionsEnabled;
+  questionnaireCount.textContent = String(totalQuestionnaires);
+  questionnaireCount.classList.toggle('pending', pendingQuestionnaireFlag);
   terminalTab.classList.toggle('active', activeTab === 'terminal');
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
+  questionsTab.classList.toggle('active', activeTab === 'questions');
   sandboxesTab.classList.toggle('active', activeTab === 'sandboxes');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
   artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
+  questionsTab.setAttribute('aria-selected', String(activeTab === 'questions'));
   sandboxesTab.setAttribute('aria-selected', String(activeTab === 'sandboxes'));
 
-  const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
   const sessionError = focusedSession?.error;
   if (sessionError !== undefined && sessionError.length > 0) {
     errorBanner.hidden = false;
@@ -674,12 +897,29 @@ function syncMainPane(focusTerminal = true): void {
     queuePanel.hidden = true;
     idlePane.hidden = true;
     hideArtifactsPane();
+    hideQuestionsPane();
+    hideTerminalWaiting();
     renderSandboxesPane();
     return;
   }
   hideSandboxesPane();
+  if (activeTab === 'questions') {
+    terminalViewsElement.hidden = true;
+    queuePanel.hidden = true;
+    idlePane.hidden = true;
+    hideArtifactsPane();
+    hideTerminalWaiting();
+    if (focusedId !== null) {
+      renderQuestionsPaneForFocused(focusedId, pendingQuestionnaire, questionnaireRecords);
+    } else {
+      hideQuestionsPane();
+    }
+    return;
+  }
+  hideQuestionsPane();
   if (focusedId === null) {
     hideArtifactsPane();
+    hideTerminalWaiting();
     terminalViewsElement.hidden = true;
     idlePane.hidden = false;
     return;
@@ -688,10 +928,12 @@ function syncMainPane(focusTerminal = true): void {
   if (activeTab === 'artifacts') {
     terminalViewsElement.hidden = true;
     queuePanel.hidden = true;
+    hideTerminalWaiting();
     renderArtifactsPane(artifacts);
     return;
   }
   hideArtifactsPane();
+  syncTerminalWaiting(pendingQuestionnaire, focusedSession?.workingDirectory ?? null);
   terminalViewsElement.hidden = false;
   const terminalView = terminalViews.get(focusedId) ?? createTerminalView(focusedId);
   terminalView.container.hidden = false;
@@ -2014,6 +2256,7 @@ function renderSessionRow(
   const focused = activeRow?.focused === true;
   const attention = activeRow?.attention;
   const queuedCount = activeRow?.queuedCount;
+  const pendingQuestionnaire = activeRow?.pendingQuestionnaire === true;
   const error = activeRow?.error;
   const container = document.createElement('div');
   const classes = ['session-row'];
@@ -2055,6 +2298,13 @@ function renderSessionRow(
   }
   body.append(rowTitle, meta);
   main.append(glyph, body);
+  if (pendingQuestionnaire) {
+    const marker = createElement('span', 'row-pending-questionnaire');
+    marker.setAttribute('role', 'img');
+    marker.setAttribute('aria-label', 'Pending Questionnaire');
+    marker.title = 'Pending Questionnaire';
+    main.append(marker);
+  }
 
   const sandboxAffordance = archived
     ? { kind: 'none' as const }
@@ -3426,6 +3676,8 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
     deleteConfirm = null;
   }
   contextMenu.close();
+  pruneResolvedQuestionnaireDrafts(snapshot);
+  ensureQuestionnaireSnapshot(snapshot.focusedSessionId);
   render(focusChanged);
 }
 
@@ -3488,6 +3740,7 @@ emptyNewSessionButton.addEventListener('click', () => {
 
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
+window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
 window.pocockpit.onSandboxChanged(applySandboxSnapshot);
 void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);
