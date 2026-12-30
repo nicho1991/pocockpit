@@ -14,7 +14,7 @@ import { registerSessionBridge } from '../src/main/session-bridge';
 import {
   IPC_CHANNELS,
   parseCatalogSnapshot,
-  parseProjectSummary,
+  parseProjectRecord,
   parseSessionTerminalOutput,
 } from '../src/shared/bridge';
 import type { MainToWorkerMessage } from '../src/shared/session-worker-protocol';
@@ -198,7 +198,7 @@ function createTranscriptHarness(): Harness {
 }
 
 async function createProject(harness: Harness, name: string): Promise<string> {
-  const result = parseProjectSummary(
+  const result = parseProjectRecord(
     await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogCreateProject)(
       { sender: harness.sender },
       { name },
@@ -241,7 +241,7 @@ describe('session bridge', () => {
 
     expect(readAppState(harness.statePath, () => undefined)).toEqual({
       catalog: {
-        version: 2,
+        version: 3,
         projects: [],
         sessions: [
           { id: 'a1', path: '/pi/a1.jsonl', archived: false },
@@ -266,13 +266,14 @@ describe('session bridge', () => {
     const renameHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameProject);
     const deleteHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogDeleteProject);
 
-    const created = parseProjectSummary(
+    const created = parseProjectRecord(
       await createHandler({ sender: harness.sender }, { name: '  Acme   Labs ' }),
     );
     expect(created?.name).toBe('Acme Labs');
+    expect(created?.notes).toBe('');
     expect(created?.id.startsWith('p_')).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog).toMatchObject({
-      projects: [{ id: created?.id, name: 'Acme Labs' }],
+      projects: [{ id: created?.id, name: 'Acme Labs', notes: '' }],
       selectedProjectId: created?.id,
     });
 
@@ -301,7 +302,7 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: created?.id, name: 'Renamed' },
+      { id: created?.id, name: 'Renamed', notes: '' },
     ]);
     for (const payload of [
       null,
@@ -324,6 +325,59 @@ describe('session bridge', () => {
     expect(await deleteHandler({ sender: harness.foreignSender }, { projectId: 'p_x' })).toBe(
       false,
     );
+  });
+
+  it('saves Project Notes over IPC, broadcasts the updated catalog and validates payloads', async () => {
+    const harness = createHarness();
+    await harness.refresh();
+    const projectId = await createProject(harness, 'Acme');
+    const saveHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogSaveProjectNote);
+    harness.sender.sent.length = 0;
+
+    const notes = 'Q3 release focus\n- Keep retro opt-in';
+    expect(await saveHandler({ sender: harness.sender }, { projectId, notes })).toBe(true);
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      { id: projectId, name: 'Acme', notes },
+    ]);
+    const broadcast = harness.sender.sent.at(-1);
+    expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
+    expect(parseCatalogSnapshot(broadcast?.payload)?.projects).toEqual([
+      { id: projectId, name: 'Acme', notes },
+    ]);
+    const snapshot = parseCatalogSnapshot(
+      await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
+    );
+    expect(snapshot?.projects).toEqual([{ id: projectId, name: 'Acme', notes }]);
+
+    harness.sender.sent.length = 0;
+    for (const payload of [
+      null,
+      undefined,
+      'x',
+      {},
+      { projectId: '', notes: 'Hi' },
+      { projectId, notes: 7 },
+      { projectId: 'p_missing', notes: 'Hi' },
+    ]) {
+      expect(await saveHandler({ sender: harness.sender }, payload)).toBe(false);
+    }
+    expect(
+      await saveHandler({ sender: harness.foreignSender }, { projectId, notes: 'Foreign' }),
+    ).toBe(false);
+    expect(harness.sender.sent).toEqual([]);
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      { id: projectId, name: 'Acme', notes },
+    ]);
+
+    expect(
+      await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameProject)(
+        { sender: harness.sender },
+        { projectId, name: 'Renamed' },
+      ),
+    ).toBe(true);
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      { id: projectId, name: 'Renamed', notes },
+    ]);
   });
 
   it('moves Sessions between Projects and Ungrouped over IPC without changing focus or selection', async () => {

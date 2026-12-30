@@ -23,9 +23,9 @@ function tabButtonId(label: string): string | null {
 }
 
 describe('Sandboxes main tab shell', () => {
-  it('declares Terminal, Artifacts and Sandboxes tabs in order with counts', () => {
+  it('declares Terminal, Artifacts, Sandboxes and Notes tabs in order with counts', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
-    expect(ids).toEqual(['tab-terminal', 'tab-artifacts', 'tab-sandboxes']);
+    expect(ids).toEqual(['tab-terminal', 'tab-artifacts', 'tab-sandboxes', 'tab-notes']);
     expect(tabButtonId('Artifacts')).toBe('tab-artifacts');
     expect(tabButtonId('Sandboxes')).toBe('tab-sandboxes');
     expect(html).toContain('id="artifact-count"');
