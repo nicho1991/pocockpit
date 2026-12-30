@@ -48,6 +48,7 @@ import {
   draftSandboxView,
 } from '../shared/draft-sandbox';
 import {
+  archivedProjectEntries,
   attentionLabel,
   projectAttentionDotClass,
   projectSidebar,
@@ -55,7 +56,12 @@ import {
   sessionAttentionDotClass,
   toggleArchivedSection,
 } from '../shared/sidebar';
-import type { SidebarProjection, SidebarSessionRow, SidebarViewState } from '../shared/sidebar';
+import type {
+  ArchivedProjectEntry,
+  SidebarProjection,
+  SidebarSessionRow,
+  SidebarViewState,
+} from '../shared/sidebar';
 import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
@@ -138,6 +144,7 @@ const mainPane = getElement('main-pane');
 const sessionHeader = getElement('session-header');
 const idlePane = getElement('idle-pane');
 const draftPane = getElement('draft-pane');
+const archivePane = getElement('archive-pane');
 const confirmRoot = getElement('confirm-root');
 const overlayRoot = getElement('overlay-root');
 const toastRoot = getElement('toast-root');
@@ -188,6 +195,10 @@ let view: SidebarViewState = {
   archivedExpanded: false,
 };
 const archivedExpandedByGroup = new Map<string, boolean>();
+
+type ArchiveView =
+  { readonly kind: 'overview' } | { readonly kind: 'project'; readonly projectId: string };
+let archiveView: ArchiveView | null = null;
 
 interface ProjectEditorState {
   readonly projectId: string;
@@ -460,17 +471,20 @@ window.pocockpit.onTerminalOutput(receiveTerminalOutput);
 window.pocockpit.onArtifactPublished(receiveArtifact);
 
 terminalTab.addEventListener('click', () => {
+  archiveView = null;
   activeMainTab = 'terminal';
   render();
 });
 
 artifactsTab.addEventListener('click', () => {
+  archiveView = null;
   activeMainTab = 'artifacts';
   artifactOpenError = null;
   render();
 });
 
 sandboxesTab.addEventListener('click', () => {
+  archiveView = null;
   activeMainTab = 'sandboxes';
   render(false);
 });
@@ -613,9 +627,10 @@ function sessionRunning(sessionId: string): boolean {
 }
 
 function syncMainPane(focusTerminal = true): void {
+  const archiveOpen = archiveView !== null;
   const visibility = mainTabVisibility({
-    draftOpen: draftUi.draft !== null,
-    focusedSessionId: catalog.focusedSessionId,
+    draftOpen: !archiveOpen && draftUi.draft !== null,
+    focusedSessionId: archiveOpen ? null : catalog.focusedSessionId,
   });
   if (!visibility.visible) {
     mainTabs.hidden = true;
@@ -629,9 +644,38 @@ function syncMainPane(focusTerminal = true): void {
     idlePane.hidden = true;
     errorBanner.hidden = true;
     sessionHeader.hidden = true;
+    archivePane.hidden = true;
+    archivePane.replaceChildren();
     draftPane.hidden = false;
     return;
   }
+  if (archiveOpen) {
+    draftPane.hidden = true;
+    hideArtifactsPane();
+    hideSandboxesPane();
+    terminalViewsElement.hidden = true;
+    for (const terminalView of terminalViews.values()) {
+      terminalView.visible = false;
+      terminalView.container.hidden = true;
+    }
+    idlePane.hidden = true;
+    errorBanner.hidden = true;
+    sessionHeader.hidden = true;
+    queuePanel.hidden = true;
+    mainTabs.hidden = false;
+    artifactsTab.disabled = true;
+    terminalTab.classList.remove('active');
+    artifactsTab.classList.remove('active');
+    sandboxesTab.classList.remove('active');
+    terminalTab.setAttribute('aria-selected', 'false');
+    artifactsTab.setAttribute('aria-selected', 'false');
+    sandboxesTab.setAttribute('aria-selected', 'false');
+    archivePane.hidden = false;
+    renderArchivePane();
+    return;
+  }
+  archivePane.hidden = true;
+  archivePane.replaceChildren();
   draftPane.hidden = true;
   const focusedId = catalog.focusedSessionId;
   for (const terminalView of terminalViews.values()) {
@@ -1103,6 +1147,7 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
   if (draftUi.discardOpen) {
     return;
   }
+  archiveView = null;
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
   if (previousDraft === null) {
@@ -2186,7 +2231,7 @@ function renderArchivedSection(
 }
 
 function renderQueuePanel(): void {
-  if (draftUi.draft !== null) {
+  if (archiveView !== null || draftUi.draft !== null) {
     queuePanel.hidden = true;
     queuedTray.hidden = true;
     queuedTray.replaceChildren();
@@ -2285,6 +2330,7 @@ function selectRailGroup(projectId: string | null): void {
   closeTransientMenus();
   projectEditor = null;
   renameEditor.close();
+  archiveView = null;
   view = selectProjectInSidebar(view, projectId);
   window.pocockpit.selectProject(projectId);
   focusAfterRender(`#${railProjectButtonId(projectId)}`);
@@ -2324,7 +2370,7 @@ async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<v
   projectEditor = null;
   renameEditor.close();
   const previousSelectedProjectId = view.selectedProjectId;
-  let created: { readonly id: string; readonly name: string } | null;
+  let created: { readonly id: string; readonly name: string; readonly archived: boolean } | null;
   try {
     created = await window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME);
   } catch (error: unknown) {
@@ -2540,6 +2586,237 @@ function renderRailRenameOverlay(): HTMLElement | null {
   return overlay;
 }
 
+async function archiveProjectFlow(projectId: string): Promise<void> {
+  const project = catalog.projects.find((entry) => entry.id === projectId);
+  if (project === undefined || project.archived) {
+    return;
+  }
+  const wasViewed =
+    archiveView === null &&
+    draftUi.draft === null &&
+    computeProjection().sessionList.project.id === projectId;
+  let ok = false;
+  try {
+    ok = await window.pocockpit.archiveProject(projectId);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to archive the Project:', error);
+    return;
+  }
+  if (!ok) {
+    return;
+  }
+  if (wasViewed) {
+    archiveView = { kind: 'project', projectId };
+  }
+  render(false);
+}
+
+async function unarchiveProjectFlow(projectId: string): Promise<void> {
+  let ok = false;
+  try {
+    ok = await window.pocockpit.unarchiveProject(projectId);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to unarchive the Project:', error);
+    return;
+  }
+  if (!ok) {
+    return;
+  }
+  if (archiveView?.kind === 'project' && archiveView.projectId === projectId) {
+    archiveView = null;
+  }
+  archivedExpandedByGroup.delete(groupKeyFor(projectId));
+  activeMainTab = 'terminal';
+  render();
+}
+
+function archiveBoxIcon(): SVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('width', '18');
+  svg.setAttribute('height', '18');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const shapes: readonly (readonly [string, Record<string, string>])[] = [
+    ['path', { d: 'M2.5 3.5h11v3h-11z' }],
+    ['path', { d: 'M3.5 6.5h9v6h-9z' }],
+    ['path', { d: 'M6.5 9.2h3' }],
+  ];
+  for (const [tag, attrs] of shapes) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      node.setAttribute(key, value);
+    }
+    node.setAttribute('fill', 'none');
+    node.setAttribute('stroke', 'currentColor');
+    node.setAttribute('stroke-width', '1.3');
+    node.setAttribute('stroke-linecap', 'round');
+    node.setAttribute('stroke-linejoin', 'round');
+    svg.append(node);
+  }
+  return svg;
+}
+
+function archiveSessionCountLabel(count: number): string {
+  return count === 1 ? '1 Session' : `${String(count)} Sessions`;
+}
+
+function formatArchiveTime(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return date.toISOString().slice(0, 16).replace('T', ' ');
+}
+
+function archivePill(): HTMLElement {
+  const pill = createElement('span', 'pill-archived');
+  const dot = createElement('span', 'pill-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  pill.append(dot, document.createTextNode('Archived'));
+  return pill;
+}
+
+function renderArchiveOverview(entries: readonly ArchivedProjectEntry[]): HTMLElement {
+  const page = createElement('div', 'archive-page');
+  const header = createElement('div', 'archive-page-header');
+  const title = createElement('h1', 'ap-title', 'Archived Projects');
+  const badge = createElement('span', 'archive-count-badge', String(entries.length));
+  badge.title = `${String(entries.length)} archived ${entries.length === 1 ? 'Project' : 'Projects'}`;
+  header.append(title, badge);
+  const meta = createElement('div', 'archive-meta', 'Read-only · Sessions stay on disk');
+  page.append(header, meta);
+  if (entries.length === 0) {
+    const empty = createElement('div', 'archive-empty');
+    empty.append(
+      createElement('div', 'archive-empty-title', 'There are none yet.'),
+      createElement(
+        'div',
+        'archive-empty-desc',
+        'Projects you archive will appear here, read-only, with their Sessions kept on disk.',
+      ),
+    );
+    page.append(empty);
+    return page;
+  }
+  const list = createElement('div', 'archive-project-list');
+  for (const entry of entries) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'archive-project-row';
+    row.dataset['projectId'] = entry.id;
+    row.title = `Open archived project ${entry.name}`;
+    row.append(
+      createElement('span', 'ap-avatar', entry.initial),
+      (() => {
+        const main = createElement('span', 'ap-row-main');
+        main.append(
+          createElement('span', 'ap-row-name', entry.name),
+          createElement(
+            'span',
+            'ap-row-sub',
+            `Archived recently · ${archiveSessionCountLabel(entry.sessionCount)}`,
+          ),
+        );
+        return main;
+      })(),
+      createElement('span', 'ap-row-arrow', '›'),
+    );
+    row.querySelector<HTMLElement>('.ap-avatar')?.setAttribute('aria-hidden', 'true');
+    row.querySelector<HTMLElement>('.ap-row-arrow')?.setAttribute('aria-hidden', 'true');
+    row.addEventListener('click', () => {
+      archiveView = { kind: 'project', projectId: entry.id };
+      render(false);
+    });
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closeTransientMenus();
+      projectMenu = {
+        projectId: entry.id,
+        includeNewProject: false,
+        x: event.clientX,
+        y: event.clientY,
+      };
+      render(false);
+    });
+    list.append(row);
+  }
+  page.append(list);
+  return page;
+}
+
+function renderArchivedProjectPage(entry: ArchivedProjectEntry): HTMLElement {
+  const page = createElement('div', 'archive-page');
+  const header = createElement('div', 'archive-page-header');
+  const back = createElement('button', 'archive-back', '← Archived Projects');
+  back.type = 'button';
+  back.title = 'Back to Archived Projects';
+  back.addEventListener('click', () => {
+    archiveView = { kind: 'overview' };
+    render(false);
+  });
+  const name = createElement('h1', 'ap-title', entry.name);
+  const spacer = createElement('span', 'ap-spacer');
+  const unarchive = createButton('Unarchive Project', 'btn btn-primary');
+  unarchive.dataset['action'] = 'unarchive-project';
+  unarchive.dataset['projectId'] = entry.id;
+  unarchive.addEventListener('click', () => {
+    void unarchiveProjectFlow(entry.id);
+  });
+  header.append(back, name, archivePill(), spacer, unarchive);
+  const meta = createElement(
+    'div',
+    'archive-meta',
+    `Archived recently · ${archiveSessionCountLabel(entry.sessionCount)} · Read-only`,
+  );
+  const rows = createElement('div', 'archive-rows');
+  rows.setAttribute('role', 'list');
+  for (const session of entry.sessions) {
+    const row = createElement('div', 'archive-row');
+    row.setAttribute('role', 'listitem');
+    row.setAttribute('aria-readonly', 'true');
+    row.dataset['sessionId'] = session.id;
+    const main = createElement('div', 'archive-row-main');
+    const titleRow = createElement('div', 'archive-row-title');
+    titleRow.append(createElement('span', '', session.title));
+    if (session.archivedEarlier) {
+      titleRow.append(createElement('span', 'pill-earlier', 'Archived earlier'));
+    }
+    const pathRow = createElement('div', 'archive-row-path');
+    pathRow.append(
+      createElement('span', 'field-label', 'Working Directory'),
+      createElement('span', 'mono', session.workingDirectory),
+    );
+    main.append(titleRow, pathRow);
+    const metaRow = createElement('div', 'archive-row-meta');
+    metaRow.append(createElement('span', '', `Updated ${formatArchiveTime(session.modifiedAt)}`));
+    row.append(main, metaRow);
+    rows.append(row);
+  }
+  page.append(header, meta, rows);
+  return page;
+}
+
+function renderArchivePane(): void {
+  if (archiveView === null) {
+    archivePane.replaceChildren();
+    return;
+  }
+  const entries = archivedProjectEntries(catalog.projects, catalog.sessions);
+  const currentView = archiveView;
+  if (currentView.kind === 'overview') {
+    archivePane.replaceChildren(renderArchiveOverview(entries));
+    return;
+  }
+  const entry = entries.find((candidate) => candidate.id === currentView.projectId);
+  if (entry === undefined) {
+    archivePane.replaceChildren(renderArchiveOverview(entries));
+    return;
+  }
+  archivePane.replaceChildren(renderArchivedProjectPage(entry));
+}
+
 function renderRail(projection: SidebarProjection): void {
   const projectList = document.createElement('div');
   projectList.className = 'rail-projects';
@@ -2639,6 +2916,22 @@ function renderRail(projection: SidebarProjection): void {
 
   const bottom = document.createElement('div');
   bottom.className = 'rail-bottom';
+  const archivedButton = document.createElement('button');
+  archivedButton.type = 'button';
+  archivedButton.id = 'rail-archived-projects';
+  archivedButton.className = `rail-btn rail-archived-btn${archiveView !== null ? ' active' : ''}`;
+  archivedButton.title = 'Archived Projects';
+  archivedButton.setAttribute('aria-label', 'Archived Projects');
+  archivedButton.setAttribute('aria-current', archiveView !== null ? 'page' : 'false');
+  archivedButton.append(archiveBoxIcon());
+  archivedButton.addEventListener('click', () => {
+    closeTransientMenus();
+    projectEditor = null;
+    renameEditor.close();
+    archiveView = { kind: 'overview' };
+    focusAfterRender('#rail-archived-projects');
+    render(false);
+  });
   const divider = document.createElement('div');
   divider.className = 'rail-divider';
   divider.setAttribute('role', 'separator');
@@ -2677,7 +2970,7 @@ function renderRail(projection: SidebarProjection): void {
     settingsDialog.toggle();
   });
   foot.append(add, settings);
-  bottom.append(divider, foot);
+  bottom.append(archivedButton, divider, foot);
 
   const activeElement = document.activeElement;
   const focusedRailId =
@@ -2940,7 +3233,7 @@ function renderSessionHeader(): void {
   const focusedId = catalog.focusedSessionId;
   const session =
     focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
-  if (draftUi.draft !== null || session === undefined) {
+  if (archiveView !== null || draftUi.draft !== null || session === undefined) {
     sessionHeader.hidden = true;
     sessionHeader.replaceChildren();
     return;
@@ -3034,6 +3327,9 @@ async function confirmDeleteProject(): Promise<void> {
     projectEditor = null;
   }
   archivedExpandedByGroup.delete(groupKeyFor(projectId));
+  if (archiveView?.kind === 'project' && archiveView.projectId === projectId) {
+    archiveView = null;
+  }
   if (view.selectedProjectId === projectId) {
     view = { ...view, selectedProjectId: null };
   }
@@ -3100,7 +3396,23 @@ function renderProjectMenu(): HTMLElement | null {
   const includeNew = projectMenu.includeNewProject;
   const returnFocusSelector = includeNew
     ? '[data-action="toggle-project-menu"]'
-    : `#${railProjectButtonId(project.id)}`;
+    : project.archived
+      ? '#rail-archived-projects'
+      : `#${railProjectButtonId(project.id)}`;
+  if (project.archived) {
+    menu.append(
+      buildMenuButton('Unarchive Project', 'menu-item', () => {
+        projectMenu = null;
+        void unarchiveProjectFlow(project.id);
+      }),
+      buildMenuSeparator(),
+      buildMenuButton('Delete Project', 'menu-item danger-item', () => {
+        projectMenu = null;
+        requestDeleteProject(project.id, returnFocusSelector);
+      }),
+    );
+    return menu;
+  }
   if (includeNew) {
     menu.append(
       buildMenuButton('New Project…', 'menu-item', () => {
@@ -3116,12 +3428,23 @@ function renderProjectMenu(): HTMLElement | null {
       projectMenu = null;
       openProjectRename(project, origin, x, y);
     }),
+    buildMenuButton('Archive Project', 'menu-item', () => {
+      projectMenu = null;
+      void archiveProjectFlow(project.id);
+    }),
+    buildMenuSeparator(),
     buildMenuButton('Delete Project', 'menu-item danger-item', () => {
       projectMenu = null;
       requestDeleteProject(project.id, returnFocusSelector);
     }),
   );
   return menu;
+}
+
+function buildMenuSeparator(): HTMLElement {
+  const separator = createElement('div', 'menu-divider');
+  separator.setAttribute('role', 'separator');
+  return separator;
 }
 
 function renderDraftProjectMenu(): HTMLElement | null {
@@ -3403,9 +3726,20 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
   if (
     draftUi.draft !== null &&
     draftUi.draft.targetProjectId !== null &&
-    !snapshot.projects.some((project) => project.id === draftUi.draft?.targetProjectId)
+    !snapshot.projects.some(
+      (project) => project.id === draftUi.draft?.targetProjectId && !project.archived,
+    )
   ) {
     draftUi.draft = setDraftTargetProject(draftUi.draft, null);
+  }
+  const openArchiveView = archiveView;
+  if (openArchiveView?.kind === 'project') {
+    const archivedProjectId = openArchiveView.projectId;
+    if (
+      !snapshot.projects.some((project) => project.id === archivedProjectId && project.archived)
+    ) {
+      archiveView = null;
+    }
   }
   if (
     projectEditor !== null &&

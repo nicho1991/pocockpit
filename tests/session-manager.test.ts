@@ -102,6 +102,12 @@ interface ArchiveConfirmation {
   readonly title: string;
 }
 
+interface ProjectArchiveConfirmation {
+  readonly projectId: string;
+  readonly name: string;
+  readonly generatingCount: number;
+}
+
 interface Harness {
   readonly manager: SessionManager;
   readonly workers: FakeWorkers;
@@ -113,6 +119,8 @@ interface Harness {
   readonly artifacts: SessionArtifact[];
   readonly directories: Set<string>;
   readonly confirmations: ArchiveConfirmation[];
+  readonly projectConfirmations: ProjectArchiveConfirmation[];
+  confirmProjectArchiveResult: boolean;
   confirmArchiveResult: boolean;
   deferConfirmations: boolean;
   resolveConfirmation(value: boolean): void;
@@ -178,6 +186,7 @@ function createHarness(
   const directories = new Set(['/work/alpha', '/work/beta']);
   let nextSession = 1;
   const confirmations: ArchiveConfirmation[] = [];
+  const projectConfirmations: ProjectArchiveConfirmation[] = [];
   const pendingConfirmations: ((value: boolean) => void)[] = [];
   const harness: Harness = {
     manager: undefined as unknown as SessionManager,
@@ -190,6 +199,8 @@ function createHarness(
     artifacts,
     directories,
     confirmations,
+    projectConfirmations,
+    confirmProjectArchiveResult: true,
     confirmArchiveResult: true,
     deferConfirmations: false,
     resolveConfirmation(value) {
@@ -221,6 +232,19 @@ function createHarness(
       confirmations.push({ sessionId: request.sessionId, title: request.title });
       if (!harness.deferConfirmations) {
         return Promise.resolve(harness.confirmArchiveResult);
+      }
+      return new Promise<boolean>((resolve) => {
+        pendingConfirmations.push(resolve);
+      });
+    },
+    confirmArchiveProject: (request) => {
+      projectConfirmations.push({
+        projectId: request.projectId,
+        name: request.name,
+        generatingCount: request.generatingCount,
+      });
+      if (!harness.deferConfirmations) {
+        return Promise.resolve(harness.confirmProjectArchiveResult);
       }
       return new Promise<boolean>((resolve) => {
         pendingConfirmations.push(resolve);
@@ -1129,7 +1153,9 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.notifyCount()).toBe(notifications + 1);
 
     expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([{ id: created?.id, name: 'Renamed' }]);
+    expect(harness.manager.snapshot().projects).toEqual([
+      { id: created?.id, name: 'Renamed', archived: false },
+    ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
     expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
     expect(harness.manager.renameProject(created?.id ?? '', '   ')).toBe(false);
@@ -2056,14 +2082,14 @@ describe('Session Manager Project prompt context and project_state', () => {
     harness.manager.moveSession('a1', project.id);
     expect(projectContextMessages(alpha).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme' },
+      project: { id: project.id, name: 'Acme', archived: false },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
 
     harness.manager.renameProject(project.id, 'Acme Labs');
     expect(projectContextMessages(alpha).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme Labs' },
+      project: { id: project.id, name: 'Acme Labs', archived: false },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
 
@@ -2086,7 +2112,7 @@ describe('Session Manager Project prompt context and project_state', () => {
     harness.manager.focusSession('a1');
     expect(projectContextMessages(harness.workers.spawned[0]?.worker).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme' },
+      project: { id: project.id, name: 'Acme', archived: false },
     });
 
     await harness.manager.archiveSession('a1');
@@ -2096,7 +2122,7 @@ describe('Session Manager Project prompt context and project_state', () => {
     expect(harness.workers.spawned).toHaveLength(2);
     expect(projectContextMessages(harness.workers.spawned[1]?.worker).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme Labs' },
+      project: { id: project.id, name: 'Acme Labs', archived: false },
     });
   });
 
@@ -2129,7 +2155,7 @@ describe('Session Manager Project prompt context and project_state', () => {
     expect(submitIndex).toBeGreaterThan(lastContextIndex);
     expect(sent[lastContextIndex]).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme' },
+      project: { id: project.id, name: 'Acme', archived: false },
     });
   });
 
@@ -2317,5 +2343,109 @@ describe('Session Manager Project prompt context and project_state', () => {
         (message) => message.type === 'projects-state-response' && message.requestId === 5,
       ),
     ).toBe(false);
+  });
+});
+
+describe('Session Manager Project archiving', () => {
+  it('archives a Project without confirmation when no Session is generating, stopping runtimes and detaching Sandboxes', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(harness.manager.moveSession('a1', projectId)).toBe(true);
+    expect(harness.manager.moveSession('b1', projectId)).toBe(true);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.attachments.attachSandbox('a1', 'demo-aaaaaa');
+    const notifications = harness.notifyCount();
+
+    const archived = await harness.manager.archiveProject(projectId);
+
+    expect(archived).toBe(true);
+    expect(harness.projectConfirmations).toEqual([]);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.attachments.getSandboxName('a1')).toBeNull();
+    expect(
+      harness.manager.snapshot().projects.find((entry) => entry.id === projectId)?.archived,
+    ).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'b1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'a1')?.running).toBeUndefined();
+    expect(harness.notifyCount()).toBeGreaterThan(notifications);
+  });
+
+  it('asks one Project confirmation when any Session is generating and stops them once confirmed', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(harness.manager.moveSession('a1', projectId)).toBe(true);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+
+    const archived = await harness.manager.archiveProject(projectId);
+
+    expect(archived).toBe(true);
+    expect(harness.projectConfirmations).toEqual([{ projectId, name: 'Acme', generatingCount: 1 }]);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.manager.snapshot().focusedSessionId).toBeNull();
+    expect(
+      harness.manager.snapshot().projects.find((entry) => entry.id === projectId)?.archived,
+    ).toBe(true);
+  });
+
+  it('keeps a generating Project active when archiving is declined', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(harness.manager.moveSession('a1', projectId)).toBe(true);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.confirmProjectArchiveResult = false;
+
+    expect(await harness.manager.archiveProject(projectId)).toBe(false);
+    expect(harness.projectConfirmations).toHaveLength(1);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
+    expect(
+      harness.manager.snapshot().projects.find((entry) => entry.id === projectId)?.archived,
+    ).toBe(false);
+    expect(sessionOf(harness, 'a1')?.running).toBe(true);
+  });
+
+  it('unarchives a Project, selects it and preserves each Session archived flag', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(harness.manager.moveSession('a1', projectId)).toBe(true);
+    expect(harness.manager.moveSession('b1', projectId)).toBe(true);
+    expect(await harness.manager.archiveSession('b1')).toBe(true);
+    expect(await harness.manager.archiveProject(projectId)).toBe(true);
+    expect(sessionOf(harness, 'b1')?.archived).toBe(true);
+
+    expect(harness.manager.unarchiveProject(projectId)).toBe(true);
+
+    const snapshot = harness.manager.snapshot();
+    expect(snapshot.projects.find((entry) => entry.id === projectId)?.archived).toBe(false);
+    expect(snapshot.selectedProjectId).toBe(projectId);
+    expect(snapshot.focusedSessionId).toBeNull();
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'b1')?.archived).toBe(true);
+  });
+
+  it('rejects moving Sessions into an archived Project', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(await harness.manager.archiveProject(projectId)).toBe(true);
+
+    expect(harness.manager.moveSession('a1', projectId)).toBe(false);
+    expect(
+      harness.manager.snapshot().sessions.find((entry) => entry.id === 'a1')?.projectId,
+    ).toBeNull();
   });
 });

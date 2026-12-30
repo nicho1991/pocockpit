@@ -68,7 +68,7 @@ const rememberedSession: RememberedSession = {
 
 const catalog: CatalogState = {
   version: CATALOG_VERSION,
-  projects: [{ id: 'p_acme', name: 'Acme' }],
+  projects: [{ id: 'p_acme', name: 'Acme', archived: false }],
   sessions: [rememberedSession],
   selectedProjectId: 'p_acme',
   lastWorkingDirectory: '/work/acme',
@@ -123,7 +123,7 @@ describe('parseAppState catalog v2', () => {
     };
 
     expect(parseAppState({ catalog: withoutSelection })?.catalog).toEqual({
-      version: 2,
+      version: 3,
       projects: catalog.projects,
       sessions: catalog.sessions,
       lastWorkingDirectory: '/work/acme',
@@ -144,19 +144,19 @@ describe('parseAppState catalog v2', () => {
     expect(
       parseAppState({
         catalog: {
-          version: 2,
+          version: 3,
           projects: [],
           sessions: [],
           selectedProjectId: 42,
           lastWorkingDirectory: '   ',
         },
       }),
-    ).toEqual({ catalog: { version: 2, projects: [], sessions: [] } });
+    ).toEqual({ catalog: { version: 3, projects: [], sessions: [] } });
 
     expect(
       parseAppState({
         catalog: {
-          version: 2,
+          version: 3,
           projects: [],
           sessions: [],
           selectedProjectId: '',
@@ -164,7 +164,7 @@ describe('parseAppState catalog v2', () => {
         },
       }),
     ).toEqual({
-      catalog: { version: 2, projects: [], sessions: [], lastWorkingDirectory: '/work/acme' },
+      catalog: { version: 3, projects: [], sessions: [], lastWorkingDirectory: '/work/acme' },
     });
   });
 
@@ -172,7 +172,7 @@ describe('parseAppState catalog v2', () => {
     expect(
       parseAppState({
         catalog: {
-          version: 2,
+          version: 3,
           projects: [
             { id: 'p_one', name: '  Acme   Labs ' },
             { id: 'p_one', name: 'Duplicate id' },
@@ -188,10 +188,10 @@ describe('parseAppState catalog v2', () => {
       }),
     ).toEqual({
       catalog: {
-        version: 2,
+        version: 3,
         projects: [
-          { id: 'p_one', name: 'Acme Labs' },
-          { id: 'p_two', name: 'Acme Labs' },
+          { id: 'p_one', name: 'Acme Labs', archived: false },
+          { id: 'p_two', name: 'Acme Labs', archived: false },
         ],
         sessions: [],
       },
@@ -202,8 +202,8 @@ describe('parseAppState catalog v2', () => {
     expect(
       parseAppState({
         catalog: {
-          version: 2,
-          projects: [{ id: 'p_acme', name: 'Acme' }],
+          version: 3,
+          projects: [{ id: 'p_acme', name: 'Acme', archived: false }],
           sessions: [
             rememberedSession,
             { id: 'dangling', path: '/x.jsonl', archived: true, projectId: 'p_gone' },
@@ -220,8 +220,8 @@ describe('parseAppState catalog v2', () => {
       }),
     ).toEqual({
       catalog: {
-        version: 2,
-        projects: [{ id: 'p_acme', name: 'Acme' }],
+        version: 3,
+        projects: [{ id: 'p_acme', name: 'Acme', archived: false }],
         sessions: [
           rememberedSession,
           { id: 'dangling', path: '/x.jsonl', archived: true },
@@ -235,8 +235,8 @@ describe('parseAppState catalog v2', () => {
   it('treats explicit projectId null as absent Ungrouped and persists it omitted', () => {
     const parsed = parseAppState({
       catalog: {
-        version: 2,
-        projects: [{ id: 'p_acme', name: 'Acme' }],
+        version: 3,
+        projects: [{ id: 'p_acme', name: 'Acme', archived: false }],
         sessions: [
           { id: 'explicit-null', path: '/pi/null.jsonl', archived: false, projectId: null },
         ],
@@ -244,8 +244,8 @@ describe('parseAppState catalog v2', () => {
     });
     expect(parsed).toEqual({
       catalog: {
-        version: 2,
-        projects: [{ id: 'p_acme', name: 'Acme' }],
+        version: 3,
+        projects: [{ id: 'p_acme', name: 'Acme', archived: false }],
         sessions: [{ id: 'explicit-null', path: '/pi/null.jsonl', archived: false }],
       },
     });
@@ -277,7 +277,7 @@ describe('parseAppState catalog v2', () => {
       }),
     ).toEqual({
       catalog: {
-        version: 2,
+        version: 3,
         projects: [],
         sessions: [
           { id: 'sess-1', path: '/pi/sess-1.jsonl', archived: false },
@@ -288,10 +288,53 @@ describe('parseAppState catalog v2', () => {
     });
   });
 
+  it('migrates a v2 catalog to v3 with active Projects by default', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          version: 2,
+          projects: [{ id: 'p_one', name: 'Alpha' }],
+          sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_one' }],
+          selectedProjectId: 'p_one',
+        },
+      }),
+    ).toEqual({
+      catalog: {
+        version: 3,
+        projects: [{ id: 'p_one', name: 'Alpha', archived: false }],
+        sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_one' }],
+        selectedProjectId: 'p_one',
+      },
+    });
+  });
+
+  it('parses and preserves a Project archived flag in v3 catalogs', () => {
+    const catalogWithArchived: CatalogState = {
+      version: CATALOG_VERSION,
+      projects: [
+        { id: 'p_one', name: 'Alpha', archived: true },
+        { id: 'p_two', name: 'Beta', archived: false },
+      ],
+      sessions: [],
+    };
+    expect(parseAppState({ catalog: catalogWithArchived })).toEqual({
+      catalog: catalogWithArchived,
+    });
+    expect(
+      parseAppState({
+        catalog: {
+          version: 3,
+          projects: [{ id: 'p_bad', name: 'Bad', archived: 'yes' }],
+          sessions: [],
+        },
+      }),
+    ).toEqual({ catalog: { version: 3, projects: [], sessions: [] } });
+  });
+
   it('rejects unknown catalog versions and non-array sessions', () => {
     expect(parseAppState({ catalog: { version: 1, sessions: [] } })).toEqual({});
     expect(parseAppState({ catalog: { version: 99, sessions: [] } })).toEqual({});
-    expect(parseAppState({ catalog: { version: 2, projects: [], sessions: 'nope' } })).toEqual({});
+    expect(parseAppState({ catalog: { version: 3, projects: [], sessions: 'nope' } })).toEqual({});
   });
 
   it('drops invalid fields independently and rejects non-object state', () => {
@@ -322,7 +365,7 @@ describe('mergeAppState', () => {
       catalog,
       attachments,
     });
-    const nextCatalog: CatalogState = { version: 2, projects: [], sessions: [] };
+    const nextCatalog: CatalogState = { version: 3, projects: [], sessions: [] };
     expect(mergeAppState(current, { catalog: nextCatalog })).toEqual({
       window: { width: 800, height: 600 },
       catalog: nextCatalog,
@@ -424,10 +467,10 @@ describe('createStateStore', () => {
     expect(store.getCatalog()).toEqual(catalog);
     expect(store.getWindowGeometry()).toEqual({ width: 800, height: 600 });
 
-    expect(store.saveCatalog({ version: 2, projects: [], sessions: [] })).toBe(true);
+    expect(store.saveCatalog({ version: 3, projects: [], sessions: [] })).toBe(true);
     expect(store.readState()).toEqual({
       window: { width: 800, height: 600 },
-      catalog: { version: 2, projects: [], sessions: [] },
+      catalog: { version: 3, projects: [], sessions: [] },
     });
   });
 
@@ -452,7 +495,7 @@ describe('createStateStore', () => {
 
     expect(store.getWindowGeometry()).toEqual({ width: 900, height: 600, x: 40, y: 50 });
     expect(store.getCatalog()).toEqual({
-      version: 2,
+      version: 3,
       projects: [],
       sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: true }],
       focusedSessionId: 'a1',
@@ -463,7 +506,7 @@ describe('createStateStore', () => {
     expect(saved).toEqual({
       window: { width: 900, height: 600, x: 40, y: 50 },
       catalog: {
-        version: 2,
+        version: 3,
         projects: [],
         sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: true }],
         focusedSessionId: 'a1',
@@ -480,7 +523,7 @@ describe('createStateStore', () => {
       statePath,
       JSON.stringify({
         catalog: {
-          version: 2,
+          version: 3,
           projects: [],
           sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_gone' }],
         },
@@ -493,7 +536,7 @@ describe('createStateStore', () => {
 
     expect(store.saveCatalog(loaded ?? catalog)).toBe(true);
     expect(readAppState(statePath)?.catalog).toEqual({
-      version: 2,
+      version: 3,
       projects: [],
       sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false }],
     });
@@ -520,7 +563,7 @@ describe('createStateStore', () => {
 
     expect(store.saveAttachments(attachments)).toBe(true);
     expect(store.saveWindowGeometry({ width: 640, height: 480 })).toBe(true);
-    const minimal: CatalogState = { version: 2, projects: [], sessions: [] };
+    const minimal: CatalogState = { version: 3, projects: [], sessions: [] };
     expect(store.saveCatalog(minimal)).toBe(true);
 
     expect(store.getAttachments()).toEqual(attachments);
@@ -542,7 +585,7 @@ describe('createStateStore', () => {
     chmodSync(stateDirectory, 0o500);
     try {
       expect(
-        writeAppState(statePath, { catalog: { version: 2, projects: [], sessions: [] } }, log),
+        writeAppState(statePath, { catalog: { version: 3, projects: [], sessions: [] } }, log),
       ).toBe(false);
     } finally {
       chmodSync(stateDirectory, 0o700);

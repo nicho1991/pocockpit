@@ -241,7 +241,7 @@ describe('session bridge', () => {
 
     expect(readAppState(harness.statePath, () => undefined)).toEqual({
       catalog: {
-        version: 2,
+        version: 3,
         projects: [],
         sessions: [
           { id: 'a1', path: '/pi/a1.jsonl', archived: false },
@@ -272,7 +272,7 @@ describe('session bridge', () => {
     expect(created?.name).toBe('Acme Labs');
     expect(created?.id.startsWith('p_')).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog).toMatchObject({
-      projects: [{ id: created?.id, name: 'Acme Labs' }],
+      projects: [{ id: created?.id, name: 'Acme Labs', archived: false }],
       selectedProjectId: created?.id,
     });
 
@@ -301,7 +301,7 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: created?.id, name: 'Renamed' },
+      { id: created?.id, name: 'Renamed', archived: false },
     ]);
     for (const payload of [
       null,

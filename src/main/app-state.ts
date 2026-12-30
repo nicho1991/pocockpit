@@ -10,7 +10,7 @@ import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
 export const APP_STATE_FILENAME = 'state.json';
-export const CATALOG_VERSION = 2;
+export const CATALOG_VERSION = 3;
 
 let tempFileCounter = 0;
 
@@ -70,14 +70,18 @@ function parseProjectRecord(value: unknown): ProjectRecord | null {
   }
   const id = value['id'];
   const rawName = value['name'];
+  const rawArchived = value['archived'];
   if (!isNonEmptyString(id) || typeof rawName !== 'string') {
+    return null;
+  }
+  if (rawArchived !== undefined && typeof rawArchived !== 'boolean') {
     return null;
   }
   const name = normalizeProjectName(rawName);
   if (name === null) {
     return null;
   }
-  return { id, name };
+  return { id, name, archived: rawArchived === true };
 }
 
 function parseProjects(value: unknown): ProjectRecord[] {
@@ -137,7 +141,7 @@ function parseRememberedSessions(
   return sessions;
 }
 
-function parseV2Catalog(record: Record<string, unknown>): CatalogState | null {
+function parseV3Catalog(record: Record<string, unknown>): CatalogState | null {
   const rawSessions = record['sessions'];
   if (!Array.isArray(rawSessions)) {
     return null;
@@ -212,8 +216,8 @@ export function parseCatalogState(value: unknown): CatalogState | null {
     return null;
   }
   const version = value['version'];
-  if (version === CATALOG_VERSION) {
-    return parseV2Catalog(value);
+  if (version === CATALOG_VERSION || version === 2) {
+    return parseV3Catalog(value);
   }
   if (version === undefined) {
     return migrateV1Catalog(value);

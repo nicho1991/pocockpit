@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_CATALOG,
+  IPC_CHANNELS,
   isClipboardText,
   isPositiveInteger,
   isProjectSelection,
   isSessionIdentifier,
   isTerminalInput,
   isTerminalOutput,
+  parseArchiveProjectRequest,
   parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
@@ -37,6 +39,7 @@ import {
   parseSandboxTerminateRequest,
   parseSandboxTerminateResult,
   parseTerminalSize,
+  parseUnarchiveProjectRequest,
   parseWindowState,
 } from '../src/shared/bridge';
 
@@ -137,7 +140,7 @@ describe('parseCatalogSnapshot', () => {
     modifiedAt: '2025-01-02T00:00:00.000Z',
     archived: false,
   };
-  const projects = [{ id: 'p_alpha', name: 'Alpha' }];
+  const projects = [{ id: 'p_alpha', name: 'Alpha', archived: false }];
 
   it('accepts a valid catalog snapshot with Projects, membership, selection and last directory', () => {
     expect(
@@ -282,6 +285,12 @@ describe('Project and Session move request validators', () => {
     expect(parseProjectSummary({ id: 'p_alpha', name: '  Alpha  ' })).toEqual({
       id: 'p_alpha',
       name: 'Alpha',
+      archived: false,
+    });
+    expect(parseProjectSummary({ id: 'p_alpha', name: 'Alpha', archived: true })).toEqual({
+      id: 'p_alpha',
+      name: 'Alpha',
+      archived: true,
     });
     for (const value of [
       null,
@@ -289,6 +298,7 @@ describe('Project and Session move request validators', () => {
       { id: '', name: 'Alpha' },
       { id: 'p', name: ' ' },
       { id: 7, name: 'A' },
+      { id: 'p', name: 'A', archived: 'yes' },
     ]) {
       expect(parseProjectSummary(value)).toBeNull();
     }
@@ -362,7 +372,7 @@ describe('session rename payload', () => {
 
 describe('catalog queue snapshot', () => {
   const snapshot = {
-    projects: [{ id: 'p_alpha', name: 'Alpha' }],
+    projects: [{ id: 'p_alpha', name: 'Alpha', archived: false }],
     focusedSessionId: null,
     selectedProjectId: null,
     lastWorkingDirectory: null,
@@ -914,5 +924,23 @@ describe('Draft Sandbox IPC payload validators', () => {
         draftSandboxes: [{ ...snapshot.draftSandboxes[0], state: 'stopped' }],
       }),
     ).toBeNull();
+  });
+});
+
+describe('Project archive IPC payloads', () => {
+  it('exposes distinct archive and unarchive Project channels', () => {
+    expect(IPC_CHANNELS.catalogArchiveProject).toBe('catalog:archive-project');
+    expect(IPC_CHANNELS.catalogUnarchiveProject).toBe('catalog:unarchive-project');
+  });
+
+  it('parses and rejects archive and unarchive Project identifiers', () => {
+    expect(parseArchiveProjectRequest({ projectId: 'p_alpha' })).toEqual({ projectId: 'p_alpha' });
+    expect(parseUnarchiveProjectRequest({ projectId: 'p_alpha' })).toEqual({
+      projectId: 'p_alpha',
+    });
+    for (const value of [null, undefined, {}, { projectId: '' }, { projectId: 7 }]) {
+      expect(parseArchiveProjectRequest(value)).toBeNull();
+      expect(parseUnarchiveProjectRequest(value)).toBeNull();
+    }
   });
 });

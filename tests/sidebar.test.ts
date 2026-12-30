@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
+  archivedProjectEntries,
   attentionLabel,
   projectAttentionDotClass,
   projectSidebar,
@@ -29,8 +30,8 @@ function session(overrides: Partial<SessionSummary> & Pick<SessionSummary, 'id'>
 }
 
 const projects: readonly ProjectSummary[] = [
-  { id: 'p_alpha', name: 'Alpha' },
-  { id: 'p_beta', name: 'Beta' },
+  { id: 'p_alpha', name: 'Alpha', archived: false },
+  { id: 'p_beta', name: 'Beta', archived: false },
 ];
 
 const expanded: SidebarViewState = {
@@ -66,10 +67,14 @@ describe('projectSidebar grouping', () => {
   ];
 
   it('keeps Projects in creation order with Ungrouped pinned last and includes empty Projects', () => {
-    const projection = projectSidebar([...projects, { id: 'p_empty', name: 'Empty' }], sessions, {
-      ...expanded,
-      selectedProjectId: 'p_alpha',
-    });
+    const projection = projectSidebar(
+      [...projects, { id: 'p_empty', name: 'Empty', archived: false }],
+      sessions,
+      {
+        ...expanded,
+        selectedProjectId: 'p_alpha',
+      },
+    );
 
     expect(
       projection.projects.map((project) => [
@@ -152,7 +157,7 @@ describe('projectSidebar grouping', () => {
 
   it('keeps the selected empty Project and leaves the selection untouched by activity', () => {
     const projection = projectSidebar(
-      [...projects, { id: 'p_empty', name: 'Empty' }],
+      [...projects, { id: 'p_empty', name: 'Empty', archived: false }],
       [session({ id: 'b1', projectId: 'p_beta', modifiedAt: '2025-02-01T00:00:00.000Z' })],
       { ...expanded, selectedProjectId: 'p_empty' },
     );
@@ -261,8 +266,8 @@ describe('projectSidebar grouping', () => {
   it('gives colliding Project initials a unique label', () => {
     const projection = projectSidebar(
       [
-        { id: 'p_alpha', name: 'Alpha' },
-        { id: 'p_apricot', name: 'Apricot' },
+        { id: 'p_alpha', name: 'Alpha', archived: false },
+        { id: 'p_apricot', name: 'Apricot', archived: false },
       ],
       [],
       expanded,
@@ -719,5 +724,71 @@ describe('projectSidebar queued counts', () => {
     );
 
     expect(projection.sessionList.rows[0]?.queuedCount).toBeUndefined();
+  });
+});
+
+describe('Archived Projects in the Sidebar projection', () => {
+  const archivedProjects: readonly ProjectSummary[] = [
+    { id: 'p_alpha', name: 'Alpha', archived: false },
+    { id: 'p_beta', name: 'Beta', archived: true },
+    { id: 'p_gamma', name: 'Gamma', archived: false },
+  ];
+  const mixedSessions: readonly SessionSummary[] = [
+    session({ id: 'a1', projectId: 'p_alpha' }),
+    session({ id: 'b1', projectId: 'p_beta' }),
+    session({ id: 'b2', projectId: 'p_beta', archived: true }),
+    session({ id: 'u1', projectId: null }),
+  ];
+
+  it('excludes archived Projects from the active project rail and hides their Sessions', () => {
+    const projection = projectSidebar(archivedProjects, mixedSessions, {
+      ...expanded,
+      selectedProjectId: 'p_alpha',
+    });
+
+    expect(projection.projects.map((project) => project.id)).toEqual(['p_alpha', 'p_gamma', null]);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual(['a1']);
+    expect(projection.sessionList.archived.count).toBe(0);
+  });
+
+  it('falls back to the next active Project when the selected Project is archived', () => {
+    const projection = projectSidebar(archivedProjects, mixedSessions, {
+      ...expanded,
+      selectedProjectId: 'p_beta',
+    });
+
+    expect(projection.sessionList.project.id).toBe('p_gamma');
+
+    const lastArchived = projectSidebar(
+      [
+        { id: 'p_alpha', name: 'Alpha', archived: false },
+        { id: 'p_beta', name: 'Beta', archived: true },
+      ],
+      [],
+      { ...expanded, selectedProjectId: 'p_beta' },
+    );
+    expect(lastArchived.sessionList.project.id).toBe('p_alpha');
+
+    const noneActive = projectSidebar([{ id: 'p_beta', name: 'Beta', archived: true }], [], {
+      ...expanded,
+      selectedProjectId: 'p_beta',
+    });
+    expect(noneActive.sessionList.project.ungrouped).toBe(true);
+  });
+
+  it('lists archived Projects in original order with read-only Sessions and earlier markers', () => {
+    const entries = archivedProjectEntries(archivedProjects, mixedSessions);
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      id: 'p_beta',
+      name: 'Beta',
+      initial: 'B',
+      sessionCount: 2,
+    });
+    expect(entries[0]?.sessions.map((entry) => [entry.id, entry.archivedEarlier])).toEqual([
+      ['b1', false],
+      ['b2', true],
+    ]);
   });
 });

@@ -6,6 +6,7 @@ export const UNGROUPED_PROJECT_NAME = 'Ungrouped';
 export interface ProjectSummary {
   readonly id: string;
   readonly name: string;
+  readonly archived: boolean;
 }
 
 export type ProjectRecord = ProjectSummary;

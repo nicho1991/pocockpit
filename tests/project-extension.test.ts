@@ -134,7 +134,7 @@ describe('project_state tool', () => {
 
 describe('Project pi extension', () => {
   it('registers project_state and injects the exact prompt section on every before_agent_start', async () => {
-    let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme' };
+    let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     const fake = createFakeExtensionApi();
     await createProjectExtension({
       readProjectContext: () => project,
@@ -151,11 +151,11 @@ describe('Project pi extension', () => {
     expect(firstResult).toBeUndefined();
     expect(first.systemPrompt).toBe('base prompt');
     expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
-      projectPromptContext({ id: 'p_acme', name: 'Acme' }),
+      projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }),
     );
     expect('forceSystemPrompt' in first.systemPromptOptions).toBe(false);
 
-    project = { id: 'p_acme', name: 'Acme Labs' };
+    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
     const renamed = promptEvent();
     const secondResult = await fake.beforeAgentStartHandler?.(renamed, {});
     expect(secondResult).toBeUndefined();

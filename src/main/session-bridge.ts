@@ -4,6 +4,7 @@ import {
   IPC_CHANNELS,
   isProjectSelection,
   isSessionIdentifier,
+  parseArchiveProjectRequest,
   parseCreateProjectRequest,
   parseDeleteProjectRequest,
   parseMoveSessionRequest,
@@ -12,6 +13,7 @@ import {
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
+  parseUnarchiveProjectRequest,
 } from '../shared/bridge';
 import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SessionManager } from './session-manager';
@@ -74,6 +76,28 @@ export function registerSessionBridge(
       return false;
     }
     return manager.renameProject(parsed.projectId, parsed.name);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogArchiveProject, async (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseArchiveProjectRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.archiveProject(parsed.projectId);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogUnarchiveProject, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseUnarchiveProjectRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.unarchiveProject(parsed.projectId);
   });
 
   ipc.handle(IPC_CHANNELS.catalogDeleteProject, (event, payload: unknown) => {

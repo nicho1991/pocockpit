@@ -453,7 +453,7 @@ describe('startPiSession', () => {
   });
 
   it('registers the Project extension with live prompt context and the project_state tool', async () => {
-    let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme' };
+    let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
     let requests = 0;
     const session = await startPiSession({
@@ -480,10 +480,10 @@ describe('startPiSession', () => {
     expect(result).toBeUndefined();
     expect(event.systemPrompt).toBe('base');
     expect(event.systemPromptOptions.sections['projects']).toBe(
-      projectPromptContext({ id: 'p_acme', name: 'Acme' }),
+      projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }),
     );
 
-    project = { id: 'p_acme', name: 'Acme Labs' };
+    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
     const renamed = {
       type: 'before_agent_start',
       systemPrompt: 'base',
@@ -491,7 +491,7 @@ describe('startPiSession', () => {
     };
     await fake.beforeAgentStartHandler?.(renamed, {});
     expect(renamed.systemPromptOptions.sections['projects']).toBe(
-      projectPromptContext({ id: 'p_acme', name: 'Acme Labs' }),
+      projectPromptContext({ id: 'p_acme', name: 'Acme Labs', archived: false }),
     );
     expect(Object.keys(renamed.systemPromptOptions)).not.toContain('forceSystemPrompt');
 

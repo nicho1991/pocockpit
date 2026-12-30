@@ -140,6 +140,22 @@ if (!hasSingleInstanceLock) {
         const result = await showMessageBoxForWindow(mainWindow, options);
         return result.response === 1;
       },
+      confirmArchiveProject: async ({ name, generatingCount }) => {
+        const detail =
+          generatingCount === 1
+            ? '1 Session in this Project is still generating. Archiving will stop it; its pi transcripts stay on disk.'
+            : `${String(generatingCount)} Sessions in this Project are still generating. Archiving will stop them; their pi transcripts stay on disk.`;
+        const options = {
+          type: 'question' as const,
+          buttons: ['Cancel', 'Archive'],
+          defaultId: 0,
+          cancelId: 0,
+          message: `Archive "${name}"?`,
+          detail,
+        };
+        const result = await showMessageBoxForWindow(mainWindow, options);
+        return result.response === 1;
+      },
       promoteDraftSandbox: (draftId, sessionId) =>
         sandboxCoordinator.promoteDraftSandbox(draftId, sessionId),
     });

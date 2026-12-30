@@ -32,7 +32,7 @@ function parsePayload(text: string): ProjectStatePayload {
 
 describe('Project prompt context wording', () => {
   it('renders the exact in-Project wording', () => {
-    expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme' })).toBe(
+    expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false })).toBe(
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
@@ -49,16 +49,16 @@ describe('Project prompt context wording', () => {
       'Call project_state to read the current Projects and Sessions.',
     ].join('\n');
     expect(projectPromptContext(null)).toBe(expected);
-    expect(projectPromptContext({ id: '', name: 'Acme' })).toBe(expected);
-    expect(projectPromptContext({ id: 'p_1', name: '   ' })).toBe(expected);
+    expect(projectPromptContext({ id: '', name: 'Acme', archived: false })).toBe(expected);
+    expect(projectPromptContext({ id: 'p_1', name: '   ', archived: false })).toBe(expected);
   });
 });
 
 describe('project_state payload builder', () => {
   const projects: readonly ProjectSummary[] = [
-    { id: 'p_acme', name: 'Acme' },
-    { id: 'p_empty', name: 'Empty' },
-    { id: 'p_beta', name: 'Beta' },
+    { id: 'p_acme', name: 'Acme', archived: false },
+    { id: 'p_empty', name: 'Empty', archived: false },
+    { id: 'p_beta', name: 'Beta', archived: false },
   ];
 
   it('emits the exact compact shape in Project creation then recency order with Ungrouped last', () => {
@@ -206,7 +206,7 @@ describe('project_state payload builder', () => {
 
     const over = parsePayload(
       buildProjectStatePayload({
-        projects: [{ id: 'p_one', name: 'One' }],
+        projects: [{ id: 'p_one', name: 'One', archived: false }],
         sessions: [...atLimit, session('s999', { modifiedAt: '2025-01-01T00:00:00.000Z' })],
         focusedSessionId: null,
       }),
@@ -328,8 +328,8 @@ describe('project_state payload builder', () => {
     );
     const text = buildProjectStatePayload({
       projects: [
-        { id: 'p_one', name: 'One' },
-        { id: 'p_two', name: 'Two' },
+        { id: 'p_one', name: 'One', archived: false },
+        { id: 'p_two', name: 'Two', archived: false },
       ],
       sessions,
       focusedSessionId: null,
