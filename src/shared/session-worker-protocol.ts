@@ -38,6 +38,11 @@ export type MainToWorkerMessage =
       readonly requestId: number;
       readonly payload: string;
     }
+  | {
+      readonly type: 'project-notes-response';
+      readonly requestId: number;
+      readonly payload: string;
+    }
   | { readonly type: 'sandbox-snapshot'; readonly snapshot: WorkerSandboxSnapshot }
   | { readonly type: 'stop' };
 
@@ -56,6 +61,7 @@ export type WorkerToMainMessage =
       readonly requestId: number;
       readonly projectId?: string;
     }
+  | { readonly type: 'project-notes-request'; readonly requestId: number }
   | {
       readonly type: 'rename-result';
       readonly requestId: number;
@@ -177,6 +183,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     }
     return { type: 'projects-state-response', requestId, payload };
   }
+  if (type === 'project-notes-response') {
+    const requestId = value['requestId'];
+    const payload = value['payload'];
+    if (!isPositiveInteger(requestId) || !isNonEmptyString(payload)) {
+      return null;
+    }
+    return { type: 'project-notes-response', requestId, payload };
+  }
   if (type === 'sandbox-snapshot') {
     const snapshot = parseWorkerSandboxSnapshot(value['snapshot']);
     return snapshot === null ? null : { type: 'sandbox-snapshot', snapshot };
@@ -283,6 +297,10 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       requestId,
       ...(projectId !== undefined ? { projectId } : {}),
     };
+  }
+  if (type === 'project-notes-request') {
+    const requestId = value['requestId'];
+    return isPositiveInteger(requestId) ? { type: 'project-notes-request', requestId } : null;
   }
   if (type === 'exited') {
     const code = value['code'];

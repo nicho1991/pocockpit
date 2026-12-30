@@ -64,13 +64,14 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseProjectRecord(value: unknown): ProjectRecord | null {
+function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecord | null {
   if (!isPlainRecord(value)) {
     return null;
   }
   const id = value['id'];
   const rawName = value['name'];
   const rawArchived = value['archived'];
+  const rawNotes = value['notes'];
   if (!isNonEmptyString(id) || typeof rawName !== 'string') {
     return null;
   }
@@ -81,17 +82,21 @@ function parseProjectRecord(value: unknown): ProjectRecord | null {
   if (name === null) {
     return null;
   }
-  return { id, name, archived: rawArchived === true };
+  if (requireNotes && typeof rawNotes !== 'string') {
+    return null;
+  }
+  const notes = typeof rawNotes === 'string' ? rawNotes : '';
+  return { id, name, notes, archived: rawArchived === true };
 }
 
-function parseProjects(value: unknown): ProjectRecord[] {
+function parseProjects(value: unknown, requireNotes: boolean): ProjectRecord[] {
   if (!Array.isArray(value)) {
     return [];
   }
   const projects: ProjectRecord[] = [];
   const seen = new Set<string>();
   for (const entry of value) {
-    const project = parseProjectRecord(entry);
+    const project = parseProjectRecord(entry, requireNotes);
     if (project === null || seen.has(project.id)) {
       continue;
     }
@@ -141,12 +146,12 @@ function parseRememberedSessions(
   return sessions;
 }
 
-function parseV3Catalog(record: Record<string, unknown>): CatalogState | null {
+function parseCatalog(record: Record<string, unknown>, requireNotes: boolean): CatalogState | null {
   const rawSessions = record['sessions'];
   if (!Array.isArray(rawSessions)) {
     return null;
   }
-  const projects = parseProjects(record['projects']);
+  const projects = parseProjects(record['projects'], requireNotes);
   const knownProjectIds = new Set(projects.map((project) => project.id));
   const sessions = parseRememberedSessions(rawSessions, knownProjectIds);
   const catalog: {
@@ -216,8 +221,11 @@ export function parseCatalogState(value: unknown): CatalogState | null {
     return null;
   }
   const version = value['version'];
-  if (version === CATALOG_VERSION || version === 2) {
-    return parseV3Catalog(value);
+  if (version === CATALOG_VERSION) {
+    return parseCatalog(value, true);
+  }
+  if (version === 2) {
+    return parseCatalog(value, false);
   }
   if (version === undefined) {
     return migrateV1Catalog(value);

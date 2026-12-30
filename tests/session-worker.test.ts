@@ -4,7 +4,10 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { runSessionWorker } from '../src/main/session-worker';
 import type { WorkerMessagePort, SessionStarter } from '../src/main/session-worker';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
-import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../src/shared/project-context';
+import {
+  PROJECT_NOTES_UNAVAILABLE_TEXT,
+  PROJECT_STATE_UNAVAILABLE_TEXT,
+} from '../src/shared/project-context';
 import type { ProjectSummary } from '../src/shared/project';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
@@ -46,6 +49,7 @@ interface FakeSession {
     readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
     readonly projectContext?: () => ProjectSummary | null;
     readonly requestProjectState?: (filter?: { readonly projectId?: string }) => Promise<string>;
+    readonly requestProjectNotes?: () => Promise<string>;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -862,6 +866,118 @@ describe('Session Worker wrapper', () => {
     expect(exits).toEqual([0]);
 
     await expect(requestProjectState()).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
+  });
+
+  it('round-trips a correlated project-notes request and response payload', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const requestProjectNotes = sessions[0]?.options.requestProjectNotes;
+    if (requestProjectNotes === undefined) {
+      throw new Error('worker did not pass a project_notes requester to pi');
+    }
+
+    const first = requestProjectNotes();
+    const second = requestProjectNotes();
+    const requests = port.sent.flatMap((message) =>
+      message.type === 'project-notes-request' ? [message] : [],
+    );
+    expect(requests).toHaveLength(2);
+    const [firstRequest, secondRequest] = requests;
+    if (firstRequest === undefined || secondRequest === undefined) {
+      throw new Error('expected project-notes requests');
+    }
+    expect(firstRequest.requestId).toBeGreaterThan(0);
+    expect(secondRequest.requestId).toBeGreaterThan(firstRequest.requestId);
+
+    port.emit({
+      type: 'project-notes-response',
+      requestId: secondRequest.requestId,
+      payload: '{"status":"ungrouped"}',
+    });
+    await expect(second).resolves.toBe('{"status":"ungrouped"}');
+
+    const projectPayload =
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"notes":"Ship small PRs."}';
+    port.emit({
+      type: 'project-notes-response',
+      requestId: firstRequest.requestId,
+      payload: projectPayload,
+    });
+    await expect(first).resolves.toBe(projectPayload);
+  });
+
+  it('rejects a project-notes request on a bounded timeout', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({
+      port,
+      startSession,
+      exitProcess: () => undefined,
+      projectNotesTimeoutMs: 5,
+    });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectNotes?.();
+
+    await expect(pending).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
+    expect(port.sent.filter((message) => message.type === 'project-notes-request')).toHaveLength(1);
+  });
+
+  it('rejects a pending project-notes request on a malformed response', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectNotes?.();
+    const request = port.sent.find((message) => message.type === 'project-notes-request');
+    if (request?.type !== 'project-notes-request') {
+      throw new Error('expected a project-notes request');
+    }
+
+    port.emit({
+      type: 'project-notes-response',
+      requestId: request.requestId,
+      payload: '',
+    } as unknown as MainToWorkerMessage);
+
+    await expect(pending).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
+  });
+
+  it('rejects pending and later project-notes requests after the worker stops or exits', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestProjectNotes = sessions[0]?.options.requestProjectNotes;
+    if (requestProjectNotes === undefined) {
+      throw new Error('worker did not pass a project_notes requester to pi');
+    }
+    const pending = requestProjectNotes();
+    const request = port.sent.find((message) => message.type === 'project-notes-request');
+    if (request?.type !== 'project-notes-request') {
+      throw new Error('expected a project-notes request');
+    }
+    port.emit({
+      type: 'project-notes-response',
+      requestId: request.requestId + 1,
+      payload: '{"status":"ungrouped"}',
+    });
+
+    port.emit({ type: 'stop' });
+    await expect(pending).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
+    await tick();
+    expect(exits).toEqual([0]);
+
+    await expect(requestProjectNotes()).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
   });
 
   it('reports start failures and pi crashes as errors with a non-zero exit', async () => {

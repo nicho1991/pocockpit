@@ -9,7 +9,9 @@ export interface ProjectSummary {
   readonly archived: boolean;
 }
 
-export type ProjectRecord = ProjectSummary;
+export interface ProjectRecord extends ProjectSummary {
+  readonly notes: string;
+}
 
 type ProjectNameCheck =
   | { readonly status: 'valid'; readonly name: string }

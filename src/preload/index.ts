@@ -23,7 +23,7 @@ import {
   parseMoveSessionRequest,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
-  parseProjectSummary,
+  parseProjectRecord,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
   parseSandboxSnapshot,
@@ -31,6 +31,7 @@ import {
   parseSandboxStartResult,
   parseSandboxTerminateRequest,
   parseSandboxTerminateResult,
+  parseSaveProjectNoteRequest,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -42,7 +43,7 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import type { ProjectSummary } from '../shared/project';
+import type { ProjectRecord } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -168,13 +169,13 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectId);
   },
-  async createProject(name: string): Promise<ProjectSummary | null> {
+  async createProject(name: string): Promise<ProjectRecord | null> {
     const parsed = parseCreateProjectRequest({ name });
     if (parsed === null) {
       throw new Error('Refused to send an invalid Project name');
     }
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogCreateProject, parsed);
-    return parseProjectSummary(payload);
+    return parseProjectRecord(payload);
   },
   async renameProject(projectId: string, name: string): Promise<boolean> {
     const parsed = parseRenameProjectRequest({ projectId, name });
@@ -206,6 +207,14 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid Project identifier');
     }
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogDeleteProject, parsed);
+    return payload === true;
+  },
+  async saveProjectNote(projectId: string, notes: string): Promise<boolean> {
+    const parsed = parseSaveProjectNoteRequest({ projectId, notes });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project Note payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogSaveProjectNote, parsed);
     return payload === true;
   },
   async moveSession(sessionId: string, projectId: string | null): Promise<boolean> {

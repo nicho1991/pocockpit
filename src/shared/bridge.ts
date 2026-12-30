@@ -19,7 +19,7 @@ import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
 import { normalizeProjectName } from './project';
-import type { ProjectSummary } from './project';
+import type { ProjectRecord } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 
@@ -48,6 +48,7 @@ export const IPC_CHANNELS = {
   catalogArchiveProject: 'catalog:archive-project',
   catalogUnarchiveProject: 'catalog:unarchive-project',
   catalogDeleteProject: 'catalog:delete-project',
+  catalogSaveProjectNote: 'catalog:save-project-note',
   catalogMoveSession: 'catalog:move-session',
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
@@ -119,7 +120,7 @@ export interface WindowState {
 }
 
 export interface CatalogSnapshot {
-  readonly projects: readonly ProjectSummary[];
+  readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
   readonly selectedProjectId: string | null;
@@ -141,6 +142,11 @@ export interface ArchiveProjectRequest {
 
 export interface UnarchiveProjectRequest {
   readonly projectId: string;
+}
+
+export interface SaveProjectNoteRequest {
+  readonly projectId: string;
+  readonly notes: string;
 }
 
 export interface DeleteProjectRequest {
@@ -211,11 +217,12 @@ export interface PocockpitBridge {
   onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
   focusSession(sessionId: string): void;
   selectProject(projectId: string | null): void;
-  createProject(name: string): Promise<ProjectSummary | null>;
+  createProject(name: string): Promise<ProjectRecord | null>;
   renameProject(projectId: string, name: string): Promise<boolean>;
   archiveProject(projectId: string): Promise<boolean>;
   unarchiveProject(projectId: string): Promise<boolean>;
   deleteProject(projectId: string): Promise<boolean>;
+  saveProjectNote(projectId: string, notes: string): Promise<boolean>;
   moveSession(sessionId: string, projectId: string | null): Promise<boolean>;
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
@@ -880,21 +887,22 @@ export function parseSessionQueueState(value: unknown): SessionQueueState | null
   return { steering, followUp };
 }
 
-export function parseProjectSummary(value: unknown): ProjectSummary | null {
+export function parseProjectRecord(value: unknown): ProjectRecord | null {
   if (!isRecord(value)) {
     return null;
   }
   const id = value['id'];
   const rawName = value['name'];
   const rawArchived = value['archived'];
-  if (!isNonEmptyString(id) || typeof rawName !== 'string') {
+  const notes = value['notes'];
+  if (!isNonEmptyString(id) || typeof rawName !== 'string' || typeof notes !== 'string') {
     return null;
   }
   if (rawArchived !== undefined && typeof rawArchived !== 'boolean') {
     return null;
   }
   const name = normalizeProjectName(rawName);
-  return name === null ? null : { id, name, archived: rawArchived === true };
+  return name === null ? null : { id, name, notes, archived: rawArchived === true };
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
@@ -909,9 +917,9 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
   if (!Array.isArray(rawProjects) || !Array.isArray(rawSessions)) {
     return null;
   }
-  const projects: ProjectSummary[] = [];
+  const projects: ProjectRecord[] = [];
   for (const entry of rawProjects) {
-    const project = parseProjectSummary(entry);
+    const project = parseProjectRecord(entry);
     if (project === null) {
       return null;
     }
@@ -997,6 +1005,18 @@ export function parseUnarchiveProjectRequest(value: unknown): UnarchiveProjectRe
   }
   const projectId = value['projectId'];
   return isNonEmptyString(projectId) ? { projectId } : null;
+}
+
+export function parseSaveProjectNoteRequest(value: unknown): SaveProjectNoteRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  const notes = value['notes'];
+  if (!isNonEmptyString(projectId) || typeof notes !== 'string') {
+    return null;
+  }
+  return { projectId, notes };
 }
 
 export function parseMoveSessionRequest(value: unknown): MoveSessionRequest | null {

@@ -7,7 +7,10 @@ import { WorkerTerminal } from './worker-terminal';
 import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import type { ProjectSummary } from '../shared/project';
-import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../shared/project-context';
+import {
+  PROJECT_NOTES_UNAVAILABLE_TEXT,
+  PROJECT_STATE_UNAVAILABLE_TEXT,
+} from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import { notifySandboxSnapshot } from './sandbox-provider';
@@ -30,6 +33,7 @@ const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = n
 ]);
 
 export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
+export const DEFAULT_PROJECT_NOTES_TIMEOUT_MS = 5000;
 
 export type SessionStarter = (options: StartPiSessionOptions) => Promise<PiSessionHandle>;
 
@@ -38,6 +42,7 @@ export interface SessionWorkerOptions {
   readonly startSession?: SessionStarter;
   readonly exitProcess?: (code: number) => void;
   readonly projectStateTimeoutMs?: number;
+  readonly projectNotesTimeoutMs?: number;
 }
 
 export interface SessionWorkerRuntime {
@@ -63,8 +68,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let renameOps: Promise<void> = Promise.resolve();
   let projectContext: ProjectSummary | null = null;
   let nextProjectStateRequestId = 1;
+  let nextProjectNotesRequestId = 1;
   let stopRequested = false;
   const pendingProjectStates = new Map<
+    number,
+    {
+      readonly resolve: (payload: string) => void;
+      readonly reject: (error: Error) => void;
+    }
+  >();
+  const pendingProjectNotes = new Map<
     number,
     {
       readonly resolve: (payload: string) => void;
@@ -90,6 +103,14 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     pendingProjectStates.clear();
     for (const entry of pending) {
       entry.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+    }
+  };
+
+  const failPendingProjectNotes = (): void => {
+    const pending = [...pendingProjectNotes.values()];
+    pendingProjectNotes.clear();
+    for (const entry of pending) {
+      entry.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
     }
   };
 
@@ -147,12 +168,58 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     });
   };
 
+  const requestProjectNotes = (): Promise<string> => {
+    if (finished || stopRequested) {
+      return Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
+    }
+    const requestId = nextProjectNotesRequestId;
+    nextProjectNotesRequestId += 1;
+    return new Promise<string>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = (): void => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        pendingProjectNotes.delete(requestId);
+      };
+      pendingProjectNotes.set(requestId, {
+        resolve: (payload) => {
+          cleanup();
+          resolve(payload);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+      });
+      if (!post({ type: 'project-notes-request', requestId })) {
+        cleanup();
+        reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
+        return;
+      }
+      if (!pendingProjectNotes.has(requestId)) {
+        return;
+      }
+      const timeoutMs = options.projectNotesTimeoutMs ?? DEFAULT_PROJECT_NOTES_TIMEOUT_MS;
+      timer = setTimeout(
+        () => {
+          const pending = pendingProjectNotes.get(requestId);
+          pending?.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
+        },
+        Math.max(0, timeoutMs),
+      );
+      timer.unref();
+    });
+  };
+
   const finish = (code: number): void => {
     if (finished) {
       return;
     }
     finished = true;
     failPendingProjectStates();
+    failPendingProjectNotes();
     post({ type: 'exited', code });
     terminal?.close();
     exitProcess(code);
@@ -263,6 +330,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   const stopHandle = async (): Promise<void> => {
     stopRequested = true;
     failPendingProjectStates();
+    failPendingProjectNotes();
     await queueOps;
     await renameOps;
     stopping = true;
@@ -297,6 +365,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           sandboxSnapshot: () => sandboxSnapshot,
           projectContext: () => projectContext,
           requestProjectState,
+          requestProjectNotes,
         });
         handle = sessionHandle;
         void sessionHandle.done.then(
@@ -334,6 +403,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
             .get(record.requestId)
             ?.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
         }
+        if (
+          record.type === 'project-notes-response' &&
+          typeof record.requestId === 'number' &&
+          Number.isInteger(record.requestId) &&
+          record.requestId > 0
+        ) {
+          pendingProjectNotes
+            .get(record.requestId)
+            ?.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
+        }
       }
       return;
     }
@@ -361,6 +440,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'projects-state-response': {
         const pending = pendingProjectStates.get(message.requestId);
+        if (pending !== undefined) {
+          pending.resolve(message.payload);
+        }
+        return;
+      }
+      case 'project-notes-response': {
+        const pending = pendingProjectNotes.get(message.requestId);
         if (pending !== undefined) {
           pending.resolve(message.payload);
         }

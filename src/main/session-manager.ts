@@ -12,8 +12,8 @@ import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
-import type { ProjectSummary } from '../shared/project';
-import { buildProjectStatePayload } from '../shared/project-context';
+import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -87,11 +87,12 @@ export interface SessionManager {
   prepareDraft(workingDirectory: string | null): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectId: string | null): void;
-  createProject(name: string): ProjectSummary | null;
+  createProject(name: string): ProjectRecord | null;
   renameProject(projectId: string, name: string): boolean;
   archiveProject(projectId: string): Promise<boolean>;
   unarchiveProject(projectId: string): boolean;
   deleteProject(projectId: string): boolean;
+  saveProjectNote(projectId: string, notes: string): boolean;
   moveSession(sessionId: string, projectId: string | null): boolean;
   archiveSession(sessionId: string): Promise<boolean>;
   unarchiveSession(sessionId: string): void;
@@ -418,6 +419,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           runtime.worker.postMessage({
             type: 'projects-state-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'project-notes-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectNotesPayload(
+            { projects: catalog.projects, sessions: catalog.sessions },
+            sessionId,
+          );
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'project-notes-response',
             requestId: message.requestId,
             payload,
           });
@@ -974,7 +1000,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
       }
     },
-    createProject(name: string): ProjectSummary | null {
+    createProject(name: string): ProjectRecord | null {
       const before = store.snapshot();
       const next = store.createProject(name);
       if (next === before) {
@@ -1010,6 +1036,17 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return false;
       }
       const next = store.deleteProject(projectId);
+      if (next !== before) {
+        notifyCatalog();
+      }
+      return true;
+    },
+    saveProjectNote(projectId: string, notes: string): boolean {
+      const before = store.snapshot();
+      if (!before.projects.some((project) => project.id === projectId)) {
+        return false;
+      }
+      const next = store.setProjectNotes(projectId, notes);
       if (next !== before) {
         notifyCatalog();
       }

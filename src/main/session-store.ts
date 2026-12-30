@@ -22,7 +22,7 @@ export type DiscoverPiSessions = () => Promise<readonly DiscoveredSession[]>;
 export type SessionStoreErrorLogger = (message: string, error: unknown) => void;
 
 export interface SessionCatalog {
-  readonly projects: readonly ProjectSummary[];
+  readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
   readonly selectedProjectId: string | null;
@@ -48,6 +48,7 @@ export interface SessionStore {
   archiveProject(projectId: string): SessionCatalog;
   unarchiveProject(projectId: string): SessionCatalog;
   deleteProject(projectId: string): SessionCatalog;
+  setProjectNotes(projectId: string, notes: string): SessionCatalog;
   moveSession(sessionId: string, projectId: string | null): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
   setTitle(sessionId: string, title: string): SessionCatalog;
@@ -98,6 +99,7 @@ function catalogStateOf(
       id: project.id,
       name: project.name,
       archived: project.archived,
+      notes: project.notes,
     })),
     sessions: remembered,
     selectedProjectId: catalog.selectedProjectId,
@@ -114,7 +116,7 @@ function catalogStateOf(
 export function mergeDiscoveredSessions(
   discovered: readonly DiscoveredSession[],
   remembered: readonly RememberedSession[],
-  projects: readonly ProjectSummary[] = [],
+  projects: readonly ProjectRecord[] = [],
   metadata: CatalogMetadata = {},
 ): SessionCatalog {
   const projectIds = new Set(projects.map((project) => project.id));
@@ -192,6 +194,7 @@ export function mergeDiscoveredSessions(
       id: project.id,
       name: project.name,
       archived: project.archived,
+      notes: project.notes,
     })),
     sessions,
     focusedSessionId,
@@ -240,7 +243,7 @@ function mergeRemembered(
 
 function nextUniqueProjectId(
   createProjectId: () => string,
-  existing: readonly ProjectSummary[],
+  existing: readonly ProjectRecord[],
 ): string | null {
   const candidate = createProjectId().trim();
   if (candidate.length === 0 || existing.some((project) => project.id === candidate)) {
@@ -370,7 +373,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (id === null) {
         return catalog;
       }
-      const project: ProjectRecord = { id, name: normalized, archived: false };
+      const project: ProjectRecord = { id, name: normalized, notes: '', archived: false };
       return apply(
         {
           ...catalog,
@@ -391,6 +394,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
       const projects = catalog.projects.map((project) =>
         project.id === projectId ? { ...project, name: normalized } : project,
+      );
+      return apply({ ...catalog, projects }, true);
+    },
+    setProjectNotes(projectId: string, notes: string): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target === undefined || target.notes === notes) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { ...project, notes } : project,
       );
       return apply({ ...catalog, projects }, true);
     },

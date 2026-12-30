@@ -1,9 +1,12 @@
-import type { ProjectSummary } from './project';
+import type { ProjectRecord, ProjectSummary } from './project';
 import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
 export const PROJECT_PROMPT_SECTION_NAME = 'projects';
 export const PROJECT_STATE_UNAVAILABLE_TEXT = 'Current Project state is unavailable.';
+export const PROJECT_NOTES_UNAVAILABLE_TEXT = 'Current Project notes are unavailable.';
+export const PROJECT_NOTES_UNGROUPED_TEXT =
+  'This Session is not in a Project (Ungrouped); there are no Project notes.';
 
 export const PROJECT_STATE_MAX_SESSIONS = 200;
 export const PROJECT_STATE_MAX_BYTES = 50 * 1024;
@@ -40,6 +43,83 @@ export interface ProjectStateCatalog {
 
 export interface ProjectStateFilter {
   readonly projectId?: string;
+}
+
+export type ProjectNotesPayload =
+  | {
+      readonly status: 'project';
+      readonly project: ProjectStateProject;
+      readonly notes: string;
+    }
+  | { readonly status: 'ungrouped' };
+
+export interface ProjectNotesCatalog {
+  readonly projects: readonly ProjectRecord[];
+  readonly sessions: readonly SessionSummary[];
+}
+
+export function buildProjectNotesPayload(catalog: ProjectNotesCatalog, sessionId: string): string {
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  const projectId = session?.projectId ?? null;
+  const project =
+    projectId === null ? undefined : catalog.projects.find((entry) => entry.id === projectId);
+  const payload: ProjectNotesPayload =
+    project === undefined
+      ? { status: 'ungrouped' }
+      : {
+          status: 'project',
+          project: { id: project.id, name: project.name },
+          notes: project.notes,
+        };
+  return JSON.stringify(payload);
+}
+
+export function parseProjectNotesPayload(text: string): ProjectNotesPayload | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const status = record['status'];
+  if (status === 'ungrouped') {
+    return { status: 'ungrouped' };
+  }
+  if (status !== 'project') {
+    return null;
+  }
+  const project = record['project'];
+  const notes = record['notes'];
+  if (typeof notes !== 'string' || typeof project !== 'object' || project === null) {
+    return null;
+  }
+  if (Array.isArray(project)) {
+    return null;
+  }
+  const projectRecord = project as Record<string, unknown>;
+  const id = projectRecord['id'];
+  const name = projectRecord['name'];
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    return null;
+  }
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    return null;
+  }
+  return { status: 'project', project: { id, name }, notes };
+}
+
+export function projectNotesText(payload: ProjectNotesPayload): string {
+  if (payload.status === 'ungrouped') {
+    return PROJECT_NOTES_UNGROUPED_TEXT;
+  }
+  if (payload.notes.trim().length === 0) {
+    return `Project "${payload.project.name}" has no notes.`;
+  }
+  return `Project: ${payload.project.name}\nNotes:\n${payload.notes}`;
 }
 
 export function projectPromptContext(project: ProjectSummary | null): string {

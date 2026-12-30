@@ -26,7 +26,7 @@ import {
   parseMoveSessionRequest,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
-  parseProjectSummary,
+  parseProjectRecord,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
   parseWorkingDirectoryPick,
@@ -38,6 +38,7 @@ import {
   parseSandboxSnapshot,
   parseSandboxTerminateRequest,
   parseSandboxTerminateResult,
+  parseSaveProjectNoteRequest,
   parseTerminalSize,
   parseUnarchiveProjectRequest,
   parseWindowState,
@@ -140,7 +141,7 @@ describe('parseCatalogSnapshot', () => {
     modifiedAt: '2025-01-02T00:00:00.000Z',
     archived: false,
   };
-  const projects = [{ id: 'p_alpha', name: 'Alpha', archived: false }];
+  const projects = [{ id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false }];
 
   it('accepts a valid catalog snapshot with Projects, membership, selection and last directory', () => {
     expect(
@@ -190,8 +191,16 @@ describe('parseCatalogSnapshot', () => {
       selectedProjectId: null,
       lastWorkingDirectory: null,
     };
-    expect(parseCatalogSnapshot({ ...base, projects: [{ id: '', name: 'Alpha' }] })).toBeNull();
-    expect(parseCatalogSnapshot({ ...base, projects: [{ id: 'p1', name: '  ' }] })).toBeNull();
+    expect(
+      parseCatalogSnapshot({ ...base, projects: [{ id: '', name: 'Alpha', notes: '' }] }),
+    ).toBeNull();
+    expect(
+      parseCatalogSnapshot({ ...base, projects: [{ id: 'p1', name: '  ', notes: '' }] }),
+    ).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, projects: [{ id: 'p1', name: 'Alpha' }] })).toBeNull();
+    expect(
+      parseCatalogSnapshot({ ...base, projects: [{ id: 'p1', name: 'Alpha', notes: 7 }] }),
+    ).toBeNull();
     expect(parseCatalogSnapshot({ ...base, sessions: [{ ...session, title: '' }] })).toBeNull();
     expect(
       parseCatalogSnapshot({ ...base, sessions: [{ ...session, archived: 'no' }] }),
@@ -281,26 +290,66 @@ describe('Project and Session move request validators', () => {
     }
   });
 
-  it('parses Project summaries and rejects malformed ones', () => {
-    expect(parseProjectSummary({ id: 'p_alpha', name: '  Alpha  ' })).toEqual({
+  it('parses Project records with notes and rejects malformed ones', () => {
+    expect(parseProjectRecord({ id: 'p_alpha', name: '  Alpha  ', notes: '' })).toEqual({
       id: 'p_alpha',
       name: 'Alpha',
+      notes: '',
       archived: false,
     });
-    expect(parseProjectSummary({ id: 'p_alpha', name: 'Alpha', archived: true })).toEqual({
+    expect(
+      parseProjectRecord({ id: 'p_alpha', name: 'Alpha', notes: 'Line one\nLine two' }),
+    ).toEqual({
       id: 'p_alpha',
       name: 'Alpha',
-      archived: true,
+      notes: 'Line one\nLine two',
+      archived: false,
     });
+    expect(parseProjectRecord({ id: 'p_alpha', name: 'Alpha', notes: '', archived: true })).toEqual(
+      {
+        id: 'p_alpha',
+        name: 'Alpha',
+        notes: '',
+        archived: true,
+      },
+    );
     for (const value of [
       null,
       {},
-      { id: '', name: 'Alpha' },
-      { id: 'p', name: ' ' },
-      { id: 7, name: 'A' },
-      { id: 'p', name: 'A', archived: 'yes' },
+      { id: '', name: 'Alpha', notes: '' },
+      { id: 'p', name: ' ', notes: '' },
+      { id: 7, name: 'A', notes: '' },
+      { id: 'p', name: 'Alpha' },
+      { id: 'p', name: 'Alpha', notes: null },
+      { id: 'p', name: 'Alpha', notes: 7 },
+      { id: 'p', name: 'Alpha', notes: '', archived: 'yes' },
     ]) {
-      expect(parseProjectSummary(value)).toBeNull();
+      expect(parseProjectRecord(value)).toBeNull();
+    }
+  });
+
+  it('validates Project Note save requests including empty and multiline notes', () => {
+    expect(parseSaveProjectNoteRequest({ projectId: 'p_alpha', notes: '' })).toEqual({
+      projectId: 'p_alpha',
+      notes: '',
+    });
+    expect(
+      parseSaveProjectNoteRequest({ projectId: 'p_alpha', notes: 'Line one\nLine two' }),
+    ).toEqual({
+      projectId: 'p_alpha',
+      notes: 'Line one\nLine two',
+    });
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { projectId: '', notes: 'Hi' },
+      { projectId: 7, notes: 'Hi' },
+      { projectId: 'p_alpha' },
+      { projectId: 'p_alpha', notes: null },
+      { projectId: 'p_alpha', notes: 7 },
+    ]) {
+      expect(parseSaveProjectNoteRequest(value)).toBeNull();
     }
   });
 });
@@ -372,7 +421,7 @@ describe('session rename payload', () => {
 
 describe('catalog queue snapshot', () => {
   const snapshot = {
-    projects: [{ id: 'p_alpha', name: 'Alpha', archived: false }],
+    projects: [{ id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false }],
     focusedSessionId: null,
     selectedProjectId: null,
     lastWorkingDirectory: null,
