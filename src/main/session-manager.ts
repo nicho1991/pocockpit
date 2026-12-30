@@ -13,7 +13,7 @@ import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
-import { buildProjectStatePayload } from '../shared/project-context';
+import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -402,6 +402,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           runtime.worker.postMessage({
             type: 'projects-state-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'project-notes-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectNotesPayload(
+            { projects: catalog.projects, sessions: catalog.sessions },
+            sessionId,
+          );
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'project-notes-response',
             requestId: message.requestId,
             payload,
           });
