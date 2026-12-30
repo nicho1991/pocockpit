@@ -2395,6 +2395,36 @@ describe('Session Manager Project archiving', () => {
     ).toBe(true);
   });
 
+  it('stops Sessions moved into the Project while the archive confirmation is open', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    const projectId = project?.id ?? '';
+    expect(harness.manager.moveSession('a1', projectId)).toBe(true);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
+    harness.deferConfirmations = true;
+
+    const pending = harness.manager.archiveProject(projectId);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(harness.projectConfirmations).toHaveLength(1);
+    expect(harness.manager.moveSession('b1', projectId)).toBe(true);
+    harness.manager.focusSession('b1');
+    harness.attachments.attachSandbox('b1', 'demo-bbbbbb');
+    const beta = harness.workers.spawned[1]?.worker;
+    harness.resolveConfirmation(true);
+
+    expect(await pending).toBe(true);
+    expect(beta?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.attachments.getSandboxName('b1')).toBeNull();
+    expect(sessionOf(harness, 'b1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'b1')?.projectId).toBe(projectId);
+    expect(
+      harness.manager.snapshot().projects.find((entry) => entry.id === projectId)?.archived,
+    ).toBe(true);
+  });
+
   it('keeps a generating Project active when archiving is declined', async () => {
     const harness = createHarness();
     await refreshHarness(harness);

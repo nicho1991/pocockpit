@@ -740,7 +740,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (project === undefined || project.archived) {
       return false;
     }
-    const projectSessions = catalog.sessions.filter((session) => session.projectId === projectId);
+    let projectSessions = catalog.sessions.filter((session) => session.projectId === projectId);
     const generatingCount = projectSessions.filter(
       (session) => runtimes.get(session.id)?.generating === true,
     ).length;
@@ -763,6 +763,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (current === undefined || current.archived) {
         return false;
       }
+      projectSessions = store
+        .snapshot()
+        .sessions.filter((session) => session.projectId === projectId);
     }
     for (const session of projectSessions) {
       const runtime = runtimes.get(session.id);

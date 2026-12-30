@@ -610,6 +610,7 @@ function startSandboxForSession(sessionId: string): void {
 
 function openSandboxesForSession(sessionId: string): void {
   rowFocusRestoredSessionId = null;
+  archiveView = null;
   leaveDraftThen(() => {
     if (catalog.focusedSessionId === sessionId) {
       activeMainTab = 'sandboxes';
@@ -2166,6 +2167,7 @@ function renderSessionRow(
   }
   container.addEventListener('click', () => {
     rowFocusRestoredSessionId = null;
+    archiveView = null;
     leaveDraftThen(() => {
       view = { ...view, selectedProjectId: projectId };
       window.pocockpit.focusSession(row.id);
