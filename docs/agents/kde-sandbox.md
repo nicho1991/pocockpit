@@ -240,11 +240,21 @@ a clear error and a stop/start hint instead of returning a stale path.
 ### Recording a multi-step flow
 
 Use `screenshot` for single-frame checks; when proving multi-step GUI behaviour
-prefer one short recording over many screenshots. Agent tools follow the same
-Harness path: `sandbox_record_start` → drive the Nested Desktop with
+prefer one short click-through recording per user flow over an image wall of
+per-step screenshots. Agent tools follow the same Harness path:
+`sandbox_record_start` → drive the Nested Desktop with
 `sandbox_launch`/`sandbox_click`/`sandbox_type`/`sandbox_key` → `sandbox_record_stop`
 → publish the returned host path immediately with `present_artifact` (Artifact
-kind `file`, so it opens in the OS video player). Worked flow:
+kind `file`, so it opens in the OS video player).
+
+**Recordings run on wall-clock time, including the seconds between agent tool
+calls.** A clip's `--duration` ceiling keeps counting while the model thinks, so
+a 12 s clip can auto-stop before the next `sandbox_click` lands. Prepare the
+flow, start the recording, then run the whole click/type/sleep sequence in one
+`sandbox_run` script (calling `kde-harness click`/`type`/`key` in order) and stop
+the recording after it — never rely on one agent tool call per click inside a
+clip. Verify state as text (app `state.json`, mock log, `windows`) before
+reading any image. Worked flow:
 
 ```bash
 ./tools/kde-sandbox/kde-harness record-start --name demo --duration 15 --fps 10
