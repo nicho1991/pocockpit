@@ -607,6 +607,19 @@ describe('parseSandboxSnapshot', () => {
     expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
   });
 
+  it('round-trips Sandbox owner and runtime free bytes when present', () => {
+    const withExtras: SandboxSnapshot = {
+      ...snapshot,
+      runtimeFreeBytes: 123_456_789,
+      inventory: {
+        available: true,
+        reason: null,
+        sandboxes: [observation({ owner: 'pocockpit' })],
+      },
+    };
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(withExtras)))).toEqual(withExtras);
+  });
+
   it('accepts an unavailable inventory with a reason', () => {
     const unavailable: SandboxSnapshot = {
       inventory: emptySandboxInventory('Podman is not installed.'),

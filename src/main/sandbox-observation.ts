@@ -18,6 +18,7 @@ import {
   resolveSandboxEnvironment,
   sandboxRuntimeDir,
   sandboxRuntimeRoot,
+  sandboxRuntimeSpaceReason,
   sortObservedSandboxes,
 } from '../shared/sandbox';
 import type { DraftSandboxStatus } from '../shared/draft-sandbox';
@@ -311,7 +312,8 @@ function sameSnapshot(left: SandboxSnapshot, right: SandboxSnapshot): boolean {
     left.drmAvailable === right.drmAvailable &&
     left.drmReason === right.drmReason &&
     left.harnessAvailable === right.harnessAvailable &&
-    left.runtimeFreeBytes === right.runtimeFreeBytes &&
+    sandboxRuntimeSpaceReason(left.runtimeFreeBytes) ===
+      sandboxRuntimeSpaceReason(right.runtimeFreeBytes) &&
     sameInventory(left.inventory, right.inventory) &&
     sameAttachments(left.attachments, right.attachments) &&
     sameOperations(left.operations, right.operations) &&

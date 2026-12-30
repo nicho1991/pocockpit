@@ -193,7 +193,9 @@ if (!hasSingleInstanceLock) {
       manager.refreshSandboxSnapshots();
     });
     observer.start();
-    void sandboxCoordinator.reconcileStaleSandboxes();
+    void sandboxCoordinator.reconcileStaleSandboxes().catch((error: unknown) => {
+      console.error('[pocockpit] failed to reconcile stale Sandboxes:', error);
+    });
     manager.onCatalogChanged(() => {
       observer.notify();
     });

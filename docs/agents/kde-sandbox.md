@@ -79,7 +79,12 @@ Run all commands from the Pocockpit repository root with
   (debug outer capture only), `wayland-utils`, `procps-ng`, `psmisc`, `nodejs`,
   `npm`, and `ffmpeg-free` (declared explicitly for the recorder; it ships the
   VP9/VP8/AV1/GIF/MPEG-4 encoders and no `libx264`). No `wtype`, `wlrctl`,
-  `pnpm`, or app dependencies are baked in.
+  `pnpm`, or app dependencies are baked in. The image also removes the
+  `bluedevil` kded plugin and `org.bluez.obex` service file. A host with an
+  existing `localhost/kde-sandbox:43` keeps it; rebuild after Containerfile
+  changes with `podman build -t localhost/kde-sandbox:43 -f
+tools/kde-sandbox/Containerfile tools/kde-sandbox` (the per-start `kded5rc`
+  disabling still prevents the BlueZ loop on an older image).
 - Starts the Nested Desktop (headless sway, nested KWin, and Plasma shell
   processes `kactivitymanagerd`, `kded6`, `plasmashell`) and both Input Helpers,
   then waits up to 45 s for readiness (Plasma shell startup adds several
@@ -328,8 +333,9 @@ Each Sandbox starts two persistent Input Helpers: a virtual pointer and a
 virtual keyboard. They run as uid 1000, hold their virtual devices open for the
 Sandbox lifetime, and accept requests on Unix sockets under the runtime state
 directory (`pointer-input.sock`, `keyboard-input.sock`; container
-`/run/kde-sandbox/`). Logs are in `<runtime-state>/logs/pointer-helper.log` and
-`keyboard-helper.log`. They are not respawned on demand.
+`/run/kde-sandbox/`). Logs are in
+`~/.cache/kde-sandbox/<slug>/logs/pointer-helper.log` and `keyboard-helper.log`
+(container `/run/kde-sandbox-logs/`). They are not respawned on demand.
 
 If an Input Helper dies, pointer or keyboard commands fail nonzero with an error
 naming that Input Helper and saying it is not running, with the stop/start
@@ -491,8 +497,8 @@ If a test run is interrupted or leaves a Sandbox behind, run:
 ./tools/kde-sandbox/kde-harness stop --name <slug>
 ```
 
-`stop` is idempotent, removes only that container and runtime state, and leaves
-the owned image, Outbox, and Repo Mount files intact. It never stops other
+`stop` is idempotent, removes only that container, runtime state, and log
+directory, and leaves the owned image, Outbox, and Repo Mount files intact. It never stops other
 Sandboxes; there is no `stop --all`. If the container is stuck and `stop`
 cannot remove it, remove only that derived container manually and then clear
 state:

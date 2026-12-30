@@ -381,7 +381,7 @@ describe('Harness action mapping when usable', () => {
         rect: { x: 0, y: 0, width: 800, height: 600 },
         pid: 123,
       },
-      log_path: '/run/kde-sandbox/alpha-abc123/logs/launch-1.log',
+      log_path: '/home/tester/.cache/kde-sandbox/alpha-abc123/logs/launch-1.log',
     });
     mounted.harness.result = okResult({ stdout: `${payload}\n` });
     const launched = await runTool(mounted, 'sandbox_launch', { app: 'kwrite' });

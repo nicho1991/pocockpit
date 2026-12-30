@@ -428,9 +428,18 @@ def write_state(
         "input_helpers": input_helpers,
     }
     tmp = directory / "state.json.tmp"
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
-    os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    try:
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except OSError as exc:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        if is_no_space_error(exc):
+            raise HarnessError(runtime_full_message(runtime_root())) from exc
+        raise HarnessError(f"could not write Sandbox state {path}: {exc}") from exc
 
 
 def print_start(
@@ -587,7 +596,6 @@ def cmd_start(argv: list[str]) -> int:
     outbox = resolve_outbox(slug, args.out)
     require_podman()
     check_render_node()
-    check_runtime_space()
 
     cname = container_name(slug)
     info = podman_inspect_container(cname)
@@ -621,6 +629,7 @@ def cmd_start(argv: list[str]) -> int:
                 f"(current: {format_options(*recorded)}; requested: {format_options(*desired)}). "
                 f"Stop it first: kde-harness stop --name {slug}"
             )
+        check_runtime_space()
         print(
             f"Removing stale {status or 'stopped'} container {cname} for Sandbox '{slug}'...",
             file=sys.stderr,
@@ -628,6 +637,7 @@ def cmd_start(argv: list[str]) -> int:
         remove_container_force(cname)
         remove_runtime_state(slug)
     else:
+        check_runtime_space()
         remove_runtime_state(slug)
 
     ensure_outbox_dir(outbox)
@@ -639,6 +649,7 @@ def cmd_start(argv: list[str]) -> int:
         install_container_package(slug)
         cid = start_container(slug, cname, repo, outbox, size)
         nested = wait_nested_ready(slug, cname)
+        write_state(slug, cname, cid, repo, outbox, size, nested=nested)
     except OSError as exc:
         try:
             remove_container_force(cname)
@@ -655,7 +666,6 @@ def cmd_start(argv: list[str]) -> int:
             pass
         remove_runtime_state(slug)
         raise
-    write_state(slug, cname, cid, repo, outbox, size, nested=nested)
     print_start(slug, cname, cid, repo, outbox, size, existing=False)
     return 0
 

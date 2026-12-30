@@ -93,6 +93,8 @@ describe('Draft Sandbox copy and gating', () => {
         snapshotWith([], { drmAvailable: false, drmReason: SANDBOX_DRM_MISSING_REASON }),
       ),
     ).toBe(SANDBOX_DRM_MISSING_REASON);
+    const lowSpace = draftSandboxBlockReason(snapshotWith([], { runtimeFreeBytes: 1024 * 1024 }));
+    expect(lowSpace).toContain('$XDG_RUNTIME_DIR has only 1.0 MiB free');
     expect(draftSandboxBlockReason(snapshotWith([]))).toBeNull();
     expect(
       draftSandboxGating(

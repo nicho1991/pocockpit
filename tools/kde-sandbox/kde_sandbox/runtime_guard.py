@@ -30,6 +30,15 @@ def disk_free_bytes(path: Path) -> int | None:
         return None
 
 
+def _runtime_cleanup_hint(runtime_dir: Path) -> str:
+    runtime_base = runtime_dir.parent
+    return (
+        "Free space before starting a Sandbox: check 'df -h "
+        f"{runtime_base}' and 'du -sh {runtime_dir}/*', remove leftover runtime files, "
+        "or stop stale Sandboxes with 'kde-harness stop --name <slug>'."
+    )
+
+
 def runtime_space_error(
     runtime_dir: Path,
     free_bytes: int | None,
@@ -42,9 +51,7 @@ def runtime_space_error(
     return (
         f"$XDG_RUNTIME_DIR ({runtime_base}) has only {format_bytes(free_bytes)} free; "
         f"the Sandbox runtime state needs at least {format_bytes(minimum)}. "
-        "Free space before starting a Sandbox: check 'df -h "
-        f"{runtime_base}' and 'du -sh {runtime_dir}/*', remove leftover runtime files, "
-        "or stop stale Sandboxes with 'kde-harness stop --name <slug>'."
+        f"{_runtime_cleanup_hint(runtime_dir)}"
     )
 
 
@@ -57,7 +64,5 @@ def runtime_full_message(runtime_dir: Path) -> str:
     return (
         f"$XDG_RUNTIME_DIR ({runtime_base}) is full (No space left on device) while "
         f"preparing the Sandbox runtime state under {runtime_dir}. "
-        "Free space before starting a Sandbox: check 'df -h "
-        f"{runtime_base}' and 'du -sh {runtime_dir}/*', remove leftover runtime files, "
-        "or stop stale Sandboxes with 'kde-harness stop --name <slug>'."
+        f"{_runtime_cleanup_hint(runtime_dir)}"
     )

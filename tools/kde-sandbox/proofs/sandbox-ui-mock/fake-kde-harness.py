@@ -243,7 +243,9 @@ def main(argv: list[str]) -> int:
                         "rect": {"x": 40, "y": 40, "width": 480, "height": 320},
                         "pid": pid,
                     },
-                    "log_path": str(runtime_base() / str(name) / "logs" / "launch-1.log"),
+                    "log_path": str(
+                        home_dir() / ".cache" / "kde-sandbox" / str(name) / "logs" / "launch-1.log"
+                    ),
                 }
             )
         )

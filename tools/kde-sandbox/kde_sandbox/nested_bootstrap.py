@@ -428,7 +428,6 @@ def main() -> int:
                 raise RuntimeError(f"{label} Input Helper module missing: {module}")
             helper_socket = STATE_DIR / socket_name
             helper_log = LOG_DIR / log_name
-            LOG_DIR.mkdir(parents=True, exist_ok=True)
             try:
                 if helper_socket.exists() or helper_socket.is_socket():
                     helper_socket.unlink()

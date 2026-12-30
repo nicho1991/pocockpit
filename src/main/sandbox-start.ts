@@ -430,6 +430,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     const observed = snapshot?.inventory.sandboxes.find(
       (sandbox) => sandbox.name === active.sandboxName,
     );
+    if (observed?.state !== 'live') {
+      ownedSandboxNames.delete(active.sandboxName);
+    }
     if (active.owner.kind === 'session') {
       if (observed?.state === 'live') {
         operations.delete(active.sandboxName);
@@ -458,6 +461,9 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     active.settled = true;
     clearTimer(active);
     activeStarts.delete(active.id);
+    if (code !== 0) {
+      ownedSandboxNames.delete(active.sandboxName);
+    }
     if (code !== 0 && !active.detached) {
       recordStartFailure(active, active.lastLine ?? exitError(code));
       options.notifyChanged();
@@ -839,7 +845,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     });
   }
 
-  function isAppOwned(sandbox: SandboxObservation): boolean {
+  function isAppOrLegacySandbox(sandbox: SandboxObservation): boolean {
     return (
       sandbox.owner === undefined || sandbox.owner === null || sandbox.owner === SANDBOX_APP_OWNER
     );
@@ -869,15 +875,41 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
         resolve();
       };
       timer = timers.setTimeout(() => {
+        if (remaining > 0) {
+          logError(
+            `timed out stopping ${String(remaining)} Sandbox(es) during shutdown`,
+            new Error('Shutdown Sandbox stop timed out'),
+          );
+        }
         for (const child of children) {
           child.kill();
         }
         finish();
       }, SANDBOX_SHUTDOWN_STOP_TIMEOUT_MS);
       for (const name of names) {
-        const child = spawner(harness, sandboxTerminateArgs(name), sandboxChildEnv(environment));
+        let lastLine: string | null = null;
+        let child: SandboxChild;
+        try {
+          child = spawner(harness, sandboxTerminateArgs(name), sandboxChildEnv(environment));
+        } catch (error: unknown) {
+          logError(`failed to stop Sandbox ${name}`, error);
+          remaining -= 1;
+          if (remaining === 0) {
+            finish();
+          }
+          continue;
+        }
         children.push(child);
-        child.onExit(() => {
+        child.onOutput((chunk) => {
+          const line = lastNonEmptyLine(chunk);
+          if (line !== null) {
+            lastLine = line;
+          }
+        });
+        child.onExit((code) => {
+          if (code !== 0) {
+            logError(`failed to stop Sandbox ${name}`, new Error(lastLine ?? exitError(code)));
+          }
           remaining -= 1;
           if (remaining === 0) {
             finish();
@@ -898,7 +930,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if (!snapshot.inventory.available) {
       return;
     }
-    const stale = snapshot.inventory.sandboxes.filter(isAppOwned);
+    const stale = snapshot.inventory.sandboxes.filter(isAppOrLegacySandbox);
     if (stale.length === 0) {
       return;
     }
@@ -920,13 +952,17 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     const snapshot = options.currentSnapshot();
     if (snapshot.inventory.available) {
       for (const sandbox of snapshot.inventory.sandboxes) {
-        if (isAppOwned(sandbox)) {
+        if (isAppOrLegacySandbox(sandbox)) {
           names.add(sandbox.name);
         }
       }
     }
-    for (const active of activeStarts.values()) {
+    for (const active of [...activeStarts.values()]) {
       names.add(active.sandboxName);
+      active.settled = true;
+      clearTimer(active);
+      activeStarts.delete(active.id);
+      active.child.kill();
     }
     for (const name of activeTerminations.keys()) {
       names.delete(name);

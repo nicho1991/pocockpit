@@ -331,6 +331,17 @@ describe('Action matrix', () => {
     expect(drmActions[0]?.reason).toBe(`Cannot start Sandbox — ${SANDBOX_DRM_MISSING_REASON}`);
     expect(drmActions[1]?.kind).toBe('terminate');
     expect(drmActions[1]?.enabled).toBe(true);
+
+    const lowSpace = snapshotWith([{ name: 'demo-aaaaaa', state: 'stopped' }], {
+      attachments: [ATTACHMENT],
+      runtimeFreeBytes: 1024 * 1024,
+    });
+    const spaceActions = projectSandboxActions(rowFor(lowSpace, 'demo-aaaaaa'), context(lowSpace));
+    expect(spaceActions[0]?.kind).toBe('start');
+    expect(spaceActions[0]?.enabled).toBe(false);
+    expect(spaceActions[0]?.reason).toContain('$XDG_RUNTIME_DIR has only 1.0 MiB free');
+    expect(spaceActions[1]?.kind).toBe('terminate');
+    expect(spaceActions[1]?.enabled).toBe(true);
   });
 
   it('surfaces a terminate failure under the row that failed', () => {

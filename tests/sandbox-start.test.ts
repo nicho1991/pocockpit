@@ -564,15 +564,20 @@ describe('Sandbox start orchestration', () => {
 
   it('reconciles stale app-owned and legacy Sandboxes on startup without unlinking', async () => {
     const legacy = observation('demo-aaaaaa', 'live');
+    const owned: typeof legacy = { ...observation('owned-cccc', 'live'), owner: 'pocockpit' };
     const manual: typeof legacy = { ...observation('keep-bbbb', 'live'), owner: 'manual' };
-    const harness = createHarness({ snapshot: snapshotWith([legacy, manual]) });
+    const harness = createHarness({ snapshot: snapshotWith([legacy, owned, manual]) });
     harness.attachments.sandboxNames.set('s1', 'demo-aaaaaa');
 
     const pending = harness.coordinator.reconcileStaleSandboxes();
     await flushMicrotasks();
-    expect(harness.spawns.map((spawn) => spawn.args)).toEqual([['stop', '--name', 'demo-aaaaaa']]);
+    expect(harness.spawns.map((spawn) => spawn.args)).toEqual([
+      ['stop', '--name', 'demo-aaaaaa'],
+      ['stop', '--name', 'owned-cccc'],
+    ]);
     harness.setSnapshot(snapshotWith([manual]));
     harness.children[0]?.exit(0);
+    harness.children[1]?.exit(0);
     await pending;
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
   });
@@ -584,16 +589,32 @@ describe('Sandbox start orchestration', () => {
       ...observation('manual-bbb', 'live'),
       owner: 'manual',
     };
-    harness.setSnapshot(snapshotWith([manual]));
+    const owned: ReturnType<typeof observation> = {
+      ...observation('owned-ddd', 'live'),
+      owner: 'pocockpit',
+    };
+    harness.setSnapshot(snapshotWith([manual, owned]));
 
     const pending = harness.coordinator.stopOwnedSandboxes();
     await flushMicrotasks();
     expect(harness.spawns.map((spawn) => spawn.args)).toEqual([
       ['start', '--name', 'demo-aaaaaa', '--repo', '/home/tester/demo'],
       ['stop', '--name', 'demo-aaaaaa'],
+      ['stop', '--name', 'owned-ddd'],
     ]);
+    expect(harness.children[0]?.killed).toBe(true);
     harness.children[1]?.exit(0);
+    harness.children[2]?.exit(0);
     await pending;
+  });
+
+  it('bounds the shutdown stop wait when a Harness stop child hangs', async () => {
+    const harness = createHarness({ snapshot: snapshotWith([observation('demo-aaaaaa')]) });
+    const pending = harness.coordinator.stopOwnedSandboxes();
+    await flushMicrotasks();
+    harness.timers.fire();
+    await expect(pending).resolves.toBeUndefined();
+    expect(harness.children[0]?.killed).toBe(true);
   });
 
   it('leaves in-flight children running, detaches them and drops operations on dispose', async () => {

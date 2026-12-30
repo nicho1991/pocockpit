@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import errno
+import importlib.machinery
+import importlib.util
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -77,6 +80,38 @@ class RuntimeGuardTests(unittest.TestCase):
             free = runtime_guard.disk_free_bytes(target)
             assert free is not None
             self.assertGreater(free, 0)
+
+
+class HarnessRuntimeGuardTests(unittest.TestCase):
+    def load_harness(self):
+        path = Path(__file__).resolve().parents[1] / "kde-harness"
+        loader = importlib.machinery.SourceFileLoader("kde_harness_under_test", str(path))
+        spec = importlib.util.spec_from_loader(loader.name, loader)
+        assert spec is not None
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+        return module
+
+    def test_check_runtime_space_refuses_start_on_low_free_space(self) -> None:
+        harness = self.load_harness()
+        with mock.patch.object(harness, "disk_free_bytes", return_value=1024 * 1024):
+            with self.assertRaises(harness.HarnessError) as raised:
+                harness.check_runtime_space()
+        self.assertIn("$XDG_RUNTIME_DIR", str(raised.exception))
+        self.assertIn("kde-harness stop --name", str(raised.exception))
+
+    def test_check_runtime_space_allows_enough_free_space(self) -> None:
+        harness = self.load_harness()
+        with mock.patch.object(
+            harness, "disk_free_bytes", return_value=runtime_guard.MIN_RUNTIME_FREE_BYTES
+        ):
+            harness.check_runtime_space()
+
+    def test_log_directory_is_off_the_runtime_tmpfs(self) -> None:
+        harness = self.load_harness()
+        logs = harness.log_dir("demo")
+        self.assertEqual(logs, Path.home() / ".cache" / "kde-sandbox" / "demo" / "logs")
+        self.assertNotIn(harness.runtime_root(), logs.parents)
 
 
 if __name__ == "__main__":

@@ -2450,12 +2450,12 @@ def cleanup(ctx: Context) -> None:
     cache_parent = Path.home() / ".cache" / "kde-sandbox"
     for slug in set(ctx.default_outbox_slugs):
         shutil.rmtree(cache_parent / slug, ignore_errors=True)
+    for slug in set(ctx.touched_names):
+        shutil.rmtree(cache_parent / slug, ignore_errors=True)
     try:
         cache_parent.rmdir()
     except OSError:
         pass
-    for slug in set(ctx.touched_names):
-        shutil.rmtree(cache_parent / slug / "logs", ignore_errors=True)
     runtime = ctx.runtime_dir()
     for slug in set(ctx.touched_names):
         shutil.rmtree(runtime / slug, ignore_errors=True)
