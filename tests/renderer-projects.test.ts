@@ -461,6 +461,15 @@ describe('Project archiving UI source', () => {
     expect(deleteItem).toBeGreaterThan(archiveItem);
   });
 
+  it('closes the archive overview or page when a Project is unarchived', () => {
+    const flow = rendererSource.slice(
+      rendererSource.indexOf('async function unarchiveProjectFlow'),
+      rendererSource.indexOf('function archiveBoxIcon'),
+    );
+    expect(flow).toContain('archiveView = null;');
+    expect(flow).not.toContain('archiveView?.kind');
+  });
+
   it('wires archive and unarchive Project IPC calls and Draft retargeting', () => {
     expect(rendererSource).toContain('window.pocockpit.archiveProject(projectId)');
     expect(rendererSource).toContain('window.pocockpit.unarchiveProject(projectId)');

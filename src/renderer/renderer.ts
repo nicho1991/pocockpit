@@ -2622,9 +2622,7 @@ async function unarchiveProjectFlow(projectId: string): Promise<void> {
   if (!ok) {
     return;
   }
-  if (archiveView?.kind === 'project' && archiveView.projectId === projectId) {
-    archiveView = null;
-  }
+  archiveView = null;
   archivedExpandedByGroup.delete(groupKeyFor(projectId));
   activeMainTab = 'terminal';
   render();
@@ -3430,6 +3428,7 @@ function renderProjectMenu(): HTMLElement | null {
     }),
     buildMenuButton('Archive Project', 'menu-item', () => {
       projectMenu = null;
+      render(false);
       void archiveProjectFlow(project.id);
     }),
     buildMenuSeparator(),
