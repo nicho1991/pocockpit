@@ -215,6 +215,81 @@ function parseQuestion(value: unknown): QuestionnaireQuestion | null {
   };
 }
 
+function parsePendingQuestion(value: unknown): PendingQuestionnaireQuestion | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawPrompt = value['prompt'];
+  if (typeof rawPrompt !== 'string') {
+    return null;
+  }
+  const prompt = rawPrompt.trim();
+  if (prompt.length === 0) {
+    return null;
+  }
+  const rawRecommendation = value['recommendation'];
+  let recommendation: string | undefined;
+  if (rawRecommendation !== undefined) {
+    if (typeof rawRecommendation !== 'string') {
+      return null;
+    }
+    const trimmed = rawRecommendation.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    recommendation = trimmed;
+  }
+  return { prompt, ...(recommendation !== undefined ? { recommendation } : {}) };
+}
+
+export function parsePendingQuestionnaire(value: unknown): PendingQuestionnaire | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = nonEmptyText(value['id']);
+  if (id === undefined) {
+    return null;
+  }
+  const createdAt = nonEmptyText(value['createdAt']);
+  if (createdAt === undefined) {
+    return null;
+  }
+  let context: string | undefined;
+  const rawContext = value['context'];
+  if (rawContext !== undefined) {
+    if (typeof rawContext !== 'string') {
+      return null;
+    }
+    const trimmed = rawContext.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+    context = trimmed;
+  }
+  const rawQuestions = value['questions'];
+  if (
+    !Array.isArray(rawQuestions) ||
+    rawQuestions.length < QUESTIONNAIRE_MIN_QUESTIONS ||
+    rawQuestions.length > QUESTIONNAIRE_MAX_QUESTIONS
+  ) {
+    return null;
+  }
+  const questions: PendingQuestionnaireQuestion[] = [];
+  for (const entry of rawQuestions) {
+    const question = parsePendingQuestion(entry);
+    if (question === null) {
+      return null;
+    }
+    questions.push(question);
+  }
+  return {
+    id,
+    ...(context !== undefined ? { context } : {}),
+    questions,
+    createdAt,
+  };
+}
+
 export function parseQuestionnaireRecord(value: unknown): QuestionnaireRecord | null {
   if (!isRecord(value)) {
     return null;

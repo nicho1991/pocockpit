@@ -11,6 +11,7 @@ import {
   draftSubmission,
   fillDraftRecommendation,
   orderQuestionnaires,
+  parsePendingQuestionnaire,
   parseQuestionnaireRecord,
   parseQuestionnairesState,
   pendingQuestionnaireOf,
@@ -392,6 +393,100 @@ describe('parseQuestionnaireRecord', () => {
       { ...base, questions: [{ prompt: 'First?', answer: 'A' }, 'Second?'] },
     ]) {
       expect(parseQuestionnaireRecord(value)).toBeNull();
+    }
+  });
+});
+
+describe('parsePendingQuestionnaire', () => {
+  it('parses a Pending Questionnaire, trims text, and ignores extra fields', () => {
+    expect(
+      parsePendingQuestionnaire({
+        id: 'q-1',
+        context: '  Why we are asking  ',
+        questions: [
+          { prompt: '  First?  ', recommendation: '  First rec  ', answer: 'ignored' },
+          { prompt: 'Second?', answer: 'ignored' },
+        ],
+        createdAt: CREATED_AT,
+        status: 'Answered',
+        resolvedAt: RESOLVED_AT,
+      }),
+    ).toEqual({
+      id: 'q-1',
+      context: 'Why we are asking',
+      questions: [{ prompt: 'First?', recommendation: 'First rec' }, { prompt: 'Second?' }],
+      createdAt: CREATED_AT,
+    });
+  });
+
+  it('omits an absent context and absent recommendations', () => {
+    expect(
+      parsePendingQuestionnaire({
+        id: 'q-2',
+        questions: [{ prompt: 'First?', recommendation: 'First rec' }, { prompt: 'Second?' }],
+        createdAt: CREATED_AT,
+      }),
+    ).toEqual({
+      id: 'q-2',
+      questions: [{ prompt: 'First?', recommendation: 'First rec' }, { prompt: 'Second?' }],
+      createdAt: CREATED_AT,
+    });
+  });
+
+  it('accepts exactly 20 Questions and rejects 21', () => {
+    const twenty = Array.from({ length: QUESTIONNAIRE_MAX_QUESTIONS }, (_, index) => ({
+      prompt: `Question ${String(index + 1)}?`,
+    }));
+    expect(
+      parsePendingQuestionnaire({ id: 'q-1', questions: twenty, createdAt: CREATED_AT })?.questions,
+    ).toHaveLength(QUESTIONNAIRE_MAX_QUESTIONS);
+    expect(
+      parsePendingQuestionnaire({
+        id: 'q-1',
+        questions: [...twenty, { prompt: 'One too many?' }],
+        createdAt: CREATED_AT,
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects malformed Pending Questionnaires', () => {
+    const base = {
+      id: 'q-1',
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      createdAt: CREATED_AT,
+    };
+    for (const value of [
+      null,
+      undefined,
+      'questionnaire',
+      [],
+      {},
+      { ...base, id: '' },
+      { ...base, id: '   ' },
+      { ...base, id: 42 },
+      { ...base, createdAt: '' },
+      { ...base, createdAt: '   ' },
+      { ...base, createdAt: 42 },
+      { ...base, context: '' },
+      { ...base, context: '   ' },
+      { ...base, context: 42 },
+      { ...base, questions: 'nope' },
+      { ...base, questions: [] },
+      { ...base, questions: [{ prompt: 'Only one?' }] },
+      { ...base, questions: [{ prompt: 'First?' }, 'Second?'] },
+      { ...base, questions: [{ prompt: 'First?' }, { prompt: '   ' }] },
+      { ...base, questions: [{ prompt: 'First?' }, { prompt: 7 }] },
+      { ...base, questions: [{ prompt: 'First?', recommendation: '' }, { prompt: 'Second?' }] },
+      {
+        ...base,
+        questions: [{ prompt: 'First?', recommendation: '   ' }, { prompt: 'Second?' }],
+      },
+      {
+        ...base,
+        questions: [{ prompt: 'First?', recommendation: 7 }, { prompt: 'Second?' }],
+      },
+    ]) {
+      expect(parsePendingQuestionnaire(value)).toBeNull();
     }
   });
 });

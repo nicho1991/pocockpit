@@ -481,6 +481,74 @@ describe('session terminal payload validators', () => {
   });
 });
 
+describe('Session pending Questionnaire overlay', () => {
+  const base = {
+    id: 'a1',
+    path: '/pi/a1.jsonl',
+    workingDirectory: '/work/alpha',
+    projectId: null,
+    title: 'Alpha work',
+    modifiedAt: '2025-01-02T00:00:00.000Z',
+    archived: false,
+  };
+  const snapshot = {
+    projects: [],
+    focusedSessionId: null,
+    selectedProjectId: null,
+    lastWorkingDirectory: null,
+  };
+  const pendingQuestionnaire = {
+    id: 'q-1',
+    context: 'We need to lock down the schema.',
+    questions: [
+      { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+      { prompt: 'Which deployment target?' },
+    ],
+    createdAt: '2026-12-30T10:00:00.000Z',
+  };
+
+  it('accepts a valid pending Questionnaire overlay on Session summaries', () => {
+    expect(
+      parseCatalogSnapshot({
+        ...snapshot,
+        sessions: [{ ...base, pendingQuestionnaire }],
+      })?.sessions[0],
+    ).toEqual({ ...base, pendingQuestionnaire });
+  });
+
+  it('rejects malformed pending Questionnaire overlays', () => {
+    for (const value of [
+      null,
+      'q-1',
+      [],
+      {},
+      { ...pendingQuestionnaire, id: '' },
+      { ...pendingQuestionnaire, id: 7 },
+      { ...pendingQuestionnaire, createdAt: '' },
+      { ...pendingQuestionnaire, context: '   ' },
+      { ...pendingQuestionnaire, context: 7 },
+      { ...pendingQuestionnaire, questions: 'nope' },
+      { ...pendingQuestionnaire, questions: [] },
+      { ...pendingQuestionnaire, questions: [{ prompt: 'Only one?' }] },
+      {
+        ...pendingQuestionnaire,
+        questions: [{ prompt: 'First?' }, { prompt: '   ' }],
+      },
+      {
+        ...pendingQuestionnaire,
+        questions: [{ prompt: 'First?' }, { prompt: 'Second?', recommendation: '   ' }],
+      },
+    ]) {
+      expect(
+        parseCatalogSnapshot({
+          ...snapshot,
+          sessions: [{ ...base, pendingQuestionnaire: value }],
+        }),
+      ).toBeNull();
+    }
+  });
+});
+
 describe('Draft Session payload validators', () => {
   it('validates Draft prepare requests and command response lists', () => {
     expect(parseDraftPrepareRequest({ workingDirectory: null })).toEqual({

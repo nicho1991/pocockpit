@@ -22,8 +22,8 @@ import { normalizeProjectName } from './project';
 import type { ProjectSummary } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
-import { parseQuestionnaireRecord } from './questionnaire';
-import type { QuestionnaireRecord } from './questionnaire';
+import { parsePendingQuestionnaire, parseQuestionnaireRecord } from './questionnaire';
+import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
 
 export type { DraftCommand } from './draft-command';
 
@@ -846,6 +846,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     unread?: boolean;
     queue?: SessionQueueState;
     error?: string;
+    pendingQuestionnaire?: PendingQuestionnaire;
   } = {
     id,
     path: sessionPath,
@@ -878,6 +879,14 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
       return null;
     }
     summary.error = error;
+  }
+  const rawPendingQuestionnaire = record['pendingQuestionnaire'];
+  if (rawPendingQuestionnaire !== undefined) {
+    const pendingQuestionnaire = parsePendingQuestionnaire(rawPendingQuestionnaire);
+    if (pendingQuestionnaire === null) {
+      return null;
+    }
+    summary.pendingQuestionnaire = pendingQuestionnaire;
   }
   return summary;
 }

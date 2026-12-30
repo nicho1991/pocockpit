@@ -445,6 +445,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'questionnaire-pending' || message.type === 'questionnaire-stale') {
+        // Questionnaire overlay wiring lands with Stage C2.
+        return;
+      }
       finishRuntime(sessionId, runtime, {
         crashed: !runtime.stopping,
         detail: `Session Worker exited unexpectedly (code ${String(message.code)})`,

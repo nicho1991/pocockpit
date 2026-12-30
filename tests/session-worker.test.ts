@@ -12,6 +12,7 @@ import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
+import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 
 interface FakePort extends WorkerMessagePort {
   readonly sent: WorkerToMainMessage[];
@@ -46,6 +47,10 @@ interface FakeSession {
     readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
     readonly projectContext?: () => ProjectSummary | null;
     readonly requestProjectState?: (filter?: { readonly projectId?: string }) => Promise<string>;
+    readonly requestQuestionnaire?: (
+      input: QuestionnaireInput,
+      signal?: AbortSignal,
+    ) => Promise<QuestionnaireRecord>;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -64,6 +69,7 @@ function createStarter(
     readonly onRemove?: (session: FakeSession) => Promise<boolean>;
     readonly onSubmitPrompt?: (text: string) => Promise<void>;
     readonly onSetSessionName?: (name: string) => void;
+    readonly onStop?: (session: FakeSession) => Promise<void>;
   } = {},
 ): { readonly startSession: SessionStarter; readonly sessions: FakeSession[] } {
   const sessions: FakeSession[] = [];
@@ -89,7 +95,7 @@ function createStarter(
         done,
         stop: () => {
           session.stopped = true;
-          return Promise.resolve();
+          return options.onStop !== undefined ? options.onStop(session) : Promise.resolve();
         },
         submitPrompt: (text) => {
           submitted.push(text);
@@ -862,6 +868,354 @@ describe('Session Worker wrapper', () => {
     expect(exits).toEqual([0]);
 
     await expect(requestProjectState()).rejects.toThrow(PROJECT_STATE_UNAVAILABLE_TEXT);
+  });
+
+  it('posts a pending Questionnaire and resolves it from a matching questionnaire-resolve message', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestQuestionnaire({
+      context: 'Why we are asking',
+      questions: [
+        { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+        { prompt: 'Which deployment target?' },
+      ],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    expect(pendingMessage.pending).toEqual({
+      id: pendingMessage.pending.id,
+      context: 'Why we are asking',
+      questions: [
+        { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+        { prompt: 'Which deployment target?' },
+      ],
+      createdAt: pendingMessage.pending.createdAt,
+    });
+    expect(pendingMessage.pending.id.trim().length).toBeGreaterThan(0);
+    expect(Number.isNaN(Date.parse(pendingMessage.pending.createdAt))).toBe(false);
+
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Answered',
+      answers: ['  PostgreSQL  ', '   '],
+      remarks: '  Ready when you are  ',
+    });
+    const record = await pendingPromise;
+    expect(record).toEqual({
+      id: pendingMessage.pending.id,
+      status: 'Answered',
+      context: 'Why we are asking',
+      questions: [
+        {
+          prompt: 'Which database should we use?',
+          recommendation: 'PostgreSQL',
+          answer: 'PostgreSQL',
+        },
+        { prompt: 'Which deployment target?', answer: '' },
+      ],
+      remarks: 'Ready when you are',
+      createdAt: pendingMessage.pending.createdAt,
+      resolvedAt: record.resolvedAt,
+    });
+    expect(record.resolvedAt).toBeDefined();
+    expect(Number.isNaN(Date.parse(record.resolvedAt ?? ''))).toBe(false);
+
+    // The pending slot is cleared, so a second Questionnaire can be asked.
+    const secondPromise = requestQuestionnaire({
+      questions: [{ prompt: 'Third?' }, { prompt: 'Fourth?' }],
+    });
+    const pendingMessages = port.sent.filter((message) => message.type === 'questionnaire-pending');
+    expect(pendingMessages).toHaveLength(2);
+    const secondPending = pendingMessages[1];
+    if (secondPending?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the second pending Questionnaire');
+    }
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: secondPending.pending.id,
+      outcome: 'Dismissed',
+    });
+    expect((await secondPromise).status).toBe('Dismissed');
+  });
+
+  it('resolves a Dismissed Questionnaire without answers or remarks', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Dismissed',
+    });
+
+    const record = await pendingPromise;
+    expect(record).toEqual({
+      id: pendingMessage.pending.id,
+      status: 'Dismissed',
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      createdAt: pendingMessage.pending.createdAt,
+      resolvedAt: record.resolvedAt,
+    });
+    expect(record.resolvedAt).toBeDefined();
+  });
+
+  it('settles a pending Questionnaire as Stale and posts questionnaire-stale on abort', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const controller = new AbortController();
+    const pendingPromise = requestQuestionnaire(
+      { questions: [{ prompt: 'First?' }, { prompt: 'Second?' }] },
+      controller.signal,
+    );
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    port.sent.length = 0;
+
+    controller.abort();
+    const record = await pendingPromise;
+    expect(record.status).toBe('Stale');
+    expect(record.id).toBe(pendingMessage.pending.id);
+    expect(record.resolvedAt).toBeDefined();
+    expect(port.sent).toContainEqual({
+      type: 'questionnaire-stale',
+      id: pendingMessage.pending.id,
+    });
+
+    const nextPromise = requestQuestionnaire({
+      questions: [{ prompt: 'Third?' }, { prompt: 'Fourth?' }],
+    });
+    const nextPending = port.sent.filter((message) => message.type === 'questionnaire-pending');
+    expect(nextPending).toHaveLength(1);
+    const nextMessage = nextPending[0];
+    if (nextMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the next pending Questionnaire');
+    }
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: nextMessage.pending.id,
+      outcome: 'Dismissed',
+    });
+    await nextPromise;
+  });
+
+  it('rejects a second concurrent Questionnaire while one is pending without posting another', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const first = requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    await expect(
+      requestQuestionnaire({ questions: [{ prompt: 'Third?' }, { prompt: 'Fourth?' }] }),
+    ).rejects.toThrow(/already pending/i);
+    expect(port.sent.filter((message) => message.type === 'questionnaire-pending')).toHaveLength(1);
+
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Dismissed',
+    });
+    await first;
+  });
+
+  it('ignores a questionnaire-resolve message whose id does not match the pending Questionnaire', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    const settled: QuestionnaireRecord[] = [];
+    void pendingPromise.then((record) => {
+      settled.push(record);
+    });
+
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: 'some-other-id',
+      outcome: 'Answered',
+      answers: ['One', 'Two'],
+    });
+    await tick();
+    expect(settled).toEqual([]);
+
+    port.emit({
+      type: 'questionnaire-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Dismissed',
+    });
+    const record = await pendingPromise;
+    expect(record.status).toBe('Dismissed');
+  });
+
+  it('settles a pending Questionnaire as Stale before awaiting handle.stop', async () => {
+    const port = createFakePort();
+    let releaseStop: () => void = () => undefined;
+    const stopGate = new Promise<void>((resolve) => {
+      releaseStop = resolve;
+    });
+    const { startSession, sessions } = createStarter({ onStop: () => stopGate });
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+    port.sent.length = 0;
+    const settled: QuestionnaireRecord[] = [];
+    void pendingPromise.then((record) => {
+      settled.push(record);
+    });
+
+    port.emit({ type: 'stop' });
+    await tick();
+
+    expect(settled[0]?.status).toBe('Stale');
+    expect(port.sent).toContainEqual({
+      type: 'questionnaire-stale',
+      id: pendingMessage.pending.id,
+    });
+    expect(sessions[0]?.stopped).toBe(true);
+    expect(port.sent.some((message) => message.type === 'exited')).toBe(false);
+
+    releaseStop();
+    await tick();
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+    expect(exits).toEqual([0]);
+  });
+
+  it('settles a pending Questionnaire as Stale when the worker runtime is disposed', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    const worker = runSessionWorker({
+      port,
+      startSession,
+      exitProcess: (code) => exits.push(code),
+    });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'questionnaire-pending');
+    if (pendingMessage?.type !== 'questionnaire-pending') {
+      throw new Error('worker did not post the pending Questionnaire');
+    }
+
+    await worker.dispose();
+    const record = await pendingPromise;
+    expect(record.status).toBe('Stale');
+    expect(port.sent).toContainEqual({
+      type: 'questionnaire-stale',
+      id: pendingMessage.pending.id,
+    });
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+    expect(exits).toEqual([0]);
+  });
+
+  it('returns a Stale record immediately for a Questionnaire requested after stop without posting pending', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestQuestionnaire = sessions[0]?.options.requestQuestionnaire;
+    if (requestQuestionnaire === undefined) {
+      throw new Error('worker did not pass a Questionnaire requester to pi');
+    }
+    port.emit({ type: 'stop' });
+    await tick();
+    port.sent.length = 0;
+
+    const record = await requestQuestionnaire({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+
+    expect(record.status).toBe('Stale');
+    expect(record.resolvedAt).toBeDefined();
+    expect(port.sent.filter((message) => message.type === 'questionnaire-pending')).toEqual([]);
+    expect(exits).toEqual([0]);
   });
 
   it('reports start failures and pi crashes as errors with a non-zero exit', async () => {
