@@ -33,7 +33,7 @@ One question on a **Questionnaire**, with its own free-text answer field and opt
 _Avoid_: query, prompt
 
 **Stale Questionnaire**:
-An unanswered **Questionnaire** closed without answers because a **Steering Message** or abort superseded it while pending. It stays in the **Questions Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
+An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Questions Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
 _Avoid_: expired questionnaire, cancelled form
 
 **Dismissed Questionnaire**:
