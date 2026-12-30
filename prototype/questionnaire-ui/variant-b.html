@@ -133,6 +133,16 @@ textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:
 .term-row .t-agent{color:var(--green);font-weight:600}
 .term-row .t-ok{color:var(--green)}
 .term-row .t-bulb{color:var(--amber)}
+.term-dock{flex:none;background:var(--surface);border-top:1px solid rgba(61,174,233,.4)}
+.term-wait{display:flex;align-items:center;gap:9px;padding:10px 16px;background:rgba(61,174,233,.1);border-bottom:1px solid rgba(61,174,233,.28);font-size:12.5px;color:#d3e6f4}
+.term-wait-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none;animation:pulse 1.7s ease-in-out infinite}
+.term-wait-text{flex:1;min-width:0}
+.term-paused{display:flex;align-items:center;gap:9px;padding:10px 16px;font-family:var(--mono);font-size:12px;color:var(--muted);background:repeating-linear-gradient(135deg,rgba(255,255,255,.022) 0 6px,transparent 6px 12px);border-bottom:1px dashed var(--border)}
+.term-paused-lock{flex:none;width:12px;height:12px;color:var(--muted);opacity:.85}
+.term-paused-prompt{flex:none;color:var(--muted);opacity:.7}
+.term-paused-input{flex:1;min-width:0;height:28px;padding:0 10px;border-radius:5px;border:1px dashed var(--border-strong);background:var(--s2);color:var(--muted);font:12px/1 var(--mono);opacity:.65;pointer-events:none;cursor:not-allowed;user-select:none}
+.term-paused-input::placeholder{color:#77808f;opacity:1}
+.term-hint{margin:0;padding:8px 16px 11px;font-size:11.5px;color:var(--muted)}
 .pane-head{display:flex;align-items:baseline;gap:10px;margin:2px 0 12px}
 .pane-title{margin:0;font-size:13.5px;font-weight:600}
 .pane-sub{font-size:11.5px;color:var(--muted)}
@@ -265,24 +275,7 @@ textarea:focus{outline:2px solid var(--accent);outline-offset:-1px;border-color:
     <div class="tabs" id="tabs" role="tablist" aria-label="Session tabs"></div>
 
     <div class="panes">
-      <section class="pane" data-pane="terminal" role="tabpanel" aria-label="Terminal">
-        <div class="fill">
-          <div class="wrap term">
-            <div class="term-row"><span class="t-path">~/code/pocockpit</span><span class="t-dollar">$</span> npm run dev</div>
-            <div class="term-row"><span class="t-dim">&gt; pocockpit@0.4.2 dev</span></div>
-            <div class="term-row"><span class="t-dim">&gt; electron-vite dev --watch</span></div>
-            <div class="term-row"><span class="t-dim">vite v5.4.11 building for development...</span></div>
-            <div class="term-row"><span class="t-ok">ok  renderer dev server on localhost:5173</span></div>
-            <div class="term-row"><span class="t-dim">[main] window created 1280x800 · theme dark</span></div>
-            <div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/App.tsx</div>
-            <div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/components/SessionSidebar.tsx</div>
-            <div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/components/SessionTabs.tsx</div>
-            <div class="term-row"><span class="t-agent">agent</span> I need three answers before I wire up the Questions tab — they are waiting for you in the Questions tab.</div>
-            <div class="term-row"><span class="t-dim">[questionnaire] 1 pending · 3 questions · terminal stays usable</span></div>
-            <div class="term-row"><span class="t-path">~/code/pocockpit</span><span class="t-dollar">$</span> <span class="t-caret">▌</span></div>
-          </div>
-        </div>
-      </section>
+      <section class="pane" data-pane="terminal" role="tabpanel" aria-label="Terminal"></section>
 
       <section class="pane" data-pane="artifacts" role="tabpanel" aria-label="Artifacts">
         <div class="fill">
@@ -357,8 +350,8 @@ const PENDING_QUESTIONNAIRE = {
       rec: 'After Artifacts, matching the settled order.',
     },
     {
-      prompt: 'Should a pending Questionnaire block the terminal input or just sit in the tab?',
-      rec: 'Just sit in the tab; terminal stays usable.',
+      prompt: 'While a Questionnaire is pending, how should the Terminal tab behave?',
+      rec: 'Pause terminal input and show a waiting notice linking to Questions.',
     },
     {
       prompt:
@@ -783,12 +776,85 @@ function renderPanes() {
   }
 }
 
+function questionWord(n) {
+  if (n === 1) return 'one';
+  if (n === 2) return 'two';
+  if (n === 3) return 'three';
+  return String(n);
+}
+
+function renderTerminal() {
+  const pane = document.querySelector('.pane[data-pane="terminal"]');
+  if (!pane) return;
+  const s = currentSession();
+  const d = currentData();
+  const promptPath = esc(s.path || '~/code/pocockpit');
+  const rows = [
+    '<div class="term-row"><span class="t-path">' + promptPath + '</span><span class="t-dollar">$</span> npm run dev</div>',
+    '<div class="term-row"><span class="t-dim">&gt; pocockpit@0.4.2 dev</span></div>',
+    '<div class="term-row"><span class="t-dim">&gt; electron-vite dev --watch</span></div>',
+    '<div class="term-row"><span class="t-dim">vite v5.4.11 building for development...</span></div>',
+    '<div class="term-row"><span class="t-ok">ok  renderer dev server on localhost:5173</span></div>',
+    '<div class="term-row"><span class="t-dim">[main] window created 1280x800 · theme dark</span></div>',
+    '<div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/App.tsx</div>',
+  ];
+
+  const pending = d.pending;
+  const n = pending ? pending.questions.length : 0;
+  const qLabel = n + ' question' + (n === 1 ? '' : 's');
+
+  if (pending) {
+    rows.push(
+      '<div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/components/SessionSidebar.tsx</div>',
+      '<div class="term-row"><span class="t-agent">agent</span> Read src/renderer/src/components/SessionTabs.tsx</div>',
+      '<div class="term-row"><span class="t-agent">agent</span> I need ' + questionWord(n) +
+        ' answers before I wire up the Questions tab — they are waiting for you in the Questions tab.</div>',
+      '<div class="term-row"><span class="t-dim">[questionnaire] 1 pending · ' + qLabel + ' · terminal input paused</span></div>'
+    );
+  } else {
+    rows.push(
+      '<div class="term-row"><span class="t-agent">agent</span> No pending Questionnaire — the terminal is ready for input.</div>',
+      '<div class="term-row"><span class="t-path">' + promptPath + '</span><span class="t-dollar">$</span> <span class="t-caret">▌</span></div>'
+    );
+  }
+
+  let html = '<div class="fill"><div class="wrap term">' + rows.join('') + '</div></div>';
+
+  if (pending) {
+    html +=
+      '<div class="term-dock">' +
+        '<div class="term-wait" role="status">' +
+          '<span class="term-wait-dot" aria-hidden="true"></span>' +
+          '<span class="term-wait-text">Waiting for your answers — ' + qLabel +
+            ' pending in the Questions tab.</span>' +
+          '<button class="btn primary sm" type="button" data-open-questions>Open Questions</button>' +
+        '</div>' +
+        '<div class="term-paused" aria-disabled="true">' +
+          '<svg class="term-paused-lock" viewBox="0 0 12 12" aria-hidden="true">' +
+            '<rect x="2" y="5.2" width="8" height="5.4" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.1"/>' +
+            '<path d="M3.9 5.2V4a2.1 2.1 0 0 1 4.2 0v1.2" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>' +
+          '</svg>' +
+          '<span class="term-paused-prompt">' + promptPath + ' $</span>' +
+          '<input class="term-paused-input" type="text" placeholder="Terminal input paused while the Questionnaire is pending"' +
+            ' aria-label="Terminal input paused while the Questionnaire is pending" aria-disabled="true" disabled readonly tabindex="-1">' +
+        '</div>' +
+        '<p class="term-hint">Send a Steering Message or abort to supersede the Questionnaire (marked Stale).</p>' +
+      '</div>';
+  }
+
+  pane.innerHTML = html;
+
+  const openBtn = pane.querySelector('[data-open-questions]');
+  if (openBtn) openBtn.onclick = () => setTab('questions');
+}
+
 function renderAll() {
   renderSidebarHead();
   renderSidebar();
   renderHeader();
   renderTabs();
   renderPanes();
+  renderTerminal();
   const pane = document.querySelector('.pane[data-pane="questions"]');
   Variant.renderQuestions(pane, {
     session: currentSession(),
