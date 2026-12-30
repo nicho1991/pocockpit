@@ -7,9 +7,12 @@
   Design question: how does the read-only Archived Project Page coexist with
   the fixed Terminal / Artifacts / Sandboxes tab bar?
 
+  Rail affordance: one "Archived (N)" button at the bottom of the project rail
+  opens the Archived Projects overview page in the main pane.
+
   Variants (switch with ?variant=A|B|C or the floating pill / arrow keys):
-    A — Overlay header page  (fixed tab bar stays; page renders below it with its own header)
-    B — Dynamic archive tab  (archived project opens as a 4th tab: "Archived: <Project>")
+    A — Overlay header page  (fixed tab bar stays; archived overview & project page render below it)
+    B — Dynamic archive tab  (archived overview / project open as a 4th tab)
     C — Archive mode banner  (tab bar hidden; amber banner strip + table-like session list)
 
   State is in-memory only; refresh resets to the sample data.
@@ -167,32 +170,6 @@
     border-color: var(--accent);
     color: var(--accent);
   }
-  .rail-btn.archived {
-    background: transparent;
-    border-style: dashed;
-    border-color: var(--border-strong);
-    color: var(--muted);
-  }
-  .rail-btn.archived::after {
-    content: "";
-    position: absolute;
-    right: 3px;
-    bottom: 3px;
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--amber);
-    opacity: .75;
-  }
-  .rail-btn.archived:hover { background: var(--hover); color: var(--text); }
-  .rail-btn.archived.open {
-    background: rgba(229, 192, 123, .14);
-    border-style: solid;
-    border-color: var(--amber);
-    color: var(--amber);
-  }
-  .rail-btn.archived.open::after { background: var(--amber); opacity: 1; }
-
   .rail-bottom {
     flex: 0 0 auto;
     width: 100%;
@@ -202,61 +179,33 @@
     gap: 5px;
     padding-top: 6px;
   }
-  .rail-archived {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 5px;
-    padding: 0 2px;
-  }
-  .rail-archived.is-drawer {
-    width: 54px;
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    border-radius: 9px;
-    padding: 5px 1px 6px;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .28);
-  }
-  .rail-arch-toggle {
-    width: 50px;
+  .rail-archived-btn {
+    width: 48px;
+    min-height: 42px;
+    padding: 5px 0 4px;
+    border-radius: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: 1px;
-    padding: 4px 0;
-    border-radius: 6px;
-    color: var(--muted);
-    font-size: 10px;
-    font-weight: 600;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 9.5px;
+    font-weight: 700;
     line-height: 1.15;
     letter-spacing: 0;
     user-select: none;
+    transition: background .12s ease, border-color .12s ease, color .12s ease;
   }
-  .rail-arch-toggle:hover { background: var(--hover); color: var(--text); }
-  .rail-arch-line { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
-  .rail-arch-toggle .chev { font-size: 8px; line-height: 1; }
-  .rail-arch-count { opacity: .85; }
-  .rail-arch-empty {
-    font-size: 9px;
-    line-height: 1.25;
-    color: var(--muted);
-    text-align: center;
-    padding: 2px 3px 3px;
-    opacity: .85;
+  .rail-archived-btn:hover { background: var(--hover); border-color: var(--border-strong); }
+  .rail-archived-btn.active {
+    background: var(--selected);
+    border-color: var(--accent);
+    color: var(--accent);
   }
-  .rail-arch-list {
-    width: 100%;
-    max-height: 170px;
-    overflow-y: auto;
-    overflow-x: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 0;
-  }
+  .rail-archived-btn .rab-count { font-weight: 600; opacity: .85; }
   .rail-icon-btn {
     width: 32px;
     height: 32px;
@@ -725,18 +674,20 @@
     padding: 2px 2px 0;
   }
   .archive-page-header .ap-spacer { flex: 1 1 auto; }
-  .archive-close {
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+  .archive-back {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
+    gap: 4px;
+    height: 26px;
+    padding: 0 6px;
+    margin-left: -4px;
+    border-radius: 5px;
     color: var(--muted);
-    font-size: 17px;
-    line-height: 1;
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
   }
-  .archive-close:hover { background: var(--hover); color: var(--text); }
+  .archive-back:hover { background: var(--hover); color: var(--text); }
   .archive-meta {
     display: flex;
     align-items: center;
@@ -746,6 +697,94 @@
     color: var(--muted);
     padding: 0 2px;
   }
+  .archive-count-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .archive-project-list { display: flex; flex-direction: column; gap: 8px; }
+  .archive-project-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    text-align: left;
+    transition: background .12s ease, border-color .12s ease;
+  }
+  .archive-project-row:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  .ap-avatar {
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .ap-row-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .ap-row-name {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ap-row-sub {
+    font-size: 10.5px;
+    line-height: 1.35;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ap-row-arrow {
+    flex: 0 0 auto;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1;
+    opacity: .7;
+  }
+  .archive-project-row:hover .ap-row-arrow { color: var(--accent); opacity: 1; }
+  .archive-empty {
+    padding: 28px 16px;
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    background: rgba(23, 26, 33, .4);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+  .archive-empty-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+  .archive-empty-desc { font-size: 12px; line-height: 1.45; color: var(--muted); max-width: 360px; }
 
   /* ---------- Variant B: Dynamic archive tab ---------- */
   .archive-page.compact {
@@ -1079,8 +1118,8 @@
     selectedGroup: 'acme',
     focusedSessionId: 'acme-1',
     archivedPage: null,
+    archivedOverview: false,
     activeTab: 'terminal',
-    archivedOpen: false,
     sidebarArchivedOpen: {},
     contextMenu: null,
     dialog: null
@@ -1120,6 +1159,15 @@
     if (!p || p.archived) return [];
     return p.sessions.filter(function (s) { return s.archived; });
   }
+  function sessionCountLabel(n) {
+    return n + (n === 1 ? ' Session' : ' Sessions');
+  }
+  function isArchivedViewActive() {
+    if (state.variant === 'B') {
+      return state.activeTab === 'archive' && !!(state.archivedOverview || state.archivedPage);
+    }
+    return !!(state.archivedOverview || state.archivedPage);
+  }
   function closeMenu() { state.contextMenu = null; }
 
   function fallbackSelection(excludeId) {
@@ -1142,13 +1190,20 @@
   function isViewingActiveProject(id) {
     if (state.selectedGroup !== id) return false;
     if (state.variant === 'B') return state.activeTab !== 'archive';
-    return !state.archivedPage;
+    return !state.archivedPage && !state.archivedOverview;
   }
 
   function openArchivedPage(id) {
     var p = getProject(id);
     if (!p || !p.archived) return;
+    state.archivedOverview = false;
     state.archivedPage = id;
+    if (state.variant === 'B') state.activeTab = 'archive';
+  }
+
+  function openArchivedOverview() {
+    state.archivedOverview = true;
+    state.archivedPage = null;
     if (state.variant === 'B') state.activeTab = 'archive';
   }
 
@@ -1160,13 +1215,14 @@
       state.activeTab = 'terminal';
     } else {
       state.archivedPage = null;
+      state.archivedOverview = false;
       state.activeTab = 'terminal';
     }
     closeMenu();
     render();
   }
 
-  function openArchivedFromRail(id) {
+  function openArchivedFromOverview(id) {
     closeMenu();
     openArchivedPage(id);
     render();
@@ -1184,6 +1240,7 @@
       state.activeTab = 'terminal';
     } else {
       state.archivedPage = null;
+      state.archivedOverview = false;
       state.activeTab = 'terminal';
     }
     render();
@@ -1192,7 +1249,10 @@
   function setActiveTab(tab) {
     if (tab !== 'terminal' && tab !== 'artifacts' && tab !== 'sandboxes') return;
     state.activeTab = tab;
-    if (state.variant !== 'B') state.archivedPage = null;
+    if (state.variant !== 'B') {
+      state.archivedPage = null;
+      state.archivedOverview = false;
+    }
     render();
   }
 
@@ -1215,7 +1275,6 @@
     }
     if (state.selectedGroup === id) state.selectedGroup = fallbackSelection(id);
     if (viewingProject) {
-      state.archivedOpen = true;
       openArchivedPage(id);
     }
     closeMenu();
@@ -1229,6 +1288,7 @@
     p.archivedAt = null;
     state.selectedGroup = id;
     state.archivedPage = null;
+    state.archivedOverview = false;
     state.activeTab = 'terminal';
     state.focusedSessionId = null;
     state.sidebarArchivedOpen[id] = false;
@@ -1265,9 +1325,10 @@
     state.projects = state.projects.filter(function (x) { return x.id !== id; });
 
     if (wasArchivedProject) {
-      state.selectedGroup = 'ungrouped';
-      state.archivedPage = null;
-      state.activeTab = 'terminal';
+      if (wasPageOpen) {
+        state.archivedPage = null;
+        state.activeTab = 'terminal';
+      }
       state.sidebarArchivedOpen.ungrouped = false;
     } else {
       if (wasSelected) state.selectedGroup = nextSel;
@@ -1323,7 +1384,7 @@
   function setVariant(key) {
     if (!VARIANT_MAP[key]) return;
     state.variant = key;
-    if (state.archivedPage) {
+    if (state.archivedPage || state.archivedOverview) {
       if (key === 'B') {
         state.activeTab = 'archive';
       } else if (state.activeTab === 'archive') {
@@ -1355,9 +1416,10 @@
       case 'variant-prev': cycleVariant(-1); break;
       case 'variant-next': cycleVariant(1); break;
       case 'select-project': selectProject(id); break;
-      case 'open-archived': openArchivedFromRail(id); break;
-      case 'toggle-rail-archived':
-        state.archivedOpen = !state.archivedOpen;
+      case 'open-archived': openArchivedFromOverview(id); break;
+      case 'open-archived-overview':
+        closeMenu();
+        openArchivedOverview();
         render();
         break;
       case 'toggle-sidebar-archived':
@@ -1367,24 +1429,21 @@
       case 'focus-session': focusSession(sessionId); break;
       case 'set-tab': setActiveTab(tab); break;
       case 'open-archive-tab':
-        if (state.archivedPage) {
+        if (state.archivedPage || state.archivedOverview) {
           state.activeTab = 'archive';
           render();
         }
         break;
       case 'close-archive-tab':
         state.archivedPage = null;
+        state.archivedOverview = false;
         state.activeTab = 'terminal';
         render();
         break;
       case 'unarchive-project': unarchiveProject(id); break;
-      case 'archive-close':
-        state.archivedPage = null;
-        state.activeTab = 'terminal';
-        render();
-        break;
       case 'back-to-terminal':
         state.archivedPage = null;
+        state.archivedOverview = false;
         state.activeTab = 'terminal';
         render();
         break;
@@ -1432,7 +1491,7 @@
   function renderRail() {
     var active = activeProjects();
     var archived = archivedProjects();
-    var isC = state.variant === 'C';
+    var archiveActive = isArchivedViewActive();
     var html = '<nav class="rail" aria-label="Projects">';
     html += '<div class="rail-projects">';
     active.forEach(function (p) {
@@ -1446,28 +1505,11 @@
     html += '</div>';
 
     html += '<div class="rail-bottom">';
-    html += '<section class="rail-archived' + (isC ? ' is-drawer' : '') + '" aria-label="Archived projects">';
-    html += '<button class="rail-arch-toggle" data-action="toggle-rail-archived" title="Archived (' + archived.length + ')" aria-expanded="' + (state.archivedOpen ? 'true' : 'false') + '">' +
-      '<span class="rail-arch-line"><span class="chev">' + (state.archivedOpen ? '▾' : '▸') + '</span> Archived</span>' +
-      '<span class="rail-arch-count">(' + archived.length + ')</span>' +
+    html += '<button class="rail-archived-btn' + (archiveActive ? ' active' : '') + '" data-action="open-archived-overview"' +
+      ' title="Archived (' + archived.length + ')" aria-current="' + (archiveActive ? 'page' : 'false') + '">' +
+      '<span class="rab-label">Archived</span>' +
+      '<span class="rab-count">(' + archived.length + ')</span>' +
       '</button>';
-    if (state.archivedOpen) {
-      if (archived.length === 0) {
-        html += '<div class="rail-arch-empty">There are none yet.</div>';
-      } else {
-        html += '<div class="rail-arch-list">';
-        archived.forEach(function (p) {
-          var open = state.archivedPage === p.id;
-          html += '<button class="rail-btn archived' + (open ? ' open' : '') + '"' +
-            ' data-action="open-archived" data-project-id="' + esc(p.id) + '"' +
-            ' data-ctx-project="' + esc(p.id) + '" data-ctx-archived="true"' +
-            ' title="' + esc(p.name) + ' (Archived)" aria-label="Archived project ' + esc(p.name) + '">' +
-            esc(initialOf(p.name)) + '</button>';
-        });
-        html += '</div>';
-      }
-    }
-    html += '</section>';
     html += '<button class="rail-icon-btn" title="New Project" aria-label="New Project">+</button>';
     html += '<button class="rail-icon-btn" title="Settings" aria-label="Settings">' + GEAR_SVG + '</button>';
     html += '</div>';
@@ -1603,7 +1645,7 @@
     return renderTerminal();
   }
 
-  function renderTabbar(archivedPageProject) {
+  function renderTabbar(archivedPageProject, archivedOverview) {
     var v = state.variant;
     var tabs = [
       { key: 'terminal', label: 'Terminal' },
@@ -1613,17 +1655,18 @@
     var html = '<div class="tabbar" role="tablist">';
     tabs.forEach(function (t) {
       var active;
-      if (v === 'A') active = !archivedPageProject && state.activeTab === t.key;
+      if (v === 'A') active = !archivedPageProject && !archivedOverview && state.activeTab === t.key;
       else active = state.activeTab === t.key;
       html += '<button class="tab' + (active ? ' active' : '') + '" role="tab" aria-selected="' + (active ? 'true' : 'false') + '"' +
         ' data-action="set-tab" data-tab="' + t.key + '">' + t.label + '</button>';
     });
-    if (v === 'B' && archivedPageProject) {
+    if (v === 'B' && (archivedPageProject || archivedOverview)) {
       var archActive = state.activeTab === 'archive';
+      var archTitle = archivedOverview ? 'Archived Projects' : 'Archived: ' + archivedPageProject.name;
       html += '<button class="tab is-archive' + (archActive ? ' active' : '') + '" role="tab" aria-selected="' + (archActive ? 'true' : 'false') + '"' +
-        ' data-action="open-archive-tab" title="Archived: ' + esc(archivedPageProject.name) + '">' +
+        ' data-action="open-archive-tab" title="' + esc(archTitle) + '">' +
         '<span class="tab-dot"></span>' +
-        '<span class="tab-label">Archived: ' + esc(archivedPageProject.name) + '</span>' +
+        '<span class="tab-label">' + esc(archTitle) + '</span>' +
         '<span class="tab-close" role="button" aria-label="Close archived tab" title="Close archived tab" data-action="close-archive-tab">×</span>' +
         '</button>';
     }
@@ -1644,16 +1687,88 @@
       '</div></div>';
   }
 
+  function archivedCountBadge(count) {
+    return '<span class="archive-count-badge" title="' + count + ' archived ' + (count === 1 ? 'Project' : 'Projects') + '">' + count + '</span>';
+  }
+
+  function archivedOverviewListHtml() {
+    var archived = archivedProjects();
+    if (archived.length === 0) {
+      return '<div class="archive-empty">' +
+        '<div class="archive-empty-title">There are none yet.</div>' +
+        '<div class="archive-empty-desc">Projects you archive will appear here, read-only, with their Sessions kept on disk.</div>' +
+        '</div>';
+    }
+    var html = '<div class="archive-project-list">';
+    archived.forEach(function (p) {
+      html += '<button class="archive-project-row" data-action="open-archived" data-project-id="' + esc(p.id) + '"' +
+        ' data-ctx-project="' + esc(p.id) + '" data-ctx-archived="true"' +
+        ' title="Open archived project ' + esc(p.name) + '">' +
+        '<span class="ap-avatar" aria-hidden="true">' + esc(initialOf(p.name)) + '</span>' +
+        '<span class="ap-row-main">' +
+        '<span class="ap-row-name">' + esc(p.name) + '</span>' +
+        '<span class="ap-row-sub">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + sessionCountLabel(p.sessions.length) + '</span>' +
+        '</span>' +
+        '<span class="ap-row-arrow" aria-hidden="true">›</span>' +
+        '</button>';
+    });
+    html += '</div>';
+    return html;
+  }
+
+  function renderArchiveOverviewA() {
+    var count = archivedProjects().length;
+    return '<div class="archive-page">' +
+      '<div class="archive-page-header">' +
+      '<h1 class="ap-title">Archived Projects</h1>' +
+      archivedCountBadge(count) +
+      '</div>' +
+      '<div class="archive-meta">Read-only · Sessions stay on disk</div>' +
+      archivedOverviewListHtml() +
+      '</div>';
+  }
+
+  function renderArchiveOverviewB() {
+    var count = archivedProjects().length;
+    return '<div class="archive-page compact">' +
+      '<div class="archive-meta-strip">' +
+      '<div class="ams-info">' +
+      '<span class="ap-title">Archived Projects</span>' +
+      archivedCountBadge(count) +
+      '<span class="archive-meta-inline">Read-only · Sessions stay on disk</span>' +
+      '</div>' +
+      '</div>' +
+      '<div class="archive-body">' + archivedOverviewListHtml() + '</div>' +
+      '</div>';
+  }
+
+  function renderArchiveOverviewC() {
+    var count = archivedProjects().length;
+    return '<div class="archive-banner">' +
+      '<button class="banner-back" data-action="back-to-terminal">&lt; Back to Terminal</button>' +
+      '<span class="banner-sep" aria-hidden="true"></span>' +
+      '<span class="banner-label"><span class="lock-dot" aria-hidden="true">' + LOCK_SVG + '</span>Archived Projects</span>' +
+      '</div>' +
+      '<div class="archive-body c-mode">' +
+      '<div class="archive-c-head">' +
+      '<h1 class="ap-title">Archived Projects</h1>' +
+      archivedCountBadge(count) +
+      '<span class="archive-meta-inline">Read-only · Sessions stay on disk</span>' +
+      '</div>' +
+      archivedOverviewListHtml() +
+      '</div>';
+  }
+
   function renderArchivePageA(p) {
     return '<div class="archive-page">' +
       '<div class="archive-page-header">' +
+      '<button class="archive-back" data-action="open-archived-overview" title="Back to Archived Projects">← Archived Projects</button>' +
       '<h1 class="ap-title">' + esc(p.name) + '</h1>' +
       archivePill() +
       '<span class="ap-spacer"></span>' +
       '<button class="btn btn-primary" data-action="unarchive-project" data-project-id="' + esc(p.id) + '">Unarchive Project</button>' +
-      '<button class="archive-close" data-action="archive-close" aria-label="Close archived project page" title="Close">×</button>' +
       '</div>' +
-      '<div class="archive-meta">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + p.sessions.length + ' Sessions · Read-only</div>' +
+      '<div class="archive-meta">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + sessionCountLabel(p.sessions.length) + ' · Read-only</div>' +
       '<div class="archive-rows">' + p.sessions.map(archiveRowCard).join('') + '</div>' +
       '</div>';
   }
@@ -1664,7 +1779,7 @@
       '<div class="ams-info">' +
       '<span class="ap-title">' + esc(p.name) + '</span>' +
       archivePill() +
-      '<span class="archive-meta-inline">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + p.sessions.length + ' Sessions · Read-only</span>' +
+      '<span class="archive-meta-inline">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + sessionCountLabel(p.sessions.length) + ' · Read-only</span>' +
       '</div>' +
       '<button class="btn btn-primary" data-action="unarchive-project" data-project-id="' + esc(p.id) + '">Unarchive Project</button>' +
       '</div>' +
@@ -1694,7 +1809,7 @@
       '<div class="archive-c-head">' +
       '<h1 class="ap-title">' + esc(p.name) + '</h1>' +
       archivePill() +
-      '<span class="archive-meta-inline">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + p.sessions.length + ' Sessions · Read-only</span>' +
+      '<span class="archive-meta-inline">Archived ' + esc(p.archivedAt || 'recently') + ' · ' + sessionCountLabel(p.sessions.length) + ' · Read-only</span>' +
       '</div>' +
       '<div class="archive-table" role="table" aria-label="Archived sessions">' +
       '<div class="archive-table-head" role="row">' +
@@ -1709,15 +1824,21 @@
   function renderMain() {
     var v = state.variant;
     var archivedPageProject = state.archivedPage ? getProject(state.archivedPage) : null;
+    var archivedOverview = state.archivedOverview;
 
-    if (v === 'C' && archivedPageProject) {
-      return '<main class="main">' + renderArchiveModeC(archivedPageProject) + '</main>';
+    if (v === 'C') {
+      if (archivedPageProject) return '<main class="main">' + renderArchiveModeC(archivedPageProject) + '</main>';
+      if (archivedOverview) return '<main class="main">' + renderArchiveOverviewC() + '</main>';
     }
 
-    var tabbar = renderTabbar(archivedPageProject);
+    var tabbar = renderTabbar(archivedPageProject, archivedOverview);
     var content;
-    if (v === 'A' && archivedPageProject) {
+    if (v === 'A' && archivedOverview) {
+      content = renderArchiveOverviewA();
+    } else if (v === 'A' && archivedPageProject) {
       content = renderArchivePageA(archivedPageProject);
+    } else if (v === 'B' && archivedOverview && state.activeTab === 'archive') {
+      content = renderArchiveOverviewB();
     } else if (v === 'B' && archivedPageProject && state.activeTab === 'archive') {
       content = renderArchivePageB(archivedPageProject);
     } else {
