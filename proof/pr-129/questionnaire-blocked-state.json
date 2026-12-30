@@ -1,0 +1,113 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 750
+  },
+  "catalog": {
+    "version": 3,
+    "projects": [],
+    "sessions": [
+      {
+        "id": "seed-session-questionnaire",
+        "path": "/tmp/pi-q-agent/sessions/seed/seed-session-questionnaire.jsonl",
+        "archived": false
+      }
+    ],
+    "selectedProjectId": null,
+    "focusedSessionId": "seed-session-questionnaire"
+  },
+  "questionnaires": {
+    "version": 1,
+    "sessions": {
+      "seed-session-questionnaire": [
+        {
+          "id": "1847ab75-c308-4034-91c0-0f0c1feb6442",
+          "status": "Answered",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it",
+              "answer": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week",
+              "answer": ""
+            }
+          ],
+          "remarks": "Ship it and schedule the retro.",
+          "createdAt": "2026-12-30T19:07:18.336Z",
+          "resolvedAt": "2026-12-30T19:07:28.180Z"
+        },
+        {
+          "id": "00df63d7-2a9e-427f-a6de-d7b73c9a368c",
+          "status": "Dismissed",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week"
+            }
+          ],
+          "createdAt": "2026-12-30T19:08:35.321Z",
+          "resolvedAt": "2026-12-30T19:08:39.042Z"
+        },
+        {
+          "id": "9779b4c6-d6f6-47d2-9f6c-d8451e40cfea",
+          "status": "Stale",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week"
+            }
+          ],
+          "createdAt": "2026-12-30T19:09:40.729Z",
+          "resolvedAt": "2026-12-30T19:09:44.446Z"
+        },
+        {
+          "id": "f0a683d9-fc1c-49a7-830a-0484369e2195",
+          "status": "Stale",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week"
+            }
+          ],
+          "createdAt": "2026-12-30T19:10:54.989Z",
+          "resolvedAt": "2026-12-30T19:10:59.605Z"
+        },
+        {
+          "id": "d7586bf6-91d7-4249-9c6d-2216d8927066",
+          "status": "Pending",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week"
+            }
+          ],
+          "createdAt": "2026-12-30T19:38:50.958Z"
+        }
+      ]
+    }
+  }
+}
