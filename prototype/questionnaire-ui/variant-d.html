@@ -380,7 +380,7 @@ const HISTORY_ANSWERED = {
       prompt: 'Which statuses should a stored Questionnaire show in history?',
       rec: 'Answered, Stale, and Dismissed.',
       answer:
-        'Show all three: Answered when I submit it, Stale when a steering message or an abort supersedes it while still pending, and Dismissed when I skip it. The label is the record — I do not want to guess from a missing answer why nothing was filled in.',
+        'Show all three: Answered when I submit it, Stale when the Session is aborted or ends (app quit/restart) while still pending, and Dismissed when I skip it. The label is the record — I do not want to guess from a missing answer why nothing was filled in.',
     },
   ],
   remarks: 'Keep the record read-only after Submit — I should never be able to edit an answered Questionnaire by accident.',
@@ -390,7 +390,7 @@ const HISTORY_STALE = {
   id: 'qn-stale',
   status: 'Stale',
   time: 'Yesterday · 16:40',
-  note: 'Superseded by a steering message: “Actually, put the placement question in the Questionnaire itself.”',
+  note: 'Superseded — the Session was aborted while this Questionnaire was pending.',
   questions: [
     {
       prompt: 'Should the prototype switcher sit inside the app shell or float above it?',
