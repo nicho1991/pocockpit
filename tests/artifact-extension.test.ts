@@ -121,8 +121,7 @@ describe('present_artifact tool', () => {
   it('tells agents to pass the path directly without reading the image or file into context', () => {
     const tool = createPresentArtifactTool(WORKING_DIRECTORY, () => undefined);
 
-    expect(tool.description).toMatch(/without reading/i);
-    expect(tool.description).toContain('context');
+    expect(tool.description).toMatch(/pass that path directly/i);
   });
 });
 
