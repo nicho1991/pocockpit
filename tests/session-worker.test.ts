@@ -45,7 +45,7 @@ interface FakeSession {
     readonly sessionId?: string;
     readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
     readonly projectContext?: () => ProjectSummary | null;
-    readonly requestProjectState?: () => Promise<string>;
+    readonly requestProjectState?: (filter?: { readonly projectId?: string }) => Promise<string>;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -754,6 +754,51 @@ describe('Session Worker wrapper', () => {
       payload: '{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[]}',
     });
     await expect(first).resolves.toBe('{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[]}');
+  });
+
+  it('forwards an optional projectId filter on projects-state requests', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const requestProjectState = sessions[0]?.options.requestProjectState;
+    if (requestProjectState === undefined) {
+      throw new Error('worker did not pass a project_state requester to pi');
+    }
+
+    const all = requestProjectState();
+    const allRequest = port.sent.find(
+      (message) => message.type === 'projects-state-request' && !('projectId' in message),
+    );
+    if (allRequest?.type !== 'projects-state-request') {
+      throw new Error('expected an unfiltered projects-state request');
+    }
+    expect(allRequest.projectId).toBeUndefined();
+
+    const filtered = requestProjectState({ projectId: '  p_1  ' });
+    const filteredRequest = port.sent.find(
+      (message) =>
+        message.type === 'projects-state-request' && message.requestId > allRequest.requestId,
+    );
+    if (filteredRequest?.type !== 'projects-state-request') {
+      throw new Error('expected a filtered projects-state request');
+    }
+    expect(filteredRequest.projectId).toBe('p_1');
+
+    port.emit({
+      type: 'projects-state-response',
+      requestId: filteredRequest.requestId,
+      payload: '{"projects":[],"sessions":[]}',
+    });
+    await expect(filtered).resolves.toBe('{"projects":[],"sessions":[]}');
+    port.emit({
+      type: 'projects-state-response',
+      requestId: allRequest.requestId,
+      payload: '{"projects":[],"sessions":[]}',
+    });
+    await expect(all).resolves.toBe('{"projects":[],"sessions":[]}');
   });
 
   it('rejects a projects-state request on a bounded timeout', async () => {

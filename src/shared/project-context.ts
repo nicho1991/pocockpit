@@ -38,15 +38,25 @@ export interface ProjectStateCatalog {
   readonly focusedSessionId: string | null;
 }
 
+export interface ProjectStateFilter {
+  readonly projectId?: string;
+}
+
 export function projectPromptContext(project: ProjectSummary | null): string {
-  const status =
-    project === null || project.id.trim().length === 0 || project.name.trim().length === 0
-      ? 'Pocockpit Projects: This Session is not in a Project (Ungrouped).'
-      : `Pocockpit Projects: This Session belongs to Project "${project.name}" (id: ${project.id}).`;
+  const inProject =
+    project !== null && project.id.trim().length > 0 && project.name.trim().length > 0;
+  if (!inProject) {
+    return [
+      'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
+      'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+      'Call project_state to read the current Projects and Sessions.',
+    ].join('\n');
+  }
   return [
-    status,
+    `Pocockpit Projects: This Session belongs to Project "${project.name}" (id: ${project.id}).`,
     'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-    'Call project_state to read the current Projects and Sessions.',
+    `Call project_state with projectId "${project.id}" to read this Project and its Sessions, or without arguments for all Projects.`,
+    'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
   ].join('\n');
 }
 
@@ -138,12 +148,24 @@ function exceedsOutputBounds(text: string): boolean {
   );
 }
 
-export function buildProjectStatePayload(catalog: ProjectStateCatalog): string {
-  const projects: ProjectStateProject[] = catalog.projects.map((project) => ({
-    id: project.id,
-    name: project.name,
-  }));
-  const ordered = orderSessions(catalog.projects, catalog.sessions);
+export function buildProjectStatePayload(
+  catalog: ProjectStateCatalog,
+  filter?: ProjectStateFilter,
+): string {
+  const trimmedProjectId = filter?.projectId?.trim();
+  const projectIdFilter =
+    trimmedProjectId !== undefined && trimmedProjectId.length > 0 ? trimmedProjectId : undefined;
+  const projects: ProjectStateProject[] = catalog.projects
+    .filter((project) => projectIdFilter === undefined || project.id === projectIdFilter)
+    .map((project) => ({
+      id: project.id,
+      name: project.name,
+    }));
+  const allOrdered = orderSessions(catalog.projects, catalog.sessions);
+  const ordered =
+    projectIdFilter === undefined
+      ? allOrdered
+      : allOrdered.filter((entry) => entry.projectId === projectIdFilter);
   const projectsTotal = projects.length;
   const sessionsTotal = ordered.length;
   let sessions: ProjectStateSession[] = ordered

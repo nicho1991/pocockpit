@@ -51,7 +51,11 @@ export type WorkerToMainMessage =
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
-  | { readonly type: 'projects-state-request'; readonly requestId: number }
+  | {
+      readonly type: 'projects-state-request';
+      readonly requestId: number;
+      readonly projectId?: string;
+    }
   | {
       readonly type: 'rename-result';
       readonly requestId: number;
@@ -263,7 +267,18 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   }
   if (type === 'projects-state-request') {
     const requestId = value['requestId'];
-    return isPositiveInteger(requestId) ? { type: 'projects-state-request', requestId } : null;
+    const projectId = value['projectId'];
+    if (!isPositiveInteger(requestId)) {
+      return null;
+    }
+    if (projectId !== undefined && !isNonEmptyString(projectId)) {
+      return null;
+    }
+    return {
+      type: 'projects-state-request',
+      requestId,
+      ...(projectId !== undefined ? { projectId } : {}),
+    };
   }
   if (type === 'exited') {
     const code = value['code'];

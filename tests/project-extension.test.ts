@@ -36,7 +36,7 @@ function promptEvent(): {
 }
 
 describe('project_state tool', () => {
-  it('exposes the exact read-only metadata and zero parameters', () => {
+  it('exposes the exact read-only metadata and an optional projectId parameter', () => {
     const tool = createProjectStateTool({
       requestProjectState: () => Promise.resolve(EMPTY_PAYLOAD),
     });
@@ -54,14 +54,38 @@ describe('project_state tool', () => {
     expect(tool.promptGuidelines?.length ?? 0).toBeGreaterThan(0);
     expect(tool.promptGuidelines?.join(' ')).toContain('current Projects and Sessions');
     expect(tool.promptGuidelines?.join(' ')).toContain('instead of assuming');
+    expect(tool.promptGuidelines?.join(' ')).toContain('projectId');
+    expect(tool.description).toContain('projectId');
     const schema = tool.parameters as unknown as {
       readonly type?: unknown;
-      readonly properties?: Record<string, unknown>;
+      readonly properties?: Record<
+        string,
+        {
+          readonly type?: unknown;
+          readonly description?: unknown;
+        }
+      >;
       readonly required?: readonly string[];
     };
     expect(schema.type).toBe('object');
-    expect(Object.keys(schema.properties ?? {})).toEqual([]);
+    expect(Object.keys(schema.properties ?? {})).toEqual(['projectId']);
+    expect(schema.properties?.['projectId']?.type).toBe('string');
     expect(schema.required ?? []).toEqual([]);
+  });
+
+  it('forwards an optional projectId filter and omits it when absent', async () => {
+    const filters: ({ readonly projectId?: string } | undefined)[] = [];
+    const tool = createProjectStateTool({
+      requestProjectState: (filter) => {
+        filters.push(filter);
+        return Promise.resolve(EMPTY_PAYLOAD);
+      },
+    });
+
+    await tool.execute('call-1', {}, undefined, undefined, toolContext);
+    await tool.execute('call-2', { projectId: 'p_1' }, undefined, undefined, toolContext);
+
+    expect(filters).toEqual([undefined, { projectId: 'p_1' }]);
   });
 
   it('returns exactly one text block with the main-supplied compact JSON payload', async () => {
@@ -140,7 +164,8 @@ describe('Project pi extension', () => {
       [
         'Pocockpit Projects: This Session belongs to Project "Acme Labs" (id: p_acme).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-        'Call project_state to read the current Projects and Sessions.',
+        'Call project_state with projectId "p_acme" to read this Project and its Sessions, or without arguments for all Projects.',
+        'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
       ].join('\n'),
     );
 

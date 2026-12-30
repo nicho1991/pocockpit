@@ -287,6 +287,17 @@ describe('parseWorkerToMainMessage', () => {
       type: 'projects-state-request',
       requestId: 9,
     });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'projects-state-request',
+        requestId: 10,
+        projectId: 'p_1',
+      }),
+    ).toEqual({
+      type: 'projects-state-request',
+      requestId: 10,
+      projectId: 'p_1',
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -328,6 +339,9 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'projects-state-request', requestId: -3 },
       { type: 'projects-state-request', requestId: 1.5 },
       { type: 'projects-state-request', requestId: '9' },
+      { type: 'projects-state-request', requestId: 9, projectId: '' },
+      { type: 'projects-state-request', requestId: 9, projectId: 7 },
+      { type: 'projects-state-request', requestId: 9, projectId: null },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

@@ -12,17 +12,25 @@ import {
   PROJECT_STATE_UNAVAILABLE_TEXT,
   projectPromptContext,
 } from '../shared/project-context';
+import type { ProjectStateFilter } from '../shared/project-context';
 
 export const PROJECT_STATE_TOOL_NAME = 'project_state';
 
-const PROJECT_STATE_PARAMETERS = Type.Object({});
+const PROJECT_STATE_PARAMETERS = Type.Object({
+  projectId: Type.Optional(
+    Type.String({
+      description:
+        'Optional Project id to read only that Project and its Sessions; omit to read all Projects and Sessions.',
+    }),
+  ),
+});
 
 interface ProjectStateToolDetails {
   readonly ok: boolean;
 }
 
 export interface ProjectStateToolOptions {
-  readonly requestProjectState: () => Promise<string>;
+  readonly requestProjectState: (filter?: ProjectStateFilter) => Promise<string>;
 }
 
 export interface ProjectExtensionOptions extends ProjectStateToolOptions {
@@ -57,18 +65,21 @@ export function createProjectStateTool(
     name: PROJECT_STATE_TOOL_NAME,
     label: 'Read Project State',
     description:
-      'Read the current Pocockpit Projects and Sessions as compact JSON. Call project_state for live Project membership, names, Session titles, archive, running and focus state, and modification timestamps instead of assuming them from earlier context.',
+      'Read the current Pocockpit Projects and Sessions as compact JSON. Call project_state for live Project membership, names, Session titles, archive, running and focus state, and modification timestamps instead of assuming them from earlier context. Pass projectId to read only that Project and its Sessions; omit it to read all Projects and Sessions.',
     promptSnippet: 'Read the current Pocockpit Projects and Sessions',
     promptGuidelines: [
       'Call project_state to read the current Projects and Sessions instead of assuming Project names, membership, or Session state.',
+      'Pass projectId to project_state to read only that Project and its Sessions; omit projectId to read all Projects and Sessions.',
     ],
     executionMode: 'sequential',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     parameters: PROJECT_STATE_PARAMETERS,
-    async execute(): Promise<AgentToolResult<ProjectStateToolDetails>> {
+    async execute(_toolCallId, params): Promise<AgentToolResult<ProjectStateToolDetails>> {
       let payload: string;
       try {
-        payload = await options.requestProjectState();
+        payload = await options.requestProjectState(
+          params.projectId !== undefined ? { projectId: params.projectId } : undefined,
+        );
       } catch {
         return unavailableResult();
       }
