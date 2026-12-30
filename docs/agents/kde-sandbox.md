@@ -28,8 +28,8 @@ Run all commands from the Pocockpit repository root with
   container name derives from it: `kde-sandbox-<slug>`.
 - `start` requires `--name <slug>` and does not read `KDE_SANDBOX_NAME`. Every
   other Sandbox-targeted command (`stop`, `run`, `launch`, `screenshot`,
-  `record-start`, `record-stop`, `windows`, `click`, `doubleclick`, `drag`,
-  `scroll`, `type`, `key`) accepts
+  `record-start`, `record-stop`, `windows`, `a11y`, `click`, `doubleclick`,
+  `drag`, `scroll`, `type`, `key`) accepts
   `--name <slug>` or falls back to `KDE_SANDBOX_NAME`. An explicit `--name`
   takes precedence over `KDE_SANDBOX_NAME`. Supplying neither is an error;
   there is no implicit default Sandbox Name. `list` takes no selector.
@@ -539,32 +539,32 @@ agent or another Sandbox may be running `kde-sandbox-*`; stop your own Sandboxes
 and coordinate before running it. The acceptance script also asserts its
 pre-existing unrelated containers were not modified.
 
-## AT-SPI semantic fallback (not a CLI verb)
+## AT-SPI: reading the tree and semantic actions
 
-AT-SPI is a documented fallback when semantic access is sufficient, not a
-Harness verb in v1 (there is no `atspi` command). The stock Fedora Kinoite base
-already ships the accessibility stack; the derived image adds no AT-SPI
-packages. Inside a Sandbox, apps launched with `launch` receive
-`QT_ACCESSIBILITY=1`, `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, and the per-Sandbox
-D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`).
+`a11y` (and the `sandbox_a11y` agent tool) is the documented read path for
+AT-SPI; see [`a11y`](#a11y) above for usage, payload shape, coordinate origin,
+and limits. The stock Fedora Kinoite base already ships `at-spi2-core` and
+`python3-pyatspi`; the derived image adds no AT-SPI packages. Inside a Sandbox,
+apps launched with `launch` receive `QT_ACCESSIBILITY=1`,
+`QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, and the per-Sandbox D-Bus session bus
+(`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`).
 
-Fallback route, verified during the input spike:
+Semantic write/action fallback (no CLI verb): the Sandbox's `python3` is the
+system python that ships `pyatspi` (`/usr/sbin/python3`), so when you need to
+write text or invoke an accessible action instead of reading state, run a
+`pyatspi` script
+yourself with `kde-harness run --name <slug> -- /usr/sbin/python3 /work/setup.py`,
+exporting `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`,
+`AT_SPI_BUS_ADDRESS` from `$XDG_RUNTIME_DIR/at-spi/bus` (starting
+`/usr/libexec/at-spi-bus-launcher --launch-immediately` first if needed), and
+`XDG_RUNTIME_DIR=/run/user/1000`:
 
-1. Start a Sandbox and `launch` the app under test (or run it on the same
-   Sandbox D-Bus session bus with the accessibility environment set).
-2. Inside the Sandbox, start the accessibility bus:
-   `/usr/libexec/at-spi-bus-launcher --launch-immediately` on that D-Bus session
-   bus.
-3. Obtain the accessibility bus address from `org.a11y.Bus.GetAddress` on the
-   session bus (or use `$XDG_RUNTIME_DIR/at-spi/bus`) and export it as
-   `AT_SPI_BUS_ADDRESS` for a `python3` script using `pyatspi`. Run that script
-   with `kde-harness run --name <slug> -- ...`, exporting `DBUS_SESSION_BUS_ADDRESS`
-   as above because `run` deliberately passes no GUI environment.
-4. Use `pyatspi` to locate the app's accessible tree, read/insert text via
+1. Start a Sandbox and `launch` the app under test.
+2. Use `pyatspi` to locate the app's accessible tree, read/insert text via
    `Text`/`EditableText`, and activate controls via `Action` (for example the
    Save menu item).
 
-Limits of the AT-SPI fallback:
+Limits of the semantic fallback:
 
 - **Semantic only**: `EditableText.insertText` writes the widget directly and
   `Action.doAction` invokes an accessible action; there are no raw OS key/mouse
@@ -572,13 +572,10 @@ Limits of the AT-SPI fallback:
   coordinate click.
 - **Coverage**: only apps that expose AT-SPI (Qt/KDE verified; GTK via
   at-spi2-atk; Electron only when started with
-  `--force-renderer-accessibility`). Games, canvas/WebGL-blitted UI, custom
-  painted widgets, and terminal content beyond the text interface are not
-  covered. Some controls may require the menu to be opened (`ShowMenu`) before
-  their action is available.
-- **Same bus**: the app must run on the same Sandbox D-Bus session bus where the
-  accessibility bus is registered. Use the normal pointer/keyboard commands for
-  real input; use AT-SPI only when semantic tree access is what you need.
+  `--force-renderer-accessibility`). Some controls may require the menu to be
+  opened (`ShowMenu`) before their action is available.
+- Use the normal pointer/keyboard commands for real input; use AT-SPI only when
+  semantic tree access is what you need.
 
 ## Clean KDE desktop proof
 

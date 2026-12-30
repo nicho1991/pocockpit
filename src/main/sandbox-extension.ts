@@ -16,6 +16,8 @@ import {
   SANDBOX_PROMPT_SECTION_NAME,
   SANDBOX_STATUS_TOOL_NAME,
   renderSandboxStatus,
+  renderSandboxA11y,
+  sandboxA11yHarnessArgs,
   sandboxClickHarnessArgs,
   sandboxDragHarnessArgs,
   sandboxKeyHarnessArgs,
@@ -139,6 +141,19 @@ const RECORD_START_PARAMETERS = Type.Object({
 });
 const RECORD_STOP_PARAMETERS = Type.Object({});
 const WINDOWS_PARAMETERS = Type.Object({});
+const A11Y_PARAMETERS = Type.Object({
+  window: Type.Optional(
+    Type.String({
+      description:
+        'Optional case-insensitive substring matching the application name or window title',
+    }),
+  ),
+  maxChars: Type.Optional(
+    Type.Number({
+      description: `Maximum characters of returned text, clamped to 500-30000; defaults to 12000`,
+    }),
+  ),
+});
 const CLICK_PARAMETERS = Type.Object({
   x: Type.Number({ description: 'Nested Desktop pixel x coordinate' }),
   y: Type.Number({ description: 'Nested Desktop pixel y coordinate' }),
@@ -756,6 +771,58 @@ export function createSandboxTools(
   );
 
   const windows = sandboxWindowsHarnessArgs;
+  const a11yTool = actionToolDefinition(
+    readSnapshot,
+    runHarness,
+    {
+      name: 'sandbox_a11y',
+      label: 'Sandbox accessibility text',
+      description:
+        "Read the Nested Desktop UI state of this Session's Sandbox as text from the AT-SPI accessibility tree: one line per window and node with role, name, text, and bounds. Read-only; prefer it before reading a screenshot when asserting UI state. Optional window filters by application name or window title substring; maxChars caps the returned text (500-30000, default 12000). Empty output means no accessible window is exposed (Electron apps need --force-renderer-accessibility).",
+      promptSnippet: 'Read Nested Desktop UI state as accessible text',
+      parameters: A11Y_PARAMETERS,
+    },
+    (context, params) => sandboxA11yHarnessArgs(context.sandboxName, params),
+    (outcome) => {
+      const { context, validated, result } = outcome;
+      const maxChars = validated.maxChars;
+      let payload: unknown;
+      try {
+        payload = JSON.parse(result.stdout);
+      } catch {
+        payload = null;
+      }
+      const rendered = renderSandboxA11y(payload, {
+        sandboxName: context.sandboxName,
+        maxChars,
+      });
+      if (rendered === null) {
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `action: sandbox_a11y\nsandbox: ${context.sandboxName}\nunexpected a11y output: ${result.stdout.trim()}`,
+            },
+          ],
+          details: {
+            usable: true,
+            sandboxName: context.sandboxName,
+            stdout: result.stdout,
+            error: 'a11y helper returned an unexpected payload.',
+          },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: 'text', text: rendered.text }],
+        details: {
+          usable: true,
+          sandboxName: context.sandboxName,
+          stdout: result.stdout,
+        },
+      };
+    },
+  );
   return [
     statusTool,
     actionTool({
@@ -788,6 +855,7 @@ export function createSandboxTools(
       parameters: WINDOWS_PARAMETERS,
       build: (context) => windows(context.sandboxName),
     }),
+    a11yTool,
     actionTool({
       name: 'sandbox_click',
       label: 'Sandbox click',

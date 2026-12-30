@@ -674,10 +674,17 @@ def cmd_launch(args: list[str]) -> int:
     )
 
 
+def cmd_a11y(args: list[str]) -> int:
+    from . import accessibility
+
+    return accessibility.main(args)
+
+
 def main(argv: list[str]) -> int:
     if not argv:
         return fail(
-            "usage: python3 -m kde_sandbox.sandbox_ctl <screenshot|record|windows|launch> ...",
+            "usage: python3 -m kde_sandbox.sandbox_ctl "
+            "<screenshot|record|windows|launch|a11y> ...",
             2,
         )
     command, rest = argv[0], argv[1:]
@@ -690,6 +697,8 @@ def main(argv: list[str]) -> int:
             return cmd_windows()
         if command == "launch":
             return cmd_launch(rest)
+        if command == "a11y":
+            return cmd_a11y(rest)
         return fail(f"unknown subcommand {command!r}", 2)
     except Exception as exc:
         return fail(f"{command} failed: {exc}")

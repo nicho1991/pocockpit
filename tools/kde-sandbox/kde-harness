@@ -44,6 +44,8 @@ CONTAINER_PACKAGE_MODULES = (
     "keyboard_helper",
     "input_helper_core",
     "bounded_log",
+    "accessibility",
+    "accessibility_core",
 )
 IMAGE = "localhost/kde-sandbox:43"
 CONTAINER_PREFIX = "kde-sandbox-"
@@ -96,6 +98,7 @@ Commands:
   record-start [--name <slug>] [--duration N] [--fps N] [host path]
   record-stop [--name <slug>]
   windows [--name <slug>]
+  a11y [--name <slug>] [--window <substring>] [--max-chars N]
   click [--name <slug>] <x> <y> [left|right|middle]
   doubleclick [--name <slug>] <x> <y> [left|right|middle]
   drag [--name <slug>] <x1> <y1> <x2> <y2> [left|right|middle]
@@ -111,6 +114,9 @@ newlines are produced with `key Return`.
 Outbox (fps 2-15, default 10; duration ceiling 1-30s, default 30) and returns once
 capture has begun; `record-stop` finalises the clip and prints JSON with its host
 path, actual duration, fps, and frame count.
+`a11y` reads the Nested Desktop AT-SPI accessibility tree as compact JSON
+(windows with role/name/text/bounds per node); `--window <substring>` filters by
+application name or window title and `--max-chars N` caps the JSON size.
 """
 
 
@@ -1391,6 +1397,81 @@ def cmd_windows(argv: list[str]) -> int:
     return 0
 
 
+A11Y_MIN_MAX_CHARS = 400
+A11Y_MAX_MAX_CHARS = 64000
+A11Y_TIMEOUT_SECONDS = 20.0
+
+
+def validate_a11y_max_chars(raw: int) -> int:
+    if not A11Y_MIN_MAX_CHARS <= raw <= A11Y_MAX_MAX_CHARS:
+        raise HarnessError(
+            f"invalid --max-chars {raw}: expected {A11Y_MIN_MAX_CHARS}-{A11Y_MAX_MAX_CHARS}"
+        )
+    return raw
+
+
+def cmd_a11y(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="kde-harness a11y",
+        description=(
+            "Read the Nested Desktop AT-SPI accessibility tree as compact JSON "
+            "(windows with role, name, text, and bounds per node)."
+        ),
+    )
+    parser.add_argument("--name", help="Sandbox Name (defaults to KDE_SANDBOX_NAME)")
+    parser.add_argument(
+        "--window",
+        default=None,
+        help="case-insensitive substring matching the application name or window title",
+    )
+    parser.add_argument(
+        "--max-chars",
+        type=int,
+        default=None,
+        help=(
+            "JSON size budget in characters "
+            f"({A11Y_MIN_MAX_CHARS}-{A11Y_MAX_MAX_CHARS})"
+        ),
+    )
+    args = parser.parse_args(argv)
+    slug = require_name(args.name)
+    helper_args = ["a11y"]
+    if args.window is not None and args.window.strip():
+        helper_args.append(f"--window={args.window.strip()}")
+    if args.max_chars is not None:
+        helper_args.append(f"--max-chars={validate_a11y_max_chars(args.max_chars)}")
+    require_podman()
+    _, nested = require_running_sandbox(slug)
+    env = nested_env_for(nested)
+    try:
+        proc = exec_sandbox_helper(
+            slug, helper_args, env, binary=True, timeout=A11Y_TIMEOUT_SECONDS
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise HarnessError(
+            f"a11y query timed out in Sandbox '{slug}' after "
+            f"{A11Y_TIMEOUT_SECONDS:.0f}s; the Nested Desktop may be unresponsive"
+        ) from exc
+    stdout = proc.stdout.decode("utf-8", errors="replace").strip()
+    stderr = proc.stderr.decode("utf-8", errors="replace").strip()
+    if proc.returncode != 0:
+        raise HarnessError(
+            f"a11y failed in Sandbox '{slug}': {stderr or stdout or 'unknown error'}"
+        )
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError as exc:
+        raise HarnessError(
+            f"a11y failed in Sandbox '{slug}': invalid helper output: {stdout!r}"
+        ) from exc
+    if not isinstance(payload, dict) or not isinstance(payload.get("windows"), list):
+        raise HarnessError(
+            f"a11y failed in Sandbox '{slug}': unexpected payload: {payload!r}"
+        )
+    print(json.dumps(payload, ensure_ascii=False))
+    return 0
+
+
 LAUNCH_USAGE = "usage: kde-harness launch [--name <slug>] [--] <app> [args...]"
 
 
@@ -1867,6 +1948,7 @@ def main(argv: list[str]) -> int:
         "record-start": cmd_record_start,
         "record-stop": cmd_record_stop,
         "windows": cmd_windows,
+        "a11y": cmd_a11y,
         "click": cmd_click,
         "doubleclick": cmd_doubleclick,
         "drag": cmd_drag,
@@ -1879,7 +1961,7 @@ def main(argv: list[str]) -> int:
         print(
             f"Error: unknown command {command!r}; supported commands: "
             "start, list, stop, run, launch, screenshot, record-start, record-stop, "
-            "windows, click, doubleclick, drag, scroll, type, key",
+            "windows, a11y, click, doubleclick, drag, scroll, type, key",
             file=sys.stderr,
         )
         return 2

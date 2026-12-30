@@ -141,6 +141,7 @@ const ACTION_PARAMS: Readonly<Record<string, Record<string, unknown>>> = {
   sandbox_record_start: { duration: 2 },
   sandbox_record_stop: {},
   sandbox_windows: {},
+  sandbox_a11y: {},
   sandbox_click: { x: 10, y: 20 },
   sandbox_doubleclick: { x: 10, y: 20, button: 'right' },
   sandbox_drag: { x1: 1, y1: 2, x2: 3, y2: 4 },
@@ -150,10 +151,10 @@ const ACTION_PARAMS: Readonly<Record<string, Record<string, unknown>>> = {
 };
 
 describe('Sandbox pi extension registration', () => {
-  it('always registers sandbox_status plus the twelve action tools', async () => {
+  it('always registers sandbox_status plus the thirteen action tools', async () => {
     const mounted = await mountExtension();
     expect([...mounted.tools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
-    expect(mounted.fake.registered).toHaveLength(13);
+    expect(mounted.fake.registered).toHaveLength(14);
     for (const name of ['sandbox_start', 'sandbox_stop', 'sandbox_terminate', 'sandbox_list']) {
       expect(mounted.tools.has(name)).toBe(false);
     }
@@ -393,6 +394,68 @@ describe('Harness action mapping when usable', () => {
     const windows = await runTool(mounted, 'sandbox_windows');
     expect(windows.isError).toBeUndefined();
     expect(resultText(windows)).toContain('[{"title":"KWrite"}]');
+  });
+
+  it('maps sandbox_a11y to the a11y verb and renders compact text', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = okResult({
+      stdout: `${JSON.stringify({
+        origin: 'window',
+        truncated: false,
+        windows: [
+          {
+            app: 'kwrite',
+            title: 'Welcome — KWrite',
+            rect: { x: 0, y: 0, width: 640, height: 480 },
+            nodes: [
+              { role: 'push button', name: 'New project', x: 420, y: 95, width: 24, height: 24 },
+              { role: 'text field', name: 'Name', text: 'Acme', x: 1, y: 2, width: 3, height: 4 },
+            ],
+          },
+        ],
+      })}\n`,
+    });
+    const result = await runTool(mounted, 'sandbox_a11y', { window: 'kwrite', maxChars: 4000 });
+    expect(result.isError).toBeUndefined();
+    expect(mounted.harness.requests).toHaveLength(1);
+    expect(mounted.harness.requests[0]?.args).toEqual([
+      'a11y',
+      '--name',
+      'alpha-abc123',
+      '--window',
+      'kwrite',
+      '--max-chars',
+      '4000',
+    ]);
+    expect(mounted.harness.requests[0]?.timeoutMs).toBe(SANDBOX_HARNESS_TIMEOUTS_MS.a11y);
+    expect(resultText(result)).toBe(
+      [
+        'sandbox: alpha-abc123',
+        'window "Welcome — KWrite" (kwrite) rect @0,0 640x480',
+        '  push button "New project" @420,95 24x24',
+        '  text field "Name" "Acme" @1,2 3x4',
+      ].join('\n'),
+    );
+  });
+
+  it('surfaces a11y harness failures and malformed payloads as errors', async () => {
+    const mounted = await mountExtension();
+    mounted.harness.result = {
+      ok: false,
+      exitCode: 1,
+      stdout: '',
+      stderr: 'Error: a11y failed in Sandbox',
+      timedOut: false,
+    };
+    const failed = await runTool(mounted, 'sandbox_a11y', {});
+    expect(failed.isError).toBe(true);
+    expect(resultText(failed)).toContain('action: sandbox_a11y');
+    expect(resultText(failed)).toContain('a11y failed in Sandbox');
+
+    mounted.harness.result = okResult({ stdout: 'not json\n' });
+    const weird = await runTool(mounted, 'sandbox_a11y', {});
+    expect(weird.isError).toBe(true);
+    expect(resultText(weird)).toContain('unexpected a11y output: not json');
   });
 
   it('returns the host PNG path inside the Outbox for present_artifact', async () => {
@@ -704,7 +767,7 @@ describe('subagent sharing', () => {
     const childTools = new Map(childFake.registered.map((tool) => [tool.name, tool]));
     expect([...childTools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
     expect(childTools.has('project_state')).toBe(false);
-    expect(parent.tools.size).toBe(13);
+    expect(parent.tools.size).toBe(14);
 
     const childStatus = childTools.get('sandbox_status');
     const childWindows = childTools.get('sandbox_windows');

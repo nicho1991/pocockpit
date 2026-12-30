@@ -11,6 +11,9 @@ import {
   SANDBOX_TOOL_NAMES,
   parseWorkerSandboxSnapshot,
   renderSandboxStatus,
+  renderSandboxA11y,
+  sandboxA11yHarnessArgs,
+  sandboxA11yMaxChars,
   sandboxClickHarnessArgs,
   sandboxDragHarnessArgs,
   sandboxKeyHarnessArgs,
@@ -41,6 +44,9 @@ Only use the sandbox_* tools when it reports usable, and only for this Session's
 If it reports not usable, do not do live testing and ask the user to provide a Sandbox;
 never try to create, start, stop, terminate, or share a Sandbox yourself, and never touch
 another Session's Sandbox.
+Before reading a screenshot, call sandbox_a11y to read the Nested Desktop UI state as
+text (roles, names, text, and bounds) and prefer asserting on that text; screenshots stay
+for what text cannot show (layout, rendering, canvas or custom-painted UI).
 Use sandbox_screenshot for single-frame checks. When proving multi-step GUI behaviour,
 prefer one recording over many screenshots: call sandbox_record_start, drive the Nested
 Desktop with the normal launch and input tools, call sandbox_record_stop, and publish the
@@ -122,6 +128,14 @@ describe('sandbox prompt section', () => {
     expect(SANDBOX_PROMPT_TEXT).toMatch(/prefer\s+one recording over many screenshots/i);
     expect(SANDBOX_PROMPT_TEXT).toMatch(/immediately/i);
   });
+
+  it('names sandbox_a11y as the first text check before reading a screenshot', () => {
+    const a11y = SANDBOX_PROMPT_TEXT.indexOf('sandbox_a11y');
+    expect(a11y).toBeGreaterThan(-1);
+    expect(SANDBOX_PROMPT_TEXT).toContain('Before reading a screenshot');
+    expect(a11y).toBeLessThan(SANDBOX_PROMPT_TEXT.indexOf('sandbox_screenshot'));
+    expect(SANDBOX_PROMPT_TEXT).toContain('prefer asserting on that text');
+  });
 });
 
 describe('sandbox toolset names', () => {
@@ -134,6 +148,7 @@ describe('sandbox toolset names', () => {
       'sandbox_record_start',
       'sandbox_record_stop',
       'sandbox_windows',
+      'sandbox_a11y',
       'sandbox_click',
       'sandbox_doubleclick',
       'sandbox_drag',
@@ -141,7 +156,7 @@ describe('sandbox toolset names', () => {
       'sandbox_type',
       'sandbox_key',
     ]);
-    expect(SANDBOX_TOOL_NAMES).toHaveLength(13);
+    expect(SANDBOX_TOOL_NAMES).toHaveLength(14);
     for (const forbidden of [
       'sandbox_start',
       'sandbox_stop',
@@ -552,6 +567,120 @@ describe('Harness action argument mapping', () => {
   it('refuses to build Harness arguments for a non-attached or invalid Sandbox Name', () => {
     expect(sandboxRunHarnessArgs('', { argv: ['ls'] }).ok).toBe(false);
     expect(sandboxWindowsHarnessArgs('../alpha').ok).toBe(false);
+    expect(sandboxA11yHarnessArgs('../alpha', {}).ok).toBe(false);
     expect(sandboxClickHarnessArgs('click', 'Bad Name', { x: 1, y: 2 }).ok).toBe(false);
+  });
+});
+
+describe('sandbox_a11y harness arguments', () => {
+  it('builds the a11y verb with optional window filter and clamped maxChars', () => {
+    expect(sandboxA11yHarnessArgs('alpha-abc123', {})).toEqual({
+      ok: true,
+      args: ['a11y', '--name', 'alpha-abc123', '--max-chars', '12000'],
+      timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.a11y,
+      maxChars: 12000,
+    });
+    expect(sandboxA11yHarnessArgs('alpha-abc123', { window: '  KWrite ', maxChars: 5000 })).toEqual(
+      {
+        ok: true,
+        args: ['a11y', '--name', 'alpha-abc123', '--window', 'KWrite', '--max-chars', '5000'],
+        timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.a11y,
+        maxChars: 5000,
+      },
+    );
+    expect(sandboxA11yMaxChars(10)).toBe(500);
+    expect(sandboxA11yMaxChars(999_999)).toBe(30_000);
+    expect(sandboxA11yMaxChars(12000.9)).toBe(12000);
+    expect(sandboxA11yMaxChars(undefined)).toBe(12_000);
+    expect(sandboxA11yMaxChars('big')).toBeNull();
+    const clamped = sandboxA11yHarnessArgs('alpha-abc123', { maxChars: 1 });
+    expect(clamped.ok && clamped.maxChars).toBe(500);
+  });
+
+  it('rejects a non-string window filter and control characters', () => {
+    expect(sandboxA11yHarnessArgs('alpha-abc123', { window: 7 }).ok).toBe(false);
+    expect(sandboxA11yHarnessArgs('alpha-abc123', { window: 'a\u0000b' }).ok).toBe(false);
+    expect(sandboxA11yHarnessArgs('alpha-abc123', { maxChars: 'many' }).ok).toBe(false);
+  });
+});
+
+describe('sandbox_a11y text rendering', () => {
+  const payload = {
+    origin: 'window',
+    truncated: false,
+    windows: [
+      {
+        app: 'kwrite',
+        title: 'Welcome — KWrite',
+        pid: 42,
+        rect: { x: 0, y: 0, width: 640, height: 480 },
+        screen: { x: 320, y: 114, width: 640, height: 526 },
+        nodes: [
+          { role: 'push button', name: 'New project', x: 420, y: 95, width: 24, height: 24 },
+          {
+            role: 'text field',
+            name: 'Name',
+            text: 'Acme',
+            x: 10,
+            y: 20,
+            width: 100,
+            height: 22,
+          },
+          { role: 'label', name: 'no bounds' },
+        ],
+      },
+    ],
+  };
+
+  it('renders the sandbox name, windows, and one line per node with bounds', () => {
+    const rendered = renderSandboxA11y(payload, { sandboxName: 'alpha-abc123', maxChars: 12000 });
+    expect(rendered).not.toBeNull();
+    expect(rendered?.windowCount).toBe(1);
+    expect(rendered?.nodeCount).toBe(3);
+    expect(rendered?.truncated).toBe(false);
+    expect(rendered?.text).toBe(
+      [
+        'sandbox: alpha-abc123',
+        'window "Welcome — KWrite" (kwrite) rect @0,0 640x480 screen @320,114 640x526',
+        '  push button "New project" @420,95 24x24',
+        '  text field "Name" "Acme" @10,20 100x22',
+        '  label "no bounds"',
+      ].join('\n'),
+    );
+  });
+
+  it('reports empty trees, truncation, and helper notes without failing', () => {
+    const empty = renderSandboxA11y(
+      { origin: 'window', windows: [], truncated: false, note: 'no accessible windows exposed' },
+      { sandboxName: 'alpha-abc123', maxChars: 12000 },
+    );
+    expect(empty?.text).toBe(
+      [
+        'sandbox: alpha-abc123',
+        'no accessible windows',
+        'note: no accessible windows exposed',
+      ].join('\n'),
+    );
+    expect(empty?.windowCount).toBe(0);
+
+    const cut = renderSandboxA11y(
+      { ...payload, truncated: true },
+      { sandboxName: 'alpha-abc123', maxChars: 12000 },
+    );
+    expect(cut?.truncated).toBe(true);
+    expect(cut?.text).toContain('truncated: more nodes omitted');
+  });
+
+  it('caps output to maxChars with a clear truncated marker', () => {
+    const rendered = renderSandboxA11y(payload, { sandboxName: 'alpha-abc123', maxChars: 80 });
+    expect(rendered?.text.length).toBeLessThanOrEqual(80);
+    expect(rendered?.text.endsWith('\n… truncated')).toBe(true);
+  });
+
+  it('returns null for a malformed payload', () => {
+    expect(
+      renderSandboxA11y({ windows: 'nope' }, { sandboxName: 'alpha-abc123', maxChars: 12000 }),
+    ).toBeNull();
+    expect(renderSandboxA11y(null, { sandboxName: 'alpha-abc123', maxChars: 12000 })).toBeNull();
   });
 });

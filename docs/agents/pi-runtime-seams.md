@@ -80,11 +80,12 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 
 ## All `sandbox_*` tools are registered per Session and fail closed
 
-- Every Session worker's pi runtime registers `sandbox_status` plus the twelve
+- Every Session worker's pi runtime registers `sandbox_status` plus the thirteen
   action tools in `SANDBOX_TOOL_NAMES` (`sandbox_run`, `sandbox_launch`,
   `sandbox_screenshot`, `sandbox_record_start`, `sandbox_record_stop`,
-  `sandbox_windows`, `sandbox_click`, `sandbox_doubleclick`, `sandbox_drag`,
-  `sandbox_scroll`, `sandbox_type`, `sandbox_key`) through `pi.registerTool`;
+  `sandbox_windows`, `sandbox_a11y`, `sandbox_click`, `sandbox_doubleclick`,
+  `sandbox_drag`, `sandbox_scroll`, `sandbox_type`, `sandbox_key`) through
+  `pi.registerTool`;
   the action tools use `executionMode: 'sequential'`.
 - Each call re-reads the live snapshot via `readSnapshot()` and projects it with
   `sandboxStatusFromSnapshot`. When the Sandbox is absent or not usable, the

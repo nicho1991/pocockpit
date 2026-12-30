@@ -35,9 +35,12 @@ one agent tool call per click inside a clip. Stop the recording after the script
 then check the clip's returned duration/frame count and extract one or two
 frames to confirm it shows the states.
 
-**Assert state as text before reading an image.** Read the app's `state.json`,
-mock log, or `sandbox_windows` output through `sandbox_run`, and read a
-screenshot or video frame only to confirm what text cannot show. Most clicks
+**Assert state as text before reading an image.** First call `sandbox_a11y` for
+the Nested Desktop's accessibility tree as text (roles, names, text/value, and
+node bounds; `kde-harness a11y` for the same data as JSON); then read the app's
+`state.json`, mock log, or `sandbox_windows` output through `sandbox_run`. Read
+a screenshot or video frame only to confirm what text cannot show, and prefer
+assertions on the `sandbox_a11y` text over per-step screenshots. Most clicks
 need no image read at all.
 
 GitHub cannot embed WebM, so attach proof derived on the host from the Outbox
