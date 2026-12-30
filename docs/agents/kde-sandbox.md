@@ -28,8 +28,8 @@ Run all commands from the Pocockpit repository root with
   container name derives from it: `kde-sandbox-<slug>`.
 - `start` requires `--name <slug>` and does not read `KDE_SANDBOX_NAME`. Every
   other Sandbox-targeted command (`stop`, `run`, `launch`, `screenshot`,
-  `record-start`, `record-stop`, `windows`, `click`, `doubleclick`, `drag`,
-  `scroll`, `type`, `key`) accepts
+  `record-start`, `record-stop`, `windows`, `a11y`, `click`, `doubleclick`,
+  `drag`, `scroll`, `type`, `key`) accepts
   `--name <slug>` or falls back to `KDE_SANDBOX_NAME`. An explicit `--name`
   takes precedence over `KDE_SANDBOX_NAME`. Supplying neither is an error;
   there is no implicit default Sandbox Name. `list` takes no selector.
@@ -240,11 +240,24 @@ a clear error and a stop/start hint instead of returning a stale path.
 ### Recording a multi-step flow
 
 Use `screenshot` for single-frame checks; when proving multi-step GUI behaviour
-prefer one short recording over many screenshots. Agent tools follow the same
-Harness path: `sandbox_record_start` → drive the Nested Desktop with
+prefer one short click-through recording per user flow over an image wall of
+per-step screenshots. Agent tools follow the same Harness path:
+`sandbox_record_start` → drive the Nested Desktop with
 `sandbox_launch`/`sandbox_click`/`sandbox_type`/`sandbox_key` → `sandbox_record_stop`
 → publish the returned host path immediately with `present_artifact` (Artifact
-kind `file`, so it opens in the OS video player). Worked flow:
+kind `file`, so it opens in the OS video player).
+
+**Recordings run on wall-clock time, including the seconds between agent tool
+calls.** A clip's `--duration` ceiling keeps counting while the model thinks, so
+a 12 s clip can auto-stop before the next `sandbox_click` lands. Prepare the
+flow, start the recording, then run the whole click/type/sleep sequence from one
+host-side bash command (chaining `./tools/kde-sandbox/kde-harness
+click`/`type`/`key`/`sleep` calls in order) and stop the recording after it.
+`sandbox_run` executes inside the container, where the Harness is not
+installed; the Harness click/type/key calls run from the host. Do not rely on
+one agent tool call per click inside a clip. Verify state as text (`sandbox_a11y`,
+app `state.json`, mock log, `sandbox_windows`) before reading any image. Worked
+flow:
 
 ```bash
 ./tools/kde-sandbox/kde-harness record-start --name demo --duration 15 --fps 10
@@ -281,6 +294,38 @@ plasmashell`) for the desktop background and bottom panel; do not assume every
 entry is an application window. Use the rectangles to target pointer commands
 and to check window placement; `launch` also returns the launched pid's window
 object.
+
+### `a11y`
+
+```
+./tools/kde-sandbox/kde-harness a11y [--name <slug>] [--window <substring>] [--max-chars N]
+```
+
+Read the Nested Desktop's AT-SPI accessibility tree as compact JSON:
+`{"origin":"window","windows":[{"app","title","pid","rect","screen","nodes":[{"role","name","text","x","y","width","height"}]}],"truncated","note"}`.
+Read-only; it does not inject input.
+
+- `--window <substring>` keeps only applications or windows whose app name or
+  title contains the substring (case-insensitive). No match returns `windows:
+[]` with a `note`.
+- `--max-chars N` is a JSON byte budget for the payload, 400–64000 (default
+  16384). The `sandbox_a11y` agent tool clamps its own `maxChars` to 500–30000
+  (default 12000) and renders the same tree as text lines
+  (`role "name" ["text"] @x,y WxH`).
+- Node extents come from `pyatspi` `DESKTOP_COORDS`. In this Nested Desktop
+  they are window-content-relative (observed `0,0` for a window KWin placed at
+  `320,114`), so the payload reports `origin: "window"`: add the matching
+  window's `screen` rect (KWin screen pixels, the same frame as `click`,
+  allowing for window decoration) to aim a click. Structural widgets that
+  report zero extents omit bounds.
+- Caps: 120 characters per name/text, 300 nodes per window, and the payload
+  byte budget; `truncated: true` marks a cut. A missing accessibility bus or
+  `pyatspi` returns an empty payload with a `note` instead of failing.
+- Electron apps expose their tree only when started with
+  `--force-renderer-accessibility`; canvas/WebGL/custom-painted UI and terminal
+  content beyond the `Text` interface are not covered. Prefer `sandbox_a11y`
+  (or this verb) to assert UI state as text before reading a screenshot; see
+  the AT-SPI section below for semantic write/action scripts.
 
 ### Pointer commands
 
@@ -391,8 +436,6 @@ reconciles stale app-owned/legacy containers on startup.
   64 MiB free, naming the runtime directory and cleanup commands; write
   failures caused by `ENOSPC` surface the same `$XDG_RUNTIME_DIR ... is full`
   diagnostic.
-- **No AT-SPI CLI verb**: there is no `atspi` command in v1; see the fallback
-  route below.
 - **No X11 host session or xdotool**: the Sandbox uses its own Nested Desktop
   (with nested Xwayland for Electron); host X11/xdotool/ydotool and
   `/dev/uinput` are not available or used.
@@ -405,6 +448,16 @@ reconciles stale app-owned/legacy containers on startup.
 - **No app toolchains beyond Node.js/npm**: no `pnpm` or baked app dependencies;
   install app dependencies in the mounted repo (or inside the Sandbox) as
   needed.
+- **Native file dialogs go through the KDE portal**: native file dialogs use
+  `org.freedesktop.portal.FileChooser` on the Sandbox session bus. The Nested
+  Desktop's D-Bus activation environment must carry the KDE session env
+  (`XDG_CURRENT_DESKTOP=KDE`, nested `WAYLAND_DISPLAY`/`DISPLAY`,
+  `QT_QPA_PLATFORM=wayland`); `nested_bootstrap.py` builds that env before
+  `dbus-daemon` starts and starts `/usr/libexec/xdg-desktop-portal` when nothing
+  owns the portal name. Without it, `kde.portal` (`UseIn=KDE`) does not match,
+  the portal frontend omits `FileChooser`, Electron falls back to its GTK
+  dialog, and the GTK/glycin SVG loader's `bwrap` fails inside the container,
+  aborting the app (SIGABRT, exit 134).
 - **Recording limits**: 1–30 s ceiling, 2–15 fps, silent VP9 WebM in the Outbox
   only; no audio, no automatic GIF/contact sheet, no recording of a resolution
   change mid-clip (the recorder aborts with a clear error).
@@ -420,8 +473,9 @@ feel profile applied and the Welcome Center kded module disabled. This makes
 panel/launcher/tray rendering and StatusNotifier tray items observable (the
 panel's system tray host registers with `org.kde.StatusNotifierWatcher`), but it
 is not a full session: there is **no** SDDM/login or display manager, logind
-seat, systemd user session, xdg-desktop-portal, kernel/driver/firmware/boot
-stack, or reboot behavior, and it cannot prove host-specific desktop startup or
+seat, systemd user session, general portal stack (only the portal frontend
+used for native file dialogs is started), kernel/driver/firmware/boot stack,
+or reboot behavior, and it cannot prove host-specific desktop startup or
 portal behavior. Use a **VM** for claims about boot/reboot, login/SDDM, logind
 seats, systemd user sessions, portals, kernel/driver/firmware, or OS-level
 installs; use the host-desktop fallback only under the explicit handoff rules
@@ -518,32 +572,32 @@ agent or another Sandbox may be running `kde-sandbox-*`; stop your own Sandboxes
 and coordinate before running it. The acceptance script also asserts its
 pre-existing unrelated containers were not modified.
 
-## AT-SPI semantic fallback (not a CLI verb)
+## AT-SPI: reading the tree and semantic actions
 
-AT-SPI is a documented fallback when semantic access is sufficient, not a
-Harness verb in v1 (there is no `atspi` command). The stock Fedora Kinoite base
-already ships the accessibility stack; the derived image adds no AT-SPI
-packages. Inside a Sandbox, apps launched with `launch` receive
-`QT_ACCESSIBILITY=1`, `QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, and the per-Sandbox
-D-Bus session bus (`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`).
+`a11y` (and the `sandbox_a11y` agent tool) is the documented read path for
+AT-SPI; see [`a11y`](#a11y) above for usage, payload shape, coordinate origin,
+and limits. The stock Fedora Kinoite base already ships `at-spi2-core` and
+`python3-pyatspi`; the derived image adds no AT-SPI packages. Inside a Sandbox,
+apps launched with `launch` receive `QT_ACCESSIBILITY=1`,
+`QT_LINUX_ACCESSIBILITY_ALWAYS_ON=1`, and the per-Sandbox D-Bus session bus
+(`DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`).
 
-Fallback route, verified during the input spike:
+Semantic write/action fallback (no CLI verb): the Sandbox's `python3` is the
+system python that ships `pyatspi` (`/usr/sbin/python3`), so when you need to
+write text or invoke an accessible action instead of reading state, run a
+`pyatspi` script
+yourself with `kde-harness run --name <slug> -- /usr/sbin/python3 /work/setup.py`,
+exporting `DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus`,
+`AT_SPI_BUS_ADDRESS` from `$XDG_RUNTIME_DIR/at-spi/bus` (starting
+`/usr/libexec/at-spi-bus-launcher --launch-immediately` first if needed), and
+`XDG_RUNTIME_DIR=/run/user/1000`:
 
-1. Start a Sandbox and `launch` the app under test (or run it on the same
-   Sandbox D-Bus session bus with the accessibility environment set).
-2. Inside the Sandbox, start the accessibility bus:
-   `/usr/libexec/at-spi-bus-launcher --launch-immediately` on that D-Bus session
-   bus.
-3. Obtain the accessibility bus address from `org.a11y.Bus.GetAddress` on the
-   session bus (or use `$XDG_RUNTIME_DIR/at-spi/bus`) and export it as
-   `AT_SPI_BUS_ADDRESS` for a `python3` script using `pyatspi`. Run that script
-   with `kde-harness run --name <slug> -- ...`, exporting `DBUS_SESSION_BUS_ADDRESS`
-   as above because `run` deliberately passes no GUI environment.
-4. Use `pyatspi` to locate the app's accessible tree, read/insert text via
+1. Start a Sandbox and `launch` the app under test.
+2. Use `pyatspi` to locate the app's accessible tree, read/insert text via
    `Text`/`EditableText`, and activate controls via `Action` (for example the
    Save menu item).
 
-Limits of the AT-SPI fallback:
+Limits of the semantic fallback:
 
 - **Semantic only**: `EditableText.insertText` writes the widget directly and
   `Action.doAction` invokes an accessible action; there are no raw OS key/mouse
@@ -551,13 +605,10 @@ Limits of the AT-SPI fallback:
   coordinate click.
 - **Coverage**: only apps that expose AT-SPI (Qt/KDE verified; GTK via
   at-spi2-atk; Electron only when started with
-  `--force-renderer-accessibility`). Games, canvas/WebGL-blitted UI, custom
-  painted widgets, and terminal content beyond the text interface are not
-  covered. Some controls may require the menu to be opened (`ShowMenu`) before
-  their action is available.
-- **Same bus**: the app must run on the same Sandbox D-Bus session bus where the
-  accessibility bus is registered. Use the normal pointer/keyboard commands for
-  real input; use AT-SPI only when semantic tree access is what you need.
+  `--force-renderer-accessibility`). Some controls may require the menu to be
+  opened (`ShowMenu`) before their action is available.
+- Use the normal pointer/keyboard commands for real input; use AT-SPI only when
+  semantic tree access is what you need.
 
 ## Clean KDE desktop proof
 

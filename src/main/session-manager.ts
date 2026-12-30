@@ -383,13 +383,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           return;
         }
         const catalog = snapshot();
+        const trimmedProjectId = message.projectId?.trim() ?? '';
+        const filter = trimmedProjectId.length > 0 ? { projectId: trimmedProjectId } : undefined;
         let payload: string;
         try {
-          payload = buildProjectStatePayload({
-            projects: catalog.projects,
-            sessions: catalog.sessions,
-            focusedSessionId: catalog.focusedSessionId,
-          });
+          payload = buildProjectStatePayload(
+            {
+              projects: catalog.projects,
+              sessions: catalog.sessions,
+              focusedSessionId: catalog.focusedSessionId,
+            },
+            filter,
+          );
         } catch {
           return;
         }

@@ -5,7 +5,7 @@ A desktop cockpit for running pi coding sessions in local Working Directories.
 ## Language
 
 **Project**:
-A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**.
+A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**. Within a **Project**, work happens on one feature branch per repo for the whole **Project** and opens one PR per repo, unless the user explicitly asks otherwise.
 _Avoid_: workspace, repo, folder
 
 **Working Directory**:

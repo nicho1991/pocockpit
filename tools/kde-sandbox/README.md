@@ -9,8 +9,9 @@ Kickoff launcher, task manager, system tray, and clock) as directly launched
 processes (`kactivitymanagerd`, `kded6`, `plasmashell`) with the Fedora look-and-
 feel profile; the Fedora Welcome Center and the `bluedevil` kded module (which
 otherwise retries `org.bluez.obex` without BlueZ) are suppressed. It is still not a booted
-session: there is no SDDM/login, logind seat, systemd user session, or
-xdg-desktop-portal.
+session: there is no SDDM/login, logind seat, or systemd user session. Native
+file dialogs use the `org.freedesktop.portal.FileChooser` portal, which the
+Nested Desktop's D-Bus activation environment supports.
 
 The agent-facing operating rules, limits, and failure modes live in
 [`docs/agents/kde-sandbox.md`](../../docs/agents/kde-sandbox.md). Domain terms are
@@ -96,6 +97,7 @@ implicit default name, no `build` verb, and no `stop --all`. In the table,
 | `record-start` | `kde-harness record-start [--name <slug>] [--duration N] [--fps N] [path]`            |
 | `record-stop`  | `kde-harness record-stop [--name <slug>]`                                             |
 | `windows`      | `kde-harness windows [--name <slug>]`                                                 |
+| `a11y`         | `kde-harness a11y [--name <slug>] [--window <substring>] [--max-chars N]`             |
 | `click`        | `kde-harness click [--name <slug>] <x> <y> [left\|right\|middle]`                     |
 | `doubleclick`  | `kde-harness doubleclick [--name <slug>] <x> <y> [left\|right\|middle]`               |
 | `drag`         | `kde-harness drag [--name <slug>] <x1> <y1> <x2> <y2> [left\|right\|middle]`          |

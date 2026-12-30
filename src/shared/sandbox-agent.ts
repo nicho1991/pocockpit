@@ -15,6 +15,9 @@ export const SANDBOX_PROMPT_SECTION = [
   'If it reports not usable, do not do live testing and ask the user to provide a Sandbox;',
   'never try to create, start, stop, terminate, or share a Sandbox yourself, and never touch',
   "another Session's Sandbox.",
+  'Before reading a screenshot, call sandbox_a11y to read the Nested Desktop UI state as',
+  'text (roles, names, text, and bounds) and prefer asserting on that text; screenshots stay',
+  'for what text cannot show (layout, rendering, canvas or custom-painted UI).',
   'Use sandbox_screenshot for single-frame checks. When proving multi-step GUI behaviour,',
   'prefer one recording over many screenshots: call sandbox_record_start, drive the Nested',
   'Desktop with the normal launch and input tools, call sandbox_record_stop, and publish the',
@@ -30,6 +33,7 @@ export const SANDBOX_ACTION_TOOL_NAMES = [
   'sandbox_record_start',
   'sandbox_record_stop',
   'sandbox_windows',
+  'sandbox_a11y',
   'sandbox_click',
   'sandbox_doubleclick',
   'sandbox_drag',
@@ -51,6 +55,7 @@ export const SANDBOX_HARNESS_TIMEOUTS_MS = {
   recordStart: 30_000,
   recordStop: 45_000,
   windows: 20_000,
+  a11y: 25_000,
   pointer: 20_000,
   keyboard: 20_000,
 } as const;
@@ -614,6 +619,159 @@ export function sandboxWindowsHarnessArgs(name: string): SandboxArgsResult {
     args: ['windows', '--name', name],
     timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.windows,
   };
+}
+
+export const SANDBOX_A11Y_MIN_MAX_CHARS = 500;
+export const SANDBOX_A11Y_MAX_MAX_CHARS = 30_000;
+export const SANDBOX_A11Y_DEFAULT_MAX_CHARS = 12_000;
+const SANDBOX_A11Y_TRUNCATED_MARKER = '\n… truncated';
+
+export function sandboxA11yMaxChars(value: unknown): number | null {
+  if (value === undefined || value === null) {
+    return SANDBOX_A11Y_DEFAULT_MAX_CHARS;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return null;
+  }
+  const rounded = Math.floor(value);
+  return Math.min(SANDBOX_A11Y_MAX_MAX_CHARS, Math.max(SANDBOX_A11Y_MIN_MAX_CHARS, rounded));
+}
+
+export type SandboxA11yArgsResult =
+  | {
+      readonly ok: true;
+      readonly args: readonly string[];
+      readonly timeoutMs: number;
+      readonly maxChars: number;
+    }
+  | { readonly ok: false; readonly error: string };
+
+export function sandboxA11yHarnessArgs(name: string, input: unknown): SandboxA11yArgsResult {
+  const nameError = validateSandboxName(name);
+  if (nameError !== null) {
+    return argsError(nameError);
+  }
+  const record = requireRecord(input);
+  const rawWindow = record?.['window'];
+  if (rawWindow !== undefined && rawWindow !== null && typeof rawWindow !== 'string') {
+    return argsError('sandbox_a11y window must be a string substring.');
+  }
+  const window = typeof rawWindow === 'string' ? rawWindow.trim() : '';
+  if (window.includes('\u0000')) {
+    return argsError('sandbox_a11y window must not contain control characters.');
+  }
+  const maxChars = sandboxA11yMaxChars(record?.['maxChars']);
+  if (maxChars === null) {
+    return argsError('sandbox_a11y maxChars must be a number.');
+  }
+  const args = ['a11y', '--name', name];
+  if (window.length > 0) {
+    args.push('--window', window);
+  }
+  args.push('--max-chars', String(maxChars));
+  return { ok: true, args, timeoutMs: SANDBOX_HARNESS_TIMEOUTS_MS.a11y, maxChars };
+}
+
+export interface SandboxA11yRender {
+  readonly text: string;
+  readonly windowCount: number;
+  readonly nodeCount: number;
+  readonly truncated: boolean;
+}
+
+function a11yString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+function a11yRect(value: unknown): string | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const x = value['x'];
+  const y = value['y'];
+  const width = value['width'];
+  const height = value['height'];
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+  return `@${String(x)},${String(y)} ${String(width)}x${String(height)}`;
+}
+
+function a11yNodeLine(node: Record<string, unknown>): string {
+  const role = a11yString(node['role']) || 'unknown';
+  const name = a11yString(node['name']);
+  const text = a11yString(node['text']);
+  const parts = [role];
+  if (name.length > 0) {
+    parts.push(JSON.stringify(name));
+  }
+  if (text.length > 0 && text !== name) {
+    parts.push(JSON.stringify(text));
+  }
+  const rect = a11yRect(node);
+  if (rect !== null) {
+    parts.push(rect);
+  }
+  return `  ${parts.join(' ')}`;
+}
+
+function a11yWindowLines(window: Record<string, unknown>): string[] {
+  const title = a11yString(window['title']);
+  const app = a11yString(window['app']);
+  const parts = [`window ${JSON.stringify(title)} (${app})`];
+  const rect = a11yRect(window['rect']);
+  if (rect !== null) {
+    parts.push(`rect ${rect}`);
+  }
+  const screen = a11yRect(window['screen']);
+  if (screen !== null) {
+    parts.push(`screen ${screen}`);
+  }
+  const nodes = window['nodes'];
+  const entries = Array.isArray(nodes) ? nodes.filter(isRecord) : [];
+  return [parts.join(' '), ...entries.map(a11yNodeLine)];
+}
+
+export function renderSandboxA11y(
+  payload: unknown,
+  options: { readonly sandboxName: string; readonly maxChars: number },
+): SandboxA11yRender | null {
+  if (!isRecord(payload) || !Array.isArray(payload['windows'])) {
+    return null;
+  }
+  const windows = payload['windows'].filter(isRecord);
+  const truncated = payload['truncated'] === true;
+  const lines = [`sandbox: ${options.sandboxName}`];
+  const nodeCount = windows.reduce((total, window) => {
+    const nodes = window['nodes'];
+    return total + (Array.isArray(nodes) ? nodes.length : 0);
+  }, 0);
+  if (windows.length === 0) {
+    lines.push('no accessible windows');
+  }
+  for (const window of windows) {
+    lines.push(...a11yWindowLines(window));
+  }
+  if (truncated) {
+    lines.push('truncated: more nodes omitted; narrow with window or raise maxChars');
+  }
+  const note = a11yString(payload['note']);
+  if (note.length > 0) {
+    lines.push(`note: ${note}`);
+  }
+  let text = lines.join('\n');
+  if (text.length > options.maxChars) {
+    const keep = Math.max(0, options.maxChars - SANDBOX_A11Y_TRUNCATED_MARKER.length);
+    text = `${text.slice(0, keep).replace(/\s+$/u, '')}${SANDBOX_A11Y_TRUNCATED_MARKER}`;
+  }
+  return { text, windowCount: windows.length, nodeCount, truncated };
 }
 
 export function sandboxClickHarnessArgs(

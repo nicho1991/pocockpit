@@ -13,6 +13,7 @@ import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-exten
 import { createProjectExtension } from './project-extension';
 import type { ProjectSummary } from '../shared/project';
 import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../shared/project-context';
+import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { prepareSandboxAgentDir } from './sandbox-agent-dir';
@@ -58,7 +59,7 @@ export interface StartPiSessionOptions {
   readonly onEvent?: (event: PiSessionEvent) => void;
   readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
   readonly projectContext?: () => ProjectSummary | null;
-  readonly requestProjectState?: () => Promise<string>;
+  readonly requestProjectState?: (filter?: ProjectStateFilter) => Promise<string>;
 }
 
 export interface PiSessionHandle {

@@ -14,15 +14,36 @@ Host desktop is fallback only: for host-specific or OS-level claims the Sandbox 
 
 ## Recordings for multi-step GUI proof
 
-For multi-step GUI proof on the Nested Desktop, a short recording is the
-preferred evidence: one clip shows an app opening, accepting typed input,
-saving, and closing, where single screenshots only give a pile of near-identical
-frames. Start a recording with `sandbox_record_start` (1–30 s ceiling, 2–15 fps,
-silent VP9 WebM in the Outbox), drive the Nested Desktop with the normal
-launch/input tools, stop with `sandbox_record_stop`, and publish the returned
-host path immediately with `present_artifact` as a `file` Artifact. Keep
-`sandbox_screenshot` for single-frame checks. See
-[`kde-sandbox.md`](kde-sandbox.md) for the Harness commands and limits.
+For multi-step GUI proof on the Nested Desktop, one short click-through
+recording per user flow is the preferred evidence: a clip shows the app opening,
+accepting input, and reaching the result, where single screenshots only give a
+pile of near-identical frames. Do not ship an image wall of per-step screenshots;
+attach a small number of clips plus a manifest. Start a recording with
+`sandbox_record_start` (1–30 s ceiling, 2–15 fps, silent VP9 WebM in the Outbox),
+drive the Nested Desktop with the normal launch/input tools, stop with
+`sandbox_record_stop`, and publish the returned host path immediately with
+`present_artifact` as a `file` Artifact. Keep `sandbox_screenshot` for
+single-frame checks. See [`kde-sandbox.md`](kde-sandbox.md) for the Harness
+commands and limits.
+
+**A recording runs on wall-clock time, including the seconds between your tool
+calls.** A 12 s clip can auto-stop while the model is still thinking before the
+next click lands, leaving a blank clip. Prepare the flow so the whole sequence
+executes in one host-side bash command (a shell sequence of
+`./tools/kde-sandbox/kde-harness click`/`type`/`key`/`sleep` commands) while the
+recording runs; `sandbox_run` executes inside the container, where the Harness
+is not installed. Do not rely on one agent tool call per click inside a clip.
+Stop the recording after the script, then check the clip's returned
+duration/frame count and extract one or two frames to confirm it shows the
+states.
+
+**Assert state as text before reading an image.** First call `sandbox_a11y` for
+the Nested Desktop's accessibility tree as text (roles, names, text, and node
+bounds; `kde-harness a11y` for the same data as JSON); also read the app's
+`state.json`, mock log, or `sandbox_windows` output directly. Read a screenshot
+or video frame only to confirm what text cannot show, and prefer assertions on
+the `sandbox_a11y` text over per-step screenshots. Most clicks need no image
+read at all.
 
 GitHub cannot embed WebM, so attach proof derived on the host from the Outbox
 `.webm` (the recording itself stays out of the repository):
@@ -33,7 +54,7 @@ ffmpeg -y -i final.webm -vf \
   "fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer" \
   final.gif
 
-# Tiled contact sheet of one frame per second
+# Tiled contact sheet of one frame per second (a quick skim aid, not the proof)
 ffmpeg -y -i final.webm -vf "fps=1,scale=480:-1,tile=4x3" -frames:v 1 contact-sheet.png
 ```
 

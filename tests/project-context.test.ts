@@ -36,7 +36,8 @@ describe('Project prompt context wording', () => {
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-        'Call project_state to read the current Projects and Sessions.',
+        'Call project_state with projectId "p_3f2a" to read this Project and its Sessions, or without arguments for all Projects.',
+        'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
       ].join('\n'),
     );
   });
@@ -217,6 +218,103 @@ describe('project_state payload builder', () => {
     expect(over.truncated).toBe(true);
     expect(over.projectsTotal).toBe(1);
     expect(over.sessionsTotal).toBe(201);
+  });
+
+  it('filters to one Project and its Sessions including archived ones when projectId is given', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('a-active', {
+        projectId: 'p_acme',
+        modifiedAt: '2025-01-03T00:00:00.000Z',
+      }),
+      session('a-archived', {
+        projectId: 'p_acme',
+        archived: true,
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      }),
+      session('b-active', {
+        projectId: 'p_beta',
+        modifiedAt: '2025-01-04T00:00:00.000Z',
+      }),
+      session('u-new', {
+        projectId: null,
+        modifiedAt: '2025-01-05T00:00:00.000Z',
+      }),
+      session('orphan', {
+        projectId: 'p_deleted',
+        modifiedAt: '2025-01-06T00:00:00.000Z',
+      }),
+    ];
+    const text = buildProjectStatePayload(
+      { projects, sessions, focusedSessionId: 'b-active' },
+      { projectId: 'p_acme' },
+    );
+    const payload = parsePayload(text);
+
+    expect(text).toBe(JSON.stringify(payload));
+    expect(payload.projects).toEqual([{ id: 'p_acme', name: 'Acme' }]);
+    expect(payload.sessions.map((entry) => entry.id)).toEqual(['a-active', 'a-archived']);
+    expect(payload.sessions[1]).toMatchObject({ archived: true, focused: false });
+    expect('truncated' in payload).toBe(false);
+    expect('projectsTotal' in payload).toBe(false);
+    expect('sessionsTotal' in payload).toBe(false);
+
+    const trimmed = buildProjectStatePayload(
+      { projects, sessions, focusedSessionId: null },
+      { projectId: '  p_beta  ' },
+    );
+    expect(parsePayload(trimmed).sessions.map((entry) => entry.id)).toEqual(['b-active']);
+
+    const unknown = buildProjectStatePayload(
+      { projects, sessions, focusedSessionId: null },
+      { projectId: 'p_missing' },
+    );
+    expect(unknown).toBe('{"projects":[],"sessions":[]}');
+  });
+
+  it('treats a missing, empty or whitespace-only projectId as no filter', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('b', { projectId: 'p_beta', modifiedAt: '2025-01-04T00:00:00.000Z' }),
+      session('a', { projectId: 'p_acme', modifiedAt: '2025-01-03T00:00:00.000Z' }),
+      session('u', { projectId: null, modifiedAt: '2025-01-05T00:00:00.000Z' }),
+    ];
+    const expected = buildProjectStatePayload({ projects, sessions, focusedSessionId: null });
+    expect(buildProjectStatePayload({ projects, sessions, focusedSessionId: null }, {})).toBe(
+      expected,
+    );
+    expect(
+      buildProjectStatePayload({ projects, sessions, focusedSessionId: null }, { projectId: '' }),
+    ).toBe(expected);
+    expect(
+      buildProjectStatePayload(
+        { projects, sessions, focusedSessionId: null },
+        { projectId: '   ' },
+      ),
+    ).toBe(expected);
+  });
+
+  it('reports truncation totals for the filtered set', () => {
+    const many = Array.from({ length: PROJECT_STATE_MAX_SESSIONS + 1 }, (_, index) =>
+      session(`a-${String(index).padStart(3, '0')}`, {
+        projectId: 'p_acme',
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      }),
+    );
+    const other = session('b-1', {
+      projectId: 'p_beta',
+      modifiedAt: '2025-01-09T00:00:00.000Z',
+    });
+    const payload = parsePayload(
+      buildProjectStatePayload(
+        { projects, sessions: [...many, other], focusedSessionId: null },
+        { projectId: 'p_acme' },
+      ),
+    );
+    expect(payload.projects).toEqual([{ id: 'p_acme', name: 'Acme' }]);
+    expect(payload.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
+    expect(payload.sessions.some((entry) => entry.id === 'b-1')).toBe(false);
+    expect(payload.truncated).toBe(true);
+    expect(payload.projectsTotal).toBe(1);
+    expect(payload.sessionsTotal).toBe(PROJECT_STATE_MAX_SESSIONS + 1);
   });
 
   it('drops whole trailing Sessions to stay within the 50 KB limit while keeping Projects complete', () => {

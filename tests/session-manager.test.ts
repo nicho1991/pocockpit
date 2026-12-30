@@ -2015,11 +2015,16 @@ describe('Session Manager Project prompt context and project_state', () => {
   function projectStateRequest(
     worker: FakeWorker | undefined,
     requestId: number,
+    projectId?: string,
   ): ProjectStateLike {
     if (worker === undefined) {
       throw new Error('expected a worker');
     }
-    worker.emit({ type: 'projects-state-request', requestId });
+    worker.emit({
+      type: 'projects-state-request',
+      requestId,
+      ...(projectId !== undefined ? { projectId } : {}),
+    });
     const response = worker.sent.find(
       (message) => message.type === 'projects-state-response' && message.requestId === requestId,
     );
@@ -2259,6 +2264,45 @@ describe('Session Manager Project prompt context and project_state', () => {
     await expect(pending).resolves.toEqual([]);
     const afterDraft = projectStateRequest(alpha, 4);
     expect(afterDraft.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+  });
+
+  it('answers projects-state requests filtered by projectId, including archived Sessions', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const acme = harness.manager.createProject('Acme');
+    const betaProject = harness.manager.createProject('Beta');
+    if (acme === null || betaProject === null) {
+      throw new Error('Project was not created');
+    }
+    harness.manager.moveSession('a1', acme.id);
+    harness.manager.moveSession('b1', betaProject.id);
+    await harness.manager.archiveSession('a1');
+    await Promise.resolve();
+    const beta = harness.workers.spawned[1]?.worker;
+
+    const filtered = projectStateRequest(beta, 20, acme.id);
+    expect(filtered.projects).toEqual([{ id: acme.id, name: 'Acme' }]);
+    expect(filtered.sessions.map((session) => session.id)).toEqual(['a1']);
+    expect(filtered.sessions[0]).toMatchObject({ projectId: acme.id, archived: true });
+    expect('truncated' in filtered).toBe(false);
+
+    const trimmed = projectStateRequest(beta, 21, `  ${betaProject.id}  `);
+    expect(trimmed.projects).toEqual([{ id: betaProject.id, name: 'Beta' }]);
+    expect(trimmed.sessions.map((session) => session.id)).toEqual(['b1']);
+
+    const unknown = projectStateRequest(beta, 22, 'p_missing');
+    expect(unknown.projects).toEqual([]);
+    expect(unknown.sessions).toEqual([]);
+
+    const blank = projectStateRequest(beta, 23, '   ');
+    expect(blank.projects.map((project) => project.name)).toEqual(['Acme', 'Beta']);
+    expect(blank.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+
+    const all = projectStateRequest(beta, 24);
+    expect(all.projects.map((project) => project.name)).toEqual(['Acme', 'Beta']);
+    expect(all.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
   });
 
   it('does not answer a projects-state request after the worker exits', async () => {

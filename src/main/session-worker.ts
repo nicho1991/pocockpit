@@ -8,6 +8,7 @@ import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import type { ProjectSummary } from '../shared/project';
 import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../shared/project-context';
+import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
@@ -92,10 +93,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
   };
 
-  const requestProjectState = (): Promise<string> => {
+  const requestProjectState = (filter?: ProjectStateFilter): Promise<string> => {
     if (finished || stopRequested) {
       return Promise.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
     }
+    const trimmedProjectId = filter?.projectId?.trim();
+    const projectId =
+      trimmedProjectId !== undefined && trimmedProjectId.length > 0 ? trimmedProjectId : undefined;
     const requestId = nextProjectStateRequestId;
     nextProjectStateRequestId += 1;
     return new Promise<string>((resolve, reject) => {
@@ -117,7 +121,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           reject(error);
         },
       });
-      if (!post({ type: 'projects-state-request', requestId })) {
+      if (
+        !post({
+          type: 'projects-state-request',
+          requestId,
+          ...(projectId !== undefined ? { projectId } : {}),
+        })
+      ) {
         cleanup();
         reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
         return;
