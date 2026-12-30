@@ -227,14 +227,14 @@ describe('AttachmentStore persistence', () => {
     await store.flush();
     expect(appState.saveWindowGeometry({ width: 900, height: 600, x: 1, y: 2 })).toBe(true);
     expect(
-      appState.saveCatalog({ version: 2, projects: [], sessions: [], focusedSessionId: 'a1' }),
+      appState.saveCatalog({ version: 3, projects: [], sessions: [], focusedSessionId: 'a1' }),
     ).toBe(true);
 
     const saved = readAppState(statePath);
     expect(saved?.attachments?.sessions['a1']?.artifacts).toEqual([link]);
     expect(saved?.window).toEqual({ width: 900, height: 600, x: 1, y: 2 });
     expect(saved?.catalog).toEqual({
-      version: 2,
+      version: 3,
       projects: [],
       sessions: [],
       focusedSessionId: 'a1',
@@ -245,7 +245,7 @@ describe('AttachmentStore persistence', () => {
     const afterStoreSave = readAppState(statePath);
     expect(afterStoreSave?.window).toEqual({ width: 900, height: 600, x: 1, y: 2 });
     expect(afterStoreSave?.catalog).toEqual({
-      version: 2,
+      version: 3,
       projects: [],
       sessions: [],
       focusedSessionId: 'a1',
@@ -386,7 +386,7 @@ describe('AttachmentStore persistence', () => {
 
     expect(appState.getAttachments()).toBeNull();
     expect(appState.getWindowGeometry()).toEqual({ width: 900, height: 600 });
-    expect(appState.getCatalog()).toEqual({ version: 2, projects: [], sessions: [] });
+    expect(appState.getCatalog()).toEqual({ version: 3, projects: [], sessions: [] });
 
     const store = createAttachmentStore({ appState, logError: () => undefined });
     expect(store.getArtifactSnapshot()).toEqual({ sessions: {} });
@@ -395,7 +395,7 @@ describe('AttachmentStore persistence', () => {
 
     expect(readAppState(statePath)).toEqual({
       window: { width: 900, height: 600 },
-      catalog: { version: 2, projects: [], sessions: [] },
+      catalog: { version: 3, projects: [], sessions: [] },
       attachments: { sessions: { a1: { artifacts: [link] } } },
     });
   });

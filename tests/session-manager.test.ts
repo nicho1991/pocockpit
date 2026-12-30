@@ -1752,7 +1752,9 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.notifyCount()).toBe(notifications + 1);
 
     expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([{ id: created?.id, name: 'Renamed' }]);
+    expect(harness.manager.snapshot().projects).toEqual([
+      { id: created?.id, name: 'Renamed', notes: '' },
+    ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
     expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
     expect(harness.manager.renameProject(created?.id ?? '', '   ')).toBe(false);
@@ -2938,6 +2940,132 @@ describe('Session Manager Project prompt context and project_state', () => {
     expect(
       alpha?.sent.some(
         (message) => message.type === 'projects-state-response' && message.requestId === 5,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('Session Manager project_notes requests', () => {
+  interface ProjectNotesLike {
+    readonly status: 'project' | 'ungrouped';
+    readonly project?: { readonly id: string; readonly name: string };
+    readonly notes?: string;
+  }
+
+  function projectNotesRequest(
+    worker: FakeWorker | undefined,
+    requestId: number,
+  ): ProjectNotesLike {
+    if (worker === undefined) {
+      throw new Error('expected a worker');
+    }
+    worker.emit({ type: 'project-notes-request', requestId });
+    const response = worker.sent.find(
+      (message) => message.type === 'project-notes-response' && message.requestId === requestId,
+    );
+    if (response?.type !== 'project-notes-response') {
+      throw new Error('expected a project-notes response');
+    }
+    return JSON.parse(response.payload) as ProjectNotesLike;
+  }
+
+  it('answers project-notes requests from the live catalog across moves, renames and note edits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    expect(projectNotesRequest(alpha, 1)).toEqual({ status: 'ungrouped' });
+
+    const acme = harness.manager.createProject('Acme');
+    const beta = harness.manager.createProject('Beta');
+    if (acme === null || beta === null) {
+      throw new Error('Projects were not created');
+    }
+    harness.manager.moveSession('a1', acme.id);
+    expect(projectNotesRequest(alpha, 2)).toEqual({
+      status: 'project',
+      project: { id: acme.id, name: 'Acme' },
+      notes: '',
+    });
+
+    expect(
+      harness.manager.saveProjectNote(acme.id, 'Ship small PRs.\nAsk before reading notes.'),
+    ).toBe(true);
+    expect(projectNotesRequest(alpha, 3)).toEqual({
+      status: 'project',
+      project: { id: acme.id, name: 'Acme' },
+      notes: 'Ship small PRs.\nAsk before reading notes.',
+    });
+
+    harness.manager.renameProject(acme.id, 'Acme Labs');
+    expect(projectNotesRequest(alpha, 4)).toEqual({
+      status: 'project',
+      project: { id: acme.id, name: 'Acme Labs' },
+      notes: 'Ship small PRs.\nAsk before reading notes.',
+    });
+
+    harness.manager.saveProjectNote(acme.id, 'Updated note.');
+    expect(projectNotesRequest(alpha, 5)).toEqual({
+      status: 'project',
+      project: { id: acme.id, name: 'Acme Labs' },
+      notes: 'Updated note.',
+    });
+
+    harness.manager.moveSession('a1', beta.id);
+    expect(projectNotesRequest(alpha, 6)).toEqual({
+      status: 'project',
+      project: { id: beta.id, name: 'Beta' },
+      notes: '',
+    });
+
+    harness.manager.moveSession('a1', null);
+    expect(projectNotesRequest(alpha, 7)).toEqual({ status: 'ungrouped' });
+  });
+
+  it('keeps whitespace notes raw and never leaks notes into project_state', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const acme = harness.manager.createProject('Acme');
+    if (acme === null) {
+      throw new Error('Project was not created');
+    }
+    harness.manager.moveSession('a1', acme.id);
+    harness.manager.saveProjectNote(acme.id, '   \n\t ');
+
+    expect(projectNotesRequest(alpha, 10)).toEqual({
+      status: 'project',
+      project: { id: acme.id, name: 'Acme' },
+      notes: '   \n\t ',
+    });
+
+    harness.manager.saveProjectNote(acme.id, 'Ship small PRs.');
+    alpha?.emit({ type: 'projects-state-request', requestId: 11 });
+    const stateResponse = alpha?.sent.find(
+      (message) => message.type === 'projects-state-response' && message.requestId === 11,
+    );
+    if (stateResponse?.type !== 'projects-state-response') {
+      throw new Error('expected a projects-state response');
+    }
+    expect(stateResponse.payload).not.toContain('Ship small PRs.');
+    expect(stateResponse.payload).not.toContain('notes');
+  });
+
+  it('ignores non-positive request ids and does not answer after the worker exits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'project-notes-request', requestId: 0 });
+    expect(alpha?.sent.some((message) => message.type === 'project-notes-response')).toBe(false);
+
+    alpha?.emitExit(1);
+    alpha?.emit({ type: 'project-notes-request', requestId: 5 });
+    expect(
+      alpha?.sent.some(
+        (message) => message.type === 'project-notes-response' && message.requestId === 5,
       ),
     ).toBe(false);
   });

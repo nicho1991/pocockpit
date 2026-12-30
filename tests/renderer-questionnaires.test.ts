@@ -195,7 +195,13 @@ describe('Questionnaire entry helpers', () => {
 describe('Questions tab shell', () => {
   it('places the Questions tab and pane between Artifacts and Sandboxes', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
-    expect(ids).toEqual(['tab-terminal', 'tab-artifacts', 'tab-questions', 'tab-sandboxes']);
+    expect(ids).toEqual([
+      'tab-terminal',
+      'tab-artifacts',
+      'tab-questions',
+      'tab-sandboxes',
+      'tab-notes',
+    ]);
     expect(html).toMatch(
       /<button\s+id="tab-questions"[\s\S]*?role="tab"[\s\S]*?aria-controls="questions-pane"[\s\S]*?>\s*Questions\s+<span\s+id="questionnaire-count"\s+class="tab-count">0<\/span>/u,
     );
@@ -212,11 +218,11 @@ describe('Questions tab shell', () => {
   it('wires a Questions tab click, count pill, disabled state and active attributes', () => {
     expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'terminal';/u);
     expect(rendererSource).toMatch(
-      /questionsTab\.addEventListener\('click', \(\) => \{\s*activeMainTab = 'questions';\s*render\(\);\s*\}\);/u,
+      /questionsTab\.addEventListener\('click', \(\) => \{\s*switchMainTab\('questions'\);\s*render\(\);\s*\}\);/u,
     );
     const sync = functionBody(rendererSource, 'syncMainPane');
     expect(sync).toContain(
-      'resolveMainTab(activeMainTab, visibility.artifactsEnabled, visibility.questionsEnabled)',
+      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.questionsEnabled,\n    visibility.notesEnabled,\n  )',
     );
     expect(sync).toContain('questionsTab.disabled = !visibility.questionsEnabled;');
     expect(sync).toContain('questionnaireCount.textContent = String(totalQuestionnaires);');
@@ -438,7 +444,7 @@ describe('Terminal waiting notice and blocked input', () => {
     expect(selectPending).toContain('selectedQuestionnaireId = pending.id');
     expect(selectPending).toContain('selectedQuestionnairePendingId = pending.id');
     expect(rendererSource).toMatch(
-      /openQuestionsButton\.addEventListener\('click', \(\) => \{\s*selectPendingQuestionnaireForFocusedSession\(\);\s*activeMainTab = 'questions';\s*render\(\);\s*\}\);/u,
+      /openQuestionsButton\.addEventListener\('click', \(\) => \{\s*selectPendingQuestionnaireForFocusedSession\(\);\s*switchMainTab\('questions'\);\s*render\(\);\s*\}\);/u,
     );
     for (const source of [rendererSource, questionsSource, html]) {
       expect(source).not.toContain('No pending Questionnaire — the terminal is ready for input.');

@@ -15,8 +15,8 @@ const ARTIFACT: Artifact = {
 };
 
 describe('MAIN_TABS', () => {
-  it('orders Questions between Artifacts and Sandboxes', () => {
-    expect(MAIN_TABS).toEqual(['terminal', 'artifacts', 'questions', 'sandboxes']);
+  it('orders Questions between Artifacts and Sandboxes and Notes last', () => {
+    expect(MAIN_TABS).toEqual(['terminal', 'artifacts', 'questions', 'sandboxes', 'notes']);
   });
 });
 
@@ -70,42 +70,96 @@ describe('mainTabState', () => {
       questionnairePending: true,
     });
   });
+
+  it('keeps the Notes tab active for a selected Project', () => {
+    expect(mainTabState('notes', [ARTIFACT], 2)).toEqual({
+      activeTab: 'notes',
+      artifactCount: 1,
+      sandboxCount: 2,
+      questionnaireCount: 0,
+      questionnairePending: false,
+    });
+  });
 });
 
 describe('mainTabVisibility', () => {
-  it('hides the tab bar during a Draft Session', () => {
-    expect(mainTabVisibility({ draftOpen: true, focusedSessionId: 's1' })).toEqual({
+  it('hides the tab bar including Questions and Notes during a Draft Session', () => {
+    expect(
+      mainTabVisibility({ draftOpen: true, focusedSessionId: 's1', projectSelected: true }),
+    ).toEqual({
       visible: false,
       artifactsEnabled: false,
       questionsEnabled: false,
+      notesEnabled: false,
     });
   });
 
   it('keeps the tab bar visible with no Focused Session, disabling Artifacts and Questions', () => {
-    expect(mainTabVisibility({ draftOpen: false, focusedSessionId: null })).toEqual({
+    expect(
+      mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: false }),
+    ).toEqual({
       visible: true,
       artifactsEnabled: false,
       questionsEnabled: false,
+      notesEnabled: false,
     });
   });
 
-  it('enables all tabs for a Focused Session outside a Draft', () => {
-    expect(mainTabVisibility({ draftOpen: false, focusedSessionId: 's1' })).toEqual({
+  it('enables all tabs for a Focused Session in a selected Project outside a Draft', () => {
+    expect(
+      mainTabVisibility({ draftOpen: false, focusedSessionId: 's1', projectSelected: true }),
+    ).toEqual({
       visible: true,
       artifactsEnabled: true,
       questionsEnabled: true,
+      notesEnabled: true,
+    });
+  });
+
+  it('hides Notes for Ungrouped while keeping Terminal, Artifacts, Questions and Sandboxes', () => {
+    expect(
+      mainTabVisibility({ draftOpen: false, focusedSessionId: 's1', projectSelected: false }),
+    ).toEqual({
+      visible: true,
+      artifactsEnabled: true,
+      questionsEnabled: true,
+      notesEnabled: false,
+    });
+  });
+
+  it('enables Notes for a selected Project even with no Focused Session', () => {
+    expect(
+      mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: true }),
+    ).toEqual({
+      visible: true,
+      artifactsEnabled: false,
+      questionsEnabled: false,
+      notesEnabled: true,
     });
   });
 });
 
 describe('resolveMainTab', () => {
   it('falls back to Terminal when a selected tab becomes disabled', () => {
-    expect(resolveMainTab('artifacts', false)).toBe('terminal');
-    expect(resolveMainTab('artifacts', true)).toBe('artifacts');
-    expect(resolveMainTab('questions', true, false)).toBe('terminal');
-    expect(resolveMainTab('questions', true, true)).toBe('questions');
+    expect(resolveMainTab('artifacts', false, true, true)).toBe('terminal');
+    expect(resolveMainTab('artifacts', true, true, true)).toBe('artifacts');
+    expect(resolveMainTab('questions', true, false, true)).toBe('terminal');
+    expect(resolveMainTab('questions', true, true, true)).toBe('questions');
+    expect(resolveMainTab('questions', false, false, true)).toBe('terminal');
+    expect(resolveMainTab('sandboxes', false, false, false)).toBe('sandboxes');
+    expect(resolveMainTab('terminal', false, false, false)).toBe('terminal');
+  });
+
+  it('defaults Questions and Notes to the Artifacts flag when omitted', () => {
     expect(resolveMainTab('questions', false)).toBe('terminal');
-    expect(resolveMainTab('sandboxes', false)).toBe('sandboxes');
-    expect(resolveMainTab('terminal', false)).toBe('terminal');
+    expect(resolveMainTab('questions', true)).toBe('questions');
+    expect(resolveMainTab('notes', false)).toBe('terminal');
+    expect(resolveMainTab('notes', true)).toBe('notes');
+  });
+
+  it('falls back to Terminal when Notes is active and Ungrouped is selected', () => {
+    expect(resolveMainTab('notes', true, true, false)).toBe('terminal');
+    expect(resolveMainTab('notes', true, true, true)).toBe('notes');
+    expect(resolveMainTab('notes', false, true, true)).toBe('notes');
   });
 });

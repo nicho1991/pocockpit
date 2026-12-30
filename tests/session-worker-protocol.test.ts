@@ -154,6 +154,17 @@ describe('parseMainToWorkerMessage', () => {
         outcome: 'Dismissed',
       }),
     ).toEqual({ type: 'questionnaire-resolve', id: 'q-3', outcome: 'Dismissed' });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'project-notes-response',
+        requestId: 5,
+        payload: '{"status":"ungrouped"}',
+      }),
+    ).toEqual({
+      type: 'project-notes-response',
+      requestId: 5,
+      payload: '{"status":"ungrouped"}',
+    });
   });
 
   it('rejects malformed messages', () => {
@@ -257,6 +268,15 @@ describe('parseMainToWorkerMessage', () => {
         answers: [],
       },
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed', remarks: 'no' },
+      { type: 'project-notes-response', payload: '{}' },
+      { type: 'project-notes-response', requestId: 0, payload: '{}' },
+      { type: 'project-notes-response', requestId: -1, payload: '{}' },
+      { type: 'project-notes-response', requestId: 1.5, payload: '{}' },
+      { type: 'project-notes-response', requestId: '1', payload: '{}' },
+      { type: 'project-notes-response', requestId: 1 },
+      { type: 'project-notes-response', requestId: 1, payload: '' },
+      { type: 'project-notes-response', requestId: 1, payload: null },
+      { type: 'project-notes-response', requestId: 1, payload: 7 },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }
@@ -385,6 +405,10 @@ describe('parseWorkerToMainMessage', () => {
       type: 'questionnaire-stale',
       id: 'q-1',
     });
+    expect(parseWorkerToMainMessage({ type: 'project-notes-request', requestId: 11 })).toEqual({
+      type: 'project-notes-request',
+      requestId: 11,
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -451,6 +475,11 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'questionnaire-stale' },
       { type: 'questionnaire-stale', id: '' },
       { type: 'questionnaire-stale', id: 7 },
+      { type: 'project-notes-request' },
+      { type: 'project-notes-request', requestId: 0 },
+      { type: 'project-notes-request', requestId: -1 },
+      { type: 'project-notes-request', requestId: 1.5 },
+      { type: 'project-notes-request', requestId: '11' },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

@@ -17,7 +17,11 @@ import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
 import type { ProjectSummary } from '../src/shared/project';
-import { projectPromptContext } from '../src/shared/project-context';
+import {
+  PROJECT_NOTES_UNAVAILABLE_TEXT,
+  PROJECT_NOTES_UNGROUPED_TEXT,
+  projectPromptContext,
+} from '../src/shared/project-context';
 import { createFakeExtensionApi } from './fake-extension-api';
 import type { FakeExtensionApi } from './fake-extension-api';
 
@@ -555,10 +559,13 @@ describe('startPiSession', () => {
     expect(note).toContain('terminal tui');
   });
 
-  it('registers the Project extension with live prompt context and the project_state tool', async () => {
+  it('registers the Project extension with live prompt context, project_state and project_notes tools', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme' };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
+    let notesPayload =
+      '{"status":"project","project":{"id":"p_acme","name":"Acme"},"notes":"Ship small PRs."}';
     let requests = 0;
+    let notesRequests = 0;
     const session = await startPiSession({
       cwd: projectDirectory,
       terminal: terminalStub,
@@ -567,12 +574,16 @@ describe('startPiSession', () => {
         requests += 1;
         return Promise.resolve(payload);
       },
+      requestProjectNotes: () => {
+        notesRequests += 1;
+        return Promise.resolve(notesPayload);
+      },
     });
     activeSessions.push(session);
     const fake = createFakeExtensionApi();
     await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
 
-    expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state']);
+    expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state', 'project_notes']);
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
@@ -624,6 +635,57 @@ describe('startPiSession', () => {
     );
     expect(nextResult.content).toEqual([{ type: 'text', text: payload }]);
     expect(requests).toBe(2);
+
+    const notesTool = fake.registered.find((candidate) => candidate.name === 'project_notes');
+    if (notesTool === undefined) {
+      throw new Error('project_notes was not registered');
+    }
+    const notesResult = await notesTool.execute(
+      'call-3',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(notesRequests).toBe(1);
+    expect(notesResult.content).toEqual([
+      { type: 'text', text: 'Project: Acme\nNotes:\nShip small PRs.' },
+    ]);
+    notesPayload = '{"status":"ungrouped"}';
+    const ungrouped = await notesTool.execute(
+      'call-4',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(ungrouped.content).toEqual([{ type: 'text', text: PROJECT_NOTES_UNGROUPED_TEXT }]);
+    expect(notesRequests).toBe(2);
+    await session.stop();
+  });
+
+  it('fails project_notes closed when the runtime has no notes requester', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+
+    const tool = fake.registered.find((candidate) => candidate.name === 'project_notes');
+    if (tool === undefined) {
+      throw new Error('project_notes was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: PROJECT_NOTES_UNAVAILABLE_TEXT }]);
     await session.stop();
   });
 
