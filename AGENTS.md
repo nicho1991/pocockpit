@@ -19,11 +19,10 @@ The parent context is kept deliberately small. The parent routes, decides, and i
 
 - Before creating a branch or worktree for a ticket, run the pre-flight acceptance check against the integration branch (see `../docs/agents/issue-tracker.md`). If every acceptance criterion is already satisfied, close the ticket with commands/evidence and skip the branch and merger; treat a verified no-op as completed, not blocked.
 - Never commit to or push `master` directly; local hooks block it (`npm run install-hooks` installs them from `scripts/git-hooks/`; the human may deliberately bypass with `--no-verify`). Work on a feature branch and open a pull request.
-- **One PR means one per repo.** When the user asks for one PR on work spanning repos, each affected repo gets one feature branch and one PR to its default branch; keep a repo's whole change on that branch instead of opening per-ticket PRs to `master`.
+- **One feature branch and one PR per repo per piece of work**, following `../AGENTS.md` § Pull requests (canonical copy in the workspace repo; standalone clones see `nicho1991/workspace`): keep a repo's whole change on one feature branch instead of opening per-ticket PRs to `master`.
+- **Several reviewed slices in this repo for one project:** cut one `feat/<project-slug>` integration branch and base each slice PR on it; open the single project PR from the integration branch to `master` when the project is complete. When the user grants permission to merge slice PRs after review, record the grant on the parent issue (which slice PRs are in scope and which integration branch they target) and merge them only into the integration branch, one reviewed PR at a time; a grant to merge slices never extends to merging into `master`.
 - Before opening a pull request, run one review pass over the change via a subagent (`spec-reviewer` or `standards-reviewer`, or the `code-review` skill) and record the result in the PR body.
-- Never merge a pull request or enable auto-merge unless the user explicitly tells you to merge it. Opening the PR ends the task: report its URL and stop. This applies however small the change.
-- Merge only when the user asks for that specific merge.
-- **Dependent ticket chains:** when the user grants permission to merge ticket PRs after review, record the grant on the parent issue (which ticket PRs are in scope and which integration branch they target). Merge those ticket PRs only into the integration branch, one reviewed PR at a time. Keep the integration branch's feature→`master` PR unmerged unless the user explicitly asks for that merge; a grant to merge tickets never extends to merging into `master`.
+- Never merge a pull request or enable auto-merge unless the user explicitly asks for that specific merge. Opening the PR ends the task: report its URL and stop. This applies however small the change.
 
 ## Domain and decisions
 
