@@ -5,6 +5,7 @@ import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type {
   DraftSendRequest,
   DraftSendResult,
+  QuestionnaireSnapshot,
   SessionArtifact,
   TerminalSize,
 } from '../shared/bridge';
@@ -19,11 +20,14 @@ import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
+import { toPendingQuestionnaire } from '../shared/questionnaire';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
 import type { AttachmentStore } from './attachment-store';
+import { createQuestionnaireStore } from './questionnaire-store';
+import type { QuestionnaireStore } from './questionnaire-store';
 import type { SessionCatalog, SessionStore } from './session-store';
 
 export interface SessionWorkerStart {
@@ -68,6 +72,7 @@ export interface SessionManagerOptions {
   readonly confirmArchive?: ConfirmArchive;
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
+  readonly questionnaires?: QuestionnaireStore;
 }
 
 export interface SessionManager {
@@ -95,6 +100,15 @@ export interface SessionManager {
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
   onArtifactPublished(listener: (event: SessionArtifact) => void): () => void;
   getArtifactSnapshot(): ArtifactSnapshot;
+  getQuestionnaireSnapshot(sessionId: string): QuestionnaireSnapshot;
+  submitQuestionnaire(
+    sessionId: string,
+    id: string,
+    answers: readonly string[],
+    remarks: string,
+  ): boolean;
+  dismissQuestionnaire(sessionId: string, id: string): boolean;
+  onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): () => void;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -120,6 +134,7 @@ interface SessionRuntime {
   generating: boolean;
   queue: SessionQueueState;
   projectContext: ProjectSummary | null;
+  pendingQuestionnaireId: string | null;
   readonly pendingRenames: Map<number, (ok: boolean) => void>;
   stopping: boolean;
   exited: boolean;
@@ -155,6 +170,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const draftIdleTimeoutMs = options.draftIdleTimeoutMs ?? DEFAULT_DRAFT_IDLE_TIMEOUT_MS;
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
+  const questionnaires =
+    options.questionnaires ?? createQuestionnaireStore({ now: () => now().toISOString() });
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const promoteDraftSandbox =
     options.promoteDraftSandbox ??
@@ -210,11 +227,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const overlay = (session: SessionSummary): SessionSummary => {
     const runtime = runtimes.get(session.id);
     const error = errors.get(session.id);
+    const pendingRecord = questionnaires.pendingRecord(session.id);
+    const pendingQuestionnaire =
+      pendingRecord === null ? null : toPendingQuestionnaire(pendingRecord);
     return {
       ...session,
       ...(runtime !== undefined
         ? { running: true, generating: runtime.generating, queue: runtime.queue }
         : {}),
+      ...(pendingQuestionnaire !== null ? { pendingQuestionnaire } : {}),
       ...(unread.has(session.id) ? { unread: true } : {}),
       ...(error !== undefined ? { error } : {}),
     };
@@ -269,12 +290,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return;
     }
     runtime.exited = true;
+    runtime.pendingQuestionnaireId = null;
+    const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
     failPendingRenames(runtime);
     if (runtime.killTimer !== null) {
       clearTimeout(runtime.killTimer);
       runtime.killTimer = null;
     }
-    if (runtimes.get(sessionId) === runtime) {
+    const isCurrentRuntime = runtimes.get(sessionId) === runtime;
+    if (isCurrentRuntime) {
       runtimes.delete(sessionId);
       if (draftRuntime?.runtime === runtime) {
         draftRuntime = null;
@@ -290,6 +314,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
       }
     }
+    if (staleQuestionnaires && (runtime.draft || !isCurrentRuntime)) {
+      notifyCatalog();
+    }
     if (!runtime.readySettled) {
       runtime.readySettled = true;
       runtime.rejectReady(new Error(outcome.detail ?? 'Session Worker exited before it was ready'));
@@ -303,9 +330,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     runtime.resolveExit();
   };
 
-  const stopRuntime = (runtime: SessionRuntime): Promise<void> => {
+  const stopRuntime = (sessionId: string, runtime: SessionRuntime): Promise<void> => {
     if (!runtime.stopping) {
       runtime.stopping = true;
+      runtime.pendingQuestionnaireId = null;
+      const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
       runtime.worker.postMessage({ type: 'stop' });
       if (!runtime.exited) {
         runtime.killTimer = setTimeout(() => {
@@ -315,6 +344,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           }
         }, stopTimeoutMs);
         runtime.killTimer.unref();
+      }
+      if (staleQuestionnaires) {
+        notifyCatalog();
       }
     }
     return runtime.exitPromise;
@@ -433,6 +465,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         if (isCurrent()) {
           errors.set(sessionId, message.message);
+          runtime.pendingQuestionnaireId = null;
+          questionnaires.markStale(sessionId);
           if (!runtime.readySettled) {
             runtime.readySettled = true;
             runtime.rejectReady(new Error(message.message));
@@ -445,8 +479,22 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
-      if (message.type === 'questionnaire-pending' || message.type === 'questionnaire-stale') {
-        // Questionnaire overlay wiring lands with Stage C2.
+      if (message.type === 'questionnaire-pending') {
+        if (isCurrent() && !runtime.draft) {
+          runtime.pendingQuestionnaireId = message.pending.id;
+          questionnaires.recordPending(sessionId, message.pending);
+          notifyCatalog();
+        }
+        return;
+      }
+      if (message.type === 'questionnaire-stale') {
+        const changed = questionnaires.markStale(sessionId, message.id);
+        if (runtime.pendingQuestionnaireId === message.id) {
+          runtime.pendingQuestionnaireId = null;
+        }
+        if (changed.length > 0) {
+          notifyCatalog();
+        }
         return;
       }
       finishRuntime(sessionId, runtime, {
@@ -504,6 +552,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       generating: false,
       queue: EMPTY_SESSION_QUEUE,
       projectContext: projectContextFor(start.sessionId),
+      pendingQuestionnaireId: null,
       pendingRenames: new Map(),
       stopping: false,
       exited: false,
@@ -625,7 +674,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     draftRuntime = null;
     if (!current.runtime.exited) {
-      void stopRuntime(current.runtime);
+      void stopRuntime(current.sessionId, current.runtime);
     }
   };
 
@@ -674,6 +723,24 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const findSession = (sessionId: string): SessionSummary | undefined =>
     store.snapshot().sessions.find((entry) => entry.id === sessionId);
 
+  const canResolveQuestionnaire = (sessionId: string, id: string): SessionRuntime | null => {
+    const runtime = runtimes.get(sessionId);
+    if (
+      runtime === undefined ||
+      runtime.exited ||
+      runtime.stopping ||
+      runtime.draft ||
+      runtime.pendingQuestionnaireId !== id
+    ) {
+      return null;
+    }
+    const pending = questionnaires.pendingRecord(sessionId);
+    if (pending?.id !== id) {
+      return null;
+    }
+    return runtime;
+  };
+
   const archiveSession = async (sessionId: string): Promise<boolean> => {
     if (pendingArchives.has(sessionId)) {
       return false;
@@ -698,9 +765,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return false;
       }
     }
+    questionnaires.markStale(sessionId);
     const runtime = runtimes.get(sessionId);
     if (runtime !== undefined) {
-      void stopRuntime(runtime);
+      void stopRuntime(sessionId, runtime);
     }
     unread.delete(sessionId);
     errors.delete(sessionId);
@@ -876,7 +944,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (draftRuntime?.runtime === runtime) {
           cancelDraftRuntime();
         } else if (runtime.draft && runtimes.get(sessionId) === runtime) {
-          void stopRuntime(runtime);
+          void stopRuntime(sessionId, runtime);
         }
         return {
           ok: false,
@@ -968,6 +1036,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     },
     handleTerminalInput(sessionId: string, data: string): void {
+      if (questionnaires.pendingRecord(sessionId) !== null) {
+        return;
+      }
       const runtime = runtimes.get(sessionId);
       if (runtime !== undefined && !runtime.stopping) {
         runtime.worker.postMessage({ type: 'input', data });
@@ -1023,7 +1094,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       shuttingDown = true;
       clearDraftIdleTimer();
       draftRuntime = null;
-      const stopping = [...runtimes.values()].map((runtime) => stopRuntime(runtime));
+      const stopping = [...runtimes.entries()].map(([sessionId, runtime]) =>
+        stopRuntime(sessionId, runtime),
+      );
       await Promise.all(stopping);
       notifyCatalog();
     },
@@ -1047,6 +1120,59 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
     getArtifactSnapshot() {
       return attachments.getArtifactSnapshot();
+    },
+    getQuestionnaireSnapshot(sessionId: string): QuestionnaireSnapshot {
+      return questionnaires.snapshot(sessionId);
+    },
+    submitQuestionnaire(
+      sessionId: string,
+      id: string,
+      answers: readonly string[],
+      remarks: string,
+    ): boolean {
+      const runtime = canResolveQuestionnaire(sessionId, id);
+      if (runtime === null) {
+        return false;
+      }
+      try {
+        runtime.worker.postMessage({
+          type: 'questionnaire-resolve',
+          id,
+          outcome: 'Answered',
+          answers: [...answers],
+          remarks,
+        });
+      } catch {
+        return false;
+      }
+      const resolved = questionnaires.resolve(sessionId, id, 'Answered', answers, remarks);
+      if (resolved === null) {
+        return false;
+      }
+      runtime.pendingQuestionnaireId = null;
+      notifyCatalog();
+      return true;
+    },
+    dismissQuestionnaire(sessionId: string, id: string): boolean {
+      const runtime = canResolveQuestionnaire(sessionId, id);
+      if (runtime === null) {
+        return false;
+      }
+      try {
+        runtime.worker.postMessage({ type: 'questionnaire-resolve', id, outcome: 'Dismissed' });
+      } catch {
+        return false;
+      }
+      const resolved = questionnaires.resolve(sessionId, id, 'Dismissed');
+      if (resolved === null) {
+        return false;
+      }
+      runtime.pendingQuestionnaireId = null;
+      notifyCatalog();
+      return true;
+    },
+    onQuestionnaireChanged(listener) {
+      return questionnaires.onChanged(listener);
     },
   };
 }

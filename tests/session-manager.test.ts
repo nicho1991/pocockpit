@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { APP_STATE_FILENAME, createStateStore, readAppState } from '../src/main/app-state';
 import { createAttachmentStore } from '../src/main/attachment-store';
 import type { AttachmentStore } from '../src/main/attachment-store';
+import { createQuestionnaireStore } from '../src/main/questionnaire-store';
+import type { QuestionnaireStore } from '../src/main/questionnaire-store';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -25,6 +27,8 @@ import type {
   MainToWorkerMessage,
   WorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
+import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
+import type { PendingQuestionnaire, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { writePiTranscript } from './helpers/pi-transcript';
 
 interface FakeWorker extends SessionWorker {
@@ -32,6 +36,7 @@ interface FakeWorker extends SessionWorker {
   killed: boolean;
   autoExitOnStop: boolean;
   failRenamePost: boolean;
+  failQuestionnairePost: boolean;
   emit(message: WorkerToMainMessage): void;
   emitExit(code: number): void;
 }
@@ -65,8 +70,12 @@ class FakeWorkers {
       killed: false,
       autoExitOnStop: this.autoExitOnStop,
       failRenamePost: false,
+      failQuestionnairePost: false,
       postMessage(message) {
         if (worker.failRenamePost && message.type === 'rename') {
+          throw new Error('worker channel is closed');
+        }
+        if (worker.failQuestionnairePost && message.type === 'questionnaire-resolve') {
           throw new Error('worker channel is closed');
         }
         sent.push(message);
@@ -106,8 +115,10 @@ interface Harness {
   readonly manager: SessionManager;
   readonly workers: FakeWorkers;
   readonly store: SessionStore;
+  readonly questionnaires: QuestionnaireStore;
   readonly statePath: string;
   readonly attachments: AttachmentStore;
+  setNow(value: string): void;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
   readonly artifacts: SessionArtifact[];
@@ -160,6 +171,7 @@ function createHarness(
     readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
     readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
     readonly seedState?: (statePath: string) => void;
+    readonly now?: string;
   } = {},
 ): Harness {
   const directory = tempDirectory();
@@ -167,6 +179,12 @@ function createHarness(
   options.seedState?.(statePath);
   const appState = createStateStore(statePath, () => undefined);
   const attachments = createAttachmentStore({ appState, logError: () => undefined });
+  let currentNow = options.now ?? '2025-02-01T00:00:00.000Z';
+  const questionnaires = createQuestionnaireStore({
+    appState,
+    now: () => currentNow,
+    logError: () => undefined,
+  });
   const store = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
@@ -183,8 +201,12 @@ function createHarness(
     manager: undefined as unknown as SessionManager,
     workers,
     store,
+    questionnaires,
     statePath,
     attachments,
+    setNow(value) {
+      currentNow = value;
+    },
     catalogs: 0,
     outputs,
     artifacts,
@@ -202,6 +224,7 @@ function createHarness(
   const manager = createSessionManager({
     store,
     attachments,
+    questionnaires,
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
@@ -216,7 +239,7 @@ function createHarness(
       ? { sandboxSnapshotFor: options.sandboxSnapshotFor }
       : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
-    now: () => new Date('2025-02-01T00:00:00.000Z'),
+    now: () => new Date(currentNow),
     confirmArchive: (request) => {
       confirmations.push({ sessionId: request.sessionId, title: request.title });
       if (!harness.deferConfirmations) {
@@ -245,6 +268,43 @@ async function refreshHarness(harness: Harness): Promise<void> {
 
 function sessionOf(harness: Harness, sessionId: string) {
   return harness.manager.snapshot().sessions.find((session) => session.id === sessionId);
+}
+
+const QUESTIONNAIRE_CREATED_AT = '2025-01-15T10:00:00.000Z';
+
+function pendingQuestionnaire(
+  overrides: {
+    readonly id?: string;
+    readonly context?: string;
+    readonly createdAt?: string;
+  } = {},
+): PendingQuestionnaire {
+  return {
+    id: overrides.id ?? 'q-1',
+    ...(overrides.context !== undefined ? { context: overrides.context } : {}),
+    questions: [
+      { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+      { prompt: 'Which deployment target?' },
+    ],
+    createdAt: overrides.createdAt ?? QUESTIONNAIRE_CREATED_AT,
+  };
+}
+
+function pendingRecordOf(
+  overrides: {
+    readonly id?: string;
+    readonly context?: string;
+    readonly createdAt?: string;
+  } = {},
+): QuestionnaireRecord {
+  const pending = pendingQuestionnaire(overrides);
+  return {
+    id: pending.id,
+    status: 'Pending',
+    ...(pending.context !== undefined ? { context: pending.context } : {}),
+    questions: pending.questions,
+    createdAt: pending.createdAt,
+  };
 }
 
 describe('Session Manager lifecycle', () => {
@@ -902,6 +962,544 @@ describe('Session Manager isolation', () => {
 
     expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
     expect(alpha?.killed).toBe(true);
+  });
+});
+
+describe('Session Manager Questionnaires', () => {
+  it('overlays a worker questionnaire-pending onto the Session and records it in the store', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const pending = pendingQuestionnaire({ id: 'q-1', context: 'Choose the stack' });
+    const notifications = harness.notifyCount();
+
+    alpha?.emit({ type: 'questionnaire-pending', pending });
+
+    const record = pendingRecordOf({ id: 'q-1', context: 'Choose the stack' });
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([record]);
+    expect(harness.questionnaires.snapshot('a1')).toEqual({ sessionId: 'a1', records: [record] });
+    expect(harness.manager.getQuestionnaireSnapshot('a1')).toEqual({
+      sessionId: 'a1',
+      records: [record],
+    });
+    expect(harness.manager.getQuestionnaireSnapshot('b1')).toEqual({
+      sessionId: 'b1',
+      records: [],
+    });
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(pending);
+    expect(sessionOf(harness, 'b1')?.pendingQuestionnaire).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    const persisted = JSON.parse(readFileSync(harness.statePath, 'utf8')) as {
+      readonly questionnaires?: unknown;
+    };
+    expect(persisted.questionnaires).toEqual({
+      version: QUESTIONNAIRES_STATE_VERSION,
+      sessions: { a1: [record] },
+    });
+  });
+
+  it('ignores questionnaire-pending from a Draft worker and rejects Draft submissions', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/draft');
+    const prepared = harness.manager.prepareDraft('/work/draft');
+    const draftWorker = harness.workers.spawned.at(-1)?.worker;
+    draftWorker?.emit({ type: 'ready', sessionId: 'new-1', sessionFile: '/pi/new-1.jsonl' });
+    draftWorker?.emit({ type: 'commands', commands: [] });
+    await expect(prepared).resolves.toEqual([]);
+
+    draftWorker?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire() });
+
+    expect(harness.questionnaires.recordsFor('new-1')).toEqual([]);
+    expect(harness.manager.getQuestionnaireSnapshot('new-1').records).toEqual([]);
+    expect(harness.manager.submitQuestionnaire('new-1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('new-1', 'q-1')).toBe(false);
+    expect(draftWorker?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(
+      false,
+    );
+  });
+
+  it('submits a pending Questionnaire and keeps history out of the Session summary', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'questionnaire-pending',
+      pending: pendingQuestionnaire({ id: 'q-1', context: 'Please answer' }),
+    });
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    const notifications = harness.notifyCount();
+
+    const submitted = harness.manager.submitQuestionnaire(
+      'a1',
+      'q-1',
+      ['  PostgreSQL  ', '   '],
+      '  Ready when you are  ',
+    );
+
+    expect(submitted).toBe(true);
+    expect(alpha?.sent.filter((message) => message.type === 'questionnaire-resolve')).toEqual([
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: ['  PostgreSQL  ', '   '],
+        remarks: '  Ready when you are  ',
+      },
+    ]);
+    const records = harness.questionnaires.recordsFor('a1');
+    expect(records).toEqual([
+      {
+        id: 'q-1',
+        status: 'Answered',
+        context: 'Please answer',
+        questions: [
+          {
+            prompt: 'Which database should we use?',
+            recommendation: 'PostgreSQL',
+            answer: 'PostgreSQL',
+          },
+          { prompt: 'Which deployment target?', answer: '' },
+        ],
+        remarks: 'Ready when you are',
+        createdAt: QUESTIONNAIRE_CREATED_AT,
+        resolvedAt: '2025-02-02T03:04:05.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect('pendingQuestionnaire' in (sessionOf(harness, 'a1') ?? {})).toBe(false);
+    expect(JSON.stringify(harness.manager.snapshot())).not.toContain('Answered');
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(
+      readAppState(harness.statePath, () => undefined)?.questionnaires?.sessions['a1'],
+    ).toEqual(records);
+  });
+
+  it('stores blank answers and omits blank remarks when submitting', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-2' }) });
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-2', ['   '], '   ')).toBe(true);
+
+    const record = harness.questionnaires.recordsFor('a1')[0];
+    expect(record).toEqual({
+      id: 'q-2',
+      status: 'Answered',
+      questions: [
+        {
+          prompt: 'Which database should we use?',
+          recommendation: 'PostgreSQL',
+          answer: '',
+        },
+        { prompt: 'Which deployment target?', answer: '' },
+      ],
+      createdAt: QUESTIONNAIRE_CREATED_AT,
+      resolvedAt: '2025-02-01T00:00:00.000Z',
+    });
+    expect(record !== undefined && 'remarks' in record).toBe(false);
+  });
+
+  it('dismisses a pending Questionnaire without answers', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'questionnaire-pending',
+      pending: pendingQuestionnaire({ id: 'q-1', context: 'Context' }),
+    });
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    const notifications = harness.notifyCount();
+
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(true);
+
+    expect(alpha?.sent.filter((message) => message.type === 'questionnaire-resolve')).toEqual([
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed' },
+    ]);
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+      {
+        id: 'q-1',
+        status: 'Dismissed',
+        context: 'Context',
+        questions: [
+          { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+          { prompt: 'Which deployment target?' },
+        ],
+        createdAt: QUESTIONNAIRE_CREATED_AT,
+        resolvedAt: '2025-02-02T03:04:05.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+  });
+
+  it('rejects submit and dismiss without a matching active Pending Questionnaire', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(false);
+    expect(harness.manager.submitQuestionnaire('missing', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('missing', 'q-1')).toBe(false);
+
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    const record = pendingRecordOf({ id: 'q-1' });
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-wrong', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-wrong')).toBe(false);
+    expect(harness.manager.submitQuestionnaire('b1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(false);
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([record]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(
+      pendingQuestionnaire({ id: 'q-1' }),
+    );
+  });
+
+  it('rejects submit and dismiss after the runtime stops or exits', async () => {
+    const harness = createHarness();
+    harness.workers.autoExitOnStop = false;
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+
+    await harness.manager.archiveSession('a1');
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(false);
+  });
+
+  it('returns false and leaves the Pending record when the resolve post fails', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    if (alpha !== undefined) {
+      alpha.failQuestionnairePost = true;
+    }
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(false);
+
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([pendingRecordOf({ id: 'q-1' })]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toEqual(
+      pendingQuestionnaire({ id: 'q-1' }),
+    );
+    if (alpha !== undefined) {
+      alpha.failQuestionnairePost = false;
+    }
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(true);
+  });
+
+  it('marks a Pending Questionnaire Stale on worker exit and keeps the history', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    harness.setNow('2025-02-02T04:00:00.000Z');
+    const notifications = harness.notifyCount();
+
+    alpha?.emitExit(1);
+
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+      {
+        ...pendingRecordOf({ id: 'q-1' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T04:00:00.000Z',
+      },
+    ]);
+    expect(harness.questionnaires.pendingRecord('a1')).toBeNull();
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.error).toContain('exited unexpectedly');
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(harness.manager.getQuestionnaireSnapshot('a1').records.map((r) => r.status)).toEqual([
+      'Stale',
+    ]);
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-1')).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'questionnaire-resolve')).toBe(false);
+  });
+
+  it('marks a Pending Questionnaire Stale on a worker error', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    harness.setNow('2025-02-02T04:30:00.000Z');
+    const notifications = harness.notifyCount();
+
+    alpha?.emit({ type: 'error', message: 'pi failed' });
+
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+      {
+        ...pendingRecordOf({ id: 'q-1' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T04:30:00.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect(sessionOf(harness, 'a1')?.error).toBe('pi failed');
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+  });
+
+  it('marks the matching Pending record Stale when the worker supersedes it', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    harness.setNow('2025-02-02T05:00:00.000Z');
+    const notifications = harness.notifyCount();
+
+    alpha?.emit({ type: 'questionnaire-stale', id: 'q-1' });
+
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+      {
+        ...pendingRecordOf({ id: 'q-1' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T05:00:00.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(false);
+
+    const after = harness.notifyCount();
+    alpha?.emit({ type: 'questionnaire-stale', id: 'q-missing' });
+    expect(harness.notifyCount()).toBe(after);
+    expect(harness.questionnaires.recordsFor('a1').map((record) => record.status)).toEqual([
+      'Stale',
+    ]);
+  });
+
+  it('marks Pending Questionnaires Stale immediately on stop and retains history on archive', async () => {
+    const harness = createHarness();
+    harness.workers.autoExitOnStop = false;
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    harness.setNow('2025-02-02T06:00:00.000Z');
+    const notifications = harness.notifyCount();
+
+    expect(await harness.manager.archiveSession('a1')).toBe(true);
+
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.questionnaires.recordsFor('a1')).toEqual([
+      {
+        ...pendingRecordOf({ id: 'q-1' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T06:00:00.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+    expect(harness.notifyCount()).toBeGreaterThan(notifications);
+  });
+
+  it('marks a Pending record Stale when archiving a Session with no runtime', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.setNow('2025-02-02T06:30:00.000Z');
+    harness.questionnaires.recordPending('b1', pendingQuestionnaire({ id: 'q-b' }));
+
+    expect(await harness.manager.archiveSession('b1')).toBe(true);
+
+    expect(harness.questionnaires.recordsFor('b1')).toEqual([
+      {
+        ...pendingRecordOf({ id: 'q-b' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T06:30:00.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'b1')?.archived).toBe(true);
+    expect(sessionOf(harness, 'b1')?.pendingQuestionnaire).toBeUndefined();
+  });
+
+  it('marks all Pending Questionnaires Stale on shutdown and persists the history', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-a' }) });
+    beta?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-b' }) });
+    harness.setNow('2025-02-02T07:00:00.000Z');
+    const notifications = harness.notifyCount();
+
+    await harness.manager.shutdown();
+
+    for (const sessionId of ['a1', 'b1']) {
+      const records = harness.questionnaires.recordsFor(sessionId);
+      expect(records).toHaveLength(1);
+      expect(records[0]?.status).toBe('Stale');
+      expect(records[0]?.resolvedAt).toBe('2025-02-02T07:00:00.000Z');
+      expect(sessionOf(harness, sessionId)?.pendingQuestionnaire).toBeUndefined();
+    }
+    expect(harness.notifyCount()).toBeGreaterThan(notifications);
+    const persisted = readAppState(harness.statePath, () => undefined)?.questionnaires;
+    expect(persisted?.sessions['a1']?.[0]?.status).toBe('Stale');
+    expect(persisted?.sessions['b1']?.[0]?.status).toBe('Stale');
+  });
+
+  it('drops terminal input while a Questionnaire is pending without blocking theme replies', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    const inputs = (worker: FakeWorker | undefined): string[] =>
+      worker?.sent.flatMap((message) => (message.type === 'input' ? [message.data] : [])) ?? [];
+
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    harness.manager.handleTerminalInput('a1', 'blocked');
+    harness.manager.notifyThemeChanged('dark');
+    harness.manager.handleTerminalInput('b1', 'beta-ok');
+
+    expect(inputs(alpha)).not.toContain('blocked');
+    expect(inputs(alpha)).toContain('\x1b[?997;1n');
+    expect(inputs(beta)).not.toContain('blocked');
+    expect(inputs(beta)).toContain('beta-ok');
+
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(true);
+    harness.manager.handleTerminalInput('a1', 'after-submit');
+    expect(inputs(alpha)).toContain('after-submit');
+
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-2' }) });
+    harness.manager.handleTerminalInput('a1', 'blocked-again');
+    expect(inputs(alpha)).not.toContain('blocked-again');
+    expect(harness.manager.dismissQuestionnaire('a1', 'q-2')).toBe(true);
+    harness.manager.handleTerminalInput('a1', 'after-dismiss');
+    expect(inputs(alpha)).toContain('after-dismiss');
+  });
+
+  it('emits Questionnaire snapshots on pending, resolve and stale changes', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const events: {
+      readonly sessionId: string;
+      readonly records: readonly QuestionnaireRecord[];
+    }[] = [];
+    const unsubscribe = harness.manager.onQuestionnaireChanged((snapshot) => {
+      events.push(snapshot);
+    });
+
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-1' }) });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toEqual({ sessionId: 'a1', records: [pendingRecordOf({ id: 'q-1' })] });
+
+    harness.setNow('2025-02-02T08:00:00.000Z');
+    expect(harness.manager.submitQuestionnaire('a1', 'q-1', ['A', ''], '')).toBe(true);
+    expect(events).toHaveLength(2);
+    expect(events[1]?.records.map((record) => record.status)).toEqual(['Answered']);
+
+    alpha?.emit({ type: 'questionnaire-pending', pending: pendingQuestionnaire({ id: 'q-2' }) });
+    expect(events).toHaveLength(3);
+    expect(events[2]?.records.map((record) => record.status)).toEqual(['Pending', 'Answered']);
+
+    harness.setNow('2025-02-02T08:30:00.000Z');
+    alpha?.emitExit(0);
+    expect(events).toHaveLength(4);
+    expect(events[3]?.records.map((record) => record.status)).toEqual(['Stale', 'Answered']);
+
+    unsubscribe();
+    expect(harness.manager.submitQuestionnaire('a1', 'q-2', ['A', ''], '')).toBe(false);
+    expect(events).toHaveLength(4);
+  });
+
+  it('restores persisted Questionnaire history, normalizes Pending to Stale and retains it on archive', async () => {
+    const pending: QuestionnaireRecord = {
+      id: 'q-pending',
+      status: 'Pending',
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      createdAt: '2025-01-10T08:00:00.000Z',
+    };
+    const answered: QuestionnaireRecord = {
+      id: 'q-answered',
+      status: 'Answered',
+      questions: [
+        { prompt: 'First?', answer: 'A' },
+        { prompt: 'Second?', answer: '' },
+      ],
+      createdAt: '2025-01-10T09:00:00.000Z',
+      resolvedAt: '2025-01-10T09:05:00.000Z',
+    };
+    const stale: QuestionnaireRecord = {
+      id: 'q-stale',
+      status: 'Stale',
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      createdAt: '2025-01-10T07:00:00.000Z',
+      resolvedAt: '2025-01-10T10:00:00.000Z',
+    };
+    const dismissed: QuestionnaireRecord = {
+      id: 'q-dismissed',
+      status: 'Dismissed',
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      createdAt: '2025-01-10T08:30:00.000Z',
+      resolvedAt: '2025-01-10T08:35:00.000Z',
+    };
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            questionnaires: {
+              version: QUESTIONNAIRES_STATE_VERSION,
+              sessions: { a1: [pending, answered, stale, dismissed] },
+            },
+          }),
+        );
+      },
+    });
+    await refreshHarness(harness);
+
+    const normalizedPending = {
+      ...pending,
+      status: 'Stale' as const,
+      resolvedAt: pending.createdAt,
+    };
+    const snapshot = harness.manager.getQuestionnaireSnapshot('a1');
+    expect(snapshot.records.map((record) => record.id)).toEqual([
+      'q-stale',
+      'q-answered',
+      'q-dismissed',
+      'q-pending',
+    ]);
+    expect(snapshot.records.map((record) => record.status)).toEqual([
+      'Stale',
+      'Answered',
+      'Dismissed',
+      'Stale',
+    ]);
+    expect(snapshot.records.find((record) => record.id === 'q-pending')).toEqual(normalizedPending);
+    expect(sessionOf(harness, 'a1')?.pendingQuestionnaire).toBeUndefined();
+
+    expect(await harness.manager.archiveSession('a1')).toBe(true);
+    expect(sessionOf(harness, 'a1')?.archived).toBe(true);
+    expect(
+      harness.manager.getQuestionnaireSnapshot('a1').records.map((record) => record.id),
+    ).toEqual(['q-stale', 'q-answered', 'q-dismissed', 'q-pending']);
+    harness.manager.unarchiveSession('a1');
+    expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(
+      harness.manager.getQuestionnaireSnapshot('a1').records.map((record) => record.id),
+    ).toEqual(['q-stale', 'q-answered', 'q-dismissed', 'q-pending']);
   });
 });
 

@@ -18,7 +18,7 @@ import type { AppStateStore } from './app-state';
 export type QuestionnaireStoreErrorLogger = (message: string, error: unknown) => void;
 
 export interface QuestionnaireStoreOptions {
-  readonly appState: AppStateStore;
+  readonly appState?: AppStateStore;
   readonly now?: () => string;
   readonly logError?: QuestionnaireStoreErrorLogger;
 }
@@ -58,8 +58,9 @@ function pendingToRecord(pending: PendingQuestionnaire): QuestionnaireRecord {
 
 export function createQuestionnaireStore(options: QuestionnaireStoreOptions): QuestionnaireStore {
   const logError = options.logError ?? logQuestionnaireStoreError;
+  const appState = options.appState;
   const now = options.now ?? (() => new Date().toISOString());
-  const loaded = options.appState.getQuestionnaires();
+  const loaded = appState === undefined ? null : appState.getQuestionnaires();
   let state: QuestionnairesState = loaded ?? {
     version: QUESTIONNAIRES_STATE_VERSION,
     sessions: {},
@@ -75,8 +76,11 @@ export function createQuestionnaireStore(options: QuestionnaireStoreOptions): Qu
   });
 
   const persist = (): void => {
+    if (appState === undefined) {
+      return;
+    }
     try {
-      options.appState.saveQuestionnaires(serializeQuestionnairesState(state));
+      appState.saveQuestionnaires(serializeQuestionnairesState(state));
     } catch (error: unknown) {
       logError('failed to persist Questionnaires to app state', error);
     }

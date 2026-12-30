@@ -11,6 +11,8 @@ import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
 import { createWorkingDirectoryPicker } from './project-picker';
+import { registerQuestionnaireBridge } from './questionnaire-bridge';
+import { createQuestionnaireStore } from './questionnaire-store';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -105,6 +107,7 @@ if (!hasSingleInstanceLock) {
     Menu.setApplicationMenu(null);
     const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
     const attachments = createAttachmentStore({ appState: stateStore });
+    const questionnaires = createQuestionnaireStore({ appState: stateStore });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
@@ -120,6 +123,7 @@ if (!hasSingleInstanceLock) {
     const manager = createSessionManager({
       store: sessionStore,
       attachments,
+      questionnaires,
       spawnWorker: createUtilityProcessWorkerFactory(),
       sandboxSnapshotFor: (sessionId) =>
         workerSandboxSnapshotFor(
@@ -145,6 +149,7 @@ if (!hasSingleInstanceLock) {
     });
     sessionManager = manager;
     const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
+    const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
@@ -220,6 +225,7 @@ if (!hasSingleInstanceLock) {
       await attachments.flush();
     });
     registerShutdownHook(() => {
+      questionnaireBridge.dispose();
       themeBridge.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();

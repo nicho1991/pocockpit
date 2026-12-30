@@ -413,6 +413,34 @@ describe('createQuestionnaireStore load and ordering', () => {
   });
 });
 
+describe('createQuestionnaireStore without appState', () => {
+  it('operates in memory and skips persistence', () => {
+    const events: unknown[] = [];
+    const store = createQuestionnaireStore({
+      now: () => RESOLVED_AT,
+      logError: () => {
+        throw new Error('in-memory Questionnaires must not log persistence errors');
+      },
+    });
+    store.onChanged((snapshot) => {
+      events.push(snapshot);
+    });
+
+    const pending = store.recordPending('s1', pendingQuestionnaire({ id: 'q-1' }));
+    expect(pending).toEqual(expectedPendingRecord({ id: 'q-1' }));
+    expect(store.snapshot('s1')).toEqual({ sessionId: 's1', records: [pending] });
+
+    const resolved = store.resolve('s1', 'q-1', 'Answered', ['PostgreSQL', '']);
+    expect(resolved?.status).toBe('Answered');
+    expect(store.recordsFor('s1')).toEqual([resolved]);
+
+    store.recordPending('s1', pendingQuestionnaire({ id: 'q-2' }));
+    expect(store.markStale('s1', 'q-2')).toHaveLength(1);
+    expect(store.pendingRecord('s1')).toBeNull();
+    expect(events.length).toBeGreaterThanOrEqual(4);
+  });
+});
+
 describe('createQuestionnaireStore onChanged and persistence isolation', () => {
   it('emits the exact ordered snapshot for each actual session change and unsubscribes', () => {
     const harness = createHarness({ now: RESOLVED_AT });
