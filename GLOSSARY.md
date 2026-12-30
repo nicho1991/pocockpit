@@ -49,8 +49,16 @@ A message submitted to a **Running Session** while it is generating a reply; it 
 _Avoid_: interrupt, steer prompt
 
 **Archived Session**:
-A **Session** hidden from the **Sidebar**'s active list by archiving; keeps its **Project** membership. Its transcript stays on disk and it can be unarchived.
+A **Session** hidden from the **Sidebar**'s active list because it was archived directly or because its **Project** is an **Archived Project**; keeps its **Project** membership. Its transcript stays on disk. Direct archival is remembered independently of its **Project**'s archive state, so unarchiving the **Project** restores the previous mix of active and archived **Sessions**.
 _Avoid_: deleted session, closed session
+
+**Archived Project**:
+A **Project** that has been archived; removed from the active **Projects** list in the project rail and listed under the rail's `Archived` section. Its **Sessions** are treated as **Archived Sessions** and any **Running Session** among them is stopped. Unarchiving restores the **Project** and its previous active/archived **Session** mix.
+_Avoid_: deleted project, closed project
+
+**Archived Project Page**:
+The main-pane page opened by clicking an **Archived Project**: the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It does not open **Session** transcripts.
+_Avoid_: archive view, archived projects dialog
 
 **Sidebar**:
 The left rail that groups **Sessions** under their **Projects** plus a virtual **Ungrouped** section and is the primary place to start, focus, or archive them.
