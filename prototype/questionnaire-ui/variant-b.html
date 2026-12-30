@@ -506,6 +506,7 @@ const state = {
   tab: 'questions',
   data: {},
   flash: null,
+  termNote: null,
 };
 
 /* ---------- helpers ---------- */
@@ -609,10 +610,17 @@ function submitPending() {
     })),
     remarks: (draft.remarks || '').trim(),
   };
+  const total = entry.questions.length;
+  const filled = entry.questions.filter((q) => q.answer).length;
+  const noteText = filled === total
+    ? total + ' answers submitted · continuing'
+    : filled + ' of ' + total + ' answered · continuing';
   d.pending = null;
   d.draft = null;
   d.history.unshift(entry);
+  state.termNote = { session: state.session, text: '[questionnaire] ' + noteText };
   setFlash('Questionnaire submitted', false);
+  state.tab = 'terminal';
   renderAll();
 }
 
@@ -634,7 +642,9 @@ function dismissPending() {
   d.pending = null;
   d.draft = null;
   d.history.unshift(entry);
+  state.termNote = { session: state.session, text: '[questionnaire] dismissed · continuing' };
   setFlash('Questionnaire dismissed', true);
+  state.tab = 'terminal';
   renderAll();
 }
 
@@ -813,7 +823,12 @@ function renderTerminal() {
     );
   } else {
     rows.push(
-      '<div class="term-row"><span class="t-agent">agent</span> No pending Questionnaire — the terminal is ready for input.</div>',
+      '<div class="term-row"><span class="t-agent">agent</span> No pending Questionnaire — the terminal is ready for input.</div>'
+    );
+    if (state.termNote && state.termNote.session === state.session) {
+      rows.push('<div class="term-row"><span class="t-dim">' + esc(state.termNote.text) + '</span></div>');
+    }
+    rows.push(
       '<div class="term-row"><span class="t-path">' + promptPath + '</span><span class="t-dollar">$</span> <span class="t-caret">▌</span></div>'
     );
   }
@@ -838,7 +853,7 @@ function renderTerminal() {
           '<input class="term-paused-input" type="text" placeholder="Terminal input paused while the Questionnaire is pending"' +
             ' aria-label="Terminal input paused while the Questionnaire is pending" aria-disabled="true" disabled readonly tabindex="-1">' +
         '</div>' +
-        '<p class="term-hint">Send a Steering Message or abort to supersede the Questionnaire (marked Stale).</p>' +
+        '<p class="term-hint">Submit or dismiss the Questionnaire to resume terminal input.</p>' +
       '</div>';
   }
 
@@ -890,6 +905,7 @@ function setTab(tab) {
 
 function setSession(id) {
   state.session = id;
+  state.termNote = null;
   state.tab = 'questions';
   renderAll();
 }
