@@ -1,0 +1,3 @@
+{"type":"session","version":3,"id":"seed-session-questionnaire","timestamp":"2026-12-30T18:00:00.000Z","cwd":"/work"}
+{"type":"session_info","id":"seed-q1","parentId":null,"timestamp":"2026-12-30T18:00:00.000Z","name":"Questionnaire Proof Session"}
+{"type":"message","id":"seed-q2","parentId":"seed-q1","timestamp":"2026-12-30T18:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"Seeded session for the live Questionnaire proof."}],"timestamp":1767120000000}}
