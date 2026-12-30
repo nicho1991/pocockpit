@@ -88,6 +88,27 @@ describe('parseMainToWorkerMessage', () => {
     expect(
       parseMainToWorkerMessage({ type: 'sandbox-snapshot', snapshot: SANDBOX_SNAPSHOT }),
     ).toEqual({ type: 'sandbox-snapshot', snapshot: SANDBOX_SNAPSHOT });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'project-context',
+        project: { id: 'p_acme', name: 'Acme' },
+      }),
+    ).toEqual({ type: 'project-context', project: { id: 'p_acme', name: 'Acme' } });
+    expect(parseMainToWorkerMessage({ type: 'project-context', project: null })).toEqual({
+      type: 'project-context',
+      project: null,
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'projects-state-response',
+        requestId: 4,
+        payload: '{"projects":[],"sessions":[]}',
+      }),
+    ).toEqual({
+      type: 'projects-state-response',
+      requestId: 4,
+      payload: '{"projects":[],"sessions":[]}',
+    });
   });
 
   it('rejects malformed messages', () => {
@@ -145,6 +166,20 @@ describe('parseMainToWorkerMessage', () => {
       },
       { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, environment: null } },
       { type: 'sandbox-snapshot', snapshot: { ...SANDBOX_SNAPSHOT, startError: '' } },
+      { type: 'project-context' },
+      { type: 'project-context', project: 'p_acme' },
+      { type: 'project-context', project: { id: '', name: 'Acme' } },
+      { type: 'project-context', project: { id: 'p_acme', name: '' } },
+      { type: 'project-context', project: { id: 'p_acme', name: 7 } },
+      { type: 'projects-state-response', payload: '{}' },
+      { type: 'projects-state-response', requestId: 0, payload: '{}' },
+      { type: 'projects-state-response', requestId: -1, payload: '{}' },
+      { type: 'projects-state-response', requestId: 1.5, payload: '{}' },
+      { type: 'projects-state-response', requestId: '1', payload: '{}' },
+      { type: 'projects-state-response', requestId: 1 },
+      { type: 'projects-state-response', requestId: 1, payload: '' },
+      { type: 'projects-state-response', requestId: 1, payload: null },
+      { type: 'projects-state-response', requestId: 1, payload: 7 },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }
@@ -248,6 +283,10 @@ describe('parseWorkerToMainMessage', () => {
       ok: false,
       error: 'Pi session is unavailable',
     });
+    expect(parseWorkerToMainMessage({ type: 'projects-state-request', requestId: 9 })).toEqual({
+      type: 'projects-state-request',
+      requestId: 9,
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -284,6 +323,11 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'rename-result', requestId: 1, ok: false, error: '' },
       { type: 'rename-result', requestId: 1, ok: false, error: 7 },
       { type: 'rename-result', requestId: 1, ok: true, error: 'stale failure' },
+      { type: 'projects-state-request' },
+      { type: 'projects-state-request', requestId: 0 },
+      { type: 'projects-state-request', requestId: -3 },
+      { type: 'projects-state-request', requestId: 1.5 },
+      { type: 'projects-state-request', requestId: '9' },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

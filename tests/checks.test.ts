@@ -108,7 +108,7 @@ describe('glossary vocabulary check exemptions', () => {
           '. No container exists to stop. This cannot be undone.',
         )}\n`,
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = checkGlossary(root);
 
@@ -124,7 +124,7 @@ describe('glossary vocabulary check exemptions', () => {
           '. The next message names the Sandbox Attachment.',
         )}\n`,
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = checkGlossary(root);
 
@@ -143,7 +143,7 @@ describe('glossary vocabulary check exemptions', () => {
         )}\n`,
         'src/main/other.ts': `export const label = 'Removes the stale Sandbox link.';\nexport const danglingSandbox = 1;\n`,
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = checkGlossary(root);
 
@@ -162,7 +162,7 @@ describe('glossary vocabulary check exemptions', () => {
       {
         'src/main/commented.ts': `// Removes the stale Sandbox link; the comment is not scanned.\nexport const ok = 1;\n`,
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
 
     expect(checkGlossary(root).violations).toEqual([]);
@@ -178,7 +178,7 @@ describe('unused export detection across module boundaries', () => {
         'src/shared/runner.ts':
           "import { usedDirectly } from './dep';\nfunction run(): number {\n  return usedDirectly;\n}\nrun();\n",
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = unusedIn(root);
 
@@ -196,7 +196,7 @@ describe('unused export detection across module boundaries', () => {
         'src/shared/runner.ts':
           "import { reExported } from './barrel';\nfunction run(): number {\n  return reExported;\n}\nrun();\n",
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = unusedIn(root);
 
@@ -209,7 +209,7 @@ describe('unused export detection across module boundaries', () => {
         'src/shared/dep.ts': 'export const masked = 1;\n',
         'src/shared/barrel.ts': "import { masked } from './dep';\nexport { masked };\n",
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = unusedIn(root);
 
@@ -237,7 +237,7 @@ describe('unused export detection across module boundaries', () => {
         'src/shared/runner.ts':
           "import { entry } from './dep';\nfunction run(): number {\n  return entry();\n}\nrun();\n",
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = unusedIn(root);
 
@@ -251,7 +251,7 @@ describe('unused export detection across module boundaries', () => {
         'src/shared/runner.ts':
           "import type { Shape } from './dep';\nfunction run(shape: Shape): string {\n  return shape.name;\n}\nrun({ name: 'a' });\n",
       },
-      'sandbox link, sandbox binding, dangling',
+      'sandbox link, sandbox binding, dangling, project root',
     );
     const result = unusedIn(root);
 

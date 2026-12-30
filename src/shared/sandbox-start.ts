@@ -25,13 +25,13 @@ export function sandboxStartArgs(name: string, repoMount: string): readonly stri
   return ['start', '--name', name, '--repo', repoMount];
 }
 
-export function projectDirectoryName(projectDir: string): string {
-  const parts = projectDir.split('/').filter((part) => part.length > 0);
+export function workingDirectoryName(workingDirectory: string): string {
+  const parts = workingDirectory.split('/').filter((part) => part.length > 0);
   return parts[parts.length - 1] ?? '';
 }
 
-export function sandboxProjectSlug(projectDir: string): string {
-  const slug = projectDirectoryName(projectDir)
+export function sandboxWorkingDirectorySlug(workingDirectory: string): string {
+  const slug = workingDirectoryName(workingDirectory)
     .toLowerCase()
     .replace(/[^a-z0-9]+/gu, '-')
     .replace(/^-+/u, '')
@@ -62,11 +62,11 @@ export function encodeSandboxSuffix(value: number): string {
 }
 
 export function generateSandboxName(
-  projectDir: string,
+  workingDirectory: string,
   taken: readonly string[],
   random: () => number = Math.random,
 ): string {
-  const slug = sandboxProjectSlug(projectDir);
+  const slug = sandboxWorkingDirectorySlug(workingDirectory);
   const used = new Set(taken);
   const start = suffixValue(random);
   for (let offset = 0; offset < SUFFIX_SPACE; offset += 1) {
@@ -110,7 +110,7 @@ export function checkSandboxPreflight(request: SandboxPreflightRequest): Sandbox
   }
   const repoMount = request.repoMount?.trim() ?? '';
   if (repoMount.length === 0) {
-    return { ok: false, reason: 'The Project directory is missing.' };
+    return { ok: false, reason: 'The Working Directory is missing.' };
   }
   if (!request.repoMountIsDirectory) {
     return { ok: false, reason: `Repo Mount ${repoMount} is not a directory.` };

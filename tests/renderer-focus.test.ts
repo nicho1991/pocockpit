@@ -29,6 +29,31 @@ describe('shouldAutoFocusTerminal', () => {
       }),
     ).toBe(false);
   });
+
+  it('does not steal focus while a Project inline editor or delete modal is open', () => {
+    expect(
+      shouldAutoFocusTerminal({
+        renameEditorOpen: false,
+        projectEditorOpen: true,
+        rowFocusRestoredSessionId: null,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoFocusTerminal({
+        renameEditorOpen: false,
+        deleteModalOpen: true,
+        rowFocusRestoredSessionId: null,
+      }),
+    ).toBe(false);
+    expect(
+      shouldAutoFocusTerminal({
+        renameEditorOpen: false,
+        projectEditorOpen: false,
+        deleteModalOpen: false,
+        rowFocusRestoredSessionId: null,
+      }),
+    ).toBe(true);
+  });
 });
 
 describe('resolveRowFocusRestoreClaim', () => {

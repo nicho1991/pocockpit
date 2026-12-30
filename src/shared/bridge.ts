@@ -17,7 +17,9 @@ import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
-import { normalizeDraftDirectory } from './draft';
+import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
+import { normalizeProjectName } from './project';
+import type { ProjectSummary } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 
@@ -41,10 +43,14 @@ export const IPC_CHANNELS = {
   catalogChanged: 'catalog:changed',
   catalogFocusSession: 'catalog:focus-session',
   catalogSelectProject: 'catalog:select-project',
+  catalogCreateProject: 'catalog:create-project',
+  catalogRenameProject: 'catalog:rename-project',
+  catalogDeleteProject: 'catalog:delete-project',
+  catalogMoveSession: 'catalog:move-session',
   catalogArchiveSession: 'catalog:archive-session',
   catalogUnarchiveSession: 'catalog:unarchive-session',
   catalogRenameSession: 'catalog:rename-session',
-  draftChooseProject: 'draft:choose-project',
+  draftChooseWorkingDirectory: 'draft:choose-working-directory',
   draftPrepare: 'draft:prepare',
   draftSend: 'draft:send',
   draftSandboxStart: 'draft:sandbox-start',
@@ -111,28 +117,50 @@ export interface WindowState {
 }
 
 export interface CatalogSnapshot {
+  readonly projects: readonly ProjectSummary[];
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
-  readonly selectedProject: string | null;
+  readonly selectedProjectId: string | null;
+  readonly lastWorkingDirectory: string | null;
 }
 
-export interface ChooseProjectRequest {
+export interface CreateProjectRequest {
+  readonly name: string;
+}
+
+export interface RenameProjectRequest {
+  readonly projectId: string;
+  readonly name: string;
+}
+
+export interface DeleteProjectRequest {
+  readonly projectId: string;
+}
+
+export interface MoveSessionRequest {
+  readonly sessionId: string;
+  readonly projectId: string | null;
+}
+
+export interface ChooseWorkingDirectoryRequest {
   readonly defaultPath?: string;
 }
 
 export interface DraftPrepareRequest {
-  readonly directory: string | null;
+  readonly workingDirectory: string | null;
+  readonly targetProjectId?: string;
 }
 
 export interface DraftSendRequest {
-  readonly directory: string;
+  readonly workingDirectory: string;
   readonly prompt: string;
+  readonly targetProjectId?: string;
   readonly draftId?: string | null;
 }
 
 export interface DraftSandboxStartRequest {
   readonly draftId: string;
-  readonly directory: string | null;
+  readonly workingDirectory: string | null;
 }
 
 export interface DraftSandboxRetryRequest {
@@ -148,9 +176,11 @@ export type DraftSendResult =
   | { readonly ok: false; readonly error: string };
 
 export const EMPTY_CATALOG: CatalogSnapshot = {
+  projects: [],
   sessions: [],
   focusedSessionId: null,
-  selectedProject: null,
+  selectedProjectId: null,
+  lastWorkingDirectory: null,
 };
 
 export interface PocockpitBridge {
@@ -170,12 +200,19 @@ export interface PocockpitBridge {
   getCatalog(): Promise<CatalogSnapshot>;
   onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
   focusSession(sessionId: string): void;
-  selectProject(projectPath: string): void;
+  selectProject(projectId: string | null): void;
+  createProject(name: string): Promise<ProjectSummary | null>;
+  renameProject(projectId: string, name: string): Promise<boolean>;
+  deleteProject(projectId: string): Promise<boolean>;
+  moveSession(sessionId: string, projectId: string | null): Promise<boolean>;
   archiveSession(sessionId: string): void;
   unarchiveSession(sessionId: string): void;
   renameSession(sessionId: string, title: string): Promise<boolean>;
-  chooseProject(defaultPath?: string | null): Promise<string | null>;
-  prepareDraft(directory: string | null): Promise<readonly DraftCommand[]>;
+  chooseWorkingDirectory(defaultPath?: string | null): Promise<string | null>;
+  prepareDraft(
+    workingDirectory: string | null,
+    targetProjectId?: string | null,
+  ): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   startDraftSandbox(request: DraftSandboxStartRequest): Promise<SandboxStartResult>;
   retryDraftSandbox(draftId: string): Promise<SandboxStartResult>;
@@ -338,14 +375,14 @@ function parseDraftSandboxStatus(value: unknown): DraftSandboxStatus | null {
     return null;
   }
   const draftId = value['draftId'];
-  const directory = value['directory'];
+  const rawWorkingDirectory = value['workingDirectory'];
   const sandboxName = value['sandboxName'];
   const state = value['state'];
   const building = value['building'];
   const error = value['error'];
   if (
     !isNonEmptyString(draftId) ||
-    !isNonEmptyString(directory) ||
+    !isNonEmptyString(rawWorkingDirectory) ||
     typeof sandboxName !== 'string' ||
     !SANDBOX_NAME_PATTERN.test(sandboxName) ||
     !isDraftSandboxState(state) ||
@@ -354,7 +391,14 @@ function parseDraftSandboxStatus(value: unknown): DraftSandboxStatus | null {
   ) {
     return null;
   }
-  return { draftId, directory, sandboxName, state, building, error };
+  return {
+    draftId,
+    workingDirectory: rawWorkingDirectory,
+    sandboxName,
+    state,
+    building,
+    error,
+  };
 }
 
 function parseDraftSandboxStatuses(value: unknown): readonly DraftSandboxStatus[] | null {
@@ -721,8 +765,8 @@ export function isSessionIdentifier(value: unknown): value is string {
   return isNonEmptyString(value);
 }
 
-export function isProjectPath(value: unknown): value is string {
-  return isNonEmptyString(value);
+export function isProjectSelection(value: unknown): value is string | null {
+  return value === null || isNonEmptyString(value);
 }
 
 function parseSessionSummary(value: unknown): SessionSummary | null {
@@ -732,14 +776,16 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
   const record = value as Record<string, unknown>;
   const id = record['id'];
   const sessionPath = record['path'];
-  const project = record['project'];
+  const workingDirectory = record['workingDirectory'];
+  const projectId = record['projectId'];
   const title = record['title'];
   const modifiedAt = record['modifiedAt'];
   const archived = record['archived'];
   if (
     !isNonEmptyString(id) ||
     !isNonEmptyString(sessionPath) ||
-    !isNonEmptyString(project) ||
+    !isNonEmptyString(workingDirectory) ||
+    !(projectId === null || isNonEmptyString(projectId)) ||
     !isNonEmptyString(title) ||
     !isNonEmptyString(modifiedAt) ||
     typeof archived !== 'boolean'
@@ -749,7 +795,8 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
   const summary: {
     id: string;
     path: string;
-    project: string;
+    workingDirectory: string;
+    projectId: string | null;
     title: string;
     modifiedAt: string;
     archived: boolean;
@@ -758,7 +805,15 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     unread?: boolean;
     queue?: SessionQueueState;
     error?: string;
-  } = { id, path: sessionPath, project, title, modifiedAt, archived };
+  } = {
+    id,
+    path: sessionPath,
+    workingDirectory,
+    projectId,
+    title,
+    modifiedAt,
+    archived,
+  };
   for (const flag of ['running', 'generating', 'unread'] as const) {
     const raw = record[flag];
     if (raw !== undefined) {
@@ -813,16 +868,38 @@ export function parseSessionQueueState(value: unknown): SessionQueueState | null
   return { steering, followUp };
 }
 
-export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+export function parseProjectSummary(value: unknown): ProjectSummary | null {
+  if (!isRecord(value)) {
     return null;
   }
-  const record = value as Record<string, unknown>;
-  const rawSessions = record['sessions'];
-  const focusedSessionId = record['focusedSessionId'];
-  const selectedProject = record['selectedProject'];
-  if (!Array.isArray(rawSessions)) {
+  const id = value['id'];
+  const rawName = value['name'];
+  if (!isNonEmptyString(id) || typeof rawName !== 'string') {
     return null;
+  }
+  const name = normalizeProjectName(rawName);
+  return name === null ? null : { id, name };
+}
+
+export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const rawProjects = value['projects'];
+  const rawSessions = value['sessions'];
+  const focusedSessionId = value['focusedSessionId'];
+  const selectedProjectId = value['selectedProjectId'];
+  const lastWorkingDirectory = value['lastWorkingDirectory'];
+  if (!Array.isArray(rawProjects) || !Array.isArray(rawSessions)) {
+    return null;
+  }
+  const projects: ProjectSummary[] = [];
+  for (const entry of rawProjects) {
+    const project = parseProjectSummary(entry);
+    if (project === null) {
+      return null;
+    }
+    projects.push(project);
   }
   const sessions: SessionSummary[] = [];
   for (const entry of rawSessions) {
@@ -835,42 +912,123 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
   if (focusedSessionId !== null && !isNonEmptyString(focusedSessionId)) {
     return null;
   }
-  if (selectedProject !== null && !isNonEmptyString(selectedProject)) {
+  if (selectedProjectId !== null && !isNonEmptyString(selectedProjectId)) {
     return null;
   }
-  return { sessions, focusedSessionId, selectedProject };
+  if (
+    lastWorkingDirectory !== null &&
+    (typeof lastWorkingDirectory !== 'string' ||
+      normalizeOptionalWorkingDirectory(lastWorkingDirectory) === null)
+  ) {
+    return null;
+  }
+  return {
+    projects,
+    sessions,
+    focusedSessionId,
+    selectedProjectId,
+    lastWorkingDirectory:
+      lastWorkingDirectory === null
+        ? null
+        : normalizeOptionalWorkingDirectory(lastWorkingDirectory),
+  };
 }
 
-export function parseChooseProjectRequest(value: unknown): ChooseProjectRequest | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+export function parseCreateProjectRequest(value: unknown): CreateProjectRequest | null {
+  if (!isRecord(value)) {
     return null;
   }
-  const record = value as Record<string, unknown>;
-  if (!('defaultPath' in record)) {
+  const rawName = value['name'];
+  if (typeof rawName !== 'string') {
+    return null;
+  }
+  const name = normalizeProjectName(rawName);
+  return name === null ? null : { name };
+}
+
+export function parseRenameProjectRequest(value: unknown): RenameProjectRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  const rawName = value['name'];
+  if (!isNonEmptyString(projectId) || typeof rawName !== 'string') {
+    return null;
+  }
+  const name = normalizeProjectName(rawName);
+  return name === null ? null : { projectId, name };
+}
+
+export function parseDeleteProjectRequest(value: unknown): DeleteProjectRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  return isNonEmptyString(projectId) ? { projectId } : null;
+}
+
+export function parseMoveSessionRequest(value: unknown): MoveSessionRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const projectId = value['projectId'];
+  if (!isNonEmptyString(sessionId) || !isProjectSelection(projectId)) {
+    return null;
+  }
+  return { sessionId, projectId };
+}
+
+export function parseChooseWorkingDirectoryRequest(
+  value: unknown,
+): ChooseWorkingDirectoryRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (!('defaultPath' in value)) {
     return {};
   }
-  const defaultPath = record['defaultPath'];
+  const defaultPath = value['defaultPath'];
   if (typeof defaultPath !== 'string' || defaultPath.trim().length === 0) {
     return null;
   }
   return { defaultPath: defaultPath.trim() };
 }
 
-export function parseProjectPickPath(value: unknown): string | null {
+export function parseWorkingDirectoryPick(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value.trim() : null;
 }
 
+function parseOptionalTargetProjectId(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  return isNonEmptyString(value) ? value : undefined;
+}
+
 export function parseDraftPrepareRequest(value: unknown): DraftPrepareRequest | null {
-  if (value === undefined) {
+  if (!isRecord(value)) {
     return null;
   }
-  if (value === null) {
-    return { directory: null };
-  }
-  if (typeof value !== 'string') {
+  const rawWorkingDirectory = value['workingDirectory'];
+  if (!(rawWorkingDirectory === null || typeof rawWorkingDirectory === 'string')) {
     return null;
   }
-  return { directory: normalizeDraftDirectory(value) };
+  const targetProjectId = parseOptionalTargetProjectId(value['targetProjectId']);
+  if (targetProjectId === undefined) {
+    return null;
+  }
+  const request: {
+    workingDirectory: string | null;
+    targetProjectId?: string;
+  } = {
+    workingDirectory:
+      rawWorkingDirectory === null ? null : normalizeOptionalWorkingDirectory(rawWorkingDirectory),
+  };
+  if (targetProjectId !== null) {
+    request.targetProjectId = targetProjectId;
+  }
+  return request;
 }
 
 export function parseDraftCommandsResponse(value: unknown): readonly DraftCommand[] | null {
@@ -878,14 +1036,13 @@ export function parseDraftCommandsResponse(value: unknown): readonly DraftComman
 }
 
 export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+  if (!isRecord(value)) {
     return null;
   }
-  const record = value as Record<string, unknown>;
-  const rawDirectory = record['directory'];
-  const rawPrompt = record['prompt'];
-  const rawDraftId = record['draftId'];
-  if (typeof rawDirectory !== 'string' || typeof rawPrompt !== 'string') {
+  const rawWorkingDirectory = value['workingDirectory'];
+  const rawPrompt = value['prompt'];
+  const rawDraftId = value['draftId'];
+  if (typeof rawWorkingDirectory !== 'string' || typeof rawPrompt !== 'string') {
     return null;
   }
   if (
@@ -895,15 +1052,20 @@ export function parseDraftSendRequest(value: unknown): DraftSendRequest | null {
   ) {
     return null;
   }
-  const directory = normalizeDraftDirectory(rawDirectory);
+  const targetProjectId = parseOptionalTargetProjectId(value['targetProjectId']);
+  if (targetProjectId === undefined) {
+    return null;
+  }
+  const workingDirectory = normalizeWorkingDirectory(rawWorkingDirectory);
   const prompt = rawPrompt.trim();
-  if (directory === null || prompt.length === 0) {
+  if (workingDirectory.length === 0 || prompt.length === 0) {
     return null;
   }
   const draftId = typeof rawDraftId === 'string' ? rawDraftId : null;
   return {
-    directory,
+    workingDirectory,
     prompt,
+    ...(targetProjectId !== null ? { targetProjectId } : {}),
     ...(draftId !== null ? { draftId } : {}),
   };
 }
@@ -913,15 +1075,22 @@ export function parseDraftSandboxStartRequest(value: unknown): DraftSandboxStart
     return null;
   }
   const draftId = value['draftId'];
-  const rawDirectory = value['directory'];
+  const rawWorkingDirectory = value['workingDirectory'];
   if (typeof draftId !== 'string' || draftId.trim().length === 0) {
     return null;
   }
-  if (!(rawDirectory === null || rawDirectory === undefined || typeof rawDirectory === 'string')) {
+  if (!(
+    rawWorkingDirectory === null ||
+    rawWorkingDirectory === undefined ||
+    typeof rawWorkingDirectory === 'string'
+  )) {
     return null;
   }
-  const directory = typeof rawDirectory === 'string' ? normalizeDraftDirectory(rawDirectory) : null;
-  return { draftId, directory };
+  const workingDirectory =
+    typeof rawWorkingDirectory === 'string'
+      ? normalizeOptionalWorkingDirectory(rawWorkingDirectory)
+      : null;
+  return { draftId, workingDirectory };
 }
 
 export function parseDraftSandboxRetryRequest(value: unknown): DraftSandboxRetryRequest | null {

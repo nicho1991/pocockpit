@@ -4,12 +4,15 @@ import {
   EMPTY_CATALOG,
   isClipboardText,
   isPositiveInteger,
-  isProjectPath,
+  isProjectSelection,
   isSessionIdentifier,
   isTerminalInput,
   isTerminalOutput,
+  parseArtifactSnapshot,
   parseCatalogSnapshot,
-  parseChooseProjectRequest,
+  parseChooseWorkingDirectoryRequest,
+  parseCreateProjectRequest,
+  parseDeleteProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
   parseDraftSandboxDropRequest,
@@ -18,11 +21,13 @@ import {
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
-  parseArtifactSnapshot,
+  parseMoveSessionRequest,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
-  parseProjectPickPath,
+  parseProjectSummary,
   parseRemoveQueuedMessage,
+  parseRenameProjectRequest,
+  parseWorkingDirectoryPick,
   parseSessionArtifact,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
@@ -126,59 +131,167 @@ describe('parseCatalogSnapshot', () => {
   const session = {
     id: 'a1',
     path: '/pi/a1.jsonl',
-    project: '/work/alpha',
+    workingDirectory: '/work/alpha',
+    projectId: 'p_alpha',
     title: 'Alpha work',
     modifiedAt: '2025-01-02T00:00:00.000Z',
     archived: false,
   };
+  const projects = [{ id: 'p_alpha', name: 'Alpha' }];
 
-  it('accepts a valid catalog snapshot', () => {
+  it('accepts a valid catalog snapshot with Projects, membership, selection and last directory', () => {
     expect(
       parseCatalogSnapshot({
+        projects,
         sessions: [session],
         focusedSessionId: 'a1',
-        selectedProject: '/work/alpha',
+        selectedProjectId: 'p_alpha',
+        lastWorkingDirectory: ' /work/alpha/ ',
       }),
-    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: '/work/alpha' });
+    ).toEqual({
+      projects,
+      sessions: [session],
+      focusedSessionId: 'a1',
+      selectedProjectId: 'p_alpha',
+      lastWorkingDirectory: '/work/alpha',
+    });
     expect(parseCatalogSnapshot(EMPTY_CATALOG)).toEqual(EMPTY_CATALOG);
   });
 
-  it('accepts empty focus and selection values', () => {
+  it('accepts empty focus, explicit Ungrouped selection and no last directory', () => {
     expect(
-      parseCatalogSnapshot({ sessions: [], focusedSessionId: null, selectedProject: null }),
-    ).toEqual({ sessions: [], focusedSessionId: null, selectedProject: null });
+      parseCatalogSnapshot({
+        projects: [],
+        sessions: [],
+        focusedSessionId: null,
+        selectedProjectId: null,
+        lastWorkingDirectory: null,
+      }),
+    ).toEqual({
+      projects: [],
+      sessions: [],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    });
   });
 
-  it('rejects malformed snapshots and session entries', () => {
+  it('rejects malformed snapshots, Project entries and Session entries', () => {
     for (const value of [null, undefined, [], 'catalog', { sessions: 'nope' }, {}]) {
       expect(parseCatalogSnapshot(value)).toBeNull();
     }
+    const base = {
+      projects,
+      sessions: [session],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    };
+    expect(parseCatalogSnapshot({ ...base, projects: [{ id: '', name: 'Alpha' }] })).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, projects: [{ id: 'p1', name: '  ' }] })).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, sessions: [{ ...session, title: '' }] })).toBeNull();
     expect(
-      parseCatalogSnapshot({
-        sessions: [{ ...session, title: '' }],
-        focusedSessionId: null,
-        selectedProject: null,
-      }),
+      parseCatalogSnapshot({ ...base, sessions: [{ ...session, archived: 'no' }] }),
     ).toBeNull();
     expect(
-      parseCatalogSnapshot({
-        sessions: [{ ...session, archived: 'no' }],
-        focusedSessionId: null,
-        selectedProject: null,
-      }),
+      parseCatalogSnapshot({ ...base, sessions: [{ ...session, workingDirectory: '' }] }),
     ).toBeNull();
-    expect(
-      parseCatalogSnapshot({ sessions: [], focusedSessionId: 7, selectedProject: null }),
-    ).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, sessions: [{ ...session, projectId: 7 }] })).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, focusedSessionId: 7 })).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, selectedProjectId: 7 })).toBeNull();
+    expect(parseCatalogSnapshot({ ...base, lastWorkingDirectory: '   ' })).toBeNull();
   });
 
-  it('validates session identifiers and project paths as non-empty strings', () => {
+  it('validates Session identifiers and Project selections', () => {
     expect(isSessionIdentifier('a1')).toBe(true);
     expect(isSessionIdentifier('')).toBe(false);
     expect(isSessionIdentifier(7)).toBe(false);
-    expect(isProjectPath('/work')).toBe(true);
-    expect(isProjectPath('')).toBe(false);
-    expect(isProjectPath(null)).toBe(false);
+    expect(isProjectSelection('p_alpha')).toBe(true);
+    expect(isProjectSelection(null)).toBe(true);
+    expect(isProjectSelection('')).toBe(false);
+    expect(isProjectSelection(undefined)).toBe(false);
+    expect(isProjectSelection(7)).toBe(false);
+  });
+});
+
+describe('Project and Session move request validators', () => {
+  it('validates and normalizes Project create requests', () => {
+    expect(parseCreateProjectRequest({ name: '  Acme   Labs ' })).toEqual({
+      name: 'Acme Labs',
+    });
+    expect(parseCreateProjectRequest({ name: 'Ungrouped' })).toEqual({ name: 'Ungrouped' });
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { name: '' },
+      { name: '   ' },
+      { name: 7 },
+      { name: 'a'.repeat(61) },
+    ]) {
+      expect(parseCreateProjectRequest(value)).toBeNull();
+    }
+  });
+
+  it('validates Project rename and delete requests', () => {
+    expect(parseRenameProjectRequest({ projectId: 'p_alpha', name: '  Beta ' })).toEqual({
+      projectId: 'p_alpha',
+      name: 'Beta',
+    });
+    for (const value of [
+      null,
+      {},
+      { projectId: '', name: 'Beta' },
+      { projectId: 'p_alpha' },
+      { projectId: 'p_alpha', name: '   ' },
+      { projectId: 'p_alpha', name: 'a'.repeat(61) },
+      { projectId: 7, name: 'Beta' },
+    ]) {
+      expect(parseRenameProjectRequest(value)).toBeNull();
+    }
+    expect(parseDeleteProjectRequest({ projectId: 'p_alpha' })).toEqual({
+      projectId: 'p_alpha',
+    });
+    for (const value of [null, {}, { projectId: '' }, { projectId: 7 }]) {
+      expect(parseDeleteProjectRequest(value)).toBeNull();
+    }
+  });
+
+  it('validates Session move requests including Ungrouped', () => {
+    expect(parseMoveSessionRequest({ sessionId: 'a1', projectId: 'p_alpha' })).toEqual({
+      sessionId: 'a1',
+      projectId: 'p_alpha',
+    });
+    expect(parseMoveSessionRequest({ sessionId: 'a1', projectId: null })).toEqual({
+      sessionId: 'a1',
+      projectId: null,
+    });
+    for (const value of [
+      null,
+      {},
+      { sessionId: '', projectId: 'p_alpha' },
+      { sessionId: 'a1' },
+      { sessionId: 'a1', projectId: '' },
+      { sessionId: 'a1', projectId: 7 },
+    ]) {
+      expect(parseMoveSessionRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses Project summaries and rejects malformed ones', () => {
+    expect(parseProjectSummary({ id: 'p_alpha', name: '  Alpha  ' })).toEqual({
+      id: 'p_alpha',
+      name: 'Alpha',
+    });
+    for (const value of [
+      null,
+      {},
+      { id: '', name: 'Alpha' },
+      { id: 'p', name: ' ' },
+      { id: 7, name: 'A' },
+    ]) {
+      expect(parseProjectSummary(value)).toBeNull();
+    }
   });
 });
 
@@ -248,11 +361,19 @@ describe('session rename payload', () => {
 });
 
 describe('catalog queue snapshot', () => {
+  const snapshot = {
+    projects: [{ id: 'p_alpha', name: 'Alpha' }],
+    focusedSessionId: null,
+    selectedProjectId: null,
+    lastWorkingDirectory: null,
+  };
+
   it('parses a Session queue and rejects malformed queue entries', () => {
     const session = {
       id: 'a1',
       path: '/pi/a1.jsonl',
-      project: '/work/alpha',
+      workingDirectory: '/work/alpha',
+      projectId: 'p_alpha',
       title: 'Alpha work',
       modifiedAt: '2025-01-02T00:00:00.000Z',
       archived: false,
@@ -260,14 +381,14 @@ describe('catalog queue snapshot', () => {
       generating: true,
       queue: { steering: ['now'], followUp: ['later'] },
     };
-    expect(
-      parseCatalogSnapshot({ sessions: [session], focusedSessionId: 'a1', selectedProject: null }),
-    ).toEqual({ sessions: [session], focusedSessionId: 'a1', selectedProject: null });
+    expect(parseCatalogSnapshot({ ...snapshot, sessions: [session] })).toEqual({
+      ...snapshot,
+      sessions: [session],
+    });
     expect(
       parseCatalogSnapshot({
+        ...snapshot,
         sessions: [{ ...session, queue: { steering: 'nope', followUp: [] } }],
-        focusedSessionId: null,
-        selectedProject: null,
       }),
     ).toBeNull();
   });
@@ -326,46 +447,61 @@ describe('session terminal payload validators', () => {
     }
   });
 
-  it('accepts runtime indicator flags on Session summaries and keeps legacy snapshots valid', () => {
+  it('accepts runtime indicator flags on Session summaries', () => {
     const base = {
       id: 'a1',
       path: '/pi/a1.jsonl',
-      project: '/work/alpha',
+      workingDirectory: '/work/alpha',
+      projectId: null,
       title: 'Alpha work',
       modifiedAt: '2025-01-02T00:00:00.000Z',
       archived: false,
     };
+    const snapshot = {
+      projects: [],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    };
     expect(
       parseCatalogSnapshot({
+        ...snapshot,
         sessions: [{ ...base, running: true, generating: true, unread: true, error: 'boom' }],
-        focusedSessionId: null,
-        selectedProject: null,
       })?.sessions[0],
     ).toEqual({ ...base, running: true, generating: true, unread: true, error: 'boom' });
     expect(
-      parseCatalogSnapshot({
-        sessions: [{ ...base, running: 'yes' }],
-        focusedSessionId: null,
-        selectedProject: null,
-      }),
+      parseCatalogSnapshot({ ...snapshot, sessions: [{ ...base, running: 'yes' }] }),
     ).toBeNull();
-    expect(
-      parseCatalogSnapshot({
-        sessions: [{ ...base, error: 42 }],
-        focusedSessionId: null,
-        selectedProject: null,
-      }),
-    ).toBeNull();
+    expect(parseCatalogSnapshot({ ...snapshot, sessions: [{ ...base, error: 42 }] })).toBeNull();
   });
 });
 
 describe('Draft Session payload validators', () => {
   it('validates Draft prepare requests and command response lists', () => {
-    expect(parseDraftPrepareRequest(null)).toEqual({ directory: null });
-    expect(parseDraftPrepareRequest('/work/alpha')).toEqual({ directory: '/work/alpha' });
-    expect(parseDraftPrepareRequest(' /work/alpha// ')).toEqual({ directory: '/work/alpha' });
-    expect(parseDraftPrepareRequest('   ')).toEqual({ directory: null });
-    for (const value of [undefined, 7, true, [], {}]) {
+    expect(parseDraftPrepareRequest({ workingDirectory: null })).toEqual({
+      workingDirectory: null,
+    });
+    expect(
+      parseDraftPrepareRequest({
+        workingDirectory: ' /work/alpha// ',
+        targetProjectId: 'p_alpha',
+      }),
+    ).toEqual({ workingDirectory: '/work/alpha', targetProjectId: 'p_alpha' });
+    expect(parseDraftPrepareRequest({ workingDirectory: '   ', targetProjectId: null })).toEqual({
+      workingDirectory: null,
+    });
+    for (const value of [
+      null,
+      undefined,
+      7,
+      true,
+      [],
+      {},
+      ' /work/alpha// ',
+      { workingDirectory: 7 },
+      { workingDirectory: '/work/alpha', targetProjectId: '' },
+      { workingDirectory: '/work/alpha', targetProjectId: 7 },
+    ]) {
       expect(parseDraftPrepareRequest(value)).toBeNull();
     }
 
@@ -375,9 +511,9 @@ describe('Draft Session payload validators', () => {
     expect(parseDraftCommandsResponse([{ name: '' }])).toBeNull();
   });
 
-  it('validates Project picker requests and chosen paths', () => {
-    expect(parseChooseProjectRequest({})).toEqual({});
-    expect(parseChooseProjectRequest({ defaultPath: '/work/alpha' })).toEqual({
+  it('validates Working Directory picker requests and chosen paths', () => {
+    expect(parseChooseWorkingDirectoryRequest({})).toEqual({});
+    expect(parseChooseWorkingDirectoryRequest({ defaultPath: '/work/alpha' })).toEqual({
       defaultPath: '/work/alpha',
     });
     for (const value of [
@@ -389,23 +525,31 @@ describe('Draft Session payload validators', () => {
       { defaultPath: 7 },
       { defaultPath: null },
     ]) {
-      expect(parseChooseProjectRequest(value)).toBeNull();
+      expect(parseChooseWorkingDirectoryRequest(value)).toBeNull();
     }
 
-    expect(parseProjectPickPath('/work/alpha')).toBe('/work/alpha');
-    expect(parseProjectPickPath(null)).toBeNull();
+    expect(parseWorkingDirectoryPick('/work/alpha')).toBe('/work/alpha');
+    expect(parseWorkingDirectoryPick(null)).toBeNull();
     for (const value of [undefined, '', 7, {}, ['/work']]) {
-      expect(parseProjectPickPath(value)).toBeNull();
+      expect(parseWorkingDirectoryPick(value)).toBeNull();
     }
   });
 
-  it('rejects Draft sends without a directory or with a whitespace-only prompt', () => {
+  it('rejects Draft sends without a Working Directory or with a whitespace-only prompt', () => {
     expect(
-      parseDraftSendRequest({ directory: ' /work/new ', prompt: '  Fix the tests  ' }),
-    ).toEqual({ directory: '/work/new', prompt: 'Fix the tests' });
-    expect(parseDraftSendRequest({ directory: '/work/new', prompt: 'line one\nline two' })).toEqual(
-      { directory: '/work/new', prompt: 'line one\nline two' },
-    );
+      parseDraftSendRequest({
+        workingDirectory: ' /work/new ',
+        prompt: '  Fix the tests  ',
+        targetProjectId: 'p_alpha',
+      }),
+    ).toEqual({
+      workingDirectory: '/work/new',
+      prompt: 'Fix the tests',
+      targetProjectId: 'p_alpha',
+    });
+    expect(
+      parseDraftSendRequest({ workingDirectory: '/work/new', prompt: 'line one\nline two' }),
+    ).toEqual({ workingDirectory: '/work/new', prompt: 'line one\nline two' });
 
     for (const value of [
       null,
@@ -413,12 +557,15 @@ describe('Draft Session payload validators', () => {
       'draft',
       [],
       {},
-      { directory: '', prompt: 'Fix it' },
-      { directory: '   ', prompt: 'Fix it' },
-      { directory: '/work/new', prompt: '' },
-      { directory: '/work/new', prompt: '   \n\t ' },
-      { directory: '/work/new', prompt: 7 },
-      { directory: 7, prompt: 'Fix it' },
+      { workingDirectory: '', prompt: 'Fix it' },
+      { workingDirectory: '   ', prompt: 'Fix it' },
+      { workingDirectory: '/work/new', prompt: '' },
+      { workingDirectory: '/work/new', prompt: '   \n\t ' },
+      { workingDirectory: '/work/new', prompt: 7 },
+      { workingDirectory: 7, prompt: 'Fix it' },
+      { workingDirectory: '/work/new', prompt: 'Fix it', targetProjectId: '' },
+      { workingDirectory: '/work/new', prompt: 'Fix it', targetProjectId: 7 },
+      { directory: '/work/new', prompt: 'Fix it' },
     ]) {
       expect(parseDraftSendRequest(value)).toBeNull();
     }
@@ -665,34 +812,53 @@ describe('Sandbox snapshot operation nullability', () => {
 describe('Draft Sandbox IPC payload validators', () => {
   it('parses Draft send requests with an optional Draft identity', () => {
     expect(
-      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' }),
-    ).toEqual({ directory: '/work/new', prompt: 'Fix it', draftId: 'draft-1' });
+      parseDraftSendRequest({
+        workingDirectory: '/work/new',
+        prompt: 'Fix it',
+        draftId: 'draft-1',
+      }),
+    ).toEqual({
+      workingDirectory: '/work/new',
+      prompt: 'Fix it',
+      draftId: 'draft-1',
+    });
     expect(
-      parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId: null }),
-    ).toEqual({ directory: '/work/new', prompt: 'Fix it' });
+      parseDraftSendRequest({
+        workingDirectory: '/work/new',
+        prompt: 'Fix it',
+        draftId: null,
+      }),
+    ).toEqual({ workingDirectory: '/work/new', prompt: 'Fix it' });
     for (const draftId of ['', '   ', 7, {}]) {
       expect(
-        parseDraftSendRequest({ directory: '/work/new', prompt: 'Fix it', draftId }),
+        parseDraftSendRequest({
+          workingDirectory: '/work/new',
+          prompt: 'Fix it',
+          draftId,
+        }),
       ).toBeNull();
     }
   });
 
   it('validates Draft Sandbox start, retry and drop requests', () => {
-    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: ' /work/new ' })).toEqual(
-      { draftId: 'draft-1', directory: '/work/new' },
-    );
-    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', directory: null })).toEqual({
+    expect(
+      parseDraftSandboxStartRequest({
+        draftId: 'draft-1',
+        workingDirectory: ' /work/new ',
+      }),
+    ).toEqual({ draftId: 'draft-1', workingDirectory: '/work/new' });
+    expect(parseDraftSandboxStartRequest({ draftId: 'draft-1', workingDirectory: null })).toEqual({
       draftId: 'draft-1',
-      directory: null,
+      workingDirectory: null,
     });
     for (const value of [
       null,
       'draft-1',
       [],
       {},
-      { draftId: '', directory: '/work/new' },
-      { draftId: 7, directory: '/work/new' },
-      { draftId: 'draft-1', directory: 7 },
+      { draftId: '', workingDirectory: '/work/new' },
+      { draftId: 7, workingDirectory: '/work/new' },
+      { draftId: 'draft-1', workingDirectory: 7 },
     ]) {
       expect(parseDraftSandboxStartRequest(value)).toBeNull();
     }
@@ -718,7 +884,7 @@ describe('Draft Sandbox IPC payload validators', () => {
       draftSandboxes: [
         {
           draftId: 'draft-1',
-          directory: '/home/tester/demo',
+          workingDirectory: '/home/tester/demo',
           sandboxName: 'demo-aaaaaa',
           state: 'starting',
           building: true,
@@ -726,7 +892,7 @@ describe('Draft Sandbox IPC payload validators', () => {
         },
         {
           draftId: 'draft-1',
-          directory: '/home/tester/demo',
+          workingDirectory: '/home/tester/demo',
           sandboxName: 'demo-aaaaaaa',
           state: 'failed',
           building: false,

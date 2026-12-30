@@ -2,9 +2,13 @@ import type { BrowserWindow, IpcMain } from 'electron';
 
 import {
   IPC_CHANNELS,
-  isProjectPath,
+  isProjectSelection,
   isSessionIdentifier,
+  parseCreateProjectRequest,
+  parseDeleteProjectRequest,
+  parseMoveSessionRequest,
   parseRemoveQueuedMessage,
+  parseRenameProjectRequest,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
@@ -44,10 +48,54 @@ export function registerSessionBridge(
   });
 
   ipc.on(IPC_CHANNELS.catalogSelectProject, (event, payload: unknown) => {
-    if (!isFromWindow(event.sender, getWindow()) || !isProjectPath(payload)) {
+    if (!isFromWindow(event.sender, getWindow()) || !isProjectSelection(payload)) {
       return;
     }
     manager.selectProject(payload);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogCreateProject, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return null;
+    }
+    const parsed = parseCreateProjectRequest(payload);
+    if (parsed === null) {
+      return null;
+    }
+    return manager.createProject(parsed.name);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogRenameProject, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseRenameProjectRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.renameProject(parsed.projectId, parsed.name);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogDeleteProject, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseDeleteProjectRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.deleteProject(parsed.projectId);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogMoveSession, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseMoveSessionRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.moveSession(parsed.sessionId, parsed.projectId);
   });
 
   ipc.on(IPC_CHANNELS.catalogArchiveSession, (event, payload: unknown) => {

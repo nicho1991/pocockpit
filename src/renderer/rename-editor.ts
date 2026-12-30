@@ -1,5 +1,4 @@
 import { SESSION_TITLE_MAX_LENGTH } from '../shared/session';
-import { projectName } from '../shared/sidebar';
 import { findSessionRow, focusSessionRow, wrapIndex } from './dom';
 import {
   RENAME_FAILED_ERROR,
@@ -13,7 +12,7 @@ import {
 export interface RenameEditorSession {
   readonly id: string;
   readonly title: string;
-  readonly project: string;
+  readonly projectName: string;
 }
 
 export interface RenameEditorOptions {
@@ -229,7 +228,7 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
     elements?.input.focus({ preventScroll: true });
   }
 
-  function buildElements(state: RenameEditorState, project: string): RenameEditorElements {
+  function buildElements(state: RenameEditorState, projectName: string): RenameEditorElements {
     const popover = document.createElement('div');
     popover.className = 'rename-popover';
     popover.setAttribute('role', 'dialog');
@@ -242,8 +241,8 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
     title.textContent = 'Rename session';
     const subtitle = document.createElement('span');
     subtitle.className = 'rename-popover-sub';
-    subtitle.textContent = projectName(project);
-    subtitle.title = project;
+    subtitle.textContent = projectName;
+    subtitle.title = projectName;
     head.append(title, subtitle);
 
     const input = document.createElement('input');
@@ -316,7 +315,7 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       saving: false,
       failed: false,
     };
-    const els = buildElements(state, session.project);
+    const els = buildElements(state, session.projectName);
     current = state;
     elements = els;
     document.body.append(els.popover);
@@ -338,8 +337,8 @@ export function createRenameEditor(options: RenameEditorOptions): RenameEditorCo
       return;
     }
     if (elements !== null) {
-      elements.subtitle.textContent = projectName(session.project);
-      elements.subtitle.title = session.project;
+      elements.subtitle.textContent = session.projectName;
+      elements.subtitle.title = session.projectName;
     }
     position();
   }

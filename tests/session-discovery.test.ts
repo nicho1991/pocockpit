@@ -50,9 +50,9 @@ describe('app-created Session rediscovery', () => {
     }
 
     const discovered = await discoverPiSessions();
-    expect(discovered.map((session) => [session.id, session.project, session.name])).toEqual([
-      [SESSION_ID, projectDir, 'Draft sandbox proof hello'],
-    ]);
+    expect(
+      discovered.map((session) => [session.id, session.workingDirectory, session.name]),
+    ).toEqual([[SESSION_ID, projectDir, 'Draft sandbox proof hello']]);
     const sessionsDir = path.join(sourceAgentDir, 'sessions');
     expect(readdirSync(sessionsDir).filter((entry) => entry.endsWith('.jsonl'))).toEqual([]);
     const found = discovered[0];

@@ -14,6 +14,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import {
   APP_STATE_FILENAME,
+  CATALOG_VERSION,
   createStateStore,
   mergeAppState,
   parseAppState,
@@ -61,14 +62,17 @@ function collectLogs(): { messages: string[]; log: StateErrorLogger } {
 const rememberedSession: RememberedSession = {
   id: 'sess-1',
   path: '/home/user/.pi/agent/sessions/--work--/sess-1.jsonl',
-  project: '/work',
+  projectId: 'p_acme',
   archived: false,
 };
 
 const catalog: CatalogState = {
+  version: CATALOG_VERSION,
+  projects: [{ id: 'p_acme', name: 'Acme' }],
   sessions: [rememberedSession],
+  selectedProjectId: 'p_acme',
+  lastWorkingDirectory: '/work/acme',
   focusedSessionId: 'sess-1',
-  selectedProject: '/work',
 };
 
 const attachments: AttachmentsState = {
@@ -86,78 +90,219 @@ const attachments: AttachmentsState = {
   },
 };
 
-describe('parseAppState', () => {
-  it('keeps a valid window geometry and catalog', () => {
+describe('parseAppState catalog v2', () => {
+  it('parses a valid v2 catalog with Projects, membership, selection and last Working Directory', () => {
+    expect(parseAppState({ catalog })).toEqual({ catalog });
+  });
+
+  it('keeps window geometry and attachments independent', () => {
     expect(
       parseAppState({
         window: { width: 900, height: 600, x: 10, y: 20 },
         catalog,
+        attachments,
       }),
     ).toEqual({
       window: { width: 900, height: 600, x: 10, y: 20 },
       catalog,
+      attachments,
     });
   });
 
-  it('drops the legacy lastProject field while preserving window geometry', () => {
+  it('distinguishes an absent selectedProjectId from an explicit null', () => {
+    const withoutSelection: CatalogState = {
+      version: catalog.version,
+      projects: catalog.projects,
+      sessions: catalog.sessions,
+      ...(catalog.lastWorkingDirectory !== undefined
+        ? { lastWorkingDirectory: catalog.lastWorkingDirectory }
+        : {}),
+      ...(catalog.focusedSessionId !== undefined
+        ? { focusedSessionId: catalog.focusedSessionId }
+        : {}),
+    };
+
+    expect(parseAppState({ catalog: withoutSelection })?.catalog).toEqual({
+      version: 2,
+      projects: catalog.projects,
+      sessions: catalog.sessions,
+      lastWorkingDirectory: '/work/acme',
+      focusedSessionId: 'sess-1',
+    });
     expect(
-      parseAppState({
-        window: { width: 900, height: 600 },
-        lastProject: '/home/user/stale-project',
-      }),
-    ).toEqual({ window: { width: 900, height: 600 } });
-    expect(parseAppState({ lastProject: '/home/user/stale-project' })).toEqual({});
-  });
+      'selectedProjectId' in (parseAppState({ catalog: withoutSelection })?.catalog ?? {}),
+    ).toBe(false);
 
-  it('drops invalid fields independently', () => {
-    expect(parseAppState({ window: { width: -1, height: 600 }, catalog })).toEqual({ catalog });
-    expect(parseAppState({ window: { width: 800, height: 600 }, catalog: 'nope' })).toEqual({
-      window: { width: 800, height: 600 },
+    const explicitUngrouped = parseAppState({
+      catalog: { ...withoutSelection, selectedProjectId: null },
     });
+    expect(explicitUngrouped?.catalog?.selectedProjectId).toBeNull();
+    expect('selectedProjectId' in (explicitUngrouped?.catalog ?? {})).toBe(true);
   });
 
-  it('sanitises catalog entries and drops malformed ones', () => {
+  it('drops malformed selectedProjectId and lastWorkingDirectory values independently', () => {
     expect(
       parseAppState({
         catalog: {
-          sessions: [
-            rememberedSession,
-            { id: 'missing-project', path: '/x.jsonl' },
-            { id: '', path: '/y.jsonl', project: '/work', archived: false },
-            { id: 'archived-ok', path: '/z.jsonl', project: '/work', archived: true },
-            { id: 'bad-flag', path: '/w.jsonl', project: '/work', archived: 'yes' },
-            'not-an-entry',
+          version: 2,
+          projects: [],
+          sessions: [],
+          selectedProjectId: 42,
+          lastWorkingDirectory: '   ',
+        },
+      }),
+    ).toEqual({ catalog: { version: 2, projects: [], sessions: [] } });
+
+    expect(
+      parseAppState({
+        catalog: {
+          version: 2,
+          projects: [],
+          sessions: [],
+          selectedProjectId: '',
+          lastWorkingDirectory: ' /work/acme/ ',
+        },
+      }),
+    ).toEqual({
+      catalog: { version: 2, projects: [], sessions: [], lastWorkingDirectory: '/work/acme' },
+    });
+  });
+
+  it('drops malformed and duplicate-id Project records without touching valid ones', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          version: 2,
+          projects: [
+            { id: 'p_one', name: '  Acme   Labs ' },
+            { id: 'p_one', name: 'Duplicate id' },
+            { id: 'p_two', name: 'Acme Labs' },
+            { id: '', name: 'Missing id' },
+            { id: 'p_bad', name: '   ' },
+            { id: 'p_long', name: 'a'.repeat(61) },
+            'not-a-project',
+            null,
           ],
-          focusedSessionId: '',
-          selectedProject: 42,
+          sessions: [],
         },
       }),
     ).toEqual({
       catalog: {
-        sessions: [
-          rememberedSession,
-          { id: 'archived-ok', path: '/z.jsonl', project: '/work', archived: true },
+        version: 2,
+        projects: [
+          { id: 'p_one', name: 'Acme Labs' },
+          { id: 'p_two', name: 'Acme Labs' },
         ],
+        sessions: [],
       },
     });
   });
 
-  it('parses the attachments section and drops a corrupt one on its own', () => {
-    expect(parseAppState({ catalog, attachments })).toEqual({ catalog, attachments });
-    expect(parseAppState({ window: { width: 900, height: 600 }, attachments: 'corrupt' })).toEqual({
-      window: { width: 900, height: 600 },
+  it('drops malformed Session records and normalizes dangling projectId to absent', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          version: 2,
+          projects: [{ id: 'p_acme', name: 'Acme' }],
+          sessions: [
+            rememberedSession,
+            { id: 'dangling', path: '/x.jsonl', archived: true, projectId: 'p_gone' },
+            { id: 'ungrouped', path: '/u.jsonl', archived: false },
+            { id: 'bad-project', path: '/b.jsonl', archived: false, projectId: 7 },
+            { id: 'missing-path', archived: false },
+            { id: '', path: '/y.jsonl', archived: false },
+            { id: 'bad-flag', path: '/w.jsonl', archived: 'yes' },
+            'not-an-entry',
+          ],
+          focusedSessionId: '',
+          selectedProjectId: null,
+        },
+      }),
+    ).toEqual({
+      catalog: {
+        version: 2,
+        projects: [{ id: 'p_acme', name: 'Acme' }],
+        sessions: [
+          rememberedSession,
+          { id: 'dangling', path: '/x.jsonl', archived: true },
+          { id: 'ungrouped', path: '/u.jsonl', archived: false },
+        ],
+        selectedProjectId: null,
+      },
+    });
+  });
+
+  it('treats explicit projectId null as absent Ungrouped and persists it omitted', () => {
+    const parsed = parseAppState({
+      catalog: {
+        version: 2,
+        projects: [{ id: 'p_acme', name: 'Acme' }],
+        sessions: [
+          { id: 'explicit-null', path: '/pi/null.jsonl', archived: false, projectId: null },
+        ],
+      },
+    });
+    expect(parsed).toEqual({
+      catalog: {
+        version: 2,
+        projects: [{ id: 'p_acme', name: 'Acme' }],
+        sessions: [{ id: 'explicit-null', path: '/pi/null.jsonl', archived: false }],
+      },
+    });
+
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    expect(writeAppState(statePath, parsed ?? {})).toBe(true);
+    expect(readAppState(statePath)).toEqual(parsed);
+    expect(readFileSync(statePath, 'utf8')).not.toContain('projectId');
+  });
+
+  it('migrates an unversioned v1 catalog without creating Projects or keeping legacy paths', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          sessions: [
+            {
+              id: 'sess-1',
+              path: '/pi/sess-1.jsonl',
+              project: '/work/legacy',
+              archived: false,
+            },
+            { id: 'sess-2', path: '/pi/sess-2.jsonl', project: '/work/other', archived: true },
+            { id: 'bad', path: '/pi/bad.jsonl', archived: false },
+          ],
+          focusedSessionId: 'sess-1',
+          selectedProject: '/work/legacy',
+        },
+      }),
+    ).toEqual({
+      catalog: {
+        version: 2,
+        projects: [],
+        sessions: [
+          { id: 'sess-1', path: '/pi/sess-1.jsonl', archived: false },
+          { id: 'sess-2', path: '/pi/sess-2.jsonl', archived: true },
+        ],
+        focusedSessionId: 'sess-1',
+      },
+    });
+  });
+
+  it('rejects unknown catalog versions and non-array sessions', () => {
+    expect(parseAppState({ catalog: { version: 1, sessions: [] } })).toEqual({});
+    expect(parseAppState({ catalog: { version: 99, sessions: [] } })).toEqual({});
+    expect(parseAppState({ catalog: { version: 2, projects: [], sessions: 'nope' } })).toEqual({});
+  });
+
+  it('drops invalid fields independently and rejects non-object state', () => {
+    expect(parseAppState({ window: { width: -1, height: 600 }, catalog })).toEqual({ catalog });
+    expect(parseAppState({ window: { width: 800, height: 600 }, catalog: 'nope' })).toEqual({
+      window: { width: 800, height: 600 },
     });
     expect(parseAppState({ attachments: { sessions: { sess1: { artifacts: 'nope' } } } })).toEqual({
       attachments: { sessions: {} },
     });
-  });
-
-  it('returns an empty state for an object without known fields', () => {
-    expect(parseAppState({})).toEqual({});
-    expect(parseAppState({ unknown: true })).toEqual({});
-  });
-
-  it('rejects values that are not plain objects', () => {
+    expect(parseAppState({ lastProject: '/home/user/stale' })).toEqual({});
     for (const value of [null, undefined, [], 'state', 7, true]) {
       expect(parseAppState(value)).toBeNull();
     }
@@ -165,42 +310,22 @@ describe('parseAppState', () => {
 });
 
 describe('mergeAppState', () => {
-  it('merges a window patch without losing the catalog', () => {
-    const current: AppState = { window: { width: 800, height: 600 }, catalog };
-    const next = mergeAppState(current, { window: { width: 1000, height: 700, x: 1, y: 2 } });
-
-    expect(next).toEqual({
-      window: { width: 1000, height: 700, x: 1, y: 2 },
-      catalog,
-    });
-    expect(current.window).toEqual({ width: 800, height: 600 });
-  });
-
-  it('merges a catalog patch without losing the window', () => {
-    const current: AppState = { window: { width: 800, height: 600 }, catalog };
-    const nextCatalog: CatalogState = { sessions: [] };
-
-    expect(mergeAppState(current, { catalog: nextCatalog })).toEqual({
-      window: { width: 800, height: 600 },
-      catalog: nextCatalog,
-    });
-  });
-
-  it('preserves the attachments section when window or catalog state is merged', () => {
+  it('merges window, catalog and attachments independently', () => {
     const current: AppState = {
       window: { width: 800, height: 600 },
       catalog,
       attachments,
     };
 
-    expect(mergeAppState(current, { window: { width: 1000, height: 700 } })).toEqual({
-      window: { width: 1000, height: 700 },
+    expect(mergeAppState(current, { window: { width: 1000, height: 700, x: 1, y: 2 } })).toEqual({
+      window: { width: 1000, height: 700, x: 1, y: 2 },
       catalog,
       attachments,
     });
-    expect(mergeAppState(current, { catalog: { sessions: [] } })).toEqual({
+    const nextCatalog: CatalogState = { version: 2, projects: [], sessions: [] };
+    expect(mergeAppState(current, { catalog: nextCatalog })).toEqual({
       window: { width: 800, height: 600 },
-      catalog: { sessions: [] },
+      catalog: nextCatalog,
       attachments,
     });
     expect(mergeAppState(current, { attachments: { sessions: {} } })).toEqual({
@@ -208,9 +333,7 @@ describe('mergeAppState', () => {
       catalog,
       attachments: { sessions: {} },
     });
-  });
-
-  it('starts from an empty state when the current state is missing', () => {
+    expect(mergeAppState(current, {})).toEqual(current);
     expect(mergeAppState(null, { catalog })).toEqual({ catalog });
     expect(mergeAppState(null, {})).toEqual({});
   });
@@ -243,7 +366,7 @@ describe('readAppState and writeAppState', () => {
     expect(messages).toEqual([]);
   });
 
-  it('logs and returns null for unparseable JSON', () => {
+  it('logs and returns null for unparseable JSON or an unexpected shape', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     mkdirSync(path.dirname(statePath), { recursive: true });
@@ -253,18 +376,11 @@ describe('readAppState and writeAppState', () => {
     expect(readAppState(statePath, log)).toBeNull();
     expect(messages).toHaveLength(1);
     expect(messages[0]).toContain('failed to parse');
-  });
 
-  it('logs and returns null for an unexpected state shape', () => {
-    const directory = tempDirectory();
-    const statePath = statePathIn(directory);
-    mkdirSync(path.dirname(statePath), { recursive: true });
     writeFileSync(statePath, '["not", "an", "object"]', 'utf8');
-    const { messages, log } = collectLogs();
-
-    expect(readAppState(statePath, log)).toBeNull();
-    expect(messages).toHaveLength(1);
-    expect(messages[0]).toContain('unexpected state shape');
+    const unexpected = collectLogs();
+    expect(readAppState(statePath, unexpected.log)).toBeNull();
+    expect(unexpected.messages[0]).toContain('unexpected state shape');
   });
 
   it('logs and returns false when the state path cannot be written', () => {
@@ -280,7 +396,7 @@ describe('readAppState and writeAppState', () => {
 });
 
 describe('createStateStore', () => {
-  it('persists the window geometry and catalog together', () => {
+  it('persists the window geometry and v2 catalog together', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     const store = createStateStore(statePath);
@@ -299,31 +415,23 @@ describe('createStateStore', () => {
     });
   });
 
-  it('keeps the catalog when the window geometry changes afterwards', () => {
+  it('keeps the catalog when the window geometry changes and vice versa', () => {
     const directory = tempDirectory();
     const store = createStateStore(statePathIn(directory));
 
     expect(store.saveCatalog(catalog)).toBe(true);
     expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(true);
-
     expect(store.getCatalog()).toEqual(catalog);
     expect(store.getWindowGeometry()).toEqual({ width: 800, height: 600 });
-  });
 
-  it('keeps the window geometry when the catalog changes afterwards', () => {
-    const directory = tempDirectory();
-    const store = createStateStore(statePathIn(directory));
-
-    expect(store.saveWindowGeometry({ width: 700, height: 500 })).toBe(true);
-    expect(store.saveCatalog({ sessions: [] })).toBe(true);
-
+    expect(store.saveCatalog({ version: 2, projects: [], sessions: [] })).toBe(true);
     expect(store.readState()).toEqual({
-      window: { width: 700, height: 500 },
-      catalog: { sessions: [] },
+      window: { width: 800, height: 600 },
+      catalog: { version: 2, projects: [], sessions: [] },
     });
   });
 
-  it('migrates a legacy state file without losing window geometry or keeping lastProject', () => {
+  it('migrates a v1 state file on read and persists the v2 shape on the next save', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     mkdirSync(path.dirname(statePath), { recursive: true });
@@ -331,6 +439,11 @@ describe('createStateStore', () => {
       statePath,
       JSON.stringify({
         window: { width: 900, height: 600, x: 40, y: 50 },
+        catalog: {
+          sessions: [{ id: 'a1', path: '/pi/a1.jsonl', project: '/work/legacy', archived: true }],
+          selectedProject: '/work/legacy',
+          focusedSessionId: 'a1',
+        },
         lastProject: '/home/user/stale-project',
       }),
       'utf8',
@@ -338,15 +451,52 @@ describe('createStateStore', () => {
     const store = createStateStore(statePath);
 
     expect(store.getWindowGeometry()).toEqual({ width: 900, height: 600, x: 40, y: 50 });
-    expect(store.getCatalog()).toBeNull();
-    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.getCatalog()).toEqual({
+      version: 2,
+      projects: [],
+      sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: true }],
+      focusedSessionId: 'a1',
+    });
 
+    expect(store.saveCatalog(store.getCatalog() ?? catalog)).toBe(true);
     const saved = JSON.parse(readFileSync(statePath, 'utf8')) as Record<string, unknown>;
     expect(saved).toEqual({
       window: { width: 900, height: 600, x: 40, y: 50 },
-      catalog,
+      catalog: {
+        version: 2,
+        projects: [],
+        sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: true }],
+        focusedSessionId: 'a1',
+      },
     });
     expect(saved).not.toHaveProperty('lastProject');
+  });
+
+  it('normalizes a dangling remembered projectId away when the catalog is read', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    mkdirSync(path.dirname(statePath), { recursive: true });
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 2,
+          projects: [],
+          sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_gone' }],
+        },
+      }),
+      'utf8',
+    );
+    const store = createStateStore(statePath);
+    const loaded = store.getCatalog();
+    expect(loaded?.sessions).toEqual([{ id: 'a1', path: '/pi/a1.jsonl', archived: false }]);
+
+    expect(store.saveCatalog(loaded ?? catalog)).toBe(true);
+    expect(readAppState(statePath)?.catalog).toEqual({
+      version: 2,
+      projects: [],
+      sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false }],
+    });
   });
 
   it('replaces an unreadable state file with a valid one on the next save', () => {
@@ -370,13 +520,14 @@ describe('createStateStore', () => {
 
     expect(store.saveAttachments(attachments)).toBe(true);
     expect(store.saveWindowGeometry({ width: 640, height: 480 })).toBe(true);
-    expect(store.saveCatalog({ sessions: [] })).toBe(true);
+    const minimal: CatalogState = { version: 2, projects: [], sessions: [] };
+    expect(store.saveCatalog(minimal)).toBe(true);
 
     expect(store.getAttachments()).toEqual(attachments);
-    expect(store.getCatalog()).toEqual({ sessions: [] });
+    expect(store.getCatalog()).toEqual(minimal);
     expect(readAppState(statePath)).toEqual({
       window: { width: 640, height: 480 },
-      catalog: { sessions: [] },
+      catalog: minimal,
       attachments,
     });
   });
@@ -390,7 +541,9 @@ describe('createStateStore', () => {
     const stateDirectory = path.dirname(statePath);
     chmodSync(stateDirectory, 0o500);
     try {
-      expect(writeAppState(statePath, { catalog: { sessions: [] } }, log)).toBe(false);
+      expect(
+        writeAppState(statePath, { catalog: { version: 2, projects: [], sessions: [] } }, log),
+      ).toBe(false);
     } finally {
       chmodSync(stateDirectory, 0o700);
     }

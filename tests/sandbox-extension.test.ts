@@ -703,6 +703,7 @@ describe('subagent sharing', () => {
     sandboxChildExtension(childFake.api);
     const childTools = new Map(childFake.registered.map((tool) => [tool.name, tool]));
     expect([...childTools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
+    expect(childTools.has('project_state')).toBe(false);
     expect(parent.tools.size).toBe(13);
 
     const childStatus = childTools.get('sandbox_status');
@@ -725,6 +726,7 @@ describe('subagent sharing', () => {
     };
     await childFake.beforeAgentStartHandler?.(event, {});
     expect(renderPromptSection(event.systemPromptOptions.sections)).toBe(SANDBOX_PROMPT_TEXT);
+    expect(event.systemPromptOptions.sections['projects']).toBeUndefined();
     expect(childFake.sentMessages).toEqual([]);
   });
 

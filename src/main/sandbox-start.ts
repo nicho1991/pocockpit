@@ -39,7 +39,7 @@ import { sandboxChildEnv } from './sandbox-observation';
 export interface SandboxStartSession {
   readonly id: string;
   readonly title: string;
-  readonly project: string;
+  readonly workingDirectory: string;
   readonly running: boolean;
 }
 
@@ -119,7 +119,7 @@ interface ActiveStart {
 
 interface PendingDraft {
   readonly draftId: string;
-  readonly directory: string;
+  readonly workingDirectory: string;
   readonly sandboxName: string;
 }
 
@@ -344,7 +344,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     const state = draftStates.get(pending.draftId);
     const base = {
       draftId: pending.draftId,
-      directory: pending.directory,
+      workingDirectory: pending.workingDirectory,
       sandboxName: pending.sandboxName,
     };
     if (state?.phase === 'failed') {
@@ -551,8 +551,8 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       drmAvailable: snapshot.drmAvailable,
       drmReason: snapshot.drmReason,
       runtimeFreeBytes: snapshot.runtimeFreeBytes,
-      repoMount: session.project,
-      repoMountIsDirectory: dirExists(session.project),
+      repoMount: session.workingDirectory,
+      repoMountIsDirectory: dirExists(session.workingDirectory),
     });
     if (!preflight.ok) {
       if (existing !== null) {
@@ -564,7 +564,8 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     if (harness === null) {
       return { ok: false, error: SANDBOX_HARNESS_UNAVAILABLE_REASON };
     }
-    const name = existing ?? generateSandboxName(session.project, takenNames(snapshot), random);
+    const name =
+      existing ?? generateSandboxName(session.workingDirectory, takenNames(snapshot), random);
     if ([...activeStarts.values()].some((active) => active.sandboxName === name)) {
       return { ok: false, error: `Sandbox ${name} is already starting.` };
     }
@@ -573,7 +574,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     }
     setOperation(name, sessionId, 'starting', null);
     options.notifyChanged();
-    launch({ kind: 'session', sessionId }, session.project, harness, name);
+    launch({ kind: 'session', sessionId }, session.workingDirectory, harness, name);
     return { ok: true, sandboxName: name };
   }
 
@@ -595,14 +596,14 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
 
   function runDraftStart(
     draftId: string,
-    requestedDirectory: string | null,
+    requestedWorkingDirectory: string | null,
     retry: boolean,
   ): SandboxStartResult {
     const owner: StartOwner = { kind: 'draft', draftId };
     if (activeStartFor(owner) !== undefined) {
       return { ok: false, error: 'A Sandbox start is already in progress.' };
     }
-    let directory = requestedDirectory;
+    let workingDirectory = requestedWorkingDirectory;
     if (retry) {
       const existing = pendingDrafts.get(draftId);
       if (existing === undefined) {
@@ -611,7 +612,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       if (draftStatusFor(existing).state !== 'failed') {
         return { ok: false, error: 'The Sandbox start is not ready to retry.' };
       }
-      directory = existing.directory;
+      workingDirectory = existing.workingDirectory;
     } else {
       if (pendingDrafts.has(draftId)) {
         return { ok: false, error: 'This Draft already has a pending Sandbox.' };
@@ -624,7 +625,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
     }
     const harness = options.harnessPath();
     const snapshot = options.currentSnapshot();
-    const repoMount = directory;
+    const repoMount = workingDirectory;
     const preflight = checkSandboxPreflight({
       harnessAvailable: harness !== null,
       podmanAvailable: snapshot.inventory.available,
@@ -652,7 +653,11 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       return { ok: false, error: `Sandbox ${name} is already starting.` };
     }
     if (existing === undefined) {
-      pendingDrafts.set(draftId, { draftId, directory: repoMount ?? '', sandboxName: name });
+      pendingDrafts.set(draftId, {
+        draftId,
+        workingDirectory: repoMount ?? '',
+        sandboxName: name,
+      });
     }
     setDraftState(draftId, 'starting', null);
     options.notifyChanged();
@@ -945,7 +950,7 @@ export function createSandboxCoordinator(options: SandboxCoordinatorOptions): Sa
       return Promise.resolve(runStart(sessionId));
     },
     startDraftSandbox(request: DraftSandboxStartRequest): SandboxStartResult {
-      return runDraftStart(request.draftId, request.directory, false);
+      return runDraftStart(request.draftId, request.workingDirectory, false);
     },
     retryDraftSandbox(draftId: string): SandboxStartResult {
       return runDraftStart(draftId, null, true);

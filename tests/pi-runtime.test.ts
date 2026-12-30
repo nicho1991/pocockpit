@@ -11,6 +11,8 @@ import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-a
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import type { Artifact } from '../src/shared/artifact';
+import type { ProjectSummary } from '../src/shared/project';
+import { projectPromptContext } from '../src/shared/project-context';
 import { createFakeExtensionApi } from './fake-extension-api';
 import type { FakeExtensionApi } from './fake-extension-api';
 
@@ -32,6 +34,17 @@ function sandboxExtensionFactory(): unknown {
   );
   if (factory === undefined) {
     throw new Error('sandbox extension factory was not registered');
+  }
+  return factory;
+}
+
+function projectExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'projectExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('Project extension factory was not registered');
   }
   return factory;
 }
@@ -436,6 +449,75 @@ describe('startPiSession', () => {
     await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
     expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
+    await session.stop();
+  });
+
+  it('registers the Project extension with live prompt context and the project_state tool', async () => {
+    let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme' };
+    let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
+    let requests = 0;
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      projectContext: () => project,
+      requestProjectState: () => {
+        requests += 1;
+        return Promise.resolve(payload);
+      },
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+
+    expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state']);
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
+    const event = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    const result = await fake.beforeAgentStartHandler?.(event, {});
+    expect(result).toBeUndefined();
+    expect(event.systemPrompt).toBe('base');
+    expect(event.systemPromptOptions.sections['projects']).toBe(
+      projectPromptContext({ id: 'p_acme', name: 'Acme' }),
+    );
+
+    project = { id: 'p_acme', name: 'Acme Labs' };
+    const renamed = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    await fake.beforeAgentStartHandler?.(renamed, {});
+    expect(renamed.systemPromptOptions.sections['projects']).toBe(
+      projectPromptContext({ id: 'p_acme', name: 'Acme Labs' }),
+    );
+    expect(Object.keys(renamed.systemPromptOptions)).not.toContain('forceSystemPrompt');
+
+    const tool = fake.registered.find((candidate) => candidate.name === 'project_state');
+    if (tool === undefined) {
+      throw new Error('project_state was not registered');
+    }
+    const toolResult = await tool.execute(
+      'call-1',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(requests).toBe(1);
+    expect(toolResult.content).toEqual([{ type: 'text', text: payload }]);
+    payload = '{"projects":[],"sessions":[]}';
+    const nextResult = await tool.execute(
+      'call-2',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(nextResult.content).toEqual([{ type: 'text', text: payload }]);
+    expect(requests).toBe(2);
     await session.stop();
   });
 

@@ -1,6 +1,6 @@
 import type { BrowserWindow, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 
-export type ProjectPicker = (
+export type WorkingDirectoryPicker = (
   window: BrowserWindow | null,
   defaultPath: string | null,
 ) => Promise<string | null>;
@@ -10,10 +10,12 @@ export type ShowOpenDialog = (
   options: OpenDialogOptions,
 ) => Promise<Pick<OpenDialogReturnValue, 'canceled' | 'filePaths'>>;
 
-export function createProjectPicker(showOpenDialog: ShowOpenDialog): ProjectPicker {
+export function createWorkingDirectoryPicker(
+  showOpenDialog: ShowOpenDialog,
+): WorkingDirectoryPicker {
   return async (window, defaultPath) => {
     const options: OpenDialogOptions = {
-      title: 'Choose Project directory',
+      title: 'Choose Working Directory',
       properties: ['openDirectory'],
       ...(defaultPath !== null ? { defaultPath } : {}),
     };

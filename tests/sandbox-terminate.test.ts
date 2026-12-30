@@ -517,7 +517,7 @@ function createHarness(
   const session: SandboxStartSession = {
     id: 's1',
     title: 'First session',
-    project: '/home/tester/demo',
+    workingDirectory: '/home/tester/demo',
     running: true,
   };
   const state: { snapshot: SandboxSnapshot; refreshSnapshot?: SandboxSnapshot } = {
@@ -540,7 +540,7 @@ function createHarness(
     },
     timers: timers.timers,
     environment: ENV,
-    dirExists: (path) => path === session.project,
+    dirExists: (path) => path === session.workingDirectory,
     random: () => 0,
   });
   return {

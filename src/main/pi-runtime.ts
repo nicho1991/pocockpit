@@ -10,6 +10,9 @@ import type {
 import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
+import { createProjectExtension } from './project-extension';
+import type { ProjectSummary } from '../shared/project';
+import { PROJECT_STATE_UNAVAILABLE_TEXT } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { prepareSandboxAgentDir } from './sandbox-agent-dir';
@@ -54,6 +57,8 @@ export interface StartPiSessionOptions {
   readonly sessionId?: string;
   readonly onEvent?: (event: PiSessionEvent) => void;
   readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
+  readonly projectContext?: () => ProjectSummary | null;
+  readonly requestProjectState?: () => Promise<string>;
 }
 
 export interface PiSessionHandle {
@@ -115,6 +120,12 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           pi.createMcpExtension(),
           createArtifactExtension(cwd, (artifact) => {
             options.onEvent?.({ type: 'artifact', artifact });
+          }),
+          createProjectExtension({
+            readProjectContext: options.projectContext ?? (() => null),
+            requestProjectState:
+              options.requestProjectState ??
+              (() => Promise.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT))),
           }),
           createSandboxExtension({
             readSnapshot: readSandboxSnapshot,

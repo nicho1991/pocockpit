@@ -2,7 +2,7 @@ import type { BrowserWindow, IpcMain } from 'electron';
 
 import {
   IPC_CHANNELS,
-  parseChooseProjectRequest,
+  parseChooseWorkingDirectoryRequest,
   parseDraftPrepareRequest,
   parseDraftSandboxDropRequest,
   parseDraftSandboxRetryRequest,
@@ -16,7 +16,7 @@ import type {
   SandboxStartResult,
 } from '../shared/bridge';
 import { isFromWindow } from './ipc-window';
-import type { ProjectPicker } from './project-picker';
+import type { WorkingDirectoryPicker } from './project-picker';
 import type { SessionManager } from './session-manager';
 
 export interface DraftSandboxControl {
@@ -26,7 +26,7 @@ export interface DraftSandboxControl {
 }
 
 export interface DraftBridgeOptions {
-  readonly pickProject: ProjectPicker;
+  readonly pickWorkingDirectory: WorkingDirectoryPicker;
   readonly draftSandboxes?: DraftSandboxControl;
 }
 
@@ -41,19 +41,19 @@ export function registerDraftBridge(
   manager: Pick<SessionManager, 'prepareDraft' | 'sendDraft'>,
   options: DraftBridgeOptions,
 ): void {
-  ipc.handle(IPC_CHANNELS.draftChooseProject, async (event, payload: unknown) => {
+  ipc.handle(IPC_CHANNELS.draftChooseWorkingDirectory, async (event, payload: unknown) => {
     if (!isFromWindow(event.sender, getWindow())) {
       return null;
     }
-    const request = parseChooseProjectRequest(payload);
+    const request = parseChooseWorkingDirectoryRequest(payload);
     if (request === null) {
       return null;
     }
     try {
-      const chosen = await options.pickProject(getWindow(), request.defaultPath ?? null);
+      const chosen = await options.pickWorkingDirectory(getWindow(), request.defaultPath ?? null);
       return typeof chosen === 'string' && chosen.trim().length > 0 ? chosen.trim() : null;
     } catch (error) {
-      console.error('[pocockpit] Project picker failed:', error);
+      console.error('[pocockpit] Working Directory picker failed:', error);
       return null;
     }
   });
@@ -69,7 +69,7 @@ export function registerDraftBridge(
         return [];
       }
       try {
-        return [...(await manager.prepareDraft(request.directory))];
+        return [...(await manager.prepareDraft(request.workingDirectory))];
       } catch (error) {
         console.error('[pocockpit] failed to prepare Draft commands:', error);
         return [];
@@ -83,7 +83,7 @@ export function registerDraftBridge(
     }
     const request = parseDraftSendRequest(payload);
     if (request === null) {
-      return { ok: false, error: 'Choose a Project directory and write a prompt first.' };
+      return { ok: false, error: 'Choose a Working Directory and write a prompt first.' };
     }
     try {
       return await manager.sendDraft(request);

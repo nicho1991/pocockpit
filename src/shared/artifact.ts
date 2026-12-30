@@ -74,7 +74,7 @@ function formatArtifactKinds(): string {
 function buildRef(
   kind: ArtifactKind,
   ref: string,
-  projectRoot: string,
+  workingDirectory: string,
 ): { readonly ok: true; readonly ref: string } | { readonly ok: false; readonly error: string } {
   if (kind === 'link') {
     if (!isHttpUrl(ref)) {
@@ -86,7 +86,7 @@ function buildRef(
     return {
       ok: false,
       error:
-        'Image and file artifacts need a filesystem path (absolute or relative to the Project root).',
+        'Image and file artifacts need a filesystem path (absolute or relative to the Working Directory).',
     };
   }
   if (DRIVE_LETTER_PATTERN.test(ref)) {
@@ -101,12 +101,12 @@ function buildRef(
   if (ref.startsWith('/')) {
     return { ok: true, ref: normalizeAbsolutePath(ref) };
   }
-  const root = projectRoot.trim();
+  const root = workingDirectory.trim();
   if (root.length === 0 || !root.startsWith('/')) {
     return {
       ok: false,
       error:
-        'Image and file artifacts need a filesystem path (absolute or relative to the Project root).',
+        'Image and file artifacts need a filesystem path (absolute or relative to the Working Directory).',
     };
   }
   const resolved = resolveInsideRoot(root, ref);
@@ -114,7 +114,7 @@ function buildRef(
     return {
       ok: false,
       error:
-        'Relative image and file artifacts must stay inside the Project root; use an absolute path otherwise.',
+        'Relative image and file artifacts must stay inside the Working Directory; use an absolute path otherwise.',
     };
   }
   return { ok: true, ref: resolved };
@@ -166,13 +166,13 @@ function readArtifactFields(raw: unknown): ArtifactFieldsResult {
   };
 }
 
-export function buildArtifact(raw: unknown, projectRoot: string): BuildArtifactResult {
+export function buildArtifact(raw: unknown, workingDirectory: string): BuildArtifactResult {
   const parsed = readArtifactFields(raw);
   if (!parsed.ok) {
     return parsed;
   }
   const { kind, title } = parsed.fields;
-  const ref = buildRef(kind, parsed.fields.ref.trim(), projectRoot);
+  const ref = buildRef(kind, parsed.fields.ref.trim(), workingDirectory);
   if (!ref.ok) {
     return ref;
   }

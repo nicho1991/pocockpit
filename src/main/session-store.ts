@@ -1,12 +1,17 @@
-import { normalizeProjectPath } from '../shared/project';
-import { deriveSessionTitle } from '../shared/session';
+import { randomUUID } from 'node:crypto';
+
+import { normalizeOptionalWorkingDirectory } from '../shared/draft';
+import { normalizeProjectName } from '../shared/project';
+import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
+import { CATALOG_VERSION } from './app-state';
 import type { AppStateStore, CatalogState, RememberedSession } from './app-state';
 
 export interface DiscoveredSession {
   readonly id: string;
   readonly path: string;
-  readonly project: string;
+  readonly workingDirectory: string;
   readonly name?: string;
   readonly firstMessage?: string;
   readonly modifiedAt: string;
@@ -17,15 +22,18 @@ export type DiscoverPiSessions = () => Promise<readonly DiscoveredSession[]>;
 export type SessionStoreErrorLogger = (message: string, error: unknown) => void;
 
 export interface SessionCatalog {
+  readonly projects: readonly ProjectSummary[];
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
-  readonly selectedProject: string | null;
+  readonly selectedProjectId: string | null;
+  readonly lastWorkingDirectory: string | null;
 }
 
 export interface NewSessionRecord {
   readonly id: string;
   readonly path: string;
-  readonly project: string;
+  readonly workingDirectory: string;
+  readonly projectId?: string | null;
   readonly title: string;
   readonly modifiedAt: string;
 }
@@ -34,27 +42,36 @@ export interface SessionStore {
   refresh(): Promise<SessionCatalog>;
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): SessionCatalog;
-  selectProject(projectPath: string): SessionCatalog;
+  selectProject(projectId: string | null): SessionCatalog;
+  createProject(name: string): SessionCatalog;
+  renameProject(projectId: string, name: string): SessionCatalog;
+  deleteProject(projectId: string): SessionCatalog;
+  moveSession(sessionId: string, projectId: string | null): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
   setTitle(sessionId: string, title: string): SessionCatalog;
   addSession(session: NewSessionRecord): SessionCatalog;
+  setLastWorkingDirectory(workingDirectory: string | null): SessionCatalog;
 }
 
 export interface SessionStoreOptions {
   readonly appState: AppStateStore;
   readonly discover: DiscoverPiSessions;
   readonly logError?: SessionStoreErrorLogger;
+  readonly createProjectId?: () => string;
 }
 
 export interface CatalogMetadata {
   readonly focusedSessionId?: string | null;
-  readonly selectedProject?: string | null;
+  readonly selectedProjectId?: string | null;
+  readonly lastWorkingDirectory?: string | null;
 }
 
 const emptyCatalog: SessionCatalog = {
+  projects: [],
   sessions: [],
   focusedSessionId: null,
-  selectedProject: null,
+  selectedProjectId: null,
+  lastWorkingDirectory: null,
 };
 
 function logStoreError(message: string, error: unknown): void {
@@ -62,19 +79,28 @@ function logStoreError(message: string, error: unknown): void {
 }
 
 function catalogStateOf(
+  projects: readonly ProjectRecord[],
   remembered: readonly RememberedSession[],
   catalog: SessionCatalog,
 ): CatalogState {
   const state: {
+    version: typeof CATALOG_VERSION;
+    projects: readonly ProjectRecord[];
     sessions: readonly RememberedSession[];
+    selectedProjectId?: string | null;
+    lastWorkingDirectory?: string;
     focusedSessionId?: string;
-    selectedProject?: string;
-  } = { sessions: remembered };
+  } = {
+    version: CATALOG_VERSION,
+    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    sessions: remembered,
+    selectedProjectId: catalog.selectedProjectId,
+  };
   if (catalog.focusedSessionId !== null) {
     state.focusedSessionId = catalog.focusedSessionId;
   }
-  if (catalog.selectedProject !== null) {
-    state.selectedProject = catalog.selectedProject;
+  if (catalog.lastWorkingDirectory !== null) {
+    state.lastWorkingDirectory = catalog.lastWorkingDirectory;
   }
   return state;
 }
@@ -82,8 +108,10 @@ function catalogStateOf(
 export function mergeDiscoveredSessions(
   discovered: readonly DiscoveredSession[],
   remembered: readonly RememberedSession[],
+  projects: readonly ProjectSummary[] = [],
   metadata: CatalogMetadata = {},
 ): SessionCatalog {
+  const projectIds = new Set(projects.map((project) => project.id));
   const rememberedById = new Map(remembered.map((entry) => [entry.id, entry]));
   const seen = new Set<string>();
   const sessions: SessionSummary[] = [];
@@ -92,10 +120,16 @@ export function mergeDiscoveredSessions(
       continue;
     }
     seen.add(entry.id);
-    const project = normalizeProjectPath(entry.project);
-    if (project.length === 0) {
+    const workingDirectory = normalizeOptionalWorkingDirectory(entry.workingDirectory);
+    if (workingDirectory === null) {
       continue;
     }
+    const rememberedEntry = rememberedById.get(entry.id);
+    const rememberedProjectId = rememberedEntry?.projectId;
+    const projectId =
+      rememberedProjectId !== undefined && projectIds.has(rememberedProjectId)
+        ? rememberedProjectId
+        : null;
     const titleSource: { name?: string; firstMessage?: string } = {};
     if (entry.name !== undefined) {
       titleSource.name = entry.name;
@@ -106,76 +140,99 @@ export function mergeDiscoveredSessions(
     sessions.push({
       id: entry.id,
       path: entry.path,
-      project,
+      workingDirectory,
+      projectId,
       title: deriveSessionTitle(titleSource),
       modifiedAt: entry.modifiedAt,
-      archived: rememberedById.get(entry.id)?.archived ?? false,
+      archived: rememberedEntry?.archived ?? false,
     });
   }
 
-  const visible = sessions.filter((session) => !session.archived);
-  const focusedSessionId =
-    metadata.focusedSessionId !== undefined &&
-    metadata.focusedSessionId !== null &&
-    visible.some((session) => session.id === metadata.focusedSessionId)
-      ? metadata.focusedSessionId
-      : null;
-  const selectedProject =
-    metadata.selectedProject !== undefined &&
-    metadata.selectedProject !== null &&
-    visible.some(
-      (session) => session.project === normalizeProjectPath(metadata.selectedProject ?? ''),
-    )
-      ? normalizeProjectPath(metadata.selectedProject)
-      : null;
+  const focusedCandidate = metadata.focusedSessionId ?? null;
+  const focusedSession =
+    focusedCandidate === null
+      ? undefined
+      : sessions.find((session) => session.id === focusedCandidate && !session.archived);
+  const focusedSessionId = focusedSession?.id ?? null;
 
-  return { sessions, focusedSessionId, selectedProject };
+  const savedSelection = metadata.selectedProjectId;
+  let selectedProjectId: string | null;
+  if (typeof savedSelection === 'string' && projectIds.has(savedSelection)) {
+    selectedProjectId = savedSelection;
+  } else if (savedSelection === null) {
+    selectedProjectId = null;
+  } else {
+    selectedProjectId = focusedSession?.projectId ?? null;
+  }
+
+  return {
+    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    sessions,
+    focusedSessionId,
+    selectedProjectId,
+    lastWorkingDirectory: normalizeOptionalWorkingDirectory(metadata.lastWorkingDirectory ?? null),
+  };
 }
 
 function mergeRemembered(
-  discovered: readonly DiscoveredSession[],
-  catalog: SessionCatalog,
+  discoveredSessions: readonly SessionSummary[],
   remembered: readonly RememberedSession[],
+  projectIds: ReadonlySet<string>,
 ): RememberedSession[] {
-  const discoveredById = new Map(discovered.map((entry) => [entry.id, entry]));
-  const merged: RememberedSession[] = [];
   const seen = new Set<string>();
-  for (const session of catalog.sessions) {
-    const entry: RememberedSession = {
+  const merged: RememberedSession[] = [];
+  for (const session of discoveredSessions) {
+    const projectId =
+      session.projectId !== null && projectIds.has(session.projectId)
+        ? session.projectId
+        : undefined;
+    merged.push({
       id: session.id,
       path: session.path,
-      project: session.project,
       archived: session.archived,
-    };
-    merged.push(entry);
-    seen.add(entry.id);
+      ...(projectId !== undefined ? { projectId } : {}),
+    });
+    seen.add(session.id);
   }
   for (const entry of remembered) {
-    if (seen.has(entry.id) || discoveredById.has(entry.id)) {
+    if (seen.has(entry.id)) {
       continue;
     }
-    merged.push(entry);
+    const projectId =
+      entry.projectId !== undefined && projectIds.has(entry.projectId)
+        ? entry.projectId
+        : undefined;
+    merged.push({
+      id: entry.id,
+      path: entry.path,
+      archived: entry.archived,
+      ...(projectId !== undefined ? { projectId } : {}),
+    });
   }
   return merged;
 }
 
+function nextUniqueProjectId(
+  createProjectId: () => string,
+  existing: readonly ProjectSummary[],
+): string | null {
+  const candidate = createProjectId().trim();
+  if (candidate.length === 0 || existing.some((project) => project.id === candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
   const logError = options.logError ?? logStoreError;
+  const createProjectId = options.createProjectId ?? (() => `p_${randomUUID()}`);
   let catalog: SessionCatalog = emptyCatalog;
   let remembered: readonly RememberedSession[] = [];
 
   const persist = (next: SessionCatalog): void => {
-    remembered = mergeRemembered(
-      next.sessions.map((session) => ({
-        id: session.id,
-        path: session.path,
-        project: session.project,
-        modifiedAt: session.modifiedAt,
-      })),
-      next,
-      remembered,
-    );
-    options.appState.saveCatalog(catalogStateOf(remembered, next));
+    const projectIds = new Set(next.projects.map((project) => project.id));
+    remembered = mergeRemembered(next.sessions, remembered, projectIds);
+    options.appState.saveCatalog(catalogStateOf(next.projects, remembered, next));
   };
 
   const apply = (next: SessionCatalog, shouldPersist: boolean): SessionCatalog => {
@@ -196,11 +253,28 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         logError('failed to discover pi sessions', error);
         discovered = [];
       }
-      const metadata: CatalogMetadata = {
-        focusedSessionId: persisted?.focusedSessionId ?? null,
-        selectedProject: persisted?.selectedProject ?? null,
-      };
-      const next = mergeDiscoveredSessions(discovered, persisted?.sessions ?? [], metadata);
+      const metadata: {
+        focusedSessionId?: string | null;
+        selectedProjectId?: string | null;
+        lastWorkingDirectory?: string | null;
+      } = {};
+      if (persisted !== null) {
+        if (persisted.focusedSessionId !== undefined) {
+          metadata.focusedSessionId = persisted.focusedSessionId;
+        }
+        if (persisted.selectedProjectId !== undefined) {
+          metadata.selectedProjectId = persisted.selectedProjectId;
+        }
+        if (persisted.lastWorkingDirectory !== undefined) {
+          metadata.lastWorkingDirectory = persisted.lastWorkingDirectory;
+        }
+      }
+      const next = mergeDiscoveredSessions(
+        discovered,
+        persisted?.sessions ?? [],
+        persisted?.projects ?? [],
+        metadata,
+      );
       remembered = persisted?.sessions ?? [];
       return apply(next, true);
     },
@@ -212,34 +286,101 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (session === undefined || session.archived) {
         return catalog;
       }
-      if (catalog.focusedSessionId === sessionId && catalog.selectedProject === session.project) {
+      if (
+        catalog.focusedSessionId === sessionId &&
+        catalog.selectedProjectId === session.projectId
+      ) {
         return catalog;
       }
       return apply(
-        { ...catalog, focusedSessionId: sessionId, selectedProject: session.project },
+        { ...catalog, focusedSessionId: sessionId, selectedProjectId: session.projectId },
         true,
       );
     },
-    selectProject(projectPath: string): SessionCatalog {
-      const normalized = normalizeProjectPath(projectPath);
-      const hasVisibleSession = catalog.sessions.some(
-        (session) => !session.archived && session.project === normalized,
-      );
-      if (!hasVisibleSession || catalog.selectedProject === normalized) {
+    selectProject(projectId: string | null): SessionCatalog {
+      if (projectId !== null && !catalog.projects.some((project) => project.id === projectId)) {
         return catalog;
       }
-      return apply({ ...catalog, selectedProject: normalized }, true);
+      if (catalog.selectedProjectId === projectId) {
+        return catalog;
+      }
+      return apply({ ...catalog, selectedProjectId: projectId }, true);
+    },
+    createProject(name: string): SessionCatalog {
+      const normalized = normalizeProjectName(name);
+      if (normalized === null) {
+        return catalog;
+      }
+      const id = nextUniqueProjectId(createProjectId, catalog.projects);
+      if (id === null) {
+        return catalog;
+      }
+      const project: ProjectRecord = { id, name: normalized };
+      return apply(
+        {
+          ...catalog,
+          projects: [...catalog.projects, project],
+          selectedProjectId: project.id,
+        },
+        true,
+      );
+    },
+    renameProject(projectId: string, name: string): SessionCatalog {
+      const normalized = normalizeProjectName(name);
+      if (normalized === null) {
+        return catalog;
+      }
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target === undefined || target.name === normalized) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { id: project.id, name: normalized } : project,
+      );
+      return apply({ ...catalog, projects }, true);
+    },
+    deleteProject(projectId: string): SessionCatalog {
+      if (!catalog.projects.some((project) => project.id === projectId)) {
+        return catalog;
+      }
+      const projects = catalog.projects.filter((project) => project.id !== projectId);
+      const sessions = catalog.sessions.map((session) =>
+        session.projectId === projectId ? { ...session, projectId: null } : session,
+      );
+      const selectedProjectId =
+        catalog.selectedProjectId === projectId ? null : catalog.selectedProjectId;
+      return apply({ ...catalog, projects, sessions, selectedProjectId }, true);
+    },
+    moveSession(sessionId: string, projectId: string | null): SessionCatalog {
+      if (projectId !== null && !catalog.projects.some((project) => project.id === projectId)) {
+        return catalog;
+      }
+      const target = catalog.sessions.find((session) => session.id === sessionId);
+      if (target === undefined || target.projectId === projectId) {
+        return catalog;
+      }
+      const sessions = catalog.sessions.map((session) =>
+        session.id === sessionId ? { ...session, projectId } : session,
+      );
+      return apply({ ...catalog, sessions }, true);
     },
     addSession(record: NewSessionRecord): SessionCatalog {
-      const project = normalizeProjectPath(record.project);
-      if (record.id.trim().length === 0 || project.length === 0) {
+      const workingDirectory = normalizeOptionalWorkingDirectory(record.workingDirectory);
+      if (record.id.trim().length === 0 || workingDirectory === null) {
         return catalog;
       }
-      const title = record.title.trim().length > 0 ? record.title : 'Untitled session';
+      const requestedProjectId = record.projectId ?? null;
+      const projectId =
+        requestedProjectId !== null &&
+        catalog.projects.some((project) => project.id === requestedProjectId)
+          ? requestedProjectId
+          : null;
+      const title = record.title.trim().length > 0 ? record.title : SESSION_TITLE_FALLBACK;
       const session: SessionSummary = {
         id: record.id,
         path: record.path,
-        project,
+        workingDirectory,
+        projectId,
         title,
         modifiedAt: record.modifiedAt,
         archived: false,
@@ -248,7 +389,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       const sessions = exists
         ? catalog.sessions.map((entry) => (entry.id === record.id ? session : entry))
         : [...catalog.sessions, session];
-      return apply({ sessions, focusedSessionId: session.id, selectedProject: project }, true);
+      return apply(
+        { ...catalog, sessions, focusedSessionId: session.id, selectedProjectId: projectId },
+        true,
+      );
     },
     setArchived(sessionId: string, archived: boolean): SessionCatalog {
       const target = catalog.sessions.find((session) => session.id === sessionId);
@@ -260,15 +404,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       );
       const focusedSessionId =
         archived && catalog.focusedSessionId === sessionId ? null : catalog.focusedSessionId;
-      const projectStillVisible = sessions.some(
-        (session) => !session.archived && session.project === target.project,
-      );
-      const selectedProject = archived
-        ? catalog.selectedProject === target.project && !projectStillVisible
-          ? null
-          : catalog.selectedProject
-        : target.project;
-      return apply({ sessions, focusedSessionId, selectedProject }, true);
+      return apply({ ...catalog, sessions, focusedSessionId }, true);
     },
     setTitle(sessionId: string, title: string): SessionCatalog {
       const target = catalog.sessions.find((session) => session.id === sessionId);
@@ -279,6 +415,13 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         session.id === sessionId ? { ...session, title } : session,
       );
       return apply({ ...catalog, sessions }, false);
+    },
+    setLastWorkingDirectory(workingDirectory: string | null): SessionCatalog {
+      const normalized = normalizeOptionalWorkingDirectory(workingDirectory);
+      if (normalized === catalog.lastWorkingDirectory) {
+        return catalog;
+      }
+      return apply({ ...catalog, lastWorkingDirectory: normalized }, true);
     },
   };
 }
