@@ -25,7 +25,7 @@ A link, image, or file that the agent of a **Session** explicitly published into
 _Avoid_: attachment, output, deliverable, asset
 
 **Questionnaire**:
-A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
+A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
 
 **Question**:
