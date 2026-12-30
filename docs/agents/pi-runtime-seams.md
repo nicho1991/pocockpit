@@ -22,7 +22,7 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `tests/pi-runtime.test.ts` ("registers the Sandbox extension with the stable
   prompt section and live snapshot tools"), `tests/sandbox-agent.test.ts`.
 
-## Per-Session Project prompt context and `project_state` are parent-only
+## Per-Session Project prompt context, `project_state` and `project_notes` are parent-only
 
 - `createProjectExtension` is an inline factory in `createRuntime`'s
   `extensionFactories` (alongside the Artifact and Sandbox extensions), so it is
@@ -61,6 +61,23 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `projectsTotal`/`sessionsTotal`/truncation describe the filtered set. It caps
   at 200 Sessions and 50 KB / 2000 lines, dropping whole trailing Sessions and
   adding `truncated`, `projectsTotal`, `sessionsTotal` only when truncated.
+- `project_notes` is registered next to `project_state` by the same inline
+  extension with label `Read Project Notes`, `executionMode: 'sequential'`,
+  annotations `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`,
+  a zero-argument object schema, and `promptSnippet`/`promptGuidelines`. It is
+  read-only and never injected into Session prompts or `project_state`. `execute`
+  sends `project-notes-request { requestId }` and resolves only from the
+  correlated `project-notes-response { requestId, payload }`; on timeout,
+  malformed response, stop or exit it returns an `isError` result saying current
+  Project notes are unavailable with no cached fallback.
+- Main answers `project-notes-request` from the live in-memory catalog for the
+  calling Session id through `buildProjectNotesPayload`, never from `state.json`
+  or a per-worker copy, so moves, renames and note edits appear on the next
+  call. The payload carries the Project name and raw note when the Session is
+  grouped, or `ungrouped`; `parseProjectNotesPayload` validates it before
+  `projectNotesText` renders the readable `Project: … / Notes:` text, a
+  `Project "…" has no notes.` message for an empty or whitespace note, or the
+  Ungrouped message.
 - Subagents: pi-subagents children build their own `DefaultResourceLoader` with
   `extensionFactories: [...launch.hooks, ...commands, ...codemode, ...builtinMcp]`
   and `appendSystemPrompt` only from the launch's tagged prompt
@@ -68,20 +85,25 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   and `ARTIFACT_HARNESS_NOTE` are not passed. `prepareSandboxAgentDir` only edits
   tool allowlists in the overlay `settings.json`, and the required child extension
   registration adds only `pocockpit-sandbox`. No disk-based extension path adds
-  Project context or `project_state` to children, so children inherit neither and
-  the parent relays grouping facts in the task prompt.
+  Project context, `project_state` or `project_notes` to children, so children
+  inherit none of them and the parent relays grouping facts in the task prompt.
 - Source: `src/shared/project-context.ts`, `src/main/project-extension.ts`,
   `src/main/session-worker.ts`, `src/main/session-manager.ts`,
   `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`.
-- Tests: `tests/project-context.test.ts`, `tests/project-extension.test.ts`,
-  `tests/session-worker-protocol.test.ts`, `tests/session-worker.test.ts`,
+- Tests: `tests/project-context.test.ts` (including notes kept out of prompts
+  and `project_state`), `tests/project-extension.test.ts` (`project_state` and
+  `project_notes` metadata, schema, output and fail-closed errors),
+  `tests/session-worker-protocol.test.ts`,
+  `tests/session-worker.test.ts` (`project-notes-request`/`-response`
+  round-trip, timeout, malformed response, stop/exit rejection),
   `tests/session-manager.test.ts` (live catalog round-trip, context push, Draft
-  and dormant exclusions), `tests/pi-runtime.test.ts` ("registers the Project
-  extension with live prompt context and the project_state tool"),
-  `tests/sandbox-extension.test.ts` ("registers the Session toolset into child
-  Sessions from the shared snapshot provider" — child gets only `sandbox_*` tools
-  and the `<sandbox>` section, no `project_state` or `projects` section),
-  `tests/sandbox-agent-dir.test.ts`.
+  and dormant exclusions, live `project_notes` across moves, renames and note
+  edits), `tests/pi-runtime.test.ts` ("registers the Project extension with live
+  prompt context, project_state and project_notes tools", plus the fail-closed
+  default requester), `tests/sandbox-extension.test.ts` ("registers the Session
+  toolset into child Sessions from the shared snapshot provider" — child gets
+  only `sandbox_*` tools and the `<sandbox>` section, no `project_state`,
+  `project_notes` or `projects` section), `tests/sandbox-agent-dir.test.ts`.
 
 ## All `sandbox_*` tools are registered per Session and fail closed
 
