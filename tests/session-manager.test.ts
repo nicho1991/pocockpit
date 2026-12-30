@@ -1129,7 +1129,9 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.notifyCount()).toBe(notifications + 1);
 
     expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([{ id: created?.id, name: 'Renamed' }]);
+    expect(harness.manager.snapshot().projects).toEqual([
+      { id: created?.id, name: 'Renamed', notes: '' },
+    ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
     expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
     expect(harness.manager.renameProject(created?.id ?? '', '   ')).toBe(false);

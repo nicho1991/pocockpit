@@ -90,6 +90,17 @@
           >
             Sandboxes <span id="sandbox-count" class="tab-count">0</span>
           </button>
+          <button
+            id="tab-notes"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="notes-pane"
+            hidden
+          >
+            Notes
+          </button>
         </div>
         <div id="terminal-views" class="terminal-views"></div>
         <section
@@ -104,6 +115,13 @@
           class="sandboxes-pane"
           role="tabpanel"
           aria-label="Sandboxes"
+          hidden
+        ></section>
+        <section
+          id="notes-pane"
+          class="notes-pane"
+          role="tabpanel"
+          aria-label="Notes"
           hidden
         ></section>
         <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>

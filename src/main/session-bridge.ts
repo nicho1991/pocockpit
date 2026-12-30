@@ -9,6 +9,7 @@ import {
   parseMoveSessionRequest,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
+  parseSaveProjectNoteRequest,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
@@ -85,6 +86,17 @@ export function registerSessionBridge(
       return false;
     }
     return manager.deleteProject(parsed.projectId);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogSaveProjectNote, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return false;
+    }
+    const parsed = parseSaveProjectNoteRequest(payload);
+    if (parsed === null) {
+      return false;
+    }
+    return manager.saveProjectNote(parsed.projectId, parsed.notes);
   });
 
   ipc.handle(IPC_CHANNELS.catalogMoveSession, (event, payload: unknown) => {

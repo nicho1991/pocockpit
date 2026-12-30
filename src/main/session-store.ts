@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
-import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import type { ProjectRecord } from '../shared/project';
 import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
 import { CATALOG_VERSION } from './app-state';
@@ -22,7 +22,7 @@ export type DiscoverPiSessions = () => Promise<readonly DiscoveredSession[]>;
 export type SessionStoreErrorLogger = (message: string, error: unknown) => void;
 
 export interface SessionCatalog {
-  readonly projects: readonly ProjectSummary[];
+  readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly SessionSummary[];
   readonly focusedSessionId: string | null;
   readonly selectedProjectId: string | null;
@@ -46,6 +46,7 @@ export interface SessionStore {
   createProject(name: string): SessionCatalog;
   renameProject(projectId: string, name: string): SessionCatalog;
   deleteProject(projectId: string): SessionCatalog;
+  setProjectNotes(projectId: string, notes: string): SessionCatalog;
   moveSession(sessionId: string, projectId: string | null): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
   setTitle(sessionId: string, title: string): SessionCatalog;
@@ -92,7 +93,11 @@ function catalogStateOf(
     focusedSessionId?: string;
   } = {
     version: CATALOG_VERSION,
-    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    projects: projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      notes: project.notes,
+    })),
     sessions: remembered,
     selectedProjectId: catalog.selectedProjectId,
   };
@@ -108,7 +113,7 @@ function catalogStateOf(
 export function mergeDiscoveredSessions(
   discovered: readonly DiscoveredSession[],
   remembered: readonly RememberedSession[],
-  projects: readonly ProjectSummary[] = [],
+  projects: readonly ProjectRecord[] = [],
   metadata: CatalogMetadata = {},
 ): SessionCatalog {
   const projectIds = new Set(projects.map((project) => project.id));
@@ -166,7 +171,11 @@ export function mergeDiscoveredSessions(
   }
 
   return {
-    projects: projects.map((project) => ({ id: project.id, name: project.name })),
+    projects: projects.map((project) => ({
+      id: project.id,
+      name: project.name,
+      notes: project.notes,
+    })),
     sessions,
     focusedSessionId,
     selectedProjectId,
@@ -214,7 +223,7 @@ function mergeRemembered(
 
 function nextUniqueProjectId(
   createProjectId: () => string,
-  existing: readonly ProjectSummary[],
+  existing: readonly ProjectRecord[],
 ): string | null {
   const candidate = createProjectId().trim();
   if (candidate.length === 0 || existing.some((project) => project.id === candidate)) {
@@ -315,7 +324,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (id === null) {
         return catalog;
       }
-      const project: ProjectRecord = { id, name: normalized };
+      const project: ProjectRecord = { id, name: normalized, notes: '' };
       return apply(
         {
           ...catalog,
@@ -335,7 +344,17 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         return catalog;
       }
       const projects = catalog.projects.map((project) =>
-        project.id === projectId ? { id: project.id, name: normalized } : project,
+        project.id === projectId ? { ...project, name: normalized } : project,
+      );
+      return apply({ ...catalog, projects }, true);
+    },
+    setProjectNotes(projectId: string, notes: string): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target === undefined || target.notes === notes) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { ...project, notes } : project,
       );
       return apply({ ...catalog, projects }, true);
     },

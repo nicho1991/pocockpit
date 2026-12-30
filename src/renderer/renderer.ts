@@ -16,6 +16,8 @@ import type {
   WindowState,
 } from '../shared/bridge';
 import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
+import { PROJECT_NOTE_TAB_LABEL } from '../shared/project-note';
+import type { ProjectRecord } from '../shared/project';
 import type { MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -73,6 +75,7 @@ import {
   resolveProjectRenameSubmission,
   validateProjectNameDraft,
 } from './project-editor';
+import { createProjectNotesPane } from './project-notes';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
 import {
@@ -155,6 +158,12 @@ const sandboxesTab = getButton('tab-sandboxes');
 const sandboxCount = getElement('sandbox-count');
 const sandboxesPane = getElement('sandboxes-pane');
 const sandboxesPaneView = createSandboxesPane(sandboxesPane);
+const notesTab = getButton('tab-notes');
+notesTab.textContent = PROJECT_NOTE_TAB_LABEL;
+const notesPane = getElement('notes-pane');
+const projectNotesPaneView = createProjectNotesPane(notesPane, {
+  save: (projectId, notes) => window.pocockpit.saveProjectNote(projectId, notes),
+});
 const queuePanel = getElement('queue-panel');
 const queuedTray = getElement('queued-tray');
 const messageHint = getElement('message-hint');
@@ -459,19 +468,29 @@ function receiveTerminalOutput(event: SessionTerminalOutput): void {
 window.pocockpit.onTerminalOutput(receiveTerminalOutput);
 window.pocockpit.onArtifactPublished(receiveArtifact);
 
+function switchMainTab(tab: MainTab): void {
+  void projectNotesPaneView.flushPending();
+  activeMainTab = tab;
+}
+
 terminalTab.addEventListener('click', () => {
-  activeMainTab = 'terminal';
+  switchMainTab('terminal');
   render();
 });
 
 artifactsTab.addEventListener('click', () => {
-  activeMainTab = 'artifacts';
+  switchMainTab('artifacts');
   artifactOpenError = null;
   render();
 });
 
 sandboxesTab.addEventListener('click', () => {
-  activeMainTab = 'sandboxes';
+  switchMainTab('sandboxes');
+  render(false);
+});
+
+notesTab.addEventListener('click', () => {
+  switchMainTab('notes');
   render(false);
 });
 
@@ -559,6 +578,16 @@ function hideSandboxesPane(): void {
   sandboxesPane.replaceChildren();
 }
 
+function hideNotesPane(): void {
+  notesPane.hidden = true;
+  projectNotesPaneView.clear();
+}
+
+function renderNotesPane(project: CatalogSnapshot['projects'][number] | null): void {
+  notesPane.hidden = false;
+  projectNotesPaneView.render({ project });
+}
+
 function renderSandboxesPane(): void {
   sandboxesPane.hidden = false;
   const focused = catalog.sessions.find((session) => session.id === catalog.focusedSessionId);
@@ -613,14 +642,19 @@ function sessionRunning(sessionId: string): boolean {
 }
 
 function syncMainPane(focusTerminal = true): void {
+  const selectedProject =
+    catalog.projects.find((project) => project.id === catalog.selectedProjectId) ?? null;
   const visibility = mainTabVisibility({
     draftOpen: draftUi.draft !== null,
     focusedSessionId: catalog.focusedSessionId,
+    projectSelected: selectedProject !== null,
   });
   if (!visibility.visible) {
+    activeMainTab = 'terminal';
     mainTabs.hidden = true;
     hideArtifactsPane();
     hideSandboxesPane();
+    hideNotesPane();
     terminalViewsElement.hidden = true;
     for (const terminalView of terminalViews.values()) {
       terminalView.visible = false;
@@ -639,25 +673,32 @@ function syncMainPane(focusTerminal = true): void {
     terminalView.container.hidden = true;
   }
   const artifacts = focusedId === null ? [] : (sessionArtifacts.get(focusedId) ?? []);
+  const resolvedTab = resolveMainTab(
+    activeMainTab,
+    visibility.artifactsEnabled,
+    visibility.notesEnabled,
+  );
+  if (resolvedTab !== activeMainTab) {
+    activeMainTab = resolvedTab;
+  }
   const {
     activeTab,
     artifactCount: count,
     sandboxCount: totalSandboxes,
-  } = mainTabState(
-    resolveMainTab(activeMainTab, visibility.artifactsEnabled),
-    artifacts,
-    sandboxSnapshot.inventory.sandboxes.length,
-  );
+  } = mainTabState(resolvedTab, artifacts, sandboxSnapshot.inventory.sandboxes.length);
   mainTabs.hidden = false;
   artifactsTab.disabled = !visibility.artifactsEnabled;
+  notesTab.hidden = !visibility.notesEnabled;
   artifactCount.textContent = String(count);
   sandboxCount.textContent = String(totalSandboxes);
   terminalTab.classList.toggle('active', activeTab === 'terminal');
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
   sandboxesTab.classList.toggle('active', activeTab === 'sandboxes');
+  notesTab.classList.toggle('active', activeTab === 'notes');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
   artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
   sandboxesTab.setAttribute('aria-selected', String(activeTab === 'sandboxes'));
+  notesTab.setAttribute('aria-selected', String(activeTab === 'notes'));
 
   const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
   const sessionError = focusedSession?.error;
@@ -674,10 +715,21 @@ function syncMainPane(focusTerminal = true): void {
     queuePanel.hidden = true;
     idlePane.hidden = true;
     hideArtifactsPane();
+    hideNotesPane();
     renderSandboxesPane();
     return;
   }
+  if (activeTab === 'notes') {
+    terminalViewsElement.hidden = true;
+    queuePanel.hidden = true;
+    idlePane.hidden = true;
+    hideArtifactsPane();
+    hideSandboxesPane();
+    renderNotesPane(selectedProject);
+    return;
+  }
   hideSandboxesPane();
+  hideNotesPane();
   if (focusedId === null) {
     hideArtifactsPane();
     terminalViewsElement.hidden = true;
@@ -2285,6 +2337,7 @@ function selectRailGroup(projectId: string | null): void {
   closeTransientMenus();
   projectEditor = null;
   renameEditor.close();
+  void projectNotesPaneView.flushPending();
   view = selectProjectInSidebar(view, projectId);
   window.pocockpit.selectProject(projectId);
   focusAfterRender(`#${railProjectButtonId(projectId)}`);
@@ -2324,7 +2377,7 @@ async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<v
   projectEditor = null;
   renameEditor.close();
   const previousSelectedProjectId = view.selectedProjectId;
-  let created: { readonly id: string; readonly name: string } | null;
+  let created: ProjectRecord | null;
   try {
     created = await window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME);
   } catch (error: unknown) {
@@ -2895,6 +2948,7 @@ function cancelProjectEditor(): void {
     );
     view = { ...view, selectedProjectId: restoredSelection };
     archivedExpandedByGroup.delete(groupKeyFor(editor.projectId));
+    projectNotesPaneView.forgetProject(editor.projectId);
     catalog = {
       ...catalog,
       projects: remainingProjects,
@@ -3034,6 +3088,7 @@ async function confirmDeleteProject(): Promise<void> {
     projectEditor = null;
   }
   archivedExpandedByGroup.delete(groupKeyFor(projectId));
+  projectNotesPaneView.forgetProject(projectId);
   if (view.selectedProjectId === projectId) {
     view = { ...view, selectedProjectId: null };
   }
@@ -3398,6 +3453,12 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
     artifactOpenError = null;
   }
   pendingMainTab = null;
+  const remainingProjectIds = new Set(snapshot.projects.map((project) => project.id));
+  for (const project of catalog.projects) {
+    if (!remainingProjectIds.has(project.id)) {
+      projectNotesPaneView.forgetProject(project.id);
+    }
+  }
   catalog = snapshot;
   view = { ...view, selectedProjectId: snapshot.selectedProjectId };
   if (
@@ -3484,6 +3545,10 @@ document.addEventListener(
 
 emptyNewSessionButton.addEventListener('click', () => {
   openNewSessionDraft();
+});
+
+window.addEventListener('beforeunload', () => {
+  void projectNotesPaneView.flushPending();
 });
 
 window.pocockpit.onCatalogChanged(applyCatalog);
