@@ -25,12 +25,20 @@ A link, image, or file that the agent of a **Session** explicitly published into
 _Avoid_: attachment, output, deliverable, asset
 
 **Questionnaire**:
-A Pocockpit form an agent opens when it has two or more **Questions** to put to the human in one round. It shows one answer field per **Question**, one additional-context field for the whole **Questionnaire**, and a single Submit; the submitted answers return to the **Session** as one message.
+A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
 
 **Question**:
-One question on a **Questionnaire**, with its own answer field. Single questions asked in chat are not a **Questionnaire**.
+One question on a **Questionnaire**, with its own free-text answer field and optional recommendation. Single questions asked in chat are not a **Questionnaire**.
 _Avoid_: query, prompt
+
+**Remarks**:
+Optional free text the human attaches to a whole **Questionnaire**, alongside the per-**Question** answers.
+_Avoid_: additional context, notes
+
+**Questions Tab**:
+The main-pane tab next to **Artifacts** where a **Session**'s **Questionnaires** are listed: unanswered ones render their form there, and answered ones stay as history to revisit.
+_Avoid_: interview tab, questions panel
 
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
