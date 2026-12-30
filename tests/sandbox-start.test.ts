@@ -13,7 +13,7 @@ import {
   encodeSandboxSuffix,
   generateSandboxName,
   isSandboxBuildNotice,
-  sandboxProjectSlug,
+  sandboxWorkingDirectorySlug,
   sandboxStartArgs,
   sandboxStartTimeoutMs,
 } from '../src/shared/sandbox-start';
@@ -31,12 +31,12 @@ async function flushMicrotasks(): Promise<void> {
 }
 
 describe('Sandbox Name generation', () => {
-  it('builds the slug from the Project directory basename', () => {
-    expect(sandboxProjectSlug('/home/tester/My Project!!')).toBe('my-project');
-    expect(sandboxProjectSlug('/home/tester/pocockpit')).toBe('pocockpit');
-    expect(sandboxProjectSlug('/home/tester/---')).toBe('sandbox');
-    expect(sandboxProjectSlug('/')).toBe('sandbox');
-    expect(sandboxProjectSlug('/home/tester/UPPER_case.dir')).toBe('upper-case-dir');
+  it('builds the slug from the Working Directory basename', () => {
+    expect(sandboxWorkingDirectorySlug('/home/tester/My Project!!')).toBe('my-project');
+    expect(sandboxWorkingDirectorySlug('/home/tester/pocockpit')).toBe('pocockpit');
+    expect(sandboxWorkingDirectorySlug('/home/tester/---')).toBe('sandbox');
+    expect(sandboxWorkingDirectorySlug('/')).toBe('sandbox');
+    expect(sandboxWorkingDirectorySlug('/home/tester/UPPER_case.dir')).toBe('upper-case-dir');
   });
 
   it('appends a 6-character random suffix and validates the whole name', () => {
@@ -121,7 +121,7 @@ describe('Sandbox start pre-flight', () => {
     ).toEqual({ ok: false, reason: SANDBOX_DRM_MISSING_REASON });
     expect(checkSandboxPreflight({ ...ready, repoMount: null })).toEqual({
       ok: false,
-      reason: 'The Project directory is missing.',
+      reason: 'The Working Directory is missing.',
     });
     expect(checkSandboxPreflight({ ...ready, repoMountIsDirectory: false })).toEqual({
       ok: false,
@@ -278,7 +278,7 @@ function createHarness(overrides: { snapshot?: SandboxSnapshot; running?: boolea
   const session: SandboxStartSession = {
     id: 's1',
     title: 'First session',
-    project: '/home/tester/demo',
+    workingDirectory: '/home/tester/demo',
     running: overrides.running ?? true,
   };
   const state = { snapshot: overrides.snapshot ?? snapshotWith([]) };
@@ -302,7 +302,7 @@ function createHarness(overrides: { snapshot?: SandboxSnapshot; running?: boolea
     },
     timers: timers.timers,
     environment: ENV,
-    dirExists: (path) => path === session.project,
+    dirExists: (path) => path === session.workingDirectory,
     random: () => 0,
   });
   return {
@@ -424,7 +424,7 @@ describe('Sandbox start orchestration', () => {
       attachmentStore: fakeAttachments().store,
       sessions: (sessionId) =>
         sessionId === 's1'
-          ? { id: 's1', title: 'One', project: '/home/tester/gone', running: true }
+          ? { id: 's1', title: 'One', workingDirectory: '/home/tester/gone', running: true }
           : null,
       currentSnapshot: () => snapshotWith([]),
       refreshInventory: () => Promise.resolve(snapshotWith([])),

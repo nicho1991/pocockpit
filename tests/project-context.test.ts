@@ -1,0 +1,253 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  PROJECT_STATE_MAX_BYTES,
+  PROJECT_STATE_MAX_SESSIONS,
+  buildProjectStatePayload,
+  projectPromptContext,
+} from '../src/shared/project-context';
+import type { ProjectStatePayload } from '../src/shared/project-context';
+import type { ProjectSummary } from '../src/shared/project';
+import { projectSidebar } from '../src/shared/sidebar';
+import type { SessionSummary } from '../src/shared/session';
+
+function session(
+  id: string,
+  overrides: Partial<SessionSummary> & { readonly modifiedAt: string },
+): SessionSummary {
+  return {
+    id,
+    path: `/pi/${id}.jsonl`,
+    workingDirectory: '/work/secret-directory',
+    projectId: null,
+    title: `Session ${id}`,
+    archived: false,
+    ...overrides,
+  };
+}
+
+function parsePayload(text: string): ProjectStatePayload {
+  return JSON.parse(text) as ProjectStatePayload;
+}
+
+describe('Project prompt context wording', () => {
+  it('renders the exact in-Project wording', () => {
+    expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme' })).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
+        'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+        'Call project_state to read the current Projects and Sessions.',
+      ].join('\n'),
+    );
+  });
+
+  it('renders the exact Ungrouped wording for null, missing or blank Projects', () => {
+    const expected = [
+      'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
+      'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+      'Call project_state to read the current Projects and Sessions.',
+    ].join('\n');
+    expect(projectPromptContext(null)).toBe(expected);
+    expect(projectPromptContext({ id: '', name: 'Acme' })).toBe(expected);
+    expect(projectPromptContext({ id: 'p_1', name: '   ' })).toBe(expected);
+  });
+});
+
+describe('project_state payload builder', () => {
+  const projects: readonly ProjectSummary[] = [
+    { id: 'p_acme', name: 'Acme' },
+    { id: 'p_empty', name: 'Empty' },
+    { id: 'p_beta', name: 'Beta' },
+  ];
+
+  it('emits the exact compact shape in Project creation then recency order with Ungrouped last', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('u-new', {
+        projectId: null,
+        title: 'Ungrouped newest',
+        modifiedAt: '2025-01-05T00:00:00.000Z',
+      }),
+      session('b-old', {
+        projectId: 'p_beta',
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      }),
+      session('a-mid', {
+        projectId: 'p_acme',
+        modifiedAt: '2025-01-03T00:00:00.000Z',
+      }),
+      session('a-tie-b', {
+        projectId: 'p_acme',
+        modifiedAt: '2025-01-04T00:00:00.000Z',
+      }),
+      session('a-new', {
+        projectId: 'p_acme',
+        running: true,
+        modifiedAt: '2025-01-04T00:00:00.000Z',
+      }),
+      session('b-new', {
+        projectId: 'p_beta',
+        archived: true,
+        modifiedAt: '2025-01-06T00:00:00.000Z',
+      }),
+      session('unknown-project', {
+        projectId: 'p_deleted',
+        modifiedAt: '2025-01-07T00:00:00.000Z',
+      }),
+    ];
+
+    const text = buildProjectStatePayload({
+      projects,
+      sessions,
+      focusedSessionId: 'a-new',
+    });
+    const payload = parsePayload(text);
+
+    expect(text).toBe(JSON.stringify(payload));
+    expect(Object.keys(payload)).toEqual(['projects', 'sessions']);
+    expect(payload.projects).toEqual([
+      { id: 'p_acme', name: 'Acme' },
+      { id: 'p_empty', name: 'Empty' },
+      { id: 'p_beta', name: 'Beta' },
+    ]);
+    expect(payload.sessions.map((entry) => entry.id)).toEqual([
+      'a-new',
+      'a-tie-b',
+      'a-mid',
+      'b-new',
+      'b-old',
+      'unknown-project',
+      'u-new',
+    ]);
+    expect(payload.sessions[0]).toEqual({
+      id: 'a-new',
+      title: 'Session a-new',
+      projectId: 'p_acme',
+      archived: false,
+      running: true,
+      focused: true,
+      modifiedAt: '2025-01-04T00:00:00.000Z',
+    });
+    expect(payload.sessions.find((entry) => entry.id === 'b-new')).toMatchObject({
+      projectId: 'p_beta',
+      archived: true,
+      running: false,
+      focused: false,
+    });
+    expect(payload.sessions.find((entry) => entry.id === 'unknown-project')?.projectId).toBeNull();
+    expect(payload.sessions.find((entry) => entry.id === 'u-new')?.projectId).toBeNull();
+    expect(Object.keys(payload.sessions[0] ?? {})).toEqual([
+      'id',
+      'title',
+      'projectId',
+      'archived',
+      'running',
+      'focused',
+      'modifiedAt',
+    ]);
+    expect(text).not.toContain('/work/secret-directory');
+    expect(text).not.toContain('/pi/');
+    expect(text).not.toContain('workingDirectory');
+    expect(text).not.toContain('path');
+    expect('truncated' in payload).toBe(false);
+    expect('projectsTotal' in payload).toBe(false);
+    expect('sessionsTotal' in payload).toBe(false);
+  });
+
+  it('uses the same recency comparator and tie-break as the Sidebar projection', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('z', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+      session('a', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+      session('invalid', { projectId: 'p_acme', modifiedAt: 'not-a-date' }),
+      session('newest', { projectId: 'p_acme', modifiedAt: '2025-01-03T00:00:00.000Z' }),
+    ];
+    const payload = parsePayload(
+      buildProjectStatePayload({ projects, sessions, focusedSessionId: null }),
+    );
+    const projection = projectSidebar(projects, sessions, { selectedProjectId: 'p_acme' });
+
+    expect(payload.sessions.map((entry) => entry.id)).toEqual(['newest', 'a', 'z', 'invalid']);
+    expect(projection.sessionList.rows.map((row) => row.id)).toEqual([
+      'newest',
+      'a',
+      'z',
+      'invalid',
+    ]);
+  });
+
+  it('handles an empty catalog and deterministic recency ties', () => {
+    expect(buildProjectStatePayload({ projects: [], sessions: [], focusedSessionId: null })).toBe(
+      '{"projects":[],"sessions":[]}',
+    );
+
+    const payload = parsePayload(
+      buildProjectStatePayload({
+        projects: [],
+        sessions: [
+          session('z', { modifiedAt: 'not-a-date' }),
+          session('a', { modifiedAt: 'not-a-date' }),
+          session('m', { modifiedAt: '2025-01-01T00:00:00.000Z' }),
+        ],
+        focusedSessionId: null,
+      }),
+    );
+    expect(payload.sessions.map((entry) => entry.id)).toEqual(['m', 'a', 'z']);
+  });
+
+  it('caps at 200 Sessions and marks truncation only when Sessions were dropped', () => {
+    const atLimit = Array.from({ length: PROJECT_STATE_MAX_SESSIONS }, (_, index) =>
+      session(`s${String(index).padStart(3, '0')}`, { modifiedAt: '2025-01-01T00:00:00.000Z' }),
+    );
+    const exact = parsePayload(
+      buildProjectStatePayload({ projects: [], sessions: atLimit, focusedSessionId: null }),
+    );
+    expect(exact.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
+    expect('truncated' in exact).toBe(false);
+
+    const over = parsePayload(
+      buildProjectStatePayload({
+        projects: [{ id: 'p_one', name: 'One' }],
+        sessions: [...atLimit, session('s999', { modifiedAt: '2025-01-01T00:00:00.000Z' })],
+        focusedSessionId: null,
+      }),
+    );
+    expect(over.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
+    expect(over.sessions[0]?.id).toBe('s000');
+    expect(over.sessions.at(-1)?.id).toBe('s199');
+    expect(over.projects).toEqual([{ id: 'p_one', name: 'One' }]);
+    expect(over.truncated).toBe(true);
+    expect(over.projectsTotal).toBe(1);
+    expect(over.sessionsTotal).toBe(201);
+  });
+
+  it('drops whole trailing Sessions to stay within the 50 KB limit while keeping Projects complete', () => {
+    const longTitle = 'x'.repeat(400);
+    const sessions = Array.from({ length: PROJECT_STATE_MAX_SESSIONS }, (_, index) =>
+      session(`big-${String(index).padStart(3, '0')}`, {
+        title: longTitle,
+        projectId: 'p_one',
+        modifiedAt: '2025-01-01T00:00:00.000Z',
+      }),
+    );
+    const text = buildProjectStatePayload({
+      projects: [
+        { id: 'p_one', name: 'One' },
+        { id: 'p_two', name: 'Two' },
+      ],
+      sessions,
+      focusedSessionId: null,
+    });
+    const payload = parsePayload(text);
+
+    expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(PROJECT_STATE_MAX_BYTES);
+    expect(payload.projects).toEqual([
+      { id: 'p_one', name: 'One' },
+      { id: 'p_two', name: 'Two' },
+    ]);
+    expect(payload.truncated).toBe(true);
+    expect(payload.projectsTotal).toBe(2);
+    expect(payload.sessionsTotal).toBe(PROJECT_STATE_MAX_SESSIONS);
+    expect(payload.sessions.length).toBeGreaterThan(0);
+    expect(payload.sessions.length).toBeLessThan(PROJECT_STATE_MAX_SESSIONS);
+    expect(payload.sessions[0]?.id).toBe('big-000');
+  });
+});

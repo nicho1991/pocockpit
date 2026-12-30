@@ -42,7 +42,7 @@ function snapshotWith(
 
 const STATUS: DraftSandboxStatus = {
   draftId: 'draft-1',
-  directory: '/home/tester/demo',
+  workingDirectory: '/home/tester/demo',
   sandboxName: 'demo-aaaaaa',
   state: 'starting',
   building: false,
@@ -62,10 +62,10 @@ describe('Draft Sandbox copy and gating', () => {
 
   it('keeps the normal hint plus the no-Sandbox hint only when unchecked', () => {
     expect(draftComposerHint({ sending: false, optIn: false })).toBe(
-      'Choose a Project directory and write a prompt to send. No Sandbox — you can start one later from a running Session.',
+      'Choose a Working Directory and write a prompt to send. No Sandbox — you can start one later from a running Session.',
     );
     expect(draftComposerHint({ sending: false, optIn: true })).toBe(
-      'Choose a Project directory and write a prompt to send.',
+      'Choose a Working Directory and write a prompt to send.',
     );
     expect(draftComposerHint({ sending: true, optIn: false })).toBe(
       'Starting the Session… No Sandbox — you can start one later from a running Session.',
@@ -319,7 +319,7 @@ describe('Draft Sandbox pending attachments', () => {
     const harness = createDraftHarness();
     const result = harness.coordinator.startDraftSandbox({
       draftId: 'draft-1',
-      directory: DIRECTORY,
+      workingDirectory: DIRECTORY,
     });
     expect(result).toEqual({ ok: true, sandboxName: 'demo-aaaaaa' });
     expect(harness.spawns[0]?.args).toEqual([
@@ -336,7 +336,7 @@ describe('Draft Sandbox pending attachments', () => {
     expect(harness.coordinator.draftSandboxes()).toEqual([
       {
         draftId: 'draft-1',
-        directory: DIRECTORY,
+        workingDirectory: DIRECTORY,
         sandboxName: 'demo-aaaaaa',
         state: 'starting',
         building: false,
@@ -347,7 +347,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('advances to Building image… on the Harness build notice', () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.children[0]?.emit(
       'Building image localhost/kde-sandbox:43 from Containerfile (first start)...\n',
     );
@@ -360,14 +360,14 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('projects Live once the start succeeds and inventory sees the Sandbox', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'live')]);
     harness.children[0]?.exit(0);
     await flushMicrotasks();
     expect(harness.coordinator.draftSandboxes()).toEqual([
       {
         draftId: 'draft-1',
-        directory: DIRECTORY,
+        workingDirectory: DIRECTORY,
         sandboxName: 'demo-aaaaaa',
         state: 'live',
         building: false,
@@ -379,14 +379,14 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('keeps the pending Sandbox Attachment and surfaces Start failed with the Harness error', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.children[0]?.emit('cannot create directory /dev/dri: no such device\n');
     harness.children[0]?.exit(2);
     await flushMicrotasks();
     expect(harness.coordinator.draftSandboxes()).toEqual([
       {
         draftId: 'draft-1',
-        directory: DIRECTORY,
+        workingDirectory: DIRECTORY,
         sandboxName: 'demo-aaaaaa',
         state: 'failed',
         building: false,
@@ -398,7 +398,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('retries the same Sandbox Name after a failed start', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.children[0]?.emit('boom\n');
     harness.children[0]?.exit(1);
     await flushMicrotasks();
@@ -457,7 +457,7 @@ describe('Draft Sandbox pending attachments', () => {
       expect(
         testCase.harness.coordinator.startDraftSandbox({
           draftId: 'draft-1',
-          directory: DIRECTORY,
+          workingDirectory: DIRECTORY,
         }),
         testCase.name,
       ).toEqual({ ok: false, error: testCase.error });
@@ -466,14 +466,17 @@ describe('Draft Sandbox pending attachments', () => {
     }
     const missingDirectory = createDraftHarness();
     expect(
-      missingDirectory.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: null }),
-    ).toEqual({ ok: false, error: 'The Project directory is missing.' });
+      missingDirectory.coordinator.startDraftSandbox({
+        draftId: 'draft-1',
+        workingDirectory: null,
+      }),
+    ).toEqual({ ok: false, error: 'The Working Directory is missing.' });
     expect(missingDirectory.spawns).toEqual([]);
   });
 
   it('drops the pending Sandbox Attachment on toggle-off and leaves an in-flight start to finish Unlinked', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     expect(harness.coordinator.dropDraftSandbox('draft-1')).toBe(true);
     expect(harness.coordinator.dropDraftSandbox('draft-1')).toBe(false);
     expect(harness.children[0]?.killed).toBe(false);
@@ -495,7 +498,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('leaves a dropped Live Sandbox Unlinked and allocates a new name on opting in again', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'live')]);
     harness.children[0]?.exit(0);
     await flushMicrotasks();
@@ -503,7 +506,7 @@ describe('Draft Sandbox pending attachments', () => {
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'live')]);
     const second = harness.coordinator.startDraftSandbox({
       draftId: 'draft-1',
-      directory: DIRECTORY,
+      workingDirectory: DIRECTORY,
     });
     expect(second).toEqual({ ok: true, sandboxName: 'demo-aaaaab' });
     const rows = projectSandboxRows({
@@ -516,8 +519,8 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('drops a stale pending Sandbox Attachment when a new Draft opts in', () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-2', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-2', workingDirectory: DIRECTORY });
     expect(harness.coordinator.draftSandboxes().map((status) => status.draftId)).toEqual([
       'draft-2',
     ]);
@@ -526,7 +529,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('promotes a pending Sandbox Attachment atomically to a Session id, moving in-flight operations with it', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     expect(harness.coordinator.promoteDraftSandbox('draft-1', 's1')).toBe(true);
     expect(harness.coordinator.draftSandboxes()).toEqual([]);
     expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
@@ -545,7 +548,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('promotes a failed pending Sandbox Attachment and keeps the attachment', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.children[0]?.emit('boom\n');
     harness.children[0]?.exit(1);
     await flushMicrotasks();
@@ -559,7 +562,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('promotes a Live pending Sandbox Attachment without creating an operation', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'live')]);
     harness.children[0]?.exit(0);
     await flushMicrotasks();
@@ -570,14 +573,14 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('transitions to Start failed when the start exits 0 but never becomes Live', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.state.snapshot = snapshotWith([observation('demo-aaaaaa', 'not-ready')]);
     harness.children[0]?.exit(0);
     await flushMicrotasks();
     expect(harness.coordinator.draftSandboxes()).toEqual([
       {
         draftId: 'draft-1',
-        directory: DIRECTORY,
+        workingDirectory: DIRECTORY,
         sandboxName: 'demo-aaaaaa',
         state: 'failed',
         building: false,
@@ -590,7 +593,7 @@ describe('Draft Sandbox pending attachments', () => {
     });
 
     const missing = createDraftHarness();
-    missing.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    missing.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     missing.children[0]?.exit(0);
     await flushMicrotasks();
     expect(missing.coordinator.draftSandboxes()[0]).toMatchObject({
@@ -601,7 +604,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('leaves an in-flight start untimed and unkilled after drop, including on build notice', async () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     expect(harness.timers.delays()).toEqual([90_000]);
     harness.coordinator.dropDraftSandbox('draft-1');
     expect(harness.timers.delays()).toEqual([]);
@@ -617,7 +620,7 @@ describe('Draft Sandbox pending attachments', () => {
 
   it('drops pending Sandbox Attachments on dispose without stopping or killing and detaches children', () => {
     const harness = createDraftHarness();
-    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', directory: DIRECTORY });
+    harness.coordinator.startDraftSandbox({ draftId: 'draft-1', workingDirectory: DIRECTORY });
     harness.coordinator.dispose();
     expect(harness.children[0]?.killed).toBe(false);
     expect(harness.children[0]?.detached).toBe(true);

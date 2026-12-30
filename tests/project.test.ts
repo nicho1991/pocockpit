@@ -1,19 +1,40 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeOptionalProjectPath, normalizeProjectPath } from '../src/shared/project';
+import {
+  PROJECT_NAME_MAX_LENGTH,
+  UNGROUPED_PROJECT_NAME,
+  checkProjectName,
+  normalizeProjectName,
+  projectNameLength,
+} from '../src/shared/project';
 
-describe('project path normalization', () => {
-  it('trims, collapses duplicate separators and strips a trailing slash', () => {
-    expect(normalizeProjectPath(' /work/new// ')).toBe('/work/new');
-    expect(normalizeProjectPath('/work/alpha/')).toBe('/work/alpha');
-    expect(normalizeProjectPath('/')).toBe('/');
-    expect(normalizeProjectPath('   ')).toBe('');
+describe('Project name normalization', () => {
+  it('trims and collapses internal whitespace', () => {
+    expect(normalizeProjectName('  Acme   Labs \n')).toBe('Acme Labs');
+    expect(normalizeProjectName('Ungrouped')).toBe(UNGROUPED_PROJECT_NAME);
   });
 
-  it('returns null only for absent or blank project paths', () => {
-    expect(normalizeOptionalProjectPath(null)).toBeNull();
-    expect(normalizeOptionalProjectPath('  ')).toBeNull();
-    expect(normalizeOptionalProjectPath(' /work/beta/ ')).toBe('/work/beta');
-    expect(normalizeOptionalProjectPath('/')).toBe('/');
+  it('accepts duplicates, literal Ungrouped, and names up to 60 characters', () => {
+    expect(normalizeProjectName('Acme')).toBe('Acme');
+    expect(normalizeProjectName('a'.repeat(PROJECT_NAME_MAX_LENGTH))).toBe(
+      'a'.repeat(PROJECT_NAME_MAX_LENGTH),
+    );
+  });
+
+  it('rejects empty, whitespace-only and too-long names', () => {
+    expect(normalizeProjectName('')).toBeNull();
+    expect(normalizeProjectName('   \n\t ')).toBeNull();
+    expect(normalizeProjectName('a'.repeat(PROJECT_NAME_MAX_LENGTH + 1))).toBeNull();
+  });
+});
+
+describe('Shared Project name checks', () => {
+  it('reports empty, too-long and normalized valid checks with a shared length', () => {
+    expect(checkProjectName('  Acme   Labs ')).toEqual({ status: 'valid', name: 'Acme Labs' });
+    expect(checkProjectName('  ')).toEqual({ status: 'empty' });
+    expect(checkProjectName('a'.repeat(PROJECT_NAME_MAX_LENGTH + 1))).toEqual({
+      status: 'too-long',
+    });
+    expect(projectNameLength('  Acme   Labs ')).toBe(9);
   });
 });

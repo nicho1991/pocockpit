@@ -1,15 +1,23 @@
 # Pocockpit
 
-A desktop cockpit for running pi coding sessions across local project directories.
+A desktop cockpit for running pi coding sessions in local Working Directories.
 
 ## Language
 
 **Project**:
-A filesystem directory that **Sessions** are bound to. Grouped in the **Sidebar** while it has at least one non-archived **Session**.
+A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**.
 _Avoid_: workspace, repo, folder
 
+**Working Directory**:
+The filesystem directory a **Session**'s pi runtime runs in (`cwd`), chosen when its **Draft Session** is sent and fixed for the **Session**'s lifetime. Independent of **Projects**; relative **Artifact** paths resolve against it.
+_Avoid_: project, project root, folder
+
+**Ungrouped**:
+The state of a **Session** or **Draft Session** with no **Project**; a virtual **Sidebar** section, not a **Project** entity.
+_Avoid_: default project, no-project
+
 **Session**:
-One pi conversation bound to a **Project**. Comes into existence when its first message is sent, not when the user begins composing it.
+One pi conversation belonging to at most one **Project** (otherwise **Ungrouped**) and having one **Working Directory**. Comes into existence when its first message is sent, not when the user begins composing it.
 _Avoid_: chat, thread, agent
 
 **Artifact**:
@@ -17,7 +25,7 @@ A link, image, or file that the agent of a **Session** explicitly published into
 _Avoid_: attachment, output, deliverable, asset
 
 **Draft Session**:
-An unsent new-session composer bound to a chosen **Project** and prompt. Lives only in the main pane and becomes a **Session** when sent.
+An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
 
 **Focused Session**:
@@ -37,11 +45,11 @@ A message submitted to a **Running Session** while it is generating a reply; it 
 _Avoid_: interrupt, steer prompt
 
 **Archived Session**:
-A **Session** hidden from the **Sidebar** by archiving. Its transcript stays on disk and it can be unarchived.
+A **Session** hidden from the **Sidebar**'s active list by archiving; keeps its **Project** membership. Its transcript stays on disk and it can be unarchived.
 _Avoid_: deleted session, closed session
 
 **Sidebar**:
-The left rail that groups **Sessions** under their **Projects** and is the primary place to start, focus, or archive them.
+The left rail that groups **Sessions** under their **Projects** plus a virtual **Ungrouped** section and is the primary place to start, focus, or archive them.
 _Avoid_: explorer, panel, nav
 
 **Settings**:
@@ -89,4 +97,4 @@ _Avoid_: dangling sandbox
 
 - **Session** (unqualified): ambiguous between a host shell session, a **Sandbox**, a **Nested Desktop**, and a systemd user session. Name the specific concept instead.
 
-`npm run check:glossary` machine-checks only the unambiguous `_Avoid_` subset (`sandbox link`, `sandbox binding`, `dangling`) and verifies they stay listed above; the remaining avoided words are context-dependent and stay review judgement.
+`npm run check:glossary` machine-checks only the unambiguous `_Avoid_` subset (`sandbox link`, `sandbox binding`, `dangling`, `project root`) and verifies they stay listed above; the remaining avoided words are context-dependent and stay review judgement.

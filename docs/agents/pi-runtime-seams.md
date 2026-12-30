@@ -22,6 +22,62 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `tests/pi-runtime.test.ts` ("registers the Sandbox extension with the stable
   prompt section and live snapshot tools"), `tests/sandbox-agent.test.ts`.
 
+## Per-Session Project prompt context and `project_state` are parent-only
+
+- `createProjectExtension` is an inline factory in `createRuntime`'s
+  `extensionFactories` (alongside the Artifact and Sandbox extensions), so it is
+  Session-scoped and available from the first request. On every
+  `before_agent_start` it writes `projectPromptContext(...)` into
+  `event.systemPromptOptions.sections['projects']` and returns no `systemPrompt`
+  override or `forceSystemPrompt`, preserving section diffing. The exact
+  in-Project and Ungrouped wording lives in `src/shared/project-context.ts`.
+- Main pushes live membership to workers: `project-context { project }` follows
+  `start` and `sandbox-snapshot` on spawn, and `notifyCatalog` sends another update
+  whenever a Session's Project id or name changes (move/create, rename, delete
+  becomes `project: null`). New and resumed Sessions use the same live lookup
+  before any `submit`. The worker keeps only the latest context and
+  `before_agent_start` reads it each run, so a move, rename or delete mid-run
+  appears from the next run; no value captured at spawn is reused. Compaction
+  needs no special hook because the handler re-asserts the section on the
+  post-compaction run.
+- `project_state` is registered by the same inline extension with label
+  `Read Project State`, `executionMode: 'sequential'`, annotations
+  `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`, zero
+  parameters, and `promptSnippet`/`promptGuidelines`. `execute` sends
+  `projects-state-request { requestId }` and resolves only from the correlated
+  `projects-state-response { requestId, payload }`; on timeout, malformed
+  response, stop or exit it returns an `isError` result saying current Project
+  state is unavailable with no cached fallback.
+- Main builds the payload from the live in-memory catalog (`snapshot()` with the
+  running/focus overlay) through `buildProjectStatePayload`, never from
+  `state.json` or a per-worker copy. It includes Projects in creation order and
+  discovered Sessions only (Draft Sessions and dormant missing-transcript records
+  are absent), ordered by Project creation then `modifiedAt` descending with an id
+  tie-break and Ungrouped last, with no paths or Working Directory. It caps at 200
+  Sessions and 50 KB / 2000 lines, dropping whole trailing Sessions and adding
+  `truncated`, `projectsTotal`, `sessionsTotal` only when truncated.
+- Subagents: pi-subagents children build their own `DefaultResourceLoader` with
+  `extensionFactories: [...launch.hooks, ...commands, ...codemode, ...builtinMcp]`
+  and `appendSystemPrompt` only from the launch's tagged prompt
+  (`pi-subagents/src/runs/shared/child-session.js`); the parent's inline factories
+  and `ARTIFACT_HARNESS_NOTE` are not passed. `prepareSandboxAgentDir` only edits
+  tool allowlists in the overlay `settings.json`, and the required child extension
+  registration adds only `pocockpit-sandbox`. No disk-based extension path adds
+  Project context or `project_state` to children, so children inherit neither and
+  the parent relays grouping facts in the task prompt.
+- Source: `src/shared/project-context.ts`, `src/main/project-extension.ts`,
+  `src/main/session-worker.ts`, `src/main/session-manager.ts`,
+  `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`.
+- Tests: `tests/project-context.test.ts`, `tests/project-extension.test.ts`,
+  `tests/session-worker-protocol.test.ts`, `tests/session-worker.test.ts`,
+  `tests/session-manager.test.ts` (live catalog round-trip, context push, Draft
+  and dormant exclusions), `tests/pi-runtime.test.ts` ("registers the Project
+  extension with live prompt context and the project_state tool"),
+  `tests/sandbox-extension.test.ts` ("registers the Session toolset into child
+  Sessions from the shared snapshot provider" — child gets only `sandbox_*` tools
+  and the `<sandbox>` section, no `project_state` or `projects` section),
+  `tests/sandbox-agent-dir.test.ts`.
+
 ## All `sandbox_*` tools are registered per Session and fail closed
 
 - Every Session worker's pi runtime registers `sandbox_status` plus the twelve

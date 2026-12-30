@@ -72,7 +72,7 @@ describe('Draft composer Sandbox opt-in', () => {
   it('wires validated start, retry and drop calls with an explicit Draft identity', () => {
     const renderer = functionBody(rendererSource, 'renderDraftPane');
     expect(renderer).toContain(
-      'startDraftSandbox({ draftId, directory: draftUi.draft?.directory ?? null })',
+      'startDraftSandbox({ draftId, workingDirectory: draftUi.draft?.workingDirectory ?? null })',
     );
     expect(renderer).toContain('dropDraftSandboxFor(draftId)');
     expect(rendererSource).toContain('window.pocockpit.dropDraftSandbox(draftId)');
@@ -103,9 +103,7 @@ describe('Draft composer Sandbox opt-in', () => {
 
   it('preserves checkbox focus across composer rerenders', () => {
     const renderer = functionBody(rendererSource, 'renderDraftPane');
-    expect(renderer).toContain(
-      "const checkboxFocused = document.activeElement?.id === 'draft-sandbox-optin';",
-    );
+    expect(renderer).toContain("const checkboxFocused = activeId === 'draft-sandbox-optin';");
     expect(renderer).toContain("querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus()");
   });
 
@@ -116,17 +114,15 @@ describe('Draft composer Sandbox opt-in', () => {
     expect(update).toContain('optIn: draftUi.draft !== null && draftUi.sandboxOptIn');
   });
 
-  it('drops the pending Sandbox Attachment on discard, replace and Project change without stopping the Sandbox', () => {
+  it('drops the pending Sandbox Attachment on discard, replace and Working Directory change without stopping the Sandbox', () => {
     const clear = functionBody(rendererSource, 'clearDraft');
     expect(clear).toContain('dropDraftSandboxFor(draftId)');
-    const choose = functionBody(rendererSource, 'chooseProjectForDraft');
-    expect(choose).toContain('resetDraftSandboxForProjectChange()');
-    const reset = functionBody(rendererSource, 'resetDraftSandboxForProjectChange');
+    const choose = functionBody(rendererSource, 'chooseDraftWorkingDirectory');
+    expect(choose).toContain('resetDraftSandboxForWorkingDirectoryChange()');
+    const reset = functionBody(rendererSource, 'resetDraftSandboxForWorkingDirectoryChange');
     expect(reset).toContain('draftUi.sandboxOptIn = false;');
     expect(reset).toContain('draftUi.sandboxError = null;');
     expect(reset).toContain('dropDraftSandboxFor(draftId)');
-    const renderer = functionBody(rendererSource, 'renderDraftPane');
-    expect(renderer).toContain('resetDraftSandboxForProjectChange()');
     expect(rendererSource).not.toContain('stopSandbox');
     expect(rendererSource).not.toContain('terminateSandbox(draftId');
   });

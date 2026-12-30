@@ -262,7 +262,7 @@ function sameOperations(
 function sameDraftStatus(left: DraftSandboxStatus, right: DraftSandboxStatus): boolean {
   return (
     left.draftId === right.draftId &&
-    left.directory === right.directory &&
+    left.workingDirectory === right.workingDirectory &&
     left.sandboxName === right.sandboxName &&
     left.state === right.state &&
     left.building === right.building &&

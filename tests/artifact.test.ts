@@ -8,7 +8,7 @@ import {
 } from '../src/shared/artifact';
 import type { Artifact } from '../src/shared/artifact';
 
-const PROJECT_ROOT = '/home/sandbox/workspace/alpha';
+const WORKING_DIRECTORY = '/home/sandbox/workspace/alpha';
 
 describe('isArtifactKind', () => {
   it('accepts only the fixed artifact kinds', () => {
@@ -31,7 +31,7 @@ describe('buildArtifact', () => {
           ref: '  http://localhost:5173/checkout  ',
           description: '  Local prototype  ',
         },
-        PROJECT_ROOT,
+        WORKING_DIRECTORY,
       ),
     ).toEqual({
       ok: true,
@@ -44,11 +44,11 @@ describe('buildArtifact', () => {
     });
   });
 
-  it('resolves a relative image ref against the Project root', () => {
+  it('resolves a relative image ref against the Working Directory', () => {
     expect(
       buildArtifact(
         { kind: 'image', title: 'Hero screenshot', ref: '.worktrees/checkout/hero-shot.png' },
-        PROJECT_ROOT,
+        WORKING_DIRECTORY,
       ),
     ).toEqual({
       ok: true,
@@ -64,7 +64,7 @@ describe('buildArtifact', () => {
     expect(
       buildArtifact(
         { kind: 'file', title: 'Report', ref: 'reports/./2026//summary.csv' },
-        PROJECT_ROOT,
+        WORKING_DIRECTORY,
       ),
     ).toEqual({
       ok: true,
@@ -77,7 +77,7 @@ describe('buildArtifact', () => {
     expect(
       buildArtifact(
         { kind: 'file', title: 'Report', ref: '/tmp/out/../out/summary.csv' },
-        PROJECT_ROOT,
+        WORKING_DIRECTORY,
       ),
     ).toEqual({
       ok: true,
@@ -89,9 +89,12 @@ describe('buildArtifact', () => {
     });
   });
 
-  it('keeps relative references inside the Project root and rejects escapes', () => {
+  it('keeps relative references inside the Working Directory and rejects escapes', () => {
     expect(
-      buildArtifact({ kind: 'file', title: 'Report', ref: 'reports/../summary.csv' }, PROJECT_ROOT),
+      buildArtifact(
+        { kind: 'file', title: 'Report', ref: 'reports/../summary.csv' },
+        WORKING_DIRECTORY,
+      ),
     ).toEqual({
       ok: true,
       artifact: {
@@ -101,23 +104,23 @@ describe('buildArtifact', () => {
       },
     });
     for (const ref of ['../../etc/passwd', '../alpha2/secret.txt', 'reports/../../outside.csv']) {
-      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, PROJECT_ROOT)).toEqual({
+      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, WORKING_DIRECTORY)).toEqual({
         ok: false,
         error:
-          'Relative image and file artifacts must stay inside the Project root; use an absolute path otherwise.',
+          'Relative image and file artifacts must stay inside the Working Directory; use an absolute path otherwise.',
       });
     }
   });
 
   it('rejects URL-like and drive-letter paths for images and files', () => {
     for (const ref of ['file:/x', 'file:///x', 'https:/example.dev/x']) {
-      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, PROJECT_ROOT)).toEqual({
+      expect(buildArtifact({ kind: 'file', title: 'Report', ref }, WORKING_DIRECTORY)).toEqual({
         ok: false,
         error: 'Image and file artifacts need a filesystem path, not a URL.',
       });
     }
     for (const ref of ['C:/x', 'c:\\x']) {
-      expect(buildArtifact({ kind: 'image', title: 'Shot', ref }, PROJECT_ROOT)).toEqual({
+      expect(buildArtifact({ kind: 'image', title: 'Shot', ref }, WORKING_DIRECTORY)).toEqual({
         ok: false,
         error: 'Image and file artifacts need a POSIX filesystem path, not a drive-letter path.',
       });
@@ -126,7 +129,7 @@ describe('buildArtifact', () => {
 
   it('omits a blank description', () => {
     expect(
-      buildArtifact({ kind: 'link', title: 'Docs', ref: 'https://example.dev' }, PROJECT_ROOT),
+      buildArtifact({ kind: 'link', title: 'Docs', ref: 'https://example.dev' }, WORKING_DIRECTORY),
     ).toEqual({
       ok: true,
       artifact: { kind: 'link', title: 'Docs', ref: 'https://example.dev/' },
@@ -134,7 +137,9 @@ describe('buildArtifact', () => {
   });
 
   it('rejects unsupported kinds with a clear error', () => {
-    expect(buildArtifact({ kind: 'video', title: 'Clip', ref: 'clip.mp4' }, PROJECT_ROOT)).toEqual({
+    expect(
+      buildArtifact({ kind: 'video', title: 'Clip', ref: 'clip.mp4' }, WORKING_DIRECTORY),
+    ).toEqual({
       ok: false,
       error: 'Unsupported artifact kind "video"; expected link, image, or file.',
     });
@@ -147,7 +152,7 @@ describe('buildArtifact', () => {
       'file:///tmp/x',
       'localhost:5173',
     ]) {
-      expect(buildArtifact({ kind: 'link', title: 'Broken', ref }, PROJECT_ROOT)).toEqual({
+      expect(buildArtifact({ kind: 'link', title: 'Broken', ref }, WORKING_DIRECTORY)).toEqual({
         ok: false,
         error: 'Link artifacts need an http(s) URL.',
       });
@@ -156,12 +161,15 @@ describe('buildArtifact', () => {
 
   it('rejects image and file refs that are empty or URL-like', () => {
     for (const kind of ['image', 'file'] as const) {
-      expect(buildArtifact({ kind, title: 'Broken', ref: '   ' }, PROJECT_ROOT)).toEqual({
+      expect(buildArtifact({ kind, title: 'Broken', ref: '   ' }, WORKING_DIRECTORY)).toEqual({
         ok: false,
         error: 'Artifact ref must be a non-empty string.',
       });
       expect(
-        buildArtifact({ kind, title: 'Broken', ref: 'https://example.dev/out.png' }, PROJECT_ROOT),
+        buildArtifact(
+          { kind, title: 'Broken', ref: 'https://example.dev/out.png' },
+          WORKING_DIRECTORY,
+        ),
       ).toEqual({
         ok: false,
         error: 'Image and file artifacts need a filesystem path, not a URL.',
@@ -171,19 +179,19 @@ describe('buildArtifact', () => {
 
   it('rejects missing titles, missing refs and malformed fields', () => {
     expect(
-      buildArtifact({ kind: 'link', title: '  ', ref: 'https://x.dev' }, PROJECT_ROOT),
+      buildArtifact({ kind: 'link', title: '  ', ref: 'https://x.dev' }, WORKING_DIRECTORY),
     ).toEqual({ ok: false, error: 'Artifact title must be a non-empty string.' });
-    expect(buildArtifact({ kind: 'link', title: 'X', ref: 42 }, PROJECT_ROOT)).toEqual({
+    expect(buildArtifact({ kind: 'link', title: 'X', ref: 42 }, WORKING_DIRECTORY)).toEqual({
       ok: false,
       error: 'Artifact ref must be a non-empty string.',
     });
     expect(
       buildArtifact(
         { kind: 'link', title: 'X', ref: 'https://x.dev', description: 7 },
-        PROJECT_ROOT,
+        WORKING_DIRECTORY,
       ),
     ).toEqual({ ok: false, error: 'Artifact description must be a string when provided.' });
-    expect(buildArtifact(null, PROJECT_ROOT)).toEqual({
+    expect(buildArtifact(null, WORKING_DIRECTORY)).toEqual({
       ok: false,
       error: 'Artifact details must be an object.',
     });

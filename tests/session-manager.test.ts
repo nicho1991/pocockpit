@@ -130,7 +130,7 @@ afterEach(() => {
 const discoveredAlpha: DiscoveredSession = {
   id: 'a1',
   path: '/pi/a1.jsonl',
-  project: '/work/alpha',
+  workingDirectory: '/work/alpha',
   name: 'Alpha work',
   modifiedAt: '2025-01-02T00:00:00.000Z',
 };
@@ -138,7 +138,7 @@ const discoveredAlpha: DiscoveredSession = {
 const discoveredBeta: DiscoveredSession = {
   id: 'b1',
   path: '/pi/b1.jsonl',
-  project: '/work/beta',
+  workingDirectory: '/work/beta',
   firstMessage: 'Beta work',
   modifiedAt: '2025-01-01T00:00:00.000Z',
 };
@@ -159,10 +159,12 @@ function createHarness(
     readonly discovered?: readonly DiscoveredSession[];
     readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
     readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
+    readonly seedState?: (statePath: string) => void;
   } = {},
 ): Harness {
   const directory = tempDirectory();
   const statePath = path.join(directory, APP_STATE_FILENAME);
+  options.seedState?.(statePath);
   const appState = createStateStore(statePath, () => undefined);
   const attachments = createAttachmentStore({ appState, logError: () => undefined });
   const store = createSessionStore({
@@ -459,34 +461,47 @@ describe('Session Manager archiving', () => {
     await harness.attachments.flush();
   });
 
-  it('hides a Project from the rail and list when its last non-archived Session is archived', async () => {
+  it('keeps a Project visible and selected when its last active Session is archived', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    expect(project).not.toBeNull();
+    expect(harness.manager.moveSession('a1', project?.id ?? '')).toBe(true);
     harness.manager.focusSession('a1');
 
     await harness.manager.archiveSession('a1');
-    const projection = projectSidebar(harness.manager.snapshot().sessions, {
-      selectedProject: null,
-      collapsed: false,
+    const snapshot = harness.manager.snapshot();
+    const projection = projectSidebar(snapshot.projects, snapshot.sessions, {
+      selectedProjectId: snapshot.selectedProjectId,
       archivedExpanded: true,
     });
 
-    expect(projection.projects.map((project) => project.path)).toEqual(['/work/beta']);
-    expect(projection.sessionList?.project?.path).toBe('/work/beta');
-    expect(projection.archived.rows.map((row) => row.id)).toEqual(['a1']);
+    expect(projection.projects.map((item) => item.name)).toEqual(['Acme', 'Ungrouped']);
+    expect(projection.projects[0]).toMatchObject({
+      id: project?.id,
+      selected: true,
+      sessionCount: 0,
+      archivedCount: 1,
+    });
+    expect(projection.sessionList.project.id).toBe(project?.id);
+    expect(projection.sessionList.rows).toEqual([]);
+    expect(projection.sessionList.archived.rows.map((row) => row.id)).toEqual(['a1']);
+    expect(snapshot.selectedProjectId).toBe(project?.id);
 
     harness.manager.unarchiveSession('a1');
-    const restored = projectSidebar(harness.manager.snapshot().sessions, {
-      selectedProject: harness.manager.snapshot().selectedProject,
-      collapsed: false,
+    const restored = harness.manager.snapshot();
+    const restoredProjection = projectSidebar(restored.projects, restored.sessions, {
+      selectedProjectId: restored.selectedProjectId,
       archivedExpanded: true,
     });
-    expect(restored.projects.map((project) => project.path).sort()).toEqual([
-      '/work/alpha',
-      '/work/beta',
-    ]);
-    expect(restored.archived.count).toBe(0);
+    expect(restoredProjection.projects[0]).toMatchObject({
+      id: project?.id,
+      sessionCount: 1,
+      archivedCount: 0,
+    });
+    expect(restoredProjection.sessionList.archived.count).toBe(0);
     expect(sessionOf(harness, 'a1')?.archived).toBe(false);
+    expect(sessionOf(harness, 'a1')?.projectId).toBe(project?.id);
   });
 
   it('routes Artifacts from a resumed worker after an archived Session is unarchived', async () => {
@@ -570,7 +585,7 @@ describe('Session Manager isolation', () => {
     expect(sessionOf(harness, 'a1')?.error).toBe('missing session transcript');
   });
 
-  it('reports a missing Project directory and recovers when it returns', async () => {
+  it('reports a missing Working Directory and recovers when it returns', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.directories.delete('/work/alpha');
@@ -891,19 +906,19 @@ describe('Session Manager isolation', () => {
 });
 
 describe('Session Manager Draft sends', () => {
-  it('rejects a Draft with a missing directory or whitespace-only prompt without spawning', async () => {
+  it('rejects a Draft with a missing Working Directory or whitespace-only prompt without spawning', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
 
     const blankPrompt = await harness.manager.sendDraft({
-      directory: '/work/alpha',
+      workingDirectory: '/work/alpha',
       prompt: '   \n\t ',
     });
     expect(blankPrompt.ok).toBe(false);
     expect(blankPrompt.ok ? '' : blankPrompt.error).toContain('prompt');
 
     const missing = await harness.manager.sendDraft({
-      directory: '/work/nowhere',
+      workingDirectory: '/work/nowhere',
       prompt: 'Fix it',
     });
     expect(missing.ok).toBe(false);
@@ -913,14 +928,14 @@ describe('Session Manager Draft sends', () => {
     expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
   });
 
-  it('creates a Session and Project only when the Draft worker reports ready', async () => {
+  it('creates an Ungrouped Session and last Working Directory only when the Draft worker reports ready', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.directories.add('/work/brand-new');
     const before = readAppState(harness.statePath, () => undefined);
 
     const pending = harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: '  Fix the brand new project  ',
     });
 
@@ -956,7 +971,8 @@ describe('Session Manager Draft sends', () => {
     expect(snapshot.sessions.at(-1)).toEqual({
       id: 'new-1',
       path: '/pi/sessions/new-1.jsonl',
-      project: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
+      projectId: null,
       title: 'Fix the brand new project',
       modifiedAt: '2025-02-01T00:00:00.000Z',
       archived: false,
@@ -965,12 +981,18 @@ describe('Session Manager Draft sends', () => {
       queue: { steering: [], followUp: [] },
     });
     expect(snapshot.focusedSessionId).toBe('new-1');
-    expect(snapshot.selectedProject).toBe('/work/brand-new');
-    expect(readAppState(harness.statePath, () => undefined)?.catalog?.sessions).toContainEqual({
+    expect(snapshot.selectedProjectId).toBeNull();
+    expect(snapshot.lastWorkingDirectory).toBe('/work/brand-new');
+    const persisted = readAppState(harness.statePath, () => undefined)?.catalog;
+    expect(persisted?.sessions).toContainEqual({
       id: 'new-1',
       path: '/pi/sessions/new-1.jsonl',
-      project: '/work/brand-new',
       archived: false,
+    });
+    expect(persisted).toMatchObject({
+      selectedProjectId: null,
+      focusedSessionId: 'new-1',
+      lastWorkingDirectory: '/work/brand-new',
     });
 
     spawned?.worker.emit({
@@ -998,7 +1020,7 @@ describe('Session Manager Draft sends', () => {
     harness.directories.add('/work/brand-new');
 
     const pending = harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: 'Fix it',
       draftId: 'draft-1',
     });
@@ -1024,7 +1046,10 @@ describe('Session Manager Draft sends', () => {
       },
     });
     await refreshHarness(harness);
-    const pending = harness.manager.sendDraft({ directory: '/work/alpha', prompt: 'Fix it' });
+    const pending = harness.manager.sendDraft({
+      workingDirectory: '/work/alpha',
+      prompt: 'Fix it',
+    });
     const spawned = harness.workers.spawned.at(-1);
     spawned?.worker.emit({
       type: 'ready',
@@ -1035,13 +1060,13 @@ describe('Session Manager Draft sends', () => {
     expect(promotes).toEqual([]);
   });
 
-  it('normalizes the Draft directory before spawning and storing the Session', async () => {
+  it('normalizes the Draft Working Directory before spawning and storing the Session', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.directories.add('/work/brand-new');
 
     const pending = harness.manager.sendDraft({
-      directory: ' /work/brand-new// ',
+      workingDirectory: ' /work/brand-new// ',
       prompt: 'Fix it',
     });
     const spawned = harness.workers.spawned.at(-1);
@@ -1064,7 +1089,8 @@ describe('Session Manager Draft sends', () => {
       sessionFile: '/pi/sessions/new-1.jsonl',
     });
     await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
-    expect(sessionOf(harness, 'new-1')?.project).toBe('/work/brand-new');
+    expect(sessionOf(harness, 'new-1')?.workingDirectory).toBe('/work/brand-new');
+    expect(sessionOf(harness, 'new-1')?.projectId).toBeNull();
     expect(spawned?.worker.sent.at(-1)).toEqual({ type: 'submit', text: 'Fix it' });
   });
 
@@ -1074,7 +1100,7 @@ describe('Session Manager Draft sends', () => {
     harness.directories.add('/work/brand-new');
 
     const pending = harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: 'Fix it',
     });
     const spawned = harness.workers.spawned.at(-1);
@@ -1083,6 +1109,141 @@ describe('Session Manager Draft sends', () => {
     await expect(pending).resolves.toEqual({ ok: false, error: 'pi failed to start' });
     expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
     expect(sessionOf(harness, 'new-1')).toBeUndefined();
+  });
+});
+
+describe('Session Manager Projects and Session moves', () => {
+  it('creates, renames and deletes Projects through the manager and broadcasts changes', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const notifications = harness.notifyCount();
+
+    const created = harness.manager.createProject('  Acme   Labs ');
+    expect(created?.name).toBe('Acme Labs');
+    expect(created?.id.startsWith('p_')).toBe(true);
+    expect(harness.manager.snapshot().projects).toEqual([created]);
+    expect(harness.manager.snapshot().selectedProjectId).toBe(created?.id);
+    expect(harness.notifyCount()).toBe(notifications + 1);
+
+    expect(harness.manager.createProject('   ')).toBeNull();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+
+    expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
+    expect(harness.manager.snapshot().projects).toEqual([{ id: created?.id, name: 'Renamed' }]);
+    expect(harness.notifyCount()).toBe(notifications + 2);
+    expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
+    expect(harness.manager.renameProject(created?.id ?? '', '   ')).toBe(false);
+    expect(harness.notifyCount()).toBe(notifications + 2);
+
+    expect(harness.manager.deleteProject(created?.id ?? '')).toBe(true);
+    expect(harness.manager.snapshot().projects).toEqual([]);
+    expect(harness.manager.snapshot().selectedProjectId).toBeNull();
+    expect(harness.manager.deleteProject('p_missing')).toBe(false);
+    expect(harness.notifyCount()).toBe(notifications + 3);
+  });
+
+  it('returns the exact created Project even when the store does not append it last', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const base = harness.store;
+    const existing = base.createProject('Existing');
+    const reorderedStore: SessionStore = {
+      ...base,
+      createProject(name) {
+        const before = base.snapshot();
+        const next = base.createProject(name);
+        const created = next.projects.at(-1);
+        if (next === before || created === undefined) {
+          return next;
+        }
+        return {
+          ...next,
+          projects: [created, ...next.projects.slice(0, -1)],
+        };
+      },
+    };
+    const manager = createSessionManager({
+      store: reorderedStore,
+      attachments: harness.attachments,
+      spawnWorker: harness.workers.factory,
+    });
+
+    const created = manager.createProject('  Acme  ');
+    expect(created?.name).toBe('Acme');
+    expect(created?.id).toMatch(/^p_/u);
+    expect(created?.id).not.toBe(existing.projects[0]?.id);
+    expect(manager.snapshot().projects.map((project) => project.id)).toContain(created?.id);
+  });
+
+  it('moves active and archived Sessions without touching focus, selection, runtime or archive state', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    await harness.manager.archiveSession('a1');
+    harness.manager.focusSession('b1');
+    harness.manager.selectProject(null);
+    const before = harness.manager.snapshot();
+
+    expect(harness.manager.moveSession('a1', project?.id ?? '')).toBe(true);
+    const after = harness.manager.snapshot();
+    expect(after.sessions.find((session) => session.id === 'a1')).toMatchObject({
+      projectId: project?.id,
+      archived: true,
+      workingDirectory: '/work/alpha',
+    });
+    expect(after.focusedSessionId).toBe(before.focusedSessionId);
+    expect(after.selectedProjectId).toBe(before.selectedProjectId);
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(harness.manager.moveSession('missing', project?.id ?? '')).toBe(false);
+    expect(harness.manager.moveSession('b1', 'p_missing')).toBe(false);
+  });
+
+  it('starts a Draft in the requested target Project and falls back to Ungrouped if it was deleted', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+    const project = harness.manager.createProject('Acme');
+    if (project === null) {
+      throw new Error('Project was not created');
+    }
+
+    const pending = harness.manager.sendDraft({
+      workingDirectory: '/work/brand-new',
+      prompt: 'Fix it',
+      targetProjectId: project.id,
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(sessionOf(harness, 'new-1')).toMatchObject({
+      workingDirectory: '/work/brand-new',
+      projectId: project.id,
+    });
+    expect(harness.manager.snapshot().selectedProjectId).toBe(project.id);
+    expect(harness.manager.snapshot().lastWorkingDirectory).toBe('/work/brand-new');
+
+    harness.manager.deleteProject(project.id);
+    const nextPending = harness.manager.sendDraft({
+      workingDirectory: '/work/brand-new',
+      prompt: 'Fix it again',
+      targetProjectId: project.id,
+    });
+    const nextSpawn = harness.workers.spawned.at(-1);
+    nextSpawn?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-2',
+      sessionFile: '/pi/sessions/new-2.jsonl',
+    });
+    await expect(nextPending).resolves.toEqual({ ok: true, sessionId: 'new-2' });
+    expect(sessionOf(harness, 'new-2')).toMatchObject({
+      workingDirectory: '/work/brand-new',
+      projectId: null,
+    });
+    expect(harness.manager.snapshot().selectedProjectId).toBeNull();
   });
 });
 
@@ -1228,7 +1389,7 @@ describe('Session Manager Draft command preparation', () => {
     });
 
     const result = await harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: '  /grill-with-docs please review  ',
     });
 
@@ -1249,7 +1410,7 @@ describe('Session Manager Draft command preparation', () => {
     harness.directories.add('/work/brand-new');
 
     const pending = harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: '/grill-with-docs do it',
     });
     const spawned = harness.workers.spawned.at(-1);
@@ -1295,7 +1456,7 @@ describe('Session Manager Draft command preparation', () => {
     });
     await harness.manager.prepareDraft('/work/brand-new');
     const result = await harness.manager.sendDraft({
-      directory: '/work/brand-new',
+      workingDirectory: '/work/brand-new',
       prompt: 'Fix it',
     });
     expect(result).toEqual({ ok: true, sessionId: 'new-1' });
@@ -1312,7 +1473,7 @@ describe('Session Manager Draft command preparation', () => {
 
     const first = await prepareDraft(harness, '/work/brand-new', { sessionId: 'new-1' });
     const pending = harness.manager.sendDraft({
-      directory: '/work/alpha',
+      workingDirectory: '/work/alpha',
       prompt: 'Fix it',
     });
     const second = harness.workers.spawned.at(-1);
@@ -1336,7 +1497,10 @@ describe('Session Manager Draft command preparation', () => {
     await harness.manager.prepareDraft(null);
     expect(first.spawned?.worker.sent).toContainEqual({ type: 'stop' });
 
-    const pending = harness.manager.sendDraft({ directory: '/work/brand-new', prompt: 'Fix it' });
+    const pending = harness.manager.sendDraft({
+      workingDirectory: '/work/brand-new',
+      prompt: 'Fix it',
+    });
     const second = harness.workers.spawned.at(-1);
     expect(second?.start.sessionId).toBe('new-2');
     second?.worker.emit({
@@ -1358,7 +1522,7 @@ describe('Session Manager renaming', () => {
         {
           id: 'a1',
           path: transcript,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
@@ -1384,7 +1548,7 @@ describe('Session Manager renaming', () => {
       title: 'Release notes',
     });
     expect(after.focusedSessionId).toBe(before.focusedSessionId);
-    expect(after.selectedProject).toBe(before.selectedProject);
+    expect(after.selectedProjectId).toBe(before.selectedProjectId);
     expect(readAppState(harness.statePath, () => undefined)).toEqual(beforeState);
   });
 });
@@ -1605,7 +1769,7 @@ describe('Session Manager rename validation and dormant failures', () => {
         {
           id: 'a1',
           path: transcript,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
@@ -1630,7 +1794,7 @@ describe('Session Manager rename validation and dormant failures', () => {
         {
           id: 'a1',
           path: transcript,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
@@ -1657,7 +1821,7 @@ describe('Session Manager rename validation and dormant failures', () => {
         {
           id: 'a1',
           path: invalid,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
@@ -1685,7 +1849,7 @@ describe('Session Manager dormant rename catalog isolation', () => {
         {
           id: 'a1',
           path: transcript,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
@@ -1724,14 +1888,14 @@ describe('Session Manager dormant rename catalog isolation', () => {
         {
           id: 'a1',
           path: firstTranscript,
-          project: '/work/alpha',
+          workingDirectory: '/work/alpha',
           name: 'Alpha work',
           modifiedAt: '2025-01-02T00:00:00.000Z',
         },
         {
           id: 'b1',
           path: secondTranscript,
-          project: '/work/beta',
+          workingDirectory: '/work/beta',
           name: 'Beta work',
           modifiedAt: '2025-01-01T00:00:00.000Z',
         },
@@ -1828,5 +1992,286 @@ describe('Session Manager Sandbox snapshot push', () => {
       type: 'sandbox-snapshot',
       snapshot: EMPTY_WORKER_SANDBOX_SNAPSHOT,
     });
+  });
+});
+
+describe('Session Manager Project prompt context and project_state', () => {
+  interface ProjectStateLike {
+    readonly projects: readonly { readonly id: string; readonly name: string }[];
+    readonly sessions: readonly {
+      readonly id: string;
+      readonly title: string;
+      readonly projectId: string | null;
+      readonly archived: boolean;
+      readonly running: boolean;
+      readonly focused: boolean;
+      readonly modifiedAt: string;
+    }[];
+    readonly truncated?: boolean;
+    readonly projectsTotal?: number;
+    readonly sessionsTotal?: number;
+  }
+
+  function projectStateRequest(
+    worker: FakeWorker | undefined,
+    requestId: number,
+  ): ProjectStateLike {
+    if (worker === undefined) {
+      throw new Error('expected a worker');
+    }
+    worker.emit({ type: 'projects-state-request', requestId });
+    const response = worker.sent.find(
+      (message) => message.type === 'projects-state-response' && message.requestId === requestId,
+    );
+    if (response?.type !== 'projects-state-response') {
+      throw new Error('expected a projects-state response');
+    }
+    return JSON.parse(response.payload) as ProjectStateLike;
+  }
+
+  function projectContextMessages(worker: FakeWorker | undefined): unknown[] {
+    return (worker?.sent ?? []).filter((message) => message.type === 'project-context');
+  }
+
+  it('pushes initial and updated Project context to running workers on moves, renames and deletes', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+    expect(projectContextMessages(alpha)).toEqual([{ type: 'project-context', project: null }]);
+    expect(projectContextMessages(beta)).toEqual([{ type: 'project-context', project: null }]);
+    const betaContextCount = projectContextMessages(beta).length;
+
+    const project = harness.manager.createProject('Acme');
+    if (project === null) {
+      throw new Error('Project was not created');
+    }
+    harness.manager.moveSession('a1', project.id);
+    expect(projectContextMessages(alpha).at(-1)).toEqual({
+      type: 'project-context',
+      project: { id: project.id, name: 'Acme' },
+    });
+    expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
+
+    harness.manager.renameProject(project.id, 'Acme Labs');
+    expect(projectContextMessages(alpha).at(-1)).toEqual({
+      type: 'project-context',
+      project: { id: project.id, name: 'Acme Labs' },
+    });
+    expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
+
+    harness.manager.deleteProject(project.id);
+    expect(projectContextMessages(alpha).at(-1)).toEqual({
+      type: 'project-context',
+      project: null,
+    });
+    expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
+  });
+
+  it('starts a resumed worker with the current Project context', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = harness.manager.createProject('Acme');
+    if (project === null) {
+      throw new Error('Project was not created');
+    }
+    harness.manager.moveSession('a1', project.id);
+    harness.manager.focusSession('a1');
+    expect(projectContextMessages(harness.workers.spawned[0]?.worker).at(-1)).toEqual({
+      type: 'project-context',
+      project: { id: project.id, name: 'Acme' },
+    });
+
+    await harness.manager.archiveSession('a1');
+    harness.manager.renameProject(project.id, 'Acme Labs');
+    harness.manager.unarchiveSession('a1');
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(projectContextMessages(harness.workers.spawned[1]?.worker).at(-1)).toEqual({
+      type: 'project-context',
+      project: { id: project.id, name: 'Acme Labs' },
+    });
+  });
+
+  it('pushes the target Project context before submitting a new Draft Session', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+    const project = harness.manager.createProject('Acme');
+    if (project === null) {
+      throw new Error('Project was not created');
+    }
+
+    const pending = harness.manager.sendDraft({
+      workingDirectory: '/work/brand-new',
+      prompt: 'Fix it',
+      targetProjectId: project.id,
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+
+    const sent = spawned?.worker.sent ?? [];
+    const lastContextIndex = sent.map((message) => message.type).lastIndexOf('project-context');
+    const submitIndex = sent.findIndex((message) => message.type === 'submit');
+    expect(lastContextIndex).toBeGreaterThan(-1);
+    expect(submitIndex).toBeGreaterThan(lastContextIndex);
+    expect(sent[lastContextIndex]).toEqual({
+      type: 'project-context',
+      project: { id: project.id, name: 'Acme' },
+    });
+  });
+
+  it('answers projects-state requests from the live catalog with moves, renames, archive, focus and request ids', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const acme = harness.manager.createProject('Acme');
+    const betaProject = harness.manager.createProject('Beta');
+    if (acme === null || betaProject === null) {
+      throw new Error('Projects were not created');
+    }
+    harness.manager.moveSession('a1', acme.id);
+    harness.manager.moveSession('b1', betaProject.id);
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const beta = harness.workers.spawned[1]?.worker;
+
+    const initial = projectStateRequest(alpha, 7);
+    expect(initial.projects).toEqual([
+      { id: acme.id, name: 'Acme' },
+      { id: betaProject.id, name: 'Beta' },
+    ]);
+    expect(initial.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    expect(initial.sessions.find((session) => session.id === 'a1')).toMatchObject({
+      projectId: acme.id,
+      archived: false,
+      running: true,
+      focused: false,
+    });
+    expect(initial.sessions.find((session) => session.id === 'b1')).toMatchObject({
+      projectId: betaProject.id,
+      archived: false,
+      running: true,
+      focused: true,
+    });
+    expect('truncated' in initial).toBe(false);
+
+    const gamma = harness.manager.createProject('Gamma');
+    if (gamma === null) {
+      throw new Error('Project was not created');
+    }
+    expect(projectStateRequest(alpha, 8).projects).toEqual([
+      { id: acme.id, name: 'Acme' },
+      { id: betaProject.id, name: 'Beta' },
+      { id: gamma.id, name: 'Gamma' },
+    ]);
+    harness.manager.moveSession('b1', gamma.id);
+    expect(projectStateRequest(alpha, 9).sessions.map((session) => session.id)).toEqual([
+      'a1',
+      'b1',
+    ]);
+    expect(
+      projectStateRequest(alpha, 10).sessions.find((session) => session.id === 'b1')?.projectId,
+    ).toBe(gamma.id);
+
+    harness.manager.renameProject(acme.id, 'Acme Labs');
+    expect(projectStateRequest(alpha, 11).projects).toEqual([
+      { id: acme.id, name: 'Acme Labs' },
+      { id: betaProject.id, name: 'Beta' },
+      { id: gamma.id, name: 'Gamma' },
+    ]);
+
+    await harness.manager.archiveSession('a1');
+    await Promise.resolve();
+    const afterArchive = projectStateRequest(beta, 12);
+    expect(afterArchive.sessions.find((session) => session.id === 'a1')).toMatchObject({
+      projectId: acme.id,
+      archived: true,
+      running: false,
+      focused: false,
+    });
+
+    harness.manager.deleteProject(acme.id);
+    const afterDelete = projectStateRequest(beta, 13);
+    expect(afterDelete.projects).toEqual([
+      { id: betaProject.id, name: 'Beta' },
+      { id: gamma.id, name: 'Gamma' },
+    ]);
+    expect(afterDelete.sessions.find((session) => session.id === 'a1')?.projectId).toBeNull();
+    expect(afterDelete.sessions.find((session) => session.id === 'b1')).toMatchObject({
+      projectId: gamma.id,
+      focused: true,
+    });
+  });
+
+  it('excludes Draft Sessions, dormant records and filesystem paths from project_state', async () => {
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            catalog: {
+              version: 2,
+              projects: [],
+              sessions: [
+                {
+                  id: 'dormant-1',
+                  path: '/pi/dormant-1.jsonl',
+                  archived: false,
+                },
+              ],
+              selectedProjectId: null,
+            },
+          }),
+        );
+      },
+    });
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    const pending = harness.manager.prepareDraft('/work/brand-new');
+    const draftWorker = harness.workers.spawned.at(-1)?.worker;
+    const payload = projectStateRequest(draftWorker, 3);
+    expect(payload.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+    const serialized = JSON.stringify(payload);
+    expect(serialized).not.toContain('dormant-1');
+    expect(serialized).not.toContain('/work/');
+    expect(serialized).not.toContain('/pi/');
+    expect(serialized).not.toContain('workingDirectory');
+
+    if (draftWorker !== undefined) {
+      draftWorker.emit({
+        type: 'ready',
+        sessionId: 'new-1',
+        sessionFile: '/pi/sessions/new-1.jsonl',
+      });
+      draftWorker.emit({ type: 'commands', commands: [] });
+    }
+    await expect(pending).resolves.toEqual([]);
+    const afterDraft = projectStateRequest(alpha, 4);
+    expect(afterDraft.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
+  });
+
+  it('does not answer a projects-state request after the worker exits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emitExit(1);
+    alpha?.emit({ type: 'projects-state-request', requestId: 5 });
+    expect(
+      alpha?.sent.some(
+        (message) => message.type === 'projects-state-response' && message.requestId === 5,
+      ),
+    ).toBe(false);
   });
 });

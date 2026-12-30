@@ -13,10 +13,6 @@ const ALLOWLIST = new Map([
     'loaded by path as a pi-subagents required child extension in sandbox-child-registration.ts',
   ],
   [
-    'src/shared/draft.ts:openDraft',
-    'exercised by tests/draft.test.ts only; the renderer keeps its own draft state',
-  ],
-  [
     'src/shared/sandbox-agent.ts:SANDBOX_PROMPT_TEXT',
     'prompt section is assembled in sandbox-extension.ts from its parts; tests assert the rendered prompt',
   ],

@@ -169,7 +169,7 @@ describe('Session row and context menu affordances', () => {
 
   it('renders Session rows as containers with real buttons inside', () => {
     expect(rendererSource).toContain("document.createElement('div')");
-    expect(rendererSource).toContain("main.className = 'session-row-main';");
+    expect(rendererSource).toContain("createElement('button', 'session-row-main')");
     expect(rendererSource).toContain('container.append(main, chip);');
     expect(rendererSource).toContain('container.append(main, start);');
     expect(rendererSource).toContain('sessionSandboxAffordance(');

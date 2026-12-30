@@ -27,7 +27,7 @@ const PRESENT_ARTIFACT_PARAMETERS = Type.Object({
   title: Type.String({ description: 'Short human-readable label shown on the card' }),
   ref: Type.String({
     description:
-      'http(s) URL for links, or a path absolute or relative to the Project root for images and files',
+      'http(s) URL for links, or a path absolute or relative to the Working Directory for images and files',
   }),
   description: Type.Optional(
     Type.String({ description: 'Optional secondary explanation shown on the card' }),
@@ -43,14 +43,14 @@ export interface PresentArtifactDetails {
 }
 
 export function createPresentArtifactTool(
-  projectRoot: string,
+  workingDirectory: string,
   publish: (artifact: Artifact) => void,
 ): ToolDefinition<typeof PRESENT_ARTIFACT_PARAMETERS, PresentArtifactDetails> {
   return {
     name: PRESENT_ARTIFACT_TOOL_NAME,
     label: 'Present Artifact',
     description:
-      'Publish a link, image, or file into the Artifacts tab of this Session so the user can open it with one click. Call present_artifact with kind "link" and an http(s) URL as ref, or kind "image" or "file" with a filesystem path (absolute, or relative to the Project root) as ref. Publishing an existing ref updates that card.',
+      'Publish a link, image, or file into the Artifacts tab of this Session so the user can open it with one click. Call present_artifact with kind "link" and an http(s) URL as ref, or kind "image" or "file" with a filesystem path (absolute, or relative to the Working Directory) as ref. Publishing an existing ref updates that card.',
     promptSnippet: 'Publish a link, image, or file to the Session Artifacts tab',
     executionMode: 'sequential',
     parameters: PRESENT_ARTIFACT_PARAMETERS,
@@ -58,7 +58,7 @@ export function createPresentArtifactTool(
       _toolCallId,
       params: PresentArtifactParams,
     ): Promise<AgentToolResult<PresentArtifactDetails>> {
-      const built = buildArtifact(params, projectRoot);
+      const built = buildArtifact(params, workingDirectory);
       if (!built.ok) {
         return Promise.resolve({
           content: [{ type: 'text', text: `Could not publish the artifact: ${built.error}` }],
@@ -81,10 +81,10 @@ export function createPresentArtifactTool(
 }
 
 export function createArtifactExtension(
-  projectRoot: string,
+  workingDirectory: string,
   publish: (artifact: Artifact) => void,
 ): ExtensionFactory {
   return function artifactExtension(pi: ExtensionAPI): void {
-    pi.registerTool(createPresentArtifactTool(projectRoot, publish));
+    pi.registerTool(createPresentArtifactTool(workingDirectory, publish));
   };
 }

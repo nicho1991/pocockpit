@@ -13,7 +13,7 @@ export type DraftSandboxState = (typeof DRAFT_SANDBOX_STATES)[number];
 
 export interface DraftSandboxStatus {
   readonly draftId: string;
-  readonly directory: string;
+  readonly workingDirectory: string;
   readonly sandboxName: string;
   readonly state: DraftSandboxState;
   readonly building: boolean;
@@ -106,7 +106,7 @@ export function draftSandboxStatusFor(
   return snapshot.draftSandboxes.find((status) => status.draftId === draftId) ?? null;
 }
 
-export const NORMAL_DRAFT_HINT = 'Choose a Project directory and write a prompt to send.';
+export const NORMAL_DRAFT_HINT = 'Choose a Working Directory and write a prompt to send.';
 export const SENDING_DRAFT_HINT = 'Starting the Session…';
 
 export function draftComposerHint(input: {
