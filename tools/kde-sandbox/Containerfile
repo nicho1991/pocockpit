@@ -17,6 +17,8 @@ RUN set -eux; \
         /home/sandbox/.local/state; \
     dnf install -y --setopt=install_weak_deps=False \
         sway grim wayland-utils procps-ng psmisc nodejs npm ffmpeg-free; \
+    rm -f /usr/lib64/qt6/plugins/kf6/kded/bluedevil.so \
+        /usr/share/dbus-1/services/org.bluez.obex.service; \
     dnf clean all
 
 USER sandbox

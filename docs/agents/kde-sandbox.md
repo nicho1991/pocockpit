@@ -39,14 +39,22 @@ Run all commands from the Pocockpit repository root with
   `/out` for the Outbox. `start` prints the resolved paths.
 - Runtime state lives at
   `${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox/<slug>/` (container mount
-  `/run/kde-sandbox`); the default Outbox is
+  `/run/kde-sandbox`) and holds the contracted files (`state.json`,
+  `nested-ready.json`, helper sockets, sway config, and the copied container
+  package). Sandbox logs live on host disk at
+  `~/.cache/kde-sandbox/<slug>/logs/` (container mount `/run/kde-sandbox-logs`),
+  not on the runtime tmpfs; the default Outbox is
   `~/.cache/kde-sandbox/<slug>/out`. `--repo` is optional; omitting it means no
   `/work` mount and `run`/`launch` start in `/`. Nested Desktop process logs
-  there (`dbus.log`, `sway.log`, `kwin.log`, `kactivitymanagerd.log`,
-  `kded.log`, `plasmashell.log`, `logs/pointer-helper.log`, and
-  `logs/keyboard-helper.log`) are each capped at 2 MiB, keeping the newest
-  tail, so their output cannot fill the runtime state tmpfs; `logs/launch-*.log`
-  and `recording.log` are not capped.
+  (`dbus.log`, `sway.log`, `kwin.log`, `kactivitymanagerd.log`, `kded.log`,
+  `plasmashell.log`, `pointer-helper.log`, and `keyboard-helper.log`) are each
+  capped at 2 MiB, keeping the newest tail; `launch-*.log` and `recording.log`
+  share the disk log directory and are not capped. `stop` removes both the
+  runtime state directory and the log directory.
+- Containers carry an `org.kde-sandbox.owner` label (`pocockpit`, or `manual`
+  for direct Harness CLI starts). Pocockpit stops its owned Sandboxes on
+  shutdown and reconciles stale owned or legacy unlabelled managed containers
+  on startup; manual Harness Sandboxes are left untouched.
 - Mounts are read-write with `:z`; files written under `/work` or `/out` are
   host-owned. The image and containers are isolated by Sandbox Name; the Harness
   only manages `kde-sandbox-*` containers carrying its managed label and never
@@ -71,14 +79,20 @@ Run all commands from the Pocockpit repository root with
   (debug outer capture only), `wayland-utils`, `procps-ng`, `psmisc`, `nodejs`,
   `npm`, and `ffmpeg-free` (declared explicitly for the recorder; it ships the
   VP9/VP8/AV1/GIF/MPEG-4 encoders and no `libx264`). No `wtype`, `wlrctl`,
-  `pnpm`, or app dependencies are baked in.
+  `pnpm`, or app dependencies are baked in. The image also removes the
+  `bluedevil` kded plugin and `org.bluez.obex` service file. A host with an
+  existing `localhost/kde-sandbox:43` keeps it; rebuild after Containerfile
+  changes with `podman build -t localhost/kde-sandbox:43 -f
+tools/kde-sandbox/Containerfile tools/kde-sandbox` (the per-start `kded5rc`
+  disabling still prevents the BlueZ loop on an older image).
 - Starts the Nested Desktop (headless sway, nested KWin, and Plasma shell
   processes `kactivitymanagerd`, `kded6`, `plasmashell`) and both Input Helpers,
   then waits up to 45 s for readiness (Plasma shell startup adds several
   seconds; normally ready in roughly 6–10 s). The Fedora Welcome Center first-run
-  window is suppressed. Prints the Sandbox Name, container name and short ID,
-  runtime state directory, resolved Repo Mount and Outbox, size, image, and
-  readiness.
+  window and the `bluedevil` kded module are disabled, so the Nested Desktop
+  does not keep retrying `org.bluez.obex` without BlueZ. Prints the Sandbox Name,
+  container name and short ID, runtime state directory, resolved Repo Mount and
+  Outbox, size, image, and readiness.
 - **Idempotent**: `start` on a running Sandbox with identical `--repo`, `--out`,
   and `--size` succeeds and reports it is already running (`Status: existing`).
   With different options it fails nonzero and tells you to run
@@ -86,8 +100,8 @@ Run all commands from the Pocockpit repository root with
   container of the same name is removed and replaced. If a container named
   `kde-sandbox-<slug>` exists but is not Harness-managed, `start` refuses to
   modify it; choose another name or remove it yourself.
-- On startup failure the Harness removes the container and runtime state;
-  `stop` never removes the image, Outbox, or Repo Mount files.
+- On startup failure the Harness removes the container, runtime state, and log
+  directory; `stop` never removes the image, Outbox, or Repo Mount files.
 
 ### `list`
 
@@ -105,11 +119,12 @@ ones. Never starts, stops, or modifies anything.
 ./tools/kde-sandbox/kde-harness stop [--name <slug>]
 ```
 
-Idempotent: removes only the named Sandbox's container and its runtime state
-directory. It preserves `localhost/kde-sandbox:43`, Outbox files, and Repo Mount
-files. Stopping a never-started Sandbox succeeds with "nothing to stop". There
-is no `stop --all` or cross-Sandbox teardown; other Sandboxes are untouched. An
-unmanaged container with the derived name is refused.
+Idempotent: removes only the named Sandbox's container, runtime state
+directory, and log directory. It preserves `localhost/kde-sandbox:43`, Outbox
+files, and Repo Mount files. Stopping a never-started Sandbox succeeds with
+"nothing to stop". There is no `stop --all` or cross-Sandbox teardown; other
+Sandboxes are untouched. An unmanaged container with the derived name is
+refused.
 
 ### `run`
 
@@ -138,8 +153,8 @@ Wayland display (`WAYLAND_DISPLAY=wayland-kwin`), nested Xwayland `DISPLAY`,
 `KDE_SESSION_VERSION=6`, the Sandbox's D-Bus session bus, and the Sandbox
 HOME/XDG tree. Workdir is `/work` when mounted, otherwise `/`. The
 process's stdout/stderr go to
-`<runtime-state>/logs/launch-<N>.log` (container path
-`/run/kde-sandbox/logs/launch-<N>.log`), and the log is preserved.
+`~/.cache/kde-sandbox/<slug>/logs/launch-<N>.log` (container path
+`/run/kde-sandbox-logs/launch-<N>.log`), and the log is preserved.
 
 The Harness waits boundedly (10 s) for a Nested Desktop window belonging to the
 launched pid. On success it prints one JSON object:
@@ -318,13 +333,45 @@ Each Sandbox starts two persistent Input Helpers: a virtual pointer and a
 virtual keyboard. They run as uid 1000, hold their virtual devices open for the
 Sandbox lifetime, and accept requests on Unix sockets under the runtime state
 directory (`pointer-input.sock`, `keyboard-input.sock`; container
-`/run/kde-sandbox/`). Logs are in `<runtime-state>/logs/pointer-helper.log` and
-`keyboard-helper.log`. They are not respawned on demand.
+`/run/kde-sandbox/`). Logs are in
+`~/.cache/kde-sandbox/<slug>/logs/pointer-helper.log` and `keyboard-helper.log`
+(container `/run/kde-sandbox-logs/`). They are not respawned on demand.
 
 If an Input Helper dies, pointer or keyboard commands fail nonzero with an error
 naming that Input Helper and saying it is not running, with the stop/start
 command to recover (`kde-harness stop --name <slug>` then `start`). There is no
 silent respawn; stop and start the Sandbox to recreate both Input Helpers.
+
+## Troubleshooting
+
+### App launch fails with a missing systemd service
+
+Symptom (on the KDE host desktop, not inside a Sandbox, which has no systemd
+user session): KDE app launch or KRunner fails for any app (not only
+Pocockpit) with
+`Failed to launch process as service: "app-<id>@<uuid>.service"`,
+`org.freedesktop.systemd1.NoSuchUnit`, or
+`Unit app-<id>@<uuid>.service not found`. The usual cause is a full user
+runtime dir from leftover Sandbox state. Check:
+
+```bash
+df -h "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+du -sh "${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox"/* 2>/dev/null
+systemd-run --user --unit=probe-$$ --wait --collect /bin/true
+```
+
+The host systemd user runtime dir is
+`${XDG_RUNTIME_DIR:-/run/user/$(id -u)}`; Harness runtime state is
+`${XDG_RUNTIME_DIR:-/tmp}/kde-sandbox/<slug>/`, so the two fallbacks differ
+when `XDG_RUNTIME_DIR` is unset. Fix: stop stale Sandboxes with
+`./tools/kde-sandbox/kde-harness stop --name <slug>`. Sandbox logs now live on
+disk under `~/.cache/kde-sandbox/<slug>/logs/` (not the host runtime tmpfs):
+Nested Desktop process logs are capped at 2 MiB, while `launch-*.log` and
+`recording.log` are not capped there. `kde-harness start` refuses to start when
+the runtime filesystem has less than 64 MiB free and reports a clear
+`$XDG_RUNTIME_DIR` full diagnostic instead of letting host app launches fail
+with `NoSuchUnit`. Pocockpit stops its owned Sandboxes on shutdown and
+reconciles stale app-owned/legacy containers on startup.
 
 ## Prerequisite failures and limits
 
@@ -339,6 +386,11 @@ silent respawn; stop and start the Sandbox to recreate both Input Helpers.
 - **Missing/stopped Sandbox**: commands other than `start` fail with a clear
   "no Sandbox named ...; start it first" or "not running" error. Missing
   selectors and invalid Sandbox Names are rejected with clear errors.
+- **Insufficient runtime free space**: `start` fails before creating a
+  container when the `${XDG_RUNTIME_DIR:-/tmp}` filesystem has fewer than
+  64 MiB free, naming the runtime directory and cleanup commands; write
+  failures caused by `ENOSPC` surface the same `$XDG_RUNTIME_DIR ... is full`
+  diagnostic.
 - **No AT-SPI CLI verb**: there is no `atspi` command in v1; see the fallback
   route below.
 - **No X11 host session or xdotool**: the Sandbox uses its own Nested Desktop
@@ -432,10 +484,10 @@ cannot prove (see **VM boundary** above and `../docs/agents/live-desktop-testing
   there land directly in the repo. Inside `run`/`launch` commands always use
   `/work` and `/out`, not host paths. Host path arguments to the Harness are
   resolved on the host.
-- `launch` logs stay in the Sandbox runtime state directory (not the Outbox)
-  and are printed as `log_path` on success/failure; copy them out with `run` or
-  read the host path if you need them after `stop` (runtime state is removed by
-  `stop`).
+- `launch` logs stay in the Sandbox log directory on host disk
+  (`~/.cache/kde-sandbox/<slug>/logs/`, not the Outbox) and are printed as
+  `log_path` on success/failure; copy them out with `run` or read the host path
+  if you need them before `stop` (the log directory is removed by `stop`).
 
 ## Cleanup after an aborted run
 
@@ -445,8 +497,8 @@ If a test run is interrupted or leaves a Sandbox behind, run:
 ./tools/kde-sandbox/kde-harness stop --name <slug>
 ```
 
-`stop` is idempotent, removes only that container and runtime state, and leaves
-the owned image, Outbox, and Repo Mount files intact. It never stops other
+`stop` is idempotent, removes only that container, runtime state, and log
+directory, and leaves the owned image, Outbox, and Repo Mount files intact. It never stops other
 Sandboxes; there is no `stop --all`. If the container is stuck and `stop`
 cannot remove it, remove only that derived container manually and then clear
 state:

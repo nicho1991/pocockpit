@@ -227,6 +227,20 @@ describe('deriveSandboxState', () => {
 });
 
 describe('observeSandbox', () => {
+  it('reads the owner label when present', () => {
+    const base = inspect();
+    const withOwner = inspect({
+      labels: { ...base.labels, 'org.kde-sandbox.owner': 'pocockpit' },
+    });
+    const observed = observeSandbox(
+      withOwner,
+      'demo-app',
+      { nestedReady: JSON.stringify({ ready: true }), state: null },
+      ENV,
+    );
+    expect(observed.owner).toBe('pocockpit');
+  });
+
   it('combines Podman inspect with runtime files and never marks origin', () => {
     const observed = observeSandbox(
       inspect(),
@@ -591,6 +605,19 @@ describe('parseSandboxSnapshot', () => {
 
   it('round-trips a valid snapshot through JSON', () => {
     expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+  });
+
+  it('round-trips Sandbox owner and runtime free bytes when present', () => {
+    const withExtras: SandboxSnapshot = {
+      ...snapshot,
+      runtimeFreeBytes: 123_456_789,
+      inventory: {
+        available: true,
+        reason: null,
+        sandboxes: [observation({ owner: 'pocockpit' })],
+      },
+    };
+    expect(parseSandboxSnapshot(JSON.parse(JSON.stringify(withExtras)))).toEqual(withExtras);
   });
 
   it('accepts an unavailable inventory with a reason', () => {

@@ -4,6 +4,9 @@ import { isRecord } from './record';
 
 export const SANDBOX_MANAGED_BY_LABEL = 'org.kde-sandbox.managed-by';
 export const SANDBOX_MANAGED_BY_VALUE = 'kde-harness';
+export const SANDBOX_OWNER_LABEL = 'org.kde-sandbox.owner';
+export const SANDBOX_OWNER_ENV = 'KDE_SANDBOX_OWNER';
+export const SANDBOX_APP_OWNER = 'pocockpit';
 export const SANDBOX_NAME_LABEL = 'org.kde-sandbox.sandbox-name';
 export const SANDBOX_REPO_LABEL = 'org.kde-sandbox.repo';
 export const SANDBOX_OUTBOX_LABEL = 'org.kde-sandbox.outbox';
@@ -11,6 +14,7 @@ export const SANDBOX_SIZE_LABEL = 'org.kde-sandbox.size';
 export const SANDBOX_CONTAINER_PREFIX = 'kde-sandbox-';
 export const SANDBOX_RUNTIME_ROOT_NAME = 'kde-sandbox';
 export const SANDBOX_DEFAULT_RUNTIME_BASE = '/tmp';
+export const SANDBOX_MIN_RUNTIME_FREE_BYTES = 64 * 1024 * 1024;
 export const SANDBOX_DRM_RENDER_NODE = '/dev/dri/renderD128';
 export const SANDBOX_DRM_MISSING_REASON = `DRM render node ${SANDBOX_DRM_RENDER_NODE} is missing`;
 export const SANDBOX_HARNESS_UNAVAILABLE_REASON = 'Harness is not reachable';
@@ -116,6 +120,7 @@ export interface SandboxObservation {
   readonly size: string | null;
   readonly createdAt: string | null;
   readonly runtimeStateDir: string;
+  readonly owner?: string | null;
 }
 
 export type SandboxInventory =
@@ -158,10 +163,26 @@ export interface SandboxSnapshot {
   readonly drmAvailable: boolean;
   readonly drmReason: string | null;
   readonly harnessAvailable: boolean;
+  readonly runtimeFreeBytes?: number | null;
   readonly refreshedAt: string;
   readonly attachments: readonly SessionSandboxAttachment[];
   readonly operations: readonly SandboxOperation[];
   readonly draftSandboxes: readonly DraftSandboxStatus[];
+}
+
+export function sandboxRuntimeSpaceReason(
+  freeBytes: number | null | undefined,
+  minimum: number = SANDBOX_MIN_RUNTIME_FREE_BYTES,
+): string | null {
+  if (freeBytes === null || freeBytes === undefined || freeBytes >= minimum) {
+    return null;
+  }
+  const freeMiB = (freeBytes / (1024 * 1024)).toFixed(1);
+  const minimumMiB = (minimum / (1024 * 1024)).toFixed(0);
+  return (
+    `$XDG_RUNTIME_DIR has only ${freeMiB} MiB free; the Sandbox runtime state needs at least ` +
+    `${minimumMiB} MiB. Stop stale Sandboxes or free space before starting one.`
+  );
 }
 
 export function emptySandboxInventory(reason: string): SandboxInventory {
@@ -344,6 +365,7 @@ export function observeSandbox(
     null;
   const size = nonEmptyString(container.labels[SANDBOX_SIZE_LABEL]) ?? stateFile?.size ?? null;
   const createdAt = container.createdAt ?? stateFile?.createdAt ?? null;
+  const owner = nonEmptyString(container.labels[SANDBOX_OWNER_LABEL]);
   return {
     name,
     state: deriveSandboxState(container.podmanState, nestedReady),
@@ -355,6 +377,7 @@ export function observeSandbox(
     size,
     createdAt,
     runtimeStateDir: sandboxRuntimeDir(environment, name),
+    ...(owner !== null ? { owner } : {}),
   };
 }
 
@@ -728,6 +751,7 @@ export interface SandboxActionContext {
   readonly unavailableReason: string | null;
   readonly drmAvailable: boolean;
   readonly drmReason: string | null;
+  readonly runtimeFreeBytes?: number | null | undefined;
 }
 
 export function sandboxStartBlockReason(context: SandboxActionContext): string | null {
@@ -736,6 +760,10 @@ export function sandboxStartBlockReason(context: SandboxActionContext): string |
   }
   if (!context.drmAvailable) {
     return `Cannot start Sandbox — ${context.drmReason ?? SANDBOX_DRM_MISSING_REASON}`;
+  }
+  const runtimeSpaceReason = sandboxRuntimeSpaceReason(context.runtimeFreeBytes);
+  if (runtimeSpaceReason !== null) {
+    return `Cannot start Sandbox — ${runtimeSpaceReason}`;
   }
   return null;
 }
@@ -750,6 +778,7 @@ export function sandboxActionContext(
     unavailableReason: snapshot.inventory.available ? null : snapshot.inventory.reason,
     drmAvailable: snapshot.drmAvailable,
     drmReason: snapshot.drmReason,
+    runtimeFreeBytes: snapshot.runtimeFreeBytes,
   };
 }
 

@@ -2,7 +2,7 @@
 
 Use this for any change that touches the window, terminal rendering, input, desktop install/uninstall, or the renderer/main bridge.
 
-Automated tests live in `tests/` and run via `npm test`, which is part of `npm run check`; they cover the pure modules and the desktop install/uninstall scripts, and there is still no smoke script. Verification is the static gate (`npm run check`, `npm run build`) plus the manual acceptance checklist below, applied identically to `npm start` and the installed desktop entry, with live checks in the KDE Sandbox by default and real proof in the PR.
+Automated JS/TS tests live in `tests/` and run via `npm test`, and Sandbox Python tests live in `tools/kde-sandbox/tests/` and run via `npm run test:sandbox`; both are part of `npm run check`. The JS/TS tests cover the pure modules and the desktop install/uninstall scripts, and there is still no smoke script. Verification is the static gate (`npm run check`, `npm run build`) plus the manual acceptance checklist below, applied identically to `npm start` and the installed desktop entry, with live checks in the KDE Sandbox by default and real proof in the PR.
 
 Use `pi-terminal-notes.md` for pi 1.10.0 key bindings and keyboard-protocol facts before changing input handling.
 
@@ -57,7 +57,7 @@ Mark checklist items that the current change cannot exercise yet as "not applica
 
 ## Required before opening a PR
 
-1. **Static gates:** run `npm run check` (typecheck, lint, format and tests) and `npm run build` and record the results.
+1. **Static gates:** run `npm run check` (typecheck, lint, format, tests, and Sandbox Python tests) and `npm run build` and record the results.
 2. **Live check in the KDE Sandbox by default:** walk the checklist items the change affects in the Sandbox for both `npm start` and the installed desktop entry when the install path is touched. Host desktop is fallback only for host-specific or OS-level claims or when the Sandbox cannot run; ask first, state the commands and actions, and run it only once the user explicitly hands over the desktop and the host safety rules apply.
 3. **Record real proof in the PR per `../../../docs/agents/proof-and-review.md`:** exact commands and results, a screenshot, or a short GIF or recording-derived GIF/contact sheet for multi-step GUI flows, showing the real interaction/state (for example the running terminal with typed input/response plus panel/dock/tray where relevant) and environment, manifest/transcript or key artifacts, and known platform limits (Wayland, fractional scaling, KDE version, or journeys not exercised). Weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) blocks the PR; do not claim live verification without real proof. If no Sandbox run and no handoff were possible, record the missing live verification under Known limits instead of claiming it passed.
 

@@ -261,6 +261,24 @@ describe('createSandboxObserver', () => {
     expect(snapshot.inventory.available).toBe(true);
   });
 
+  it('does not notify on healthy runtime free-space fluctuations', async () => {
+    let freeBytes = 2 * 1024 * 1024 * 1024;
+    const observer = createSandboxObserver({
+      env: { XDG_RUNTIME_DIR: '/run/user/1000', HOME: '/home/tester' },
+      runPodman: fakePodman({ containers: [] }),
+      readTextFile: () => Promise.resolve(null),
+      renderNodePresent: () => true,
+      runtimeFreeBytes: () => freeBytes,
+      now: () => '2026-12-27T10:00:00.000Z',
+    });
+    const notifications: string[] = [];
+    observer.onChange((snapshot) => notifications.push(snapshot.refreshedAt));
+    await observer.refresh();
+    freeBytes = 1_900_000_000;
+    await observer.refresh();
+    expect(notifications).toHaveLength(1);
+  });
+
   it('updates derived state on refresh and notifies listeners only on change', async () => {
     let nestedReady: string | null = JSON.stringify({ ready: true });
     const runner = fakePodman({

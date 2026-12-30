@@ -1,5 +1,9 @@
 import { SANDBOX_NAME_PATTERN } from './attachment-store';
-import { SANDBOX_DRM_MISSING_REASON, SANDBOX_HARNESS_UNAVAILABLE_REASON } from './sandbox';
+import {
+  SANDBOX_DRM_MISSING_REASON,
+  SANDBOX_HARNESS_UNAVAILABLE_REASON,
+  sandboxRuntimeSpaceReason,
+} from './sandbox';
 
 export const SANDBOX_START_DEFAULT_TIMEOUT_MS = 90_000;
 export const SANDBOX_START_BUILD_TIMEOUT_MS = 15 * 60_000;
@@ -80,6 +84,7 @@ export interface SandboxPreflightRequest {
   readonly podmanReason: string | null;
   readonly drmAvailable: boolean;
   readonly drmReason: string | null;
+  readonly runtimeFreeBytes?: number | null | undefined;
   readonly repoMount: string | null;
   readonly repoMountIsDirectory: boolean;
 }
@@ -98,6 +103,10 @@ export function checkSandboxPreflight(request: SandboxPreflightRequest): Sandbox
   }
   if (!request.drmAvailable) {
     return { ok: false, reason: request.drmReason ?? SANDBOX_DRM_MISSING_REASON };
+  }
+  const runtimeSpaceReason = sandboxRuntimeSpaceReason(request.runtimeFreeBytes);
+  if (runtimeSpaceReason !== null) {
+    return { ok: false, reason: runtimeSpaceReason };
   }
   const repoMount = request.repoMount?.trim() ?? '';
   if (repoMount.length === 0) {

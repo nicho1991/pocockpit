@@ -444,12 +444,13 @@ function parseSandboxObservation(value: unknown): SandboxObservation | null {
   ) {
     return null;
   }
-  for (const key of ['repoMount', 'outbox', 'size', 'createdAt'] as const) {
+  for (const key of ['repoMount', 'outbox', 'size', 'createdAt', 'owner'] as const) {
     const raw = value[key];
     if (raw !== null && raw !== undefined && typeof raw !== 'string') {
       return null;
     }
   }
+  const owner = value['owner'];
   return {
     name,
     state,
@@ -461,6 +462,7 @@ function parseSandboxObservation(value: unknown): SandboxObservation | null {
     size: parseNullableString(value['size']),
     createdAt: parseNullableString(value['createdAt']),
     runtimeStateDir,
+    ...(owner !== undefined ? { owner: parseNullableString(owner) } : {}),
   };
 }
 
@@ -569,6 +571,7 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
   const drmReason = value['drmReason'];
   const harnessAvailable = value['harnessAvailable'];
   const refreshedAt = value['refreshedAt'];
+  const runtimeFreeBytes = value['runtimeFreeBytes'];
   if (
     !isRecord(rawInventory) ||
     typeof rawInventory['available'] !== 'boolean' ||
@@ -576,10 +579,14 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
     !(drmReason === null || isNonEmptyString(drmReason)) ||
     typeof harnessAvailable !== 'boolean' ||
     typeof refreshedAt !== 'string' ||
+    (runtimeFreeBytes !== undefined &&
+      runtimeFreeBytes !== null &&
+      typeof runtimeFreeBytes !== 'number') ||
     !Array.isArray(rawInventory['sandboxes'])
   ) {
     return null;
   }
+  const runtimeFree = runtimeFreeBytes === undefined ? {} : { runtimeFreeBytes };
   const attachments = parseSandboxAttachments(value['attachments']);
   const operations = parseSandboxOperations(value['operations']);
   const draftSandboxes = parseDraftSandboxStatuses(value['draftSandboxes']);
@@ -600,6 +607,7 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
       drmAvailable,
       drmReason,
       harnessAvailable,
+      ...runtimeFree,
       refreshedAt,
       attachments,
       operations,
@@ -615,6 +623,7 @@ export function parseSandboxSnapshot(value: unknown): SandboxSnapshot | null {
     drmAvailable,
     drmReason,
     harnessAvailable,
+    ...runtimeFree,
     refreshedAt,
     attachments,
     operations,

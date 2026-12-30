@@ -4,6 +4,7 @@ import {
   SANDBOX_DRM_MISSING_REASON,
   SANDBOX_MANAGED_BY_LABEL,
   SANDBOX_MANAGED_BY_VALUE,
+  SANDBOX_MIN_RUNTIME_FREE_BYTES,
   observeSandbox,
   projectSandboxRows,
 } from '../src/shared/sandbox';
@@ -127,6 +128,18 @@ describe('Sandbox start pre-flight', () => {
       ok: false,
       reason: 'Repo Mount /home/tester/demo is not a directory.',
     });
+  });
+
+  it('rejects a nearly full $XDG_RUNTIME_DIR with an actionable reason', () => {
+    expect(
+      checkSandboxPreflight({ ...ready, runtimeFreeBytes: SANDBOX_MIN_RUNTIME_FREE_BYTES }),
+    ).toEqual({ ok: true, reason: null });
+    const low = checkSandboxPreflight({ ...ready, runtimeFreeBytes: 1024 * 1024 });
+    expect(low.ok).toBe(false);
+    if (!low.ok) {
+      expect(low.reason).toContain('$XDG_RUNTIME_DIR has only 1.0 MiB free');
+      expect(low.reason).toContain('Stop stale Sandboxes');
+    }
   });
 });
 
@@ -337,6 +350,7 @@ describe('Sandbox start orchestration', () => {
     ]);
     expect(harness.spawns[0]?.env['XDG_RUNTIME_DIR']).toBe('/run/user/1000');
     expect(harness.spawns[0]?.env['HOME']).toBe('/home/tester');
+    expect(harness.spawns[0]?.env['KDE_SANDBOX_OWNER']).toBe('pocockpit');
     expect(harness.coordinator.attachments()).toEqual([
       {
         sandboxName: 'demo-aaaaaa',
@@ -397,6 +411,19 @@ describe('Sandbox start orchestration', () => {
     expect(harness.children).toHaveLength(0);
     expect(harness.coordinator.operations()).toEqual([]);
     expect(harness.attachments.store.getSandboxName('s1')).toBeNull();
+  });
+
+  it('rejects in pre-flight when $XDG_RUNTIME_DIR has too little free space', async () => {
+    const harness = createHarness({
+      snapshot: snapshotWith([], { runtimeFreeBytes: 1024 * 1024 }),
+    });
+    const result = await harness.coordinator.startSandbox('s1');
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toContain('$XDG_RUNTIME_DIR has only 1.0 MiB free');
+    }
+    expect(harness.attachments.sandboxNames.size).toBe(0);
+    expect(harness.children).toHaveLength(0);
   });
 
   it('keeps an existing Sandbox Attachment when Retry fails pre-flight', async () => {
@@ -533,6 +560,61 @@ describe('Sandbox start orchestration', () => {
     expect(rows[0]?.state).toBe('failed');
     expect(rows[0]?.error).toBe('image build failed');
     expect(rows[0]?.sessionTitle).toBe('First session');
+  });
+
+  it('reconciles stale app-owned and legacy Sandboxes on startup without unlinking', async () => {
+    const legacy = observation('demo-aaaaaa', 'live');
+    const owned: typeof legacy = { ...observation('owned-cccc', 'live'), owner: 'pocockpit' };
+    const manual: typeof legacy = { ...observation('keep-bbbb', 'live'), owner: 'manual' };
+    const harness = createHarness({ snapshot: snapshotWith([legacy, owned, manual]) });
+    harness.attachments.sandboxNames.set('s1', 'demo-aaaaaa');
+
+    const pending = harness.coordinator.reconcileStaleSandboxes();
+    await flushMicrotasks();
+    expect(harness.spawns.map((spawn) => spawn.args)).toEqual([
+      ['stop', '--name', 'demo-aaaaaa'],
+      ['stop', '--name', 'owned-cccc'],
+    ]);
+    harness.setSnapshot(snapshotWith([manual]));
+    harness.children[0]?.exit(0);
+    harness.children[1]?.exit(0);
+    await pending;
+    expect(harness.attachments.store.getSandboxName('s1')).toBe('demo-aaaaaa');
+  });
+
+  it('stops owned Sandboxes on shutdown while leaving manual ones alone', async () => {
+    const harness = createHarness();
+    await harness.coordinator.startSandbox('s1');
+    const manual: ReturnType<typeof observation> = {
+      ...observation('manual-bbb', 'live'),
+      owner: 'manual',
+    };
+    const owned: ReturnType<typeof observation> = {
+      ...observation('owned-ddd', 'live'),
+      owner: 'pocockpit',
+    };
+    harness.setSnapshot(snapshotWith([manual, owned]));
+
+    const pending = harness.coordinator.stopOwnedSandboxes();
+    await flushMicrotasks();
+    expect(harness.spawns.map((spawn) => spawn.args)).toEqual([
+      ['start', '--name', 'demo-aaaaaa', '--repo', '/home/tester/demo'],
+      ['stop', '--name', 'demo-aaaaaa'],
+      ['stop', '--name', 'owned-ddd'],
+    ]);
+    expect(harness.children[0]?.killed).toBe(true);
+    harness.children[1]?.exit(0);
+    harness.children[2]?.exit(0);
+    await pending;
+  });
+
+  it('bounds the shutdown stop wait when a Harness stop child hangs', async () => {
+    const harness = createHarness({ snapshot: snapshotWith([observation('demo-aaaaaa')]) });
+    const pending = harness.coordinator.stopOwnedSandboxes();
+    await flushMicrotasks();
+    harness.timers.fire();
+    await expect(pending).resolves.toBeUndefined();
+    expect(harness.children[0]?.killed).toBe(true);
   });
 
   it('leaves in-flight children running, detaches them and drops operations on dispose', async () => {

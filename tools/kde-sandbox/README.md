@@ -7,7 +7,8 @@ checks without touching the host desktop, host config, or host input devices.
 The Nested Desktop runs the Plasma shell (desktop wallpaper, bottom panel with
 Kickoff launcher, task manager, system tray, and clock) as directly launched
 processes (`kactivitymanagerd`, `kded6`, `plasmashell`) with the Fedora look-and-
-feel profile; the Fedora Welcome Center is suppressed. It is still not a booted
+feel profile; the Fedora Welcome Center and the `bluedevil` kded module (which
+otherwise retries `org.bluez.obex` without BlueZ) are suppressed. It is still not a booted
 session: there is no SDDM/login, logind seat, systemd user session, or
 xdg-desktop-portal.
 
@@ -119,10 +120,10 @@ Defaults and key contracts:
   environment; workdir is `/work` when mounted, otherwise `/`; streams
   stdout/stderr and returns the command's exit code.
 - **`launch`**: starts the app detached inside the Nested Desktop environment,
-  logs stdout/stderr to a host path under the Sandbox runtime state, waits up to
-  10 s for a window belonging to the launched pid, and prints a JSON object with
-  `sandbox`, `pid`, `window`, and `log_path`. Early exit or timeout returns
-  nonzero with the log path.
+  logs stdout/stderr to `~/.cache/kde-sandbox/<slug>/logs/launch-<N>.log` (off
+  the runtime tmpfs), waits up to 10 s for a window belonging to the launched
+  pid, and prints a JSON object with `sandbox`, `pid`, `window`, and `log_path`.
+  Early exit or timeout returns nonzero with the log path.
 - **`screenshot`**: captures via inner KWin `ScreenShot2` at the configured size;
   pixels match pointer coordinates 1:1. Prints the absolute host path on stdout;
   without a path chooses the next unused `$OUT/screenshot-<N>.png`.

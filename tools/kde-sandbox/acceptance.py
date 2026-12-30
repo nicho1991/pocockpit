@@ -158,6 +158,9 @@ class Context:
     def default_outbox(self, slug: str) -> Path:
         return Path.home() / ".cache" / "kde-sandbox" / slug / "out"
 
+    def default_logs(self, slug: str) -> Path:
+        return Path.home() / ".cache" / "kde-sandbox" / slug / "logs"
+
 
 def run_cli(
     args: list[str],
@@ -262,7 +265,7 @@ def assert_input_helper_ready(slug: str, kind: str) -> tuple[int, str]:
         f"{kind} Input Helper pid {pid} runs as uid {uid_proc.strip()!r}, expected 1000"
     )
     socket_path = f"/run/kde-sandbox/{kind}-input.sock"
-    log_path = f"/run/kde-sandbox/logs/{kind}-helper.log"
+    log_path = f"/run/kde-sandbox-logs/{kind}-helper.log"
     assert_ok(
         run_cli(["run", "--name", slug, "test", "-S", socket_path]),
         f"{kind} Input Helper socket {socket_path} in Sandbox '{slug}'",
@@ -1383,8 +1386,8 @@ def check_launch_screenshot_windows(ctx: Context) -> str:
     log_path = Path(launch_data["log_path"])
     assert log_path.is_absolute(), f"launch log_path not absolute: {log_path}"
     assert log_path.is_file(), f"launch log file missing: {log_path}"
-    assert str(ctx.runtime_dir() / ctx.primary_name) in str(log_path), (
-        f"launch log should live under Sandbox runtime state: {log_path}"
+    assert str(ctx.default_logs(ctx.primary_name)) in str(log_path), (
+        f"launch log should live under the Sandbox log directory: {log_path}"
     )
     window = launch_data["window"]
     assert window["pid"] == pid, f"launch window pid mismatch: {launch_data}"
@@ -2446,6 +2449,8 @@ def cleanup(ctx: Context) -> None:
     stop_sandboxes(ctx)
     cache_parent = Path.home() / ".cache" / "kde-sandbox"
     for slug in set(ctx.default_outbox_slugs):
+        shutil.rmtree(cache_parent / slug, ignore_errors=True)
+    for slug in set(ctx.touched_names):
         shutil.rmtree(cache_parent / slug, ignore_errors=True)
     try:
         cache_parent.rmdir()
