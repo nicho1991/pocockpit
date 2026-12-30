@@ -233,6 +233,9 @@ describe('Questions tab shell', () => {
     );
     expect(sync).toContain('hideQuestionsPane();');
     expect(sync).toContain('renderQuestionsPaneForFocused(');
+    const questionsBranch = sync.slice(sync.indexOf("if (activeTab === 'questions') {"));
+    expect(questionsBranch).toContain('hideNotesPane();');
+    expect(questionsBranch).toContain('hideArtifactsPane();');
     expect(functionBody(rendererSource, 'hideQuestionsPane')).toContain(
       'questionsPane.hidden = true;',
     );

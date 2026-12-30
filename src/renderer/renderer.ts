@@ -987,6 +987,7 @@ function syncMainPane(focusTerminal = true): void {
     queuePanel.hidden = true;
     idlePane.hidden = true;
     hideArtifactsPane();
+    hideNotesPane();
     hideTerminalWaiting();
     if (focusedId !== null) {
       renderQuestionsPaneForFocused(focusedId, pendingQuestionnaire, questionnaireRecords);
