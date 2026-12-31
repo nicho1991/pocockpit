@@ -12,6 +12,10 @@ import type {
 import { resolveSandboxEnvironment } from '../shared/sandbox';
 import type { SandboxEnvironment } from '../shared/sandbox';
 import { errorMessage } from './error-message';
+import { scanFootprintRepos } from './footprint-repos';
+import type { FootprintProject } from './footprint-repos';
+import { runCommand } from './project-repos';
+import type { CommandRunner } from './project-repos';
 import { runPodman } from './sandbox-observation';
 import type { PodmanRunner } from './sandbox-observation';
 
@@ -40,6 +44,8 @@ export interface FootprintScannerOptions {
   readonly paths: FootprintPaths;
   readonly fileSystem?: FootprintFileSystem;
   readonly runPodman?: PodmanRunner;
+  readonly runGit?: CommandRunner;
+  readonly projectCatalog?: () => readonly FootprintProject[];
   readonly sandboxEnvironment?: SandboxEnvironment;
   readonly liveSandboxNames?: () => readonly string[];
   readonly sandboxAttachmentNames?: () => readonly string[];
@@ -313,11 +319,15 @@ function reportSandboxItems(
   return items;
 }
 
-function buildReport(scannedAt: string, sandboxItems: readonly FootprintItem[]): FootprintReport {
+function buildReport(
+  scannedAt: string,
+  sandboxItems: readonly FootprintItem[],
+  repoItems: readonly FootprintItem[],
+): FootprintReport {
   const groups: FootprintGroup[] = FOOTPRINT_GROUPS.map((group) => ({
     id: group.id,
     title: group.title,
-    items: group.id === 'sandboxes' ? sandboxItems : [],
+    items: group.id === 'sandboxes' ? sandboxItems : group.id === 'repos' ? repoItems : [],
   }));
   return { scannedAt, groups };
 }
@@ -327,6 +337,7 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
   const environment =
     options.sandboxEnvironment ?? resolveSandboxEnvironment(process.env, options.paths.home);
   const runner = options.runPodman ?? runPodman;
+  const gitRunner = options.runGit ?? runCommand;
   const now = options.now ?? (() => new Date().toISOString());
 
   return {
@@ -340,7 +351,14 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
           ...cacheDirItems(options.paths, fs, liveNames, attachedNames),
           ...reportSandboxItems(options.paths, fs, podman),
         ];
-        return { ok: true, report: buildReport(scannedAt, sandboxItems) };
+        const repoItems = await scanFootprintRepos({
+          projectDirectories: options.paths.projectDirectories,
+          projectCatalog: options.projectCatalog,
+          run: gitRunner,
+          fileSystem: fs,
+          home: options.paths.home,
+        });
+        return { ok: true, report: buildReport(scannedAt, sandboxItems, repoItems) };
       } catch (error: unknown) {
         return { ok: false, error: errorMessage(error) };
       }
