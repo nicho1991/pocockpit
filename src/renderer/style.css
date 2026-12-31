@@ -239,6 +239,17 @@ button:focus-visible {
   box-shadow: 0 0 0 2px var(--surface);
 }
 
+.rail-waiting {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 .rail-generating {
   position: absolute;
   right: 4px;
@@ -468,6 +479,14 @@ button:focus-visible {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+.waiting-dot {
+  display: block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
 }
 
 .generating-dot {
@@ -3300,15 +3319,6 @@ button.sbx-session-prefix {
   border-color: var(--accent);
   color: var(--accent);
   background: rgba(61, 174, 233, 0.14);
-}
-
-.row-pending-questionnaire {
-  display: block;
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
 }
 
 .terminal-waiting {
