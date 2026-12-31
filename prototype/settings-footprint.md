@@ -1,0 +1,22 @@
+# Settings full page + Footprint tab prototype
+
+Question: What should the full-page Settings shell (header + `General | Appearance | Skills | Footprint` tabs) and its Footprint tab look like, with refresh, inline two-step confirmations and report-only commands?
+
+## Settled interactions
+
+- States: Settings closed (session view with main tabs); Settings open on one of `general`, `appearance`, `skills`, `footprint`; Footprint never scanned (initial scanning placeholder on first open); Footprint scanned with a selected group (`app-data`, `sandboxes`, `temp`, `repos`); Footprint refresh in progress (existing results kept, dimmed and `aria-busy`, `Refreshing…` label); item confirm pending; section confirm pending; inline removal result shown; report-only command copied (`Copy` → `Copied`).
+- Enums: settings tab = `general | appearance | skills | footprint`; footprint group = `app-data | sandboxes | temp | repos`; footprint item status = `safe | report | info` (rendered as `Orphan` / `Stale` / `Merged` for safe, `Report only` for report, `App-owned` / `Live` / `Kept` / `Clean` for info).
+- Labels: `Settings`; `Close`; tabs `General`, `Appearance`, `Skills`, `Footprint`; group titles `App data`, `Sandboxes`, `Temp & agent scratch`, `Repos`; `Clean safe items`; `Remove`; `Confirm remove`; `Cancel`; `Copy` / `Copied`; `Refresh` / `Refreshing…` / `Scanning…`; scan status `Scanned just now` / `Rescanned just now — no changes`; rail entry point `Settings`.
+- Action × state matrix:
+  - Opening Settings from the rail gear shows the full main-pane page (no modal, backdrop or focus trap); `Close`, `Escape`, clicking a rail project or a session row returns to the previous session view. `Escape` cancels an open inline confirm before closing Settings. Tab switching clears any open confirm; the Footprint results stay in memory.
+  - Footprint not yet scanned → scan starts on first opening the Footprint tab; Refresh is disabled and reads `Scanning…`; switching tabs during/after scan does not rescan.
+  - Footprint scanned → explicit `Refresh` only: button disabled with spinner and label `Refreshing…`, existing results remain visible (dimmed, `aria-busy`), then scan status updates. No background polling.
+  - Group index click → select that group, clear open confirm, render its detail pane in the master–detail layout (`Sandboxes` selected by default on first open).
+  - `safe` item → `Remove` opens inline confirm `Remove this item?` with `Confirm remove` / `Cancel`; confirming removes the item and reports inline `Removed <path> — freed <size>` (no undo); cancelling closes the confirm. Removed items disappear from rows, counts and totals.
+  - Group with ≥ 1 safe item → `Clean safe items` (with count pill) opens inline confirm `Remove N safe items (<size>)?` with `Confirm remove` / `Cancel`; confirming removes all safe items in the group and reports inline `Removed N safe items — freed <size>`; report-only and info items remain. The control disappears when the group has no safe items left.
+  - `report` item → status pill plus copyable command; `Copy` copies the command and briefly reads `Copied`; no in-app removal.
+  - `info` item → no action (app-owned, live Sandbox, default/Project Branch, clean repo).
+  - Existing app-owned items in scope: `~/.config/pocockpit`, `state.json`, live Sandbox dirs, default/Project Branches.
+- Exact copy: Settings subtitle `App preferences and what Pocockpit leaves on your computer`; General/Appearance placeholder `Nothing here yet. This is a placeholder for future settings content.`; Skills placeholder `A Skills section would live here later.`; item confirm `Remove this item?`; section confirm `Remove N safe items (<size>)?`; result `Removed <path> — freed <size>` / `Removed N safe items — freed <size>`; scan status `Scanned just now` and `Rescanned just now — no changes`.
+- Chosen variant: `B` — Master–detail: left index of the four groups with item counts, total sizes and `N safe` tags, plus an overall reported-total line; right detail pane shows one group at a time as a dense table-like list (path + meta, size, status pill, action; report-only command beneath the row), with Refresh and the group-level `Clean safe items` in the detail header and the inline result line below it.
+- Prototype: `prototype/settings-footprint` @ `255add5` (full variant set A/B/C in `prototype/settings-footprint.html`, switchable with `?variant=A|B|C`; review URL was `?variant=B`).
