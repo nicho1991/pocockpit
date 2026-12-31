@@ -70,6 +70,7 @@ export type WorkerToMainMessage =
       readonly sessionFile?: string;
       readonly agentTempDir?: string;
     }
+  | { readonly type: 'agent-temp'; readonly agentTempDir: string }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
@@ -345,6 +346,10 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       ...(sessionFile !== undefined ? { sessionFile } : {}),
       ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     };
+  }
+  if (type === 'agent-temp') {
+    const agentTempDir = value['agentTempDir'];
+    return isNonEmptyString(agentTempDir) ? { type: 'agent-temp', agentTempDir } : null;
   }
   if (type === 'commands') {
     const commands = parseDraftCommands(value['commands']);

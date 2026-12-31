@@ -58,6 +58,7 @@ interface FakeSession {
     readonly requestProjectNotes?: () => Promise<string>;
     readonly requestProjectTldr?: () => Promise<string>;
     readonly markProjectTldrRefresh?: (brief?: string) => void;
+    readonly onAgentTempDir?: (dir: string) => void;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -277,6 +278,26 @@ describe('Session Worker wrapper', () => {
       sessionFile: '/pi/a1.jsonl',
       agentTempDir: '/tmp/pocockpit-agent-abc123',
     });
+  });
+
+  it('posts the agent temp dir as soon as the session creates it, before ready', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.options.onAgentTempDir?.('/tmp/pocockpit-agent-early1');
+
+    expect(port.sent).toContainEqual({
+      type: 'agent-temp',
+      agentTempDir: '/tmp/pocockpit-agent-early1',
+    });
+    expect(port.sent.some((message) => message.type === 'ready')).toBe(false);
   });
 
   it('forwards session identity, generating and queue events', async () => {

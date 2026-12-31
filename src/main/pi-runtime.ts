@@ -83,6 +83,7 @@ export interface StartPiSessionOptions {
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
   readonly markProjectTldrRefresh?: (brief?: string) => void;
+  readonly onAgentTempDir?: (dir: string) => void;
 }
 
 export interface PiSessionHandle {
@@ -121,6 +122,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     });
   } catch (error) {
     console.error('[pocockpit] Sandbox subagent tool planning is unavailable:', error);
+  }
+  if (sandboxAgentDir !== null) {
+    options.onAgentTempDir?.(sandboxAgentDir.path);
   }
   const childExtensionPath = resolveSandboxChildExtensionPath();
   const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);

@@ -461,6 +461,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'agent-temp') {
+        runtime.agentTempDir = message.agentTempDir;
+        return;
+      }
       if (message.type === 'ready') {
         if (message.agentTempDir !== undefined) {
           runtime.agentTempDir = message.agentTempDir;
@@ -1512,7 +1516,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     runningAgentTempDirs(): readonly string[] {
       const directories = new Set<string>();
       for (const runtime of runtimes.values()) {
-        if (!runtime.stopping && !runtime.exited && runtime.agentTempDir !== null) {
+        if (!runtime.exited && runtime.agentTempDir !== null) {
           directories.add(runtime.agentTempDir);
         }
       }

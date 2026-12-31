@@ -585,6 +585,31 @@ describe('Footprint main scanner: Temp & agent scratch rules', () => {
     });
   });
 
+  it('renders a dir claimed before Session ready as info Live and as safe Stale once released', async () => {
+    const { paths } = setupHome();
+    const liveDir = path.join(paths.systemTemp, 'pocockpit-agent-boot1');
+    const leftoverDir = path.join(paths.systemTemp, 'pocockpit-agent-leftover2');
+    writeFile(path.join(liveDir, 'settings.json'), 40);
+    writeFile(path.join(leftoverDir, 'settings.json'), 60);
+
+    const duringStartup = await scanReport({ paths, runningAgentTempDirs: () => [liveDir] });
+    expect(itemById(duringStartup, 'tmp-agent-boot1')).toMatchObject({
+      status: 'info',
+      statusLabel: 'Live',
+      meta: 'Live — referenced by a Running Session',
+    });
+    expect(itemById(duringStartup, 'tmp-agent-leftover2')).toMatchObject({
+      status: 'safe',
+      statusLabel: 'Stale',
+    });
+
+    const afterExit = await scanReport({ paths, runningAgentTempDirs: () => [] });
+    expect(itemById(afterExit, 'tmp-agent-boot1')).toMatchObject({
+      status: 'safe',
+      statusLabel: 'Stale',
+    });
+  });
+
   it('matches references canonically and fails closed when the lookup throws', async () => {
     const { paths } = setupHome();
     const liveDir = path.join(paths.systemTemp, 'pocockpit-agent-ref999');

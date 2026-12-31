@@ -1128,6 +1128,24 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
+  it('reports the sandbox agent temp dir before the pi runtime is created', async () => {
+    const reports: { readonly dir: string; readonly runtimeCreated: boolean }[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onAgentTempDir: (dir) => {
+        reports.push({ dir, runtimeCreated: piState.runtimeOptions !== null });
+      },
+    });
+    activeSessions.push(session);
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.dir).toMatch(/\/pocockpit-agent-[A-Za-z0-9]+$/u);
+    expect(reports[0]?.runtimeCreated).toBe(false);
+    expect(existsSync(reports[0]?.dir ?? '')).toBe(true);
+    await session.stop();
+  });
+
   it('opens a resumed transcript file instead of creating one', async () => {
     const session = await startPiSession({
       cwd: projectDirectory,

@@ -500,6 +500,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestProjectNotes,
           requestProjectTldr,
           markProjectTldrRefresh,
+          onAgentTempDir: (dir) => {
+            post({ type: 'agent-temp', agentTempDir: dir });
+          },
         });
         handle = sessionHandle;
         void sessionHandle.done.then(

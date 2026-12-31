@@ -446,6 +446,53 @@ describe('Session Manager lifecycle', () => {
     expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-bbb222']);
   });
 
+  it('tracks the agent temp dir the worker creates before the Session is ready', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    alpha?.emit({ type: 'agent-temp', agentTempDir: '/tmp/pocockpit-agent-early1' });
+    expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-early1']);
+
+    alpha?.emit({
+      type: 'ready',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-early1',
+    });
+    expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-early1']);
+  });
+
+  it('keeps a stopping worker agent temp dir tracked until the worker exits', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.workers.autoExitOnStop = false;
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'agent-temp', agentTempDir: '/tmp/pocockpit-agent-stopping1' });
+
+    await harness.manager.archiveSession('a1');
+
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(true);
+    expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-stopping1']);
+
+    alpha?.emitExit(0);
+    expect(harness.manager.runningAgentTempDirs()).toEqual([]);
+  });
+
+  it('drops the agent temp dir once the worker exits unexpectedly', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'agent-temp', agentTempDir: '/tmp/pocockpit-agent-crashed1' });
+
+    alpha?.emitExit(1);
+
+    expect(harness.manager.runningAgentTempDirs()).toEqual([]);
+  });
+
   it('routes terminal input, resize and output by Session identity', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
