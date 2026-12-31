@@ -334,10 +334,21 @@ describe('Footprint report validators', () => {
     for (const value of [null, {}, { ids: [] }, { ids: [''] }, { ids: [7] }]) {
       expect(parseFootprintCleanupRequest(value)).toBeNull();
     }
-    expect(parseFootprintCleanupResult({ ok: true, removed: ['a'], freedBytes: 1024 })).toEqual({
+    expect(
+      parseFootprintCleanupResult({ ok: true, removed: ['a'], freedBytes: 1024, failed: [] }),
+    ).toEqual({ ok: true, removed: ['a'], freedBytes: 1024, failed: [] });
+    expect(
+      parseFootprintCleanupResult({
+        ok: true,
+        removed: ['a'],
+        freedBytes: 1024,
+        failed: [{ id: 'b', message: 'Removal refused — the item no longer qualifies.' }],
+      }),
+    ).toEqual({
       ok: true,
       removed: ['a'],
       freedBytes: 1024,
+      failed: [{ id: 'b', message: 'Removal refused — the item no longer qualifies.' }],
     });
     expect(parseFootprintCleanupResult({ ok: false, error: 'nope' })).toEqual({
       ok: false,
@@ -346,10 +357,17 @@ describe('Footprint report validators', () => {
     for (const value of [
       null,
       {},
-      { ok: true, removed: 'a', freedBytes: 1 },
-      { ok: true, removed: [''], freedBytes: 1 },
-      { ok: true, removed: ['a'], freedBytes: -1 },
-      { ok: true, removed: ['a'] },
+      { ok: true, removed: 'a', freedBytes: 1, failed: [] },
+      { ok: true, removed: [''], freedBytes: 1, failed: [] },
+      { ok: true, removed: ['a'], freedBytes: -1, failed: [] },
+      { ok: true, removed: ['a'], failed: [] },
+      { ok: true, removed: ['a'], freedBytes: 1 },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: 'b' },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: [null] },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: [{ id: '', message: 'x' }] },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: [{ id: 'b', message: '' }] },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: [{ id: 'b' }] },
+      { ok: true, removed: ['a'], freedBytes: 1, failed: [{ message: 'x' }] },
       { ok: false, error: '' },
       { ok: false },
     ]) {
@@ -543,7 +561,12 @@ describe('Footprint page-state transitions', () => {
       footprintReduce(scanned, { type: 'request-item-confirm', id: 'safe-one' }),
       { type: 'copy-command', itemId: 'report-one' },
     );
-    const result: FootprintCleanupResult = { ok: true, removed: ['safe-one'], freedBytes: 1024 };
+    const result: FootprintCleanupResult = {
+      ok: true,
+      removed: ['safe-one'],
+      freedBytes: 1024,
+      failed: [],
+    };
     const removed = footprintReduce(copied, {
       type: 'cleanup-completed',
       group: 'sandboxes',
@@ -591,7 +614,7 @@ describe('Footprint page-state transitions', () => {
     const cleaned = footprintReduce(confirming, {
       type: 'cleanup-completed',
       group: 'sandboxes',
-      result: { ok: true, removed: ['safe-one', 'safe-two'], freedBytes: 2048 },
+      result: { ok: true, removed: ['safe-one', 'safe-two'], freedBytes: 2048, failed: [] },
     });
     expect(cleaned.results.sandboxes).toEqual({
       text: 'Removed 2 safe items — freed 2 KB',
@@ -614,7 +637,7 @@ describe('Footprint page-state transitions', () => {
       footprintReduce(confirming, {
         type: 'cleanup-completed',
         group: 'sandboxes',
-        result: { ok: true, removed: [], freedBytes: -1 } as never,
+        result: { ok: true, removed: [], freedBytes: -1, failed: [] } as never,
       }),
     ).toBe(confirming);
   });
@@ -644,7 +667,7 @@ describe('Footprint page-state transitions', () => {
     const completed = footprintReduce(away, {
       type: 'cleanup-completed',
       group: 'repos',
-      result: { ok: true, removed: ['safe-one'], freedBytes: 1024 },
+      result: { ok: true, removed: ['safe-one'], freedBytes: 1024, failed: [] },
     });
     expect(completed.cleanup).toBeNull();
     expect(completed.results.sandboxes).toEqual({
@@ -682,7 +705,7 @@ describe('Footprint page-state transitions', () => {
     const removed = footprintReduce(confirming, {
       type: 'cleanup-completed',
       group: 'sandboxes',
-      result: { ok: true, removed: ['safe-one'], freedBytes: 1024 },
+      result: { ok: true, removed: ['safe-one'], freedBytes: 1024, failed: [] },
     });
     expect(footprintGroupStats(removed.report, 'sandboxes')).toEqual({
       count: 2,

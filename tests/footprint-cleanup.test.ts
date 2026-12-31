@@ -323,7 +323,7 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
     const liveId = itemIdByPath(report, display(harness.home, liveDir));
 
     const result = await harness.scanner.remove([orphanId]);
-    expect(result).toEqual({ ok: true, removed: [orphanId], freedBytes: 2176 });
+    expect(result).toEqual({ ok: true, removed: [orphanId], freedBytes: 2176, failed: [] });
     expect(existsSync(orphan)).toBe(false);
     expect(existsSync(liveDir)).toBe(true);
 
@@ -391,7 +391,7 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
     const liveId = itemIdByPath(report, live);
 
     const removed = await harness.scanner.remove([staleId]);
-    expect(removed).toEqual({ ok: true, removed: [staleId], freedBytes: 300 });
+    expect(removed).toEqual({ ok: true, removed: [staleId], freedBytes: 300, failed: [] });
     expect(existsSync(stale)).toBe(false);
 
     const raceDir = path.join(harness.paths.systemTemp, 'pocockpit-agent-race1');
@@ -437,7 +437,15 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
     const liveId = itemIdByPath(report, display(harness.home, live));
 
     const result = await harness.scanner.remove([orphanId, liveId, 'missing-id']);
-    expect(result).toEqual({ ok: true, removed: [orphanId], freedBytes: 100 });
+    expect(result).toEqual({
+      ok: true,
+      removed: [orphanId],
+      freedBytes: 100,
+      failed: [
+        { id: liveId, message: FOOTPRINT_CLEANUP_REFUSED_ERROR },
+        { id: 'missing-id', message: FOOTPRINT_CLEANUP_REFUSED_ERROR },
+      ],
+    });
     expect(existsSync(orphan)).toBe(false);
     expect(existsSync(live)).toBe(true);
 
@@ -486,7 +494,7 @@ describe('Footprint main cleanup: Repos', () => {
     const report = await harness.scan();
     const orphanId = itemIdByPath(report, display(harness.home, orphan));
     const removed = await harness.scanner.remove([orphanId]);
-    expect(removed).toEqual({ ok: true, removed: [orphanId], freedBytes: 300 });
+    expect(removed).toEqual({ ok: true, removed: [orphanId], freedBytes: 300, failed: [] });
     expect(existsSync(orphan)).toBe(false);
 
     const second = path.join(repoPath, '.worktrees', 'race-dir');
@@ -522,7 +530,7 @@ describe('Footprint main cleanup: Repos', () => {
     const goneId = itemIdByPath(report, display(harness.home, goneWt));
 
     const mergedResult = await harness.scanner.remove([mergedId]);
-    expect(mergedResult).toEqual({ ok: true, removed: [mergedId], freedBytes: 700 });
+    expect(mergedResult).toEqual({ ok: true, removed: [mergedId], freedBytes: 700, failed: [] });
     expect(existsSync(mergedWt)).toBe(false);
     expect(
       harness.calls.some(
@@ -540,7 +548,7 @@ describe('Footprint main cleanup: Repos', () => {
     ).toBe(true);
 
     const goneResult = await harness.scanner.remove([goneId]);
-    expect(goneResult).toEqual({ ok: true, removed: [goneId], freedBytes: 400 });
+    expect(goneResult).toEqual({ ok: true, removed: [goneId], freedBytes: 400, failed: [] });
     expect(existsSync(goneWt)).toBe(false);
   });
 
@@ -621,7 +629,7 @@ describe('Footprint main cleanup: Repos', () => {
     expect(repoState(harness, repoPath).branches).toHaveLength(4);
 
     const removed = await harness.scanner.remove([mergedId]);
-    expect(removed).toEqual({ ok: true, removed: [mergedId], freedBytes: 0 });
+    expect(removed).toEqual({ ok: true, removed: [mergedId], freedBytes: 0, failed: [] });
     expect(repoState(harness, repoPath).branches).not.toContain('feat/merged');
     expect(
       harness.calls.some(

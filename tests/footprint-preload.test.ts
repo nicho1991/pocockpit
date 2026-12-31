@@ -114,6 +114,7 @@ describe('Footprint cleanup preload bridge', () => {
       ok: true,
       removed: ['sandbox-dir-orphan'],
       freedBytes: 1024,
+      failed: [],
     };
     mocks.invoke.mockResolvedValueOnce(result);
 

@@ -150,11 +150,17 @@ export interface FootprintCleanupRequest {
   readonly ids: readonly string[];
 }
 
+export interface FootprintCleanupFailure {
+  readonly id: string;
+  readonly message: string;
+}
+
 export type FootprintCleanupResult =
   | {
       readonly ok: true;
       readonly removed: readonly string[];
       readonly freedBytes: number;
+      readonly failed: readonly FootprintCleanupFailure[];
     }
   | { readonly ok: false; readonly error: string };
 
@@ -314,7 +320,12 @@ export function parseFootprintCleanupResult(value: unknown): FootprintCleanupRes
   if (value['ok'] === true) {
     const rawRemoved = value['removed'];
     const freedBytes = value['freedBytes'];
-    if (!Array.isArray(rawRemoved) || !isNonNegativeInteger(freedBytes)) {
+    const rawFailed = value['failed'];
+    if (
+      !Array.isArray(rawRemoved) ||
+      !isNonNegativeInteger(freedBytes) ||
+      !Array.isArray(rawFailed)
+    ) {
       return null;
     }
     const removed: string[] = [];
@@ -324,7 +335,19 @@ export function parseFootprintCleanupResult(value: unknown): FootprintCleanupRes
       }
       removed.push(entry);
     }
-    return { ok: true, removed, freedBytes };
+    const failed: FootprintCleanupFailure[] = [];
+    for (const entry of rawFailed) {
+      if (!isRecord(entry)) {
+        return null;
+      }
+      const id = entry['id'];
+      const message = entry['message'];
+      if (!isNonEmptyString(id) || !isNonEmptyString(message)) {
+        return null;
+      }
+      failed.push({ id, message });
+    }
+    return { ok: true, removed, freedBytes, failed };
   }
   if (value['ok'] === false) {
     const error = value['error'];
