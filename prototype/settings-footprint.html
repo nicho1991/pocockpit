@@ -1,0 +1,2688 @@
+<!doctype html>
+<!--
+  PROTOTYPE — throwaway. Not part of the Pocockpit app; no build step, no backend, no persistence.
+
+  QUESTION
+  What should the full-page Settings shell (header + General | Appearance | Skills | Footprint tabs)
+  and its Footprint tab look like, with refresh, inline two-step confirmations and report-only
+  commands?
+
+  VARIANTS (switch with the floating bottom-centre dock, ← / → keys, or ?variant=A|B|C)
+  A — Ledger: one scrolling column of the four groups (App data, Sandboxes, Temp & agent scratch,
+      Repos), each with a header summary + `Clean safe items`, stacked rows with path/size/meta,
+      status pill, inline Remove/Confirm remove and report-only command strips.
+  B — Master–detail: left index of the four groups with totals + safe counts; right detail pane
+      shows one group at a time as a dense table-like list with inline confirmations and commands.
+  C — Triage board: action-first two-lane layout. Top summary strip; left lane groups all safe
+      items by section with per-section `Clean safe items`; right lane groups report-only items
+      by section with copyable commands, plus a compact "Kept — app-owned & live" block.
+
+  All three variants:
+  - share the main-pane Settings page: `Settings` heading + subtitle left, `Close` right, and a
+    tab bar styled like the main tabs (`General | Appearance | Skills | Footprint`); no modal,
+    backdrop or focus trap;
+  - scan on first opening Footprint, keep results while switching tabs, explicit Refresh only
+    (visible in-progress state), no background polling;
+  - use inline two-step confirms (`Remove` / `Clean safe items` → `Confirm remove` / `Cancel`)
+    with inline result reporting and no undo;
+  - show report-only items with a copyable command.
+
+  Palette, type and shell geometry mirror src/renderer/style.css (dark, with the matching
+  light-mode media query). All state is in memory and resets on reload. Sample data mirrors the
+  host footprint snapshot in ~/.pi/agent/handoffs/pocockpit-footprint-settings.md.
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit — Settings &amp; Footprint (prototype, throwaway)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --titlebar-height: 36px;
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --titlebar-fg: #e6e9ef;
+        --titlebar-muted: #c9ced8;
+        --titlebar-hover: rgba(255, 255, 255, 0.09);
+        --close-hover: #d1363c;
+        --close-active: #b02a30;
+        --focus-ring: #3daee9;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --text-muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --term-green: #98c379;
+        --term-magenta: #c678dd;
+        --term-cyan: #56b6c2;
+        --rail-width: 56px;
+        --session-list-width: 220px;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+        --shadow: rgba(0, 0, 0, 0.5);
+        --scrim: rgba(6, 8, 12, 0.62);
+      }
+
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --titlebar-bg: #e9ecf1;
+          --titlebar-border: #c7ccd6;
+          --titlebar-fg: #1d232c;
+          --titlebar-muted: #454d5a;
+          --titlebar-hover: rgba(0, 0, 0, 0.07);
+          --focus-ring: #1d74b8;
+          --app-bg: #f6f7f9;
+          --surface: #ffffff;
+          --surface-2: #eef1f5;
+          --border: #c7ccd6;
+          --border-strong: #aeb5c2;
+          --text: #1d232c;
+          --text-muted: #5c6573;
+          --hover: rgba(0, 0, 0, 0.05);
+          --selected: rgba(29, 116, 184, 0.12);
+          --accent: #1d74b8;
+          --accent-hover: #175f96;
+          --accent-fg: #ffffff;
+          --green: #2e7d32;
+          --amber: #8a6100;
+          --red: #b3261e;
+          --term-green: #2e7d32;
+          --term-magenta: #8e3fa8;
+          --term-cyan: #0e7490;
+          --shadow: rgba(0, 0, 0, 0.28);
+          --scrim: rgba(30, 36, 46, 0.42);
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        display: flex;
+        flex-direction: column;
+        background: var(--app-bg);
+        color: var(--text);
+        overflow: hidden;
+        font-family: system-ui, sans-serif;
+        font-size: 13px;
+      }
+
+      button {
+        font: inherit;
+      }
+
+      button:focus-visible {
+        outline: 2px solid var(--focus-ring);
+        outline-offset: -2px;
+      }
+
+      [hidden] {
+        display: none !important;
+      }
+
+      .mono {
+        font-family: var(--mono);
+      }
+
+      /* ---------- Titlebar (decorative; mirrors src/renderer/index.html) ---------- */
+      .titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 var(--titlebar-height);
+        height: var(--titlebar-height);
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        user-select: none;
+      }
+
+      .app-icon {
+        justify-self: start;
+        display: grid;
+        place-items: center;
+        width: 20px;
+        height: 20px;
+        margin-left: 10px;
+        border: 1px solid var(--border-strong);
+        border-radius: 5px;
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 9px;
+      }
+
+      .app-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: var(--titlebar-fg);
+      }
+
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-self: stretch;
+      }
+
+      .window-control {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 100%;
+        color: var(--titlebar-muted);
+      }
+
+      .window-control svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        stroke-linecap: round;
+      }
+
+      .window-control-close {
+        color: var(--titlebar-fg);
+      }
+
+      /* ---------- App shell ---------- */
+      .app-body {
+        display: flex;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+      }
+
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 var(--rail-width);
+        width: var(--rail-width);
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+        overflow-y: auto;
+      }
+
+      .rail-btn {
+        position: relative;
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+
+      .rail-btn:hover {
+        background: var(--hover);
+        border-color: var(--border-strong);
+      }
+
+      .rail-btn.selected,
+      .rail-btn.active {
+        border-color: var(--accent);
+        background: var(--selected);
+        color: var(--accent);
+      }
+
+      .rail-initial {
+        font-size: 13px;
+        line-height: 1;
+      }
+
+      .rail-foot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        margin-top: auto;
+      }
+
+      .rail-toggle {
+        background: transparent;
+        color: var(--text-muted);
+      }
+
+      .rail-toggle:hover {
+        color: var(--text);
+      }
+
+      .rail-toggle svg,
+      .rail-settings svg {
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      .rail-add {
+        background: var(--surface-2);
+        color: var(--accent);
+        font-size: 16px;
+        line-height: 1;
+      }
+
+      .rail-settings {
+        background: var(--surface-2);
+        color: var(--text-muted);
+      }
+
+      .rail-settings:hover {
+        color: var(--text);
+      }
+
+      /* ---------- Session list aside ---------- */
+      .session-list {
+        display: flex;
+        flex-direction: column;
+        flex: 0 0 var(--session-list-width);
+        width: var(--session-list-width);
+        min-height: 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .session-list-head {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+        padding: 8px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .session-list-head-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 6px;
+      }
+
+      .session-head-text {
+        min-width: 0;
+      }
+
+      .project-title {
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .project-path {
+        margin-top: 2px;
+        font-family: var(--mono);
+        font-size: 10.5px;
+        line-height: 1.3;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+      }
+
+      .new-session-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        height: 30px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .new-session-btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .new-session-btn .plus {
+        color: var(--accent);
+        font-size: 15px;
+        line-height: 1;
+      }
+
+      .session-list-scroll {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 4px 6px;
+      }
+
+      .session-row {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .session-row:hover {
+        background: var(--hover);
+      }
+
+      .session-row.focused {
+        background: var(--selected);
+        box-shadow: inset 2px 0 0 var(--accent);
+      }
+
+      .session-row-main {
+        display: flex;
+        flex: 1 1 auto;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        padding: 6px 7px;
+      }
+
+      .plain-dot {
+        display: block;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--border-strong);
+      }
+
+      .session-row.focused .plain-dot {
+        background: var(--accent);
+      }
+
+      .row-title {
+        font-size: 12.5px;
+        line-height: 1.3;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .session-row.focused .row-title {
+        font-weight: 600;
+      }
+
+      /* ---------- Main pane ---------- */
+      .main-pane {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        background: var(--app-bg);
+      }
+
+      .main-tab-bar {
+        display: flex;
+        align-items: stretch;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .main-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: default;
+      }
+
+      .main-tab.active {
+        color: var(--text);
+      }
+
+      .main-tab.active::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 0;
+        height: 2px;
+        background: var(--accent);
+      }
+
+      .tab-count {
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 500;
+      }
+
+      .session-view {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        padding: 14px 16px;
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.55;
+        color: var(--text-muted);
+        overflow: auto;
+      }
+
+      .term-line {
+        white-space: pre-wrap;
+      }
+
+      .term-line .prompt {
+        color: var(--green);
+      }
+
+      .term-line .cmd {
+        color: var(--text);
+      }
+
+      .term-line .dim {
+        color: var(--text-muted);
+      }
+
+      /* ---------- Buttons (mirrors src/renderer/style.css .btn) ---------- */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.2;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .btn:hover {
+        background: var(--hover);
+        border-color: var(--accent);
+      }
+
+      .btn:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      .btn:disabled:hover {
+        background: var(--surface-2);
+        border-color: var(--border-strong);
+      }
+
+      .btn-secondary {
+        background: var(--surface-2);
+      }
+
+      .btn-small {
+        padding: 4px 8px;
+        font-size: 11px;
+      }
+
+      .btn-danger {
+        border-color: var(--red);
+        background: rgba(224, 108, 117, 0.14);
+        color: var(--red);
+      }
+
+      .btn-danger:hover {
+        border-color: var(--red);
+        background: rgba(224, 108, 117, 0.24);
+      }
+
+      /* ---------- Settings full page ---------- */
+      .settings-page {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        min-width: 0;
+        background: var(--app-bg);
+      }
+
+      .create-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        flex: 0 0 auto;
+        padding: 14px 24px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .create-head-text {
+        min-width: 0;
+      }
+
+      .create-title {
+        margin: 0;
+        color: var(--text);
+        font-size: 15px;
+        font-weight: 650;
+        line-height: 1.3;
+      }
+
+      .create-sub {
+        margin: 3px 0 0;
+        color: var(--text-muted);
+        font-size: 11.5px;
+        line-height: 1.4;
+      }
+
+      .settings-tab-bar {
+        display: flex;
+        align-items: stretch;
+        flex: 0 0 auto;
+        height: 32px;
+        padding: 0 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .settings-tab {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 100%;
+        padding: 0 12px;
+        border: 0;
+        background: transparent;
+        color: var(--text-muted);
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+
+      .settings-tab:hover {
+        color: var(--text);
+      }
+
+      .settings-tab.active {
+        color: var(--text);
+      }
+
+      .settings-tab.active::after {
+        content: '';
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: -1px;
+        height: 2px;
+        border-radius: 2px 2px 0 0;
+        background: var(--accent);
+      }
+
+      .settings-tab-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 18px 24px 76px;
+      }
+
+      .placeholder-wrap {
+        max-width: 760px;
+        margin: 0 auto;
+      }
+
+      .placeholder-card {
+        padding: 22px 24px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 10px;
+        background: var(--surface);
+      }
+
+      .placeholder-mark {
+        display: inline-grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border: 1px solid var(--border-strong);
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .placeholder-card h3 {
+        margin: 12px 0 6px;
+        font-size: 14px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .placeholder-card p {
+        margin: 0;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: var(--text-muted);
+      }
+
+      /* ---------- Footprint shared pieces ---------- */
+      .fp-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        margin-bottom: 16px;
+      }
+
+      .fp-top-title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .fp-top-summary {
+        margin: 3px 0 0;
+        font-size: 12px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .fp-refresh {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: 0 0 auto;
+      }
+
+      .fp-scan-status {
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .fp-spinner {
+        display: inline-block;
+        width: 11px;
+        height: 11px;
+        border: 2px solid rgba(61, 174, 233, 0.25);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: fp-spin 0.7s linear infinite;
+      }
+
+      .fp-spinner-lg {
+        width: 22px;
+        height: 22px;
+        border-width: 3px;
+      }
+
+      @keyframes fp-spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      .fp-scanning-view {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 320px;
+        color: var(--text);
+        font-size: 13px;
+      }
+
+      .fp-scanning-view p {
+        margin: 0;
+        max-width: 420px;
+        text-align: center;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--text-muted);
+      }
+
+      .fp-busy .fp-content {
+        opacity: 0.55;
+        pointer-events: none;
+      }
+
+      .fp-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 1px 6px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1.4;
+        white-space: nowrap;
+      }
+
+      .fp-pill-safe {
+        border-color: rgba(152, 195, 121, 0.55);
+        color: var(--green);
+      }
+
+      .fp-pill-report {
+        border-color: rgba(229, 192, 123, 0.5);
+        color: var(--amber);
+      }
+
+      .fp-pill-info {
+        color: var(--text-muted);
+      }
+
+      .fp-size {
+        flex: 0 0 auto;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .fp-count-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 18px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--text-muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        line-height: 1.5;
+      }
+
+      .fp-cmd {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1 1 260px;
+        padding: 4px 6px 4px 8px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--surface-2);
+      }
+
+      .fp-cmd code {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-x: auto;
+        white-space: nowrap;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+      }
+
+      .fp-cmd .btn {
+        flex: 0 0 auto;
+      }
+
+      .fp-confirm {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+
+      .fp-confirm-text {
+        font-size: 11.5px;
+        color: var(--text);
+      }
+
+      .fp-result {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 8px 0 0;
+        padding: 6px 10px;
+        border: 1px solid rgba(152, 195, 121, 0.4);
+        border-radius: 6px;
+        background: rgba(152, 195, 121, 0.09);
+        color: var(--green);
+        font-size: 11.5px;
+      }
+
+      .fp-section-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 auto;
+      }
+
+      .fp-repo-head {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text);
+      }
+
+      .fp-repo-note {
+        font-family: system-ui, sans-serif;
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      /* ---------- Variant A: Ledger ---------- */
+      .fp-a-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+
+      .fp-section {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .fp-section-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        padding: 12px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      .fp-section-heading {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .fp-section-heading h3 {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .fp-section-heading p {
+        margin: 2px 0 0;
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .fp-section-meta {
+        flex: 0 0 auto;
+        padding-top: 2px;
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .fp-section-result {
+        padding: 0 14px;
+      }
+
+      .fp-section-result .fp-result {
+        margin-top: 10px;
+      }
+
+      .fp-rows {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .fp-row {
+        padding: 10px 14px;
+        border-top: 1px solid var(--border);
+      }
+
+      .fp-row:first-child {
+        border-top: 0;
+      }
+
+      .fp-row-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .fp-row-path {
+        min-width: 0;
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+
+      .fp-row-meta {
+        margin-top: 2px;
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .fp-row-foot {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 7px;
+      }
+
+      /* ---------- Variant B: Master–detail ---------- */
+      .fp-b {
+        display: grid;
+        grid-template-columns: 250px minmax(0, 1fr);
+        gap: 18px;
+        max-width: 1120px;
+        margin: 0 auto;
+        align-items: start;
+      }
+
+      .fp-b-index {
+        position: sticky;
+        top: 0;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        padding: 12px 10px;
+      }
+
+      .fp-b-index-title {
+        padding: 0 6px 8px;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-muted);
+      }
+
+      .fp-b-totals {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 8px;
+        margin: 0 0 10px;
+        padding: 8px 8px 10px;
+        border-bottom: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .fp-b-totals strong {
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .fp-b-index-list {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+
+      .fp-b-group-btn {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: 100%;
+        padding: 8px;
+        border: 1px solid transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text);
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .fp-b-group-btn:hover {
+        background: var(--hover);
+      }
+
+      .fp-b-group-btn.active {
+        border-color: var(--border-strong);
+        background: var(--selected);
+      }
+
+      .fp-b-group-top {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+      }
+
+      .fp-b-group-name {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .fp-b-group-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .fp-b-safe-tag {
+        padding: 0 5px;
+        border: 1px solid rgba(152, 195, 121, 0.5);
+        border-radius: 999px;
+        color: var(--green);
+        font-size: 10px;
+        white-space: nowrap;
+      }
+
+      .fp-b-detail {
+        min-width: 0;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .fp-b-detail-head {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      .fp-b-detail-head h3 {
+        margin: 0;
+        font-size: 13.5px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .fp-b-detail-head p {
+        margin: 3px 0 0;
+        max-width: 520px;
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--text-muted);
+      }
+
+      .fp-b-detail-actions {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+        flex: 0 0 auto;
+      }
+
+      .fp-b-detail-result {
+        padding: 0 16px;
+      }
+
+      .fp-row-table {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto auto auto;
+        align-items: center;
+        column-gap: 12px;
+        row-gap: 6px;
+      }
+
+      .fp-row-table .fp-cell-main {
+        min-width: 0;
+      }
+
+      .fp-row-table .fp-cell-size {
+        text-align: right;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .fp-row-table .fp-cell-cmd,
+      .fp-row-table .fp-cell-confirm {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .fp-row-table .fp-cell-confirm .fp-confirm {
+        flex: 1 1 auto;
+      }
+
+      /* ---------- Variant C: Triage board ---------- */
+      .fp-c {
+        max-width: 1120px;
+        margin: 0 auto;
+      }
+
+      .fp-c-stats {
+        display: flex;
+        align-items: stretch;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .fp-c-stat {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        min-width: 150px;
+      }
+
+      .fp-c-stat span {
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .fp-c-stat strong {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .fp-c-stat.is-safe strong {
+        color: var(--green);
+      }
+
+      .fp-c-lanes {
+        display: grid;
+        grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+        gap: 14px;
+        align-items: start;
+      }
+
+      .fp-lane {
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+
+      .fp-lane > h3 {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        margin: 0;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+        font-size: 12.5px;
+        font-weight: 650;
+        color: var(--text);
+      }
+
+      .fp-lane > h3 span {
+        font-family: var(--mono);
+        font-size: 10.5px;
+        font-weight: 500;
+        color: var(--text-muted);
+        white-space: nowrap;
+      }
+
+      .fp-lane-group + .fp-lane-group {
+        border-top: 1px solid var(--border);
+      }
+
+      .fp-lane-group-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 14px;
+        background: var(--surface);
+      }
+
+      .fp-lane-group-head h4 {
+        margin: 0;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        color: var(--text-muted);
+        text-transform: uppercase;
+      }
+
+      .fp-lane-empty {
+        padding: 14px;
+        font-size: 12px;
+        color: var(--text-muted);
+      }
+
+      .fp-lane .fp-row {
+        padding: 8px 14px;
+      }
+
+      .fp-lane .fp-result {
+        margin: 0 14px 10px;
+      }
+
+      .fp-lane-kept {
+        border-top: 1px solid var(--border);
+        background: var(--surface-2);
+        padding-bottom: 6px;
+      }
+
+      .fp-lane-kept h4 {
+        margin: 0;
+        padding: 9px 14px 4px;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        color: var(--text-muted);
+        text-transform: uppercase;
+      }
+
+      .fp-kept-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 4px 14px;
+        font-size: 11px;
+        color: var(--text-muted);
+      }
+
+      .fp-kept-row .mono {
+        color: var(--text);
+        font-size: 11px;
+        overflow-wrap: anywhere;
+      }
+
+      /* ---------- Prototype dock (NOT part of the Pocockpit design) ---------- */
+      #proto-dock {
+        position: fixed;
+        left: 50%;
+        bottom: 10px;
+        z-index: 400;
+        transform: translateX(-50%);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border: 1px dashed var(--amber);
+        border-radius: 10px;
+        background: #101218;
+        color: #e6e9ef;
+        box-shadow: 0 12px 32px var(--shadow);
+        font-family: var(--mono);
+        font-size: 11px;
+        line-height: 1.3;
+        max-width: calc(100vw - 16px);
+      }
+
+      .proto-badge {
+        flex: 0 0 auto;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: var(--amber);
+        color: #191307;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+      }
+
+      .proto-arrow {
+        display: grid;
+        place-items: center;
+        flex: 0 0 auto;
+        width: 24px;
+        height: 24px;
+        padding: 0;
+        border: 1px solid #3a4150;
+        border-radius: 6px;
+        background: #1b1f27;
+        color: #e6e9ef;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      .proto-arrow:hover {
+        border-color: var(--amber);
+        color: var(--amber);
+      }
+
+      .proto-label {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: #e6e9ef;
+      }
+
+      .proto-divider {
+        flex: 0 0 auto;
+        width: 1px;
+        height: 16px;
+        background: #3a4150;
+      }
+
+      .proto-hint {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: #aab2c0;
+      }
+
+      @media (max-width: 900px) {
+        .fp-b {
+          grid-template-columns: 1fr;
+        }
+
+        .fp-b-index {
+          position: static;
+        }
+
+        .fp-c-lanes {
+          grid-template-columns: 1fr;
+        }
+
+        .fp-section-head {
+          flex-wrap: wrap;
+        }
+      }
+
+      @media (max-width: 780px) {
+        .proto-hint,
+        .proto-divider {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="titlebar">
+      <span class="app-icon" aria-hidden="true">pi</span>
+      <h1 class="app-title">Pocockpit</h1>
+      <div class="window-controls" aria-hidden="true">
+        <span class="window-control">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M8 3v9M4.5 8.5 8 12l3.5-3.5" />
+          </svg>
+        </span>
+        <span class="window-control">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M8 13V4M4.5 7.5 8 4l3.5 3.5" />
+          </svg>
+        </span>
+        <span class="window-control window-control-close">
+          <svg viewBox="0 0 16 16" width="16" height="16" focusable="false">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </span>
+      </div>
+    </header>
+
+    <div class="app-body">
+      <nav id="project-rail" class="project-rail" aria-label="Projects">
+        <button type="button" class="rail-btn selected" data-action="rail-project" data-project="pocockpit" title="pocockpit — ~/workspace/pocockpit" aria-label="pocockpit" aria-current="true">
+          <span class="rail-initial">P</span>
+        </button>
+        <button type="button" class="rail-btn" data-action="rail-project" data-project="pi" title="pi — ~/workspace/pi" aria-label="pi">
+          <span class="rail-initial">Pi</span>
+        </button>
+        <button type="button" class="rail-btn" data-action="rail-project" data-project="notes" title="notes — ~/workspace/notes" aria-label="notes">
+          <span class="rail-initial">N</span>
+        </button>
+        <div class="rail-foot">
+          <button type="button" class="rail-btn rail-toggle" id="rail-toggle" title="Collapse sidebar — prototype, not wired" aria-label="Collapse sidebar" aria-pressed="true">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M10 3.5 5.5 8 10 12.5" />
+            </svg>
+          </button>
+          <button type="button" class="rail-btn rail-add" id="rail-add" title="New session — prototype, not wired" aria-label="New session">
+            <span aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="rail-btn rail-settings" id="rail-settings" data-action="toggle-settings" title="Settings" aria-label="Settings" aria-pressed="false">
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M6.9 1.6h2.2l.34 1.63 1.16.48 1.39-.91 1.55 1.55-.91 1.39.48 1.16 1.63.34v2.2l-1.63.34-.48 1.16.91 1.39-1.55 1.55-1.39-.91-1.16.48-.34 1.63H6.9l-.34-1.63-1.16-.48-1.39.91-1.55-1.55.91-1.39-.48-1.16-1.63-.34V6.9l1.60-.34.48-1.16-.91-1.39 1.55-1.55 1.39.91 1.16-.48z" />
+              <circle cx="7.99" cy="7.99" r="1.85" />
+            </svg>
+          </button>
+        </div>
+      </nav>
+
+      <aside class="session-list" aria-label="Sessions" id="session-list">
+        <div class="session-list-head">
+          <div class="session-list-head-top">
+            <div class="session-head-text">
+              <div class="project-title" id="project-title">pocockpit</div>
+              <div class="project-path" id="project-path">~/workspace/pocockpit</div>
+            </div>
+          </div>
+          <button type="button" class="new-session-btn" id="new-session-btn" title="New session — prototype, not wired">
+            <span class="plus" aria-hidden="true">+</span> New session
+          </button>
+        </div>
+        <div class="session-list-scroll" id="session-rows" role="list"></div>
+      </aside>
+
+      <main class="main-pane" id="main-pane">
+        <div class="main-tab-bar" id="main-tab-bar" role="tablist" aria-label="Main pane view">
+          <button type="button" class="main-tab active" role="tab" aria-selected="true">Terminal</button>
+          <button type="button" class="main-tab" role="tab" aria-selected="false">
+            Artifacts <span class="tab-count">0</span>
+          </button>
+          <button type="button" class="main-tab" role="tab" aria-selected="false">
+            Sandboxes <span class="tab-count">0</span>
+          </button>
+        </div>
+
+        <div class="session-view" id="session-view" aria-label="Session placeholder">
+          <div class="term-line"><span class="prompt">~/workspace/pocockpit $</span> <span class="cmd">npx vitest run</span></div>
+          <div class="term-line dim">✓ 42 passed (42)</div>
+          <div class="term-line dim">&nbsp;</div>
+          <div class="term-line dim">[placeholder session output — prototype, not a real terminal]</div>
+        </div>
+
+        <section class="settings-page" id="settings-page" aria-label="Settings" hidden>
+          <header class="create-top">
+            <div class="create-head-text">
+              <h2 class="create-title">Settings</h2>
+              <p class="create-sub">App preferences and what Pocockpit leaves on your computer</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="settings-close" data-action="close-settings">Close</button>
+          </header>
+
+          <div class="settings-tab-bar" id="settings-tab-bar" role="tablist" aria-label="Settings tabs">
+            <button type="button" class="settings-tab" role="tab" data-action="tab" data-tab="general" id="settings-tab-general" aria-controls="settings-body">General</button>
+            <button type="button" class="settings-tab" role="tab" data-action="tab" data-tab="appearance" id="settings-tab-appearance" aria-controls="settings-body">Appearance</button>
+            <button type="button" class="settings-tab" role="tab" data-action="tab" data-tab="skills" id="settings-tab-skills" aria-controls="settings-body">Skills</button>
+            <button type="button" class="settings-tab" role="tab" data-action="tab" data-tab="footprint" id="settings-tab-footprint" aria-controls="settings-body">Footprint</button>
+          </div>
+
+          <div class="settings-tab-body" id="settings-body" role="tabpanel" aria-labelledby="settings-tab-footprint"></div>
+        </section>
+      </main>
+    </div>
+
+    <div id="proto-dock" role="region" aria-label="Prototype controls">
+      <span class="proto-badge">PROTOTYPE</span>
+      <button type="button" class="proto-arrow" id="proto-prev" aria-label="Previous variant" title="Previous variant (←)">‹</button>
+      <span class="proto-label" id="proto-label">A — Ledger</span>
+      <button type="button" class="proto-arrow" id="proto-next" aria-label="Next variant" title="Next variant (→)">›</button>
+      <span class="proto-divider" aria-hidden="true"></span>
+      <span class="proto-hint">←/→ switch variant · Esc closes Settings</span>
+    </div>
+
+    <script>
+      (function () {
+        'use strict';
+
+        var MB = 1024 * 1024;
+        var GB = 1024 * MB;
+
+        /* ---------- Sample data (mirrors the host footprint snapshot) ---------- */
+        var SECTION_LIST = [
+          {
+            id: 'app-data',
+            title: 'App data',
+            blurb: 'Pocockpit config, state, and pi terminal transcripts.',
+          },
+          {
+            id: 'sandboxes',
+            title: 'Sandboxes',
+            blurb: 'KDE Sandbox outboxes and logs, runtime snapshots, and podman image/containers.',
+          },
+          {
+            id: 'temp',
+            title: 'Temp & agent scratch',
+            blurb: 'Agent temp dirs, subagent runs, caches, bash logs, and loose proof files.',
+          },
+          {
+            id: 'repos',
+            title: 'Repos',
+            blurb: 'Linked worktrees and local/remote branches in Project Directories.',
+          },
+        ];
+
+        var REPOS = [
+          { path: '~/workspace/pocockpit', note: '29 worktree dirs' },
+          { path: '~/workspace/deepco', note: '4 worktree dirs' },
+          { path: '~/workspace/desktop_timer', note: 'no worktrees' },
+          { path: '~/workspace/stripe_tax', note: '2 worktree dirs' },
+        ];
+
+        var ITEMS = [];
+        var idSeq = 0;
+        function addItem(section, data) {
+          idSeq += 1;
+          ITEMS.push(
+            Object.assign(
+              {
+                id: data.id || 'item-' + idSeq,
+                section: section,
+                group: data.group || null,
+                bytes: data.bytes || 0,
+                status: data.status,
+                statusLabel: data.statusLabel,
+                command: data.command || null,
+              },
+              data
+            )
+          );
+        }
+
+        /* App data */
+        addItem('app-data', {
+          id: 'app-config',
+          path: '~/.config/pocockpit',
+          meta: 'App config and state directory',
+          bytes: 428 * 1024,
+          status: 'info',
+          statusLabel: 'App-owned',
+        });
+        addItem('app-data', {
+          id: 'state-json',
+          path: '~/.config/pocockpit/state.json',
+          meta: '112 Sessions (81 archived) kept indefinitely',
+          bytes: 412 * 1024,
+          status: 'info',
+          statusLabel: 'App-owned',
+        });
+        addItem('app-data', {
+          id: 'pi-sessions',
+          path: '~/.pi/agent/sessions',
+          meta: 'Pi terminal transcripts — never pruned',
+          bytes: 705 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -r ~/.pi/agent/sessions/--home-nicholas-workspace-pocockpit--',
+        });
+
+        /* Sandboxes — live dirs, 19 orphan outbox/log dirs, image, containers, runtime snapshots */
+        addItem('sandboxes', {
+          id: 'sb-live-1',
+          path: '~/.cache/kde-sandbox/brave-heron-08',
+          meta: 'Live Sandbox — outbox kept',
+          bytes: 6.4 * MB,
+          status: 'info',
+          statusLabel: 'Live',
+        });
+        addItem('sandboxes', {
+          id: 'sb-live-2',
+          path: '~/.cache/kde-sandbox/olive-lisbon-42',
+          meta: 'Live Sandbox — outbox kept',
+          bytes: 1.7 * MB,
+          status: 'info',
+          statusLabel: 'Live',
+        });
+        addItem('sandboxes', {
+          id: 'sb-live-3',
+          path: '~/.cache/kde-sandbox/quiet-fjord-14',
+          meta: 'Live Sandbox — outbox kept',
+          bytes: 0.9 * MB,
+          status: 'info',
+          statusLabel: 'Live',
+        });
+
+        var ORPHAN_SANDS = [
+          ['amber-otter-39', 18.4],
+          ['brave-heron-07', 15.2],
+          ['amber-otter-12', 13.6],
+          ['quiet-fjord-02', 11.8],
+          ['plain-dot-31', 10.4],
+          ['olive-lisbon-19', 9.6],
+          ['brave-heron-16', 8.9],
+          ['amber-otter-44', 8.2],
+          ['quiet-fjord-09', 7.6],
+          ['olive-lisbon-03', 7.1],
+          ['brave-heron-22', 6.7],
+          ['amber-otter-27', 6.2],
+          ['quiet-fjord-18', 5.8],
+          ['olive-lisbon-11', 5.3],
+          ['brave-heron-33', 4.9],
+          ['amber-otter-08', 4.4],
+          ['quiet-fjord-25', 3.8],
+          ['olive-lisbon-30', 3.2],
+          ['brave-heron-41', 2.7],
+        ];
+        ORPHAN_SANDS.forEach(function (entry) {
+          addItem('sandboxes', {
+            id: 'sb-orphan-' + entry[0],
+            path: '~/.cache/kde-sandbox/' + entry[0],
+            meta: 'Orphan outbox/logs — no live Sandbox, no Sandbox Attachment',
+            bytes: entry[1] * MB,
+            status: 'safe',
+            statusLabel: 'Orphan',
+          });
+        });
+
+        addItem('sandboxes', {
+          id: 'sb-image',
+          path: 'localhost/kde-sandbox:43',
+          meta: 'Podman image — 12 GB total sandbox storage',
+          bytes: 7.7 * GB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'podman rmi localhost/kde-sandbox:43',
+        });
+        addItem('sandboxes', {
+          id: 'sb-containers',
+          path: 'podman containers (localhost/kde-sandbox:43)',
+          meta: '4 stopped containers',
+          bytes: 4.3 * GB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'podman ps -a --filter ancestor=localhost/kde-sandbox:43 -q | xargs -r podman rm',
+        });
+        addItem('sandboxes', {
+          id: 'sb-snapshots',
+          path: '${XDG_RUNTIME_DIR}/pocockpit-sandbox-snapshots',
+          meta: 'Runtime state for stopped Sandboxes',
+          bytes: 61 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -rf "${XDG_RUNTIME_DIR:?}/pocockpit-sandbox-snapshots"',
+        });
+
+        /* Temp & agent scratch */
+        var STALE_AGENTS = [
+          ['a1b2c3', 18],
+          ['c4d5e6', 9.4],
+          ['e7f8a9', 3.1],
+        ];
+        STALE_AGENTS.forEach(function (entry) {
+          addItem('temp', {
+            id: 'tmp-agent-' + entry[0],
+            path: '/tmp/pocockpit-agent-' + entry[0],
+            meta: 'Stale — not referenced by any Running Session',
+            bytes: entry[1] * MB,
+            status: 'safe',
+            statusLabel: 'Stale',
+          });
+        });
+        addItem('temp', {
+          id: 'tmp-subagents',
+          path: '/tmp/pi-subagents-uid-1000',
+          meta: 'Subagent runs',
+          bytes: 240 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -rf /tmp/pi-subagents-uid-1000',
+        });
+        addItem('temp', {
+          id: 'tmp-jiti',
+          path: '/tmp/jiti',
+          meta: 'Transient module cache',
+          bytes: 86 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -rf /tmp/jiti',
+        });
+        addItem('temp', {
+          id: 'tmp-node-cache',
+          path: '/tmp/node-compile-cache',
+          meta: 'Node compile cache',
+          bytes: 124 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -rf /tmp/node-compile-cache',
+        });
+        addItem('temp', {
+          id: 'pi-bash-logs',
+          path: '~/.pi/agent/bash-logs',
+          meta: 'Pi bash logs',
+          bytes: 58 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -r ~/.pi/agent/bash-logs',
+        });
+        addItem('temp', {
+          id: 'loose-proof',
+          path: '~/workspace/proof/pr-137/capture.webm',
+          meta: 'Loose proof file',
+          bytes: 22 * MB,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'rm -r ~/workspace/proof/pr-137',
+        });
+
+        /* Repos — linked worktrees + local/remote branches per Project Directory */
+        addItem('repos', {
+          id: 'repo-pocockpit-orphan',
+          group: '~/workspace/pocockpit',
+          path: '.worktrees/artifacts-prototype',
+          meta: 'Orphan dir — not listed by git worktree list',
+          bytes: 46 * MB,
+          status: 'safe',
+          statusLabel: 'Orphan',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-wt-1',
+          group: '~/workspace/pocockpit',
+          path: '.worktrees/teal-tunis-walrus',
+          meta: 'Stale linked worktree — feat/teal-tunis-walrus merged into master',
+          bytes: 168 * MB,
+          status: 'safe',
+          statusLabel: 'Stale',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-wt-2',
+          group: '~/workspace/pocockpit',
+          path: '.worktrees/sandbox-dbus-log-growth',
+          meta: 'Stale linked worktree — branch fix/sandbox-dbus-log-growth is gone',
+          bytes: 92 * MB,
+          status: 'safe',
+          statusLabel: 'Stale',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-branch-1',
+          group: '~/workspace/pocockpit',
+          path: 'feat/teal-tunis-walrus',
+          meta: 'Merged branch — fully merged into master, not checked out anywhere',
+          bytes: 0,
+          status: 'safe',
+          statusLabel: 'Merged',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-branch-2',
+          group: '~/workspace/pocockpit',
+          path: 'chore/retro-sandbox-runtime-guards',
+          meta: 'Merged branch — fully merged, not checked out anywhere',
+          bytes: 0,
+          status: 'safe',
+          statusLabel: 'Merged',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-branch-unmerged',
+          group: '~/workspace/pocockpit',
+          path: 'feat/in-app-updates',
+          meta: 'Unmerged local branch',
+          bytes: 0,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'git -C ~/workspace/pocockpit branch -D feat/in-app-updates',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-remote-unmerged',
+          group: '~/workspace/pocockpit',
+          path: 'origin/feat/old-experiment',
+          meta: 'Unmerged remote branch',
+          bytes: 0,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'git -C ~/workspace/pocockpit push origin --delete feat/old-experiment',
+        });
+        addItem('repos', {
+          id: 'repo-pocockpit-project-branch',
+          group: '~/workspace/pocockpit',
+          path: 'feat/olive-lisbon-badger',
+          meta: 'Project Branch — default and Project Branches are never offered for cleanup',
+          bytes: 0,
+          status: 'info',
+          statusLabel: 'Kept',
+        });
+
+        addItem('repos', {
+          id: 'repo-deepco-wt',
+          group: '~/workspace/deepco',
+          path: '.worktrees/payout-reconcile',
+          meta: 'Stale linked worktree — feat/payout-reconcile merged into main',
+          bytes: 74 * MB,
+          status: 'safe',
+          statusLabel: 'Stale',
+        });
+        addItem('repos', {
+          id: 'repo-deepco-orphan',
+          group: '~/workspace/deepco',
+          path: '.worktrees/old-experiment',
+          meta: 'Orphan dir — not listed by git worktree list',
+          bytes: 38 * MB,
+          status: 'safe',
+          statusLabel: 'Orphan',
+        });
+        addItem('repos', {
+          id: 'repo-deepco-branch',
+          group: '~/workspace/deepco',
+          path: 'feat/payout-reconcile',
+          meta: 'Merged branch — fully merged into main, not checked out anywhere',
+          bytes: 0,
+          status: 'safe',
+          statusLabel: 'Merged',
+        });
+
+        addItem('repos', {
+          id: 'repo-desktop-timer-clean',
+          group: '~/workspace/desktop_timer',
+          path: '~/workspace/desktop_timer',
+          meta: 'Nothing left behind — no stale worktrees or branches',
+          bytes: 0,
+          status: 'info',
+          statusLabel: 'Clean',
+        });
+
+        addItem('repos', {
+          id: 'repo-stripe-wt',
+          group: '~/workspace/stripe_tax',
+          path: '.worktrees/refund-split',
+          meta: 'Stale linked worktree — feat/refund-split merged into main',
+          bytes: 21 * MB,
+          status: 'safe',
+          statusLabel: 'Stale',
+        });
+        addItem('repos', {
+          id: 'repo-stripe-branch',
+          group: '~/workspace/stripe_tax',
+          path: 'chore/csv-export',
+          meta: 'Unmerged local branch',
+          bytes: 0,
+          status: 'report',
+          statusLabel: 'Report only',
+          command: 'git -C ~/workspace/stripe_tax branch -D chore/csv-export',
+        });
+
+        var SESSIONS = [
+          { id: 's1', title: 'Footprint settings prototype' },
+          { id: 's2', title: 'Grill footprint settings' },
+          { id: 's3', title: 'Fix rail gear focus' },
+          { id: 's4', title: 'Review PR #139' },
+        ];
+
+        var VARIANTS = [
+          { key: 'A', name: 'Ledger' },
+          { key: 'B', name: 'Master–detail' },
+          { key: 'C', name: 'Triage board' },
+        ];
+
+        var TABS = [
+          { id: 'general', label: 'General' },
+          { id: 'appearance', label: 'Appearance' },
+          { id: 'skills', label: 'Skills' },
+          { id: 'footprint', label: 'Footprint' },
+        ];
+
+        /* ---------- State (in memory only) ---------- */
+        var initialVariant = (new URLSearchParams(window.location.search).get('variant') || 'A').toUpperCase();
+        if (!VARIANTS.some(function (v) { return v.key === initialVariant; })) initialVariant = 'A';
+
+        var state = {
+          variant: initialVariant,
+          settingsOpen: true,
+          tab: 'footprint',
+          focusedSession: 's1',
+          selectedGroup: 'sandboxes',
+          foot: {
+            scanned: false,
+            scanning: true,
+            scanNote: 'Scanned just now',
+            confirm: null, // { kind: 'item' | 'section', id?, section? }
+            copiedKey: null,
+            results: {}, // sectionId -> text
+            removed: {}, // itemId -> true
+          },
+        };
+
+        var scanTimer = null;
+        var copyTimer = null;
+
+        /* ---------- Helpers ---------- */
+        function esc(value) {
+          return String(value).replace(/[&<>"]/g, function (ch) {
+            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch];
+          });
+        }
+
+        function fmt(bytes) {
+          if (bytes >= 1e9) return (bytes / 1e9).toFixed(1) + ' GB';
+          if (bytes >= 1e6) {
+            var mb = bytes / 1e6;
+            return (mb >= 100 ? mb.toFixed(0) : mb.toFixed(1)) + ' MB';
+          }
+          if (bytes >= 1e3) return Math.round(bytes / 1e3) + ' KB';
+          return Math.round(bytes) + ' B';
+        }
+
+        function sizeLabel(item) {
+          return item.bytes > 0 ? fmt(item.bytes) : '—';
+        }
+
+        function activeItems() {
+          return ITEMS.filter(function (item) {
+            return !state.foot.removed[item.id];
+          });
+        }
+
+        function itemsFor(sectionId) {
+          return activeItems().filter(function (item) {
+            return item.section === sectionId;
+          });
+        }
+
+        function totals(list) {
+          var acc = { count: 0, bytes: 0, safeCount: 0, safeBytes: 0, reportBytes: 0 };
+          list.forEach(function (item) {
+            acc.count += 1;
+            acc.bytes += item.bytes;
+            if (item.status === 'safe') {
+              acc.safeCount += 1;
+              acc.safeBytes += item.bytes;
+            } else if (item.status === 'report') {
+              acc.reportBytes += item.bytes;
+            }
+          });
+          return acc;
+        }
+
+        function sectionTotals(sectionId) {
+          return totals(itemsFor(sectionId));
+        }
+
+        function globalTotals() {
+          return totals(activeItems());
+        }
+
+        function pill(item) {
+          return '<span class="fp-pill fp-pill-' + item.status + '">' + esc(item.statusLabel) + '</span>';
+        }
+
+        function resultLine(sectionId) {
+          var text = state.foot.results[sectionId];
+          if (!text) return '';
+          return (
+            '<div class="fp-section-result"><div class="fp-result" role="status">' +
+            '<span aria-hidden="true">✓</span><span>' +
+            esc(text) +
+            '</span></div></div>'
+          );
+        }
+
+        function commandBlock(item) {
+          var copied = state.foot.copiedKey === item.id;
+          return (
+            '<div class="fp-cmd">' +
+            '<code>' + esc(item.command) + '</code>' +
+            '<button type="button" class="btn btn-secondary btn-small" data-action="copy" data-id="' +
+            esc(item.id) +
+            '">' +
+            (copied ? 'Copied' : 'Copy') +
+            '</button></div>'
+          );
+        }
+
+        function confirmControls(kind, key, text) {
+          return (
+            '<div class="fp-confirm" role="group" aria-label="Confirm remove">' +
+            '<span class="fp-confirm-text">' + esc(text) + '</span>' +
+            '<button type="button" class="btn btn-danger btn-small" data-action="confirm-remove" data-kind="' +
+            kind +
+            '" data-key="' + esc(key) + '">Confirm remove</button>' +
+            '<button type="button" class="btn btn-secondary btn-small" data-action="cancel-confirm">Cancel</button>' +
+            '</div>'
+          );
+        }
+
+        function isConfirmingItem(item) {
+          return state.foot.confirm && state.foot.confirm.kind === 'item' && state.foot.confirm.id === item.id;
+        }
+
+        function isConfirmingSection(sectionId) {
+          return state.foot.confirm && state.foot.confirm.kind === 'section' && state.foot.confirm.section === sectionId;
+        }
+
+        function removeButton(item) {
+          return (
+            '<button type="button" class="btn btn-secondary btn-small" data-action="remove" data-id="' +
+            esc(item.id) +
+            '">Remove</button>'
+          );
+        }
+
+        function itemAction(item) {
+          if (item.status === 'report') return commandBlock(item);
+          if (item.status === 'info') return '';
+          if (isConfirmingItem(item)) return confirmControls('item', item.id, 'Remove this item?');
+          return removeButton(item);
+        }
+
+        function sectionCleanControl(sectionId) {
+          var totalsForSection = sectionTotals(sectionId);
+          if (totalsForSection.safeCount === 0) return '';
+          if (isConfirmingSection(sectionId)) {
+            return confirmControls(
+              'section',
+              sectionId,
+              'Remove ' + totalsForSection.safeCount + ' safe items (' + fmt(totalsForSection.safeBytes) + ')?'
+            );
+          }
+          return (
+            '<button type="button" class="btn btn-secondary btn-small" data-action="clean-section" data-section="' +
+            sectionId +
+            '">Clean safe items</button>' +
+            '<span class="fp-count-pill" title="' + totalsForSection.safeCount + ' safe items">' +
+            totalsForSection.safeCount +
+            '</span>'
+          );
+        }
+
+        function refreshControl() {
+          var foot = state.foot;
+          var busyLabel = foot.scanned ? 'Refreshing…' : 'Scanning…';
+          var buttonLabel = foot.scanning ? busyLabel : 'Refresh';
+          var statusText = foot.scanning ? (foot.scanned ? 'Refreshing…' : 'Scanning…') : foot.scanNote;
+          return (
+            '<div class="fp-refresh">' +
+            '<span class="fp-scan-status" aria-live="polite">' + esc(statusText) + '</span>' +
+            '<button type="button" class="btn btn-secondary btn-small" data-action="refresh" ' +
+            (foot.scanning ? 'disabled ' : '') +
+            '>' +
+            (foot.scanning ? '<span class="fp-spinner" aria-hidden="true"></span>' : '') +
+            buttonLabel +
+            '</button></div>'
+          );
+        }
+
+        /* ---------- Shared row pieces ---------- */
+        function stackedRow(item) {
+          var action = itemAction(item);
+          return (
+            '<li class="fp-row" data-item="' + esc(item.id) + '">' +
+            '<div class="fp-row-top">' +
+            '<span class="fp-row-path mono">' + esc(item.path) + '</span>' +
+            '<span class="fp-size mono">' + sizeLabel(item) + '</span>' +
+            '</div>' +
+            '<div class="fp-row-meta">' + esc(item.meta) + '</div>' +
+            '<div class="fp-row-foot">' + pill(item) + action + '</div>' +
+            '</li>'
+          );
+        }
+
+        function tableRow(item) {
+          var confirming = isConfirmingItem(item);
+          var actionCell = '';
+          if (item.status === 'safe' && !confirming) actionCell = removeButton(item);
+          var extra = '';
+          if (item.status === 'report') {
+            extra = '<div class="fp-cell-cmd">' + commandBlock(item) + '</div>';
+          } else if (confirming) {
+            extra = '<div class="fp-cell-confirm">' + confirmControls('item', item.id, 'Remove this item?') + '</div>';
+          }
+          return (
+            '<li class="fp-row fp-row-table" data-item="' + esc(item.id) + '">' +
+            '<div class="fp-cell-main">' +
+            '<div class="fp-row-path mono">' + esc(item.path) + '</div>' +
+            '<div class="fp-row-meta">' + esc(item.meta) + '</div>' +
+            '</div>' +
+            '<div class="fp-cell-size">' + sizeLabel(item) + '</div>' +
+            '<div class="fp-cell-status">' + pill(item) + '</div>' +
+            '<div class="fp-cell-action">' + actionCell + '</div>' +
+            extra +
+            '</li>'
+          );
+        }
+
+        function repoGroupsHtml(sectionId, rowFn) {
+          var groups = REPOS.map(function (repo) {
+            return {
+              repo: repo,
+              items: itemsFor(sectionId).filter(function (item) {
+                return item.group === repo.path;
+              }),
+            };
+          }).filter(function (entry) {
+            return entry.items.length > 0;
+          });
+
+          return groups
+            .map(function (entry) {
+              return (
+                '<div class="fp-repo-block">' +
+                '<div class="fp-repo-head"><span>' + esc(entry.repo.path) + '</span>' +
+                '<span class="fp-repo-note">' + esc(entry.repo.note) + '</span></div>' +
+                '<ul class="fp-rows">' +
+                entry.items.map(rowFn).join('') +
+                '</ul></div>'
+              );
+            })
+            .join('');
+        }
+
+        function sectionRows(sectionId, rowFn) {
+          if (sectionId === 'repos') return repoGroupsHtml(sectionId, rowFn);
+          var items = itemsFor(sectionId);
+          if (items.length === 0) {
+            return '<div class="fp-lane-empty">Nothing left in this group.</div>';
+          }
+          return '<ul class="fp-rows">' + items.map(rowFn).join('') + '</ul>';
+        }
+
+        /* ---------- Variant A: Ledger ---------- */
+        function renderVariantA() {
+          var all = globalTotals();
+          var body = SECTION_LIST.map(function (section) {
+            var t = sectionTotals(section.id);
+            return (
+              '<section class="fp-section" aria-labelledby="fp-a-' + section.id + '">' +
+              '<header class="fp-section-head">' +
+              '<div class="fp-section-heading"><h3 id="fp-a-' + section.id + '">' + esc(section.title) + '</h3>' +
+              '<p>' + esc(section.blurb) + '</p></div>' +
+              '<div class="fp-section-meta">' + t.count + ' items · ' + fmt(t.bytes) + '</div>' +
+              '<div class="fp-section-actions">' + sectionCleanControl(section.id) + '</div>' +
+              '</header>' +
+              resultLine(section.id) +
+              sectionRows(section.id, stackedRow) +
+              '</section>'
+            );
+          }).join('');
+
+          return (
+            '<div class="fp-a">' +
+            '<div class="fp-top">' +
+            '<div><h3 class="fp-top-title">Footprint</h3>' +
+            '<p class="fp-top-summary">' + fmt(all.bytes) + ' reported across 4 groups · ' +
+            all.safeCount + ' safe items (' + fmt(all.safeBytes) + ' reclaimable)</p></div>' +
+            '<div class="fp-top-actions">' + refreshControl() + '</div>' +
+            '</div>' +
+            '<div class="fp-a-sections">' + body + '</div>' +
+            '</div>'
+          );
+        }
+
+        /* ---------- Variant B: Master–detail ---------- */
+        function renderVariantB() {
+          var all = globalTotals();
+          var selected = state.selectedGroup;
+          if (!SECTION_LIST.some(function (s) { return s.id === selected; })) selected = 'sandboxes';
+          state.selectedGroup = selected;
+          var current = SECTION_LIST.filter(function (s) { return s.id === selected; })[0];
+          var t = sectionTotals(selected);
+
+          var index = SECTION_LIST.map(function (section) {
+            var st = sectionTotals(section.id);
+            return (
+              '<button type="button" class="fp-b-group-btn' + (section.id === selected ? ' active' : '') +
+              '" data-action="select-group" data-group="' + section.id + '" aria-pressed="' +
+              (section.id === selected ? 'true' : 'false') + '">' +
+              '<span class="fp-b-group-top"><span class="fp-b-group-name">' + esc(section.title) + '</span>' +
+              '<span class="fp-size mono">' + fmt(st.bytes) + '</span></span>' +
+              '<span class="fp-b-group-meta"><span>' + st.count + ' items</span>' +
+              (st.safeCount > 0
+                ? '<span class="fp-b-safe-tag">' + st.safeCount + ' safe</span>'
+                : '<span>' + (st.reportBytes > 0 ? 'report only' : 'kept') + '</span>') +
+              '</span></button>'
+            );
+          }).join('');
+
+          return (
+            '<div class="fp-b">' +
+            '<aside class="fp-b-index" aria-label="Footprint groups">' +
+            '<div class="fp-b-index-title">Footprint</div>' +
+            '<div class="fp-b-totals"><span>' + all.count + ' items reported</span><strong>' + fmt(all.bytes) + '</strong></div>' +
+            '<nav class="fp-b-index-list">' + index + '</nav>' +
+            '</aside>' +
+            '<section class="fp-b-detail" aria-labelledby="fp-b-detail-title">' +
+            '<header class="fp-b-detail-head">' +
+            '<div><h3 id="fp-b-detail-title">' + esc(current.title) + '</h3><p>' + esc(current.blurb) + '</p></div>' +
+            '<div class="fp-b-detail-actions">' + refreshControl() +
+            (t.safeCount > 0 ? '<div class="fp-section-actions">' + sectionCleanControl(selected) + '</div>' : '') +
+            '</div></header>' +
+            '<div class="fp-b-detail-result">' +
+            (state.foot.results[selected]
+              ? '<div class="fp-result" role="status"><span aria-hidden="true">✓</span><span>' +
+                esc(state.foot.results[selected]) + '</span></div>'
+              : '') +
+            '</div>' +
+            sectionRows(selected, tableRow) +
+            '</section>' +
+            '</div>'
+          );
+        }
+
+        /* ---------- Variant C: Triage board ---------- */
+        function renderVariantC() {
+          var all = globalTotals();
+
+          var safeGroups = SECTION_LIST.map(function (section) {
+            var safe = itemsFor(section.id).filter(function (i) { return i.status === 'safe'; });
+            if (safe.length === 0 && !state.foot.results[section.id]) return '';
+            return (
+              '<div class="fp-lane-group">' +
+              '<div class="fp-lane-group-head"><h4>' + esc(section.title) + '</h4>' +
+              '<div class="fp-section-actions">' + sectionCleanControl(section.id) + '</div></div>' +
+              resultLine(section.id) +
+              (safe.length > 0 ? '<ul class="fp-rows">' + safe.map(stackedRow).join('') + '</ul>' : '') +
+              '</div>'
+            );
+          }).join('');
+
+          var reportGroups = SECTION_LIST.map(function (section) {
+            var report = itemsFor(section.id).filter(function (i) { return i.status === 'report'; });
+            if (report.length === 0) return '';
+            return (
+              '<div class="fp-lane-group">' +
+              '<div class="fp-lane-group-head"><h4>' + esc(section.title) + '</h4>' +
+              '<span class="fp-size mono">' + fmt(totals(report).bytes) + '</span></div>' +
+              '<ul class="fp-rows">' + report.map(stackedRow).join('') + '</ul>' +
+              '</div>'
+            );
+          }).join('');
+
+          var kept = activeItems().filter(function (i) { return i.status === 'info'; });
+          var keptHtml = kept.map(function (item) {
+            return (
+              '<div class="fp-kept-row"><span class="mono">' + esc(item.path) + '</span>' +
+              '<span>' + esc(item.meta) + ' · ' + sizeLabel(item) + '</span></div>'
+            );
+          }).join('');
+
+          return (
+            '<div class="fp-c">' +
+            '<div class="fp-top">' +
+            '<div class="fp-c-stats">' +
+            '<div class="fp-c-stat is-safe"><span>Safe to clean</span><strong>' + all.safeCount +
+            ' items · ' + fmt(all.safeBytes) + '</strong></div>' +
+            '<div class="fp-c-stat"><span>Report only</span><strong>' + fmt(all.reportBytes) + '</strong></div>' +
+            '<div class="fp-c-stat"><span>Reported total</span><strong>' + fmt(all.bytes) + '</strong></div>' +
+            '</div>' +
+            '<div class="fp-top-actions">' + refreshControl() + '</div>' +
+            '</div>' +
+            '<div class="fp-c-lanes">' +
+            '<section class="fp-lane fp-lane-safe" aria-label="Safe to clean">' +
+            '<h3>Safe to clean <span>' + all.safeCount + ' items · ' + fmt(all.safeBytes) + '</span></h3>' +
+            (safeGroups || '<div class="fp-lane-empty">Nothing safe to clean — everything left is report-only or kept.</div>') +
+            '</section>' +
+            '<section class="fp-lane fp-lane-report" aria-label="Report only and kept">' +
+            '<h3>Report only <span>' + fmt(all.reportBytes) + '</span></h3>' +
+            reportGroups +
+            '<div class="fp-lane-kept"><h4>Kept — app-owned &amp; live</h4>' + keptHtml + '</div>' +
+            '</section>' +
+            '</div>' +
+            '</div>'
+          );
+        }
+
+        /* ---------- Tab bodies ---------- */
+        function placeholderBody(tab) {
+          var mark = tab.label.charAt(0);
+          var text =
+            tab.id === 'skills'
+              ? 'A Skills section would live here later.'
+              : 'Nothing here yet. This is a placeholder for future settings content.';
+          return (
+            '<div class="placeholder-wrap"><div class="placeholder-card">' +
+            '<span class="placeholder-mark">' + esc(mark) + '</span>' +
+            '<h3>' + esc(tab.label) + '</h3><p>' + esc(text) + '</p>' +
+            '</div></div>'
+          );
+        }
+
+        function footprintBody() {
+          var foot = state.foot;
+          if (!foot.scanned && foot.scanning) {
+            return (
+              '<div class="fp-scanning-view" role="status">' +
+              '<span class="fp-spinner fp-spinner-lg" aria-hidden="true"></span>' +
+              '<div>Scanning your computer for Pocockpit footprint…</div>' +
+              '<p>App data, Sandboxes, Temp &amp; agent scratch, and Repos in Project Directories.</p>' +
+              '</div>'
+            );
+          }
+          if (!foot.scanned) {
+            return '<div class="fp-scanning-view" role="status"><div>Nothing scanned yet.</div></div>';
+          }
+          var inner;
+          if (state.variant === 'B') inner = renderVariantB();
+          else if (state.variant === 'C') inner = renderVariantC();
+          else inner = renderVariantA();
+
+          if (foot.scanning) {
+            return '<div class="fp-busy" aria-busy="true">' + inner + '</div>';
+          }
+          return inner;
+        }
+
+        /* ---------- Shell rendering ---------- */
+        function renderSessionList() {
+          var rows = SESSIONS.map(function (session) {
+            var focused = session.id === state.focusedSession;
+            return (
+              '<button type="button" class="session-row' + (focused ? ' focused' : '') +
+              '" role="listitem" data-action="session-row" data-session="' + session.id + '">' +
+              '<span class="session-row-main"><span class="plain-dot" aria-hidden="true"></span>' +
+              '<span class="row-title">' + esc(session.title) + '</span></span></button>'
+            );
+          }).join('');
+          document.getElementById('session-rows').innerHTML = rows;
+        }
+
+        function renderTabs() {
+          TABS.forEach(function (tab) {
+            var button = document.getElementById('settings-tab-' + tab.id);
+            var active = tab.id === state.tab;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-selected', active ? 'true' : 'false');
+            button.tabIndex = active ? 0 : -1;
+          });
+          var body = document.getElementById('settings-body');
+          body.setAttribute('aria-labelledby', 'settings-tab-' + state.tab);
+        }
+
+        function render() {
+          var settingsPage = document.getElementById('settings-page');
+          var mainTabs = document.getElementById('main-tab-bar');
+          var sessionView = document.getElementById('session-view');
+          var gear = document.getElementById('rail-settings');
+
+          settingsPage.hidden = !state.settingsOpen;
+          mainTabs.hidden = state.settingsOpen;
+          sessionView.hidden = state.settingsOpen;
+          gear.classList.toggle('active', state.settingsOpen);
+          gear.setAttribute('aria-pressed', state.settingsOpen ? 'true' : 'false');
+
+          renderSessionList();
+
+          if (state.settingsOpen) {
+            renderTabs();
+            var body = document.getElementById('settings-body');
+            var scrollEl = body;
+            var previousScroll = scrollEl.scrollTop;
+            if (state.tab === 'footprint') {
+              body.innerHTML = footprintBody();
+            } else {
+              var tab = TABS.filter(function (t) { return t.id === state.tab; })[0];
+              body.innerHTML = placeholderBody(tab);
+            }
+            scrollEl.scrollTop = previousScroll;
+          }
+
+          updateDock();
+        }
+
+        function updateDock() {
+          var current = VARIANTS.filter(function (v) { return v.key === state.variant; })[0] || VARIANTS[0];
+          document.getElementById('proto-label').textContent = current.key + ' — ' + current.name;
+        }
+
+        /* ---------- Footprint actions ---------- */
+        function startInitialScan() {
+          state.foot.scanning = true;
+          clearTimeout(scanTimer);
+          render();
+          scanTimer = setTimeout(function () {
+            state.foot.scanning = false;
+            state.foot.scanned = true;
+            state.foot.scanNote = 'Scanned just now';
+            render();
+          }, 650);
+        }
+
+        function startRefresh() {
+          if (state.foot.scanning) return;
+          state.foot.scanning = true;
+          state.foot.confirm = null;
+          render();
+          clearTimeout(scanTimer);
+          scanTimer = setTimeout(function () {
+            state.foot.scanning = false;
+            state.foot.scanned = true;
+            state.foot.scanNote = 'Rescanned just now — no changes';
+            render();
+          }, 900);
+        }
+
+        function ensureFootprintScan() {
+          if (state.tab === 'footprint' && !state.foot.scanned && !state.foot.scanning) {
+            startInitialScan();
+          } else if (state.tab === 'footprint' && !state.foot.scanned && state.foot.scanning) {
+            if (!scanTimer) startInitialScan();
+          }
+        }
+
+        function requestConfirmItem(itemId) {
+          state.foot.confirm = { kind: 'item', id: itemId };
+          render();
+        }
+
+        function requestConfirmSection(sectionId) {
+          state.foot.confirm = { kind: 'section', section: sectionId };
+          render();
+        }
+
+        function cancelConfirm() {
+          state.foot.confirm = null;
+          render();
+        }
+
+        function removeItem(itemId) {
+          var item = ITEMS.filter(function (i) { return i.id === itemId; })[0];
+          if (!item || item.status !== 'safe') return;
+          state.foot.removed[itemId] = true;
+          state.foot.confirm = null;
+          var result = 'Removed ' + item.path;
+          if (item.bytes > 0) result += ' — freed ' + fmt(item.bytes);
+          state.foot.results[item.section] = result;
+          render();
+        }
+
+        function cleanSection(sectionId) {
+          var safe = itemsFor(sectionId).filter(function (i) { return i.status === 'safe'; });
+          if (safe.length === 0) return;
+          var freed = 0;
+          safe.forEach(function (item) {
+            state.foot.removed[item.id] = true;
+            freed += item.bytes;
+          });
+          state.foot.confirm = null;
+          var result = 'Removed ' + safe.length + ' safe item' + (safe.length === 1 ? '' : 's');
+          if (freed > 0) result += ' — freed ' + fmt(freed);
+          state.foot.results[sectionId] = result;
+          render();
+        }
+
+        function copyCommand(itemId) {
+          var item = ITEMS.filter(function (i) { return i.id === itemId; })[0];
+          if (!item || !item.command) return;
+          var text = item.command;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).catch(function () {});
+          } else {
+            var area = document.createElement('textarea');
+            area.value = text;
+            area.setAttribute('readonly', '');
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            try {
+              document.execCommand('copy');
+            } catch (error) {
+              /* prototype: copy is best-effort */
+            }
+            document.body.removeChild(area);
+          }
+          state.foot.copiedKey = itemId;
+          render();
+          clearTimeout(copyTimer);
+          copyTimer = setTimeout(function () {
+            state.foot.copiedKey = null;
+            render();
+          }, 1400);
+        }
+
+        /* ---------- Settings / variant navigation ---------- */
+        function setVariant(key) {
+          if (!VARIANTS.some(function (v) { return v.key === key; })) return;
+          state.variant = key;
+          var url = new URL(window.location.href);
+          url.searchParams.set('variant', key);
+          window.history.replaceState(null, '', url.toString());
+          render();
+        }
+
+        function cycleVariant(delta) {
+          var index = VARIANTS.findIndex(function (v) { return v.key === state.variant; });
+          if (index < 0) index = 0;
+          var next = (index + delta + VARIANTS.length) % VARIANTS.length;
+          setVariant(VARIANTS[next].key);
+        }
+
+        function setTab(tabId) {
+          if (!TABS.some(function (t) { return t.id === tabId; })) return;
+          state.tab = tabId;
+          state.foot.confirm = null;
+          render();
+          ensureFootprintScan();
+        }
+
+        function openSettings() {
+          state.settingsOpen = true;
+          render();
+          ensureFootprintScan();
+        }
+
+        function closeSettings() {
+          state.settingsOpen = false;
+          state.foot.confirm = null;
+          render();
+        }
+
+        /* ---------- Event wiring ---------- */
+        document.addEventListener('click', function (event) {
+          var target = event.target.closest ? event.target.closest('[data-action]') : null;
+          if (!target) return;
+          var action = target.getAttribute('data-action');
+
+          if (action === 'toggle-settings') {
+            if (state.settingsOpen) closeSettings();
+            else openSettings();
+          } else if (action === 'close-settings') {
+            closeSettings();
+          } else if (action === 'rail-project') {
+            closeSettings();
+          } else if (action === 'session-row') {
+            var sessionId = target.getAttribute('data-session');
+            if (sessionId) state.focusedSession = sessionId;
+            if (state.settingsOpen) state.settingsOpen = false;
+            render();
+          } else if (action === 'tab') {
+            setTab(target.getAttribute('data-tab'));
+          } else if (action === 'refresh') {
+            startRefresh();
+          } else if (action === 'remove') {
+            requestConfirmItem(target.getAttribute('data-id'));
+          } else if (action === 'clean-section') {
+            requestConfirmSection(target.getAttribute('data-section'));
+          } else if (action === 'confirm-remove') {
+            var kind = target.getAttribute('data-kind');
+            var key = target.getAttribute('data-key');
+            if (kind === 'item') removeItem(key);
+            else if (kind === 'section') cleanSection(key);
+          } else if (action === 'cancel-confirm') {
+            cancelConfirm();
+          } else if (action === 'copy') {
+            copyCommand(target.getAttribute('data-id'));
+          } else if (action === 'select-group') {
+            state.selectedGroup = target.getAttribute('data-group');
+            state.foot.confirm = null;
+            render();
+          }
+        });
+
+        document.addEventListener('keydown', function (event) {
+          var target = event.target;
+          var tag = target && target.tagName ? target.tagName.toLowerCase() : '';
+          var editing = tag === 'input' || tag === 'textarea' || tag === 'select' || (target && target.isContentEditable);
+
+          if (event.key === 'Escape') {
+            if (state.foot.confirm) {
+              cancelConfirm();
+              event.preventDefault();
+            } else if (state.settingsOpen) {
+              closeSettings();
+              event.preventDefault();
+            }
+            return;
+          }
+
+          if (editing) return;
+
+          if (event.key === 'ArrowLeft') {
+            cycleVariant(-1);
+            event.preventDefault();
+          } else if (event.key === 'ArrowRight') {
+            cycleVariant(1);
+            event.preventDefault();
+          }
+        });
+
+        document.getElementById('proto-prev').addEventListener('click', function () {
+          cycleVariant(-1);
+        });
+        document.getElementById('proto-next').addEventListener('click', function () {
+          cycleVariant(1);
+        });
+
+        /* ---------- Boot: Settings + Footprint open, initial scan in progress ---------- */
+        render();
+        startInitialScan();
+      })();
+    </script>
+  </body>
+</html>
