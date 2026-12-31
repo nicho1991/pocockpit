@@ -146,13 +146,24 @@ export async function listPullRequestsForRepo(
   return { available: true, pullRequests: parseGhPullRequests(result.stdout) };
 }
 
+function addBranchName(names: Set<string>, name: string): void {
+  if (name.length === 0) {
+    return;
+  }
+  names.add(name);
+  const slash = name.indexOf('/');
+  if (slash > 0) {
+    names.add(name.slice(slash + 1));
+  }
+}
+
 export async function listBranchNames(
   repoPath: string,
   run: CommandRunner = runCommand,
 ): Promise<readonly string[]> {
   const result = await run(
     'git',
-    ['for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes'],
+    ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes'],
     repoPath,
   );
   if (!result.ok) {
@@ -164,13 +175,21 @@ export async function listBranchNames(
     if (trimmed.length === 0) {
       continue;
     }
-    names.add(trimmed);
-    const slash = trimmed.indexOf('/');
-    if (trimmed.startsWith('origin/') && slash >= 0) {
-      names.add(trimmed.slice('origin/'.length));
+    if (trimmed.startsWith('refs/heads/')) {
+      names.add(trimmed.slice('refs/heads/'.length));
+      continue;
     }
+    if (trimmed.startsWith('refs/remotes/')) {
+      addBranchName(names, trimmed.slice('refs/remotes/'.length));
+      continue;
+    }
+    addBranchName(names, trimmed);
   }
   return [...names];
+}
+
+function repoPathFor(directory: string, repo: DiscoveredRepo): string {
+  return repo.relativePath.length === 0 ? directory : join(directory, repo.relativePath);
 }
 
 export async function branchExistsInRepo(
@@ -193,9 +212,7 @@ export async function collectTakenBranches(
   const repos = discoverRepos(directory, deps);
   const taken = new Set<string>();
   for (const repo of repos) {
-    const repoPath =
-      repo.relativePath.length === 0 ? directory : join(directory, repo.relativePath);
-    for (const name of await listBranchNames(repoPath, run)) {
+    for (const name of await listBranchNames(repoPathFor(directory, repo), run)) {
       taken.add(name);
     }
   }
@@ -223,8 +240,7 @@ export async function readProjectRepos(
   const repos: ProjectRepoState[] = [];
   let pullRequestsUnavailable = false;
   for (const repo of discovered) {
-    const repoPath =
-      repo.relativePath.length === 0 ? directory : join(directory, repo.relativePath);
+    const repoPath = repoPathFor(directory, repo);
     const inBaseline = baseline.has(repo.relativePath);
     const conflict = !inBaseline && (await branchExistsInRepo(repoPath, branch, run));
     let pullRequests: readonly ProjectPullRequest[] = [];

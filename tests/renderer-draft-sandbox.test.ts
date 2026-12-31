@@ -33,7 +33,7 @@ describe('Draft composer Sandbox opt-in', () => {
     const sync = functionBody(rendererSource, 'syncMainPane');
     const draftBranch = sync.slice(0, sync.indexOf('draftPane.hidden = true;'));
     expect(draftBranch).toContain('mainTabs.hidden = true;');
-    expect(draftBranch).toContain('hideSandboxesPane();');
+    expect(draftBranch).toContain('hideFocusedContentPanes();');
     expect(rendererSource).not.toContain('Return to Draft');
     expect(rendererSource).not.toContain('Draft Session open');
     expect(htmlSource).not.toContain('Return to Draft');

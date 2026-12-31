@@ -38,6 +38,22 @@ function discovered(
   return overrides.name !== undefined ? { ...base, name: overrides.name } : base;
 }
 
+const FIXTURE_BRANCH = 'feat/teal-kyoto-otter';
+
+function createProjectFixture(
+  store: ReturnType<typeof createSessionStore>,
+  name: string,
+  directory = '/work/alpha',
+) {
+  return store.createProjectWithDetails({
+    name,
+    directory,
+    branch: FIXTURE_BRANCH,
+    note: '',
+    initialRepoPaths: [],
+  });
+}
+
 function createStore(
   directory: string,
   sessions: readonly DiscoveredSession[],
@@ -377,16 +393,16 @@ describe('createSessionStore discovery and persistence', () => {
     ];
     const first = createStore(directory, sessions, { projectIds: ['p_one', 'p_two'] });
     await first.store.refresh();
-    const alpha = first.store.createProject('Alpha').projects.at(-1);
-    first.store.createProject('Beta');
+    const alpha = createProjectFixture(first.store, 'Alpha').projects.at(-1);
+    createProjectFixture(first.store, 'Beta', '/work/beta');
     const beta = first.store.snapshot().projects.at(-1);
     expect(alpha).toEqual({
       id: 'p_one',
       name: 'Alpha',
       notes: '',
       archived: false,
-      directory: null,
-      branch: null,
+      directory: '/work/alpha',
+      branch: FIXTURE_BRANCH,
       initialRepoPaths: [],
     });
     expect(beta).toEqual({
@@ -394,8 +410,8 @@ describe('createSessionStore discovery and persistence', () => {
       name: 'Beta',
       notes: '',
       archived: false,
-      directory: null,
-      branch: null,
+      directory: '/work/beta',
+      branch: FIXTURE_BRANCH,
       initialRepoPaths: [],
     });
 
@@ -413,8 +429,8 @@ describe('createSessionStore discovery and persistence', () => {
         name: 'Alpha',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -422,8 +438,8 @@ describe('createSessionStore discovery and persistence', () => {
         name: 'Beta',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/beta',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -442,29 +458,29 @@ describe('Project lifecycle and membership', () => {
     });
     await store.refresh();
 
-    const first = store.createProject('  Acme   Labs ');
+    const first = createProjectFixture(store, '  Acme   Labs ');
     expect(first.projects).toEqual([
       {
         id: 'p_one',
         name: 'Acme Labs',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
     expect(first.selectedProjectId).toBe('p_one');
 
-    const second = store.createProject('Ungrouped');
+    const second = createProjectFixture(store, 'Ungrouped');
     expect(second.projects).toEqual([
       {
         id: 'p_one',
         name: 'Acme Labs',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -472,26 +488,26 @@ describe('Project lifecycle and membership', () => {
         name: 'Ungrouped',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
 
-    const duplicate = store.createProject('Acme Labs');
+    const duplicate = createProjectFixture(store, 'Acme Labs');
     expect(duplicate.projects.at(-1)).toEqual({
       id: 'p_three',
       name: 'Acme Labs',
       notes: '',
       archived: false,
-      directory: null,
-      branch: null,
+      directory: '/work/alpha',
+      branch: FIXTURE_BRANCH,
       initialRepoPaths: [],
     });
 
     const before = store.snapshot();
-    expect(store.createProject('   ')).toBe(before);
-    expect(store.createProject('a'.repeat(61))).toBe(before);
+    expect(createProjectFixture(store, '   ')).toBe(before);
+    expect(createProjectFixture(store, 'a'.repeat(61))).toBe(before);
 
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
       {
@@ -499,8 +515,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Acme Labs',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -508,8 +524,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Ungrouped',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -517,8 +533,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Acme Labs',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -531,8 +547,8 @@ describe('Project lifecycle and membership', () => {
       projectIds: ['p_one', 'p_two', 'p_three'],
     });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.moveSession('a1', 'p_one');
     store.selectProject('p_two');
     store.focusSession('a1');
@@ -545,8 +561,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Gamma',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -554,8 +570,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Beta',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -574,7 +590,7 @@ describe('Project lifecycle and membership', () => {
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'a2' }), discovered({ id: 'u1' })];
     const { store } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.moveSession('a2', 'p_one');
     store.setArchived('a2', true);
@@ -605,8 +621,8 @@ describe('Project lifecycle and membership', () => {
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'b1' })];
     const { store } = createStore(directory, sessions, { projectIds: ['p_one', 'p_two'] });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.moveSession('a1', 'p_one');
     store.moveSession('b1', 'p_two');
     store.focusSession('b1');
@@ -622,7 +638,7 @@ describe('Project lifecycle and membership', () => {
     const directory = tempDirectory();
     const first = createStore(directory, [discovered({ id: 'a1' })], { projectIds: ['p_one'] });
     await first.store.refresh();
-    first.store.createProject('Alpha');
+    createProjectFixture(first.store, 'Alpha');
     first.store.moveSession('a1', 'p_one');
 
     const noTranscripts = createStore(directory, [], { projectIds: [] });
@@ -646,8 +662,8 @@ describe('Project lifecycle and membership', () => {
       projectIds: ['p_one', 'p_two'],
     });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.setArchived('a2', true);
     store.focusSession('a1');
     store.selectProject('p_two');
@@ -688,8 +704,8 @@ describe('Project lifecycle and membership', () => {
       projectIds: ['p_one', 'p_two'],
     });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Empty');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Empty');
     store.focusSession('a1');
 
     const selected = store.selectProject('p_one');
@@ -711,7 +727,7 @@ describe('Project lifecycle and membership', () => {
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'b1' })];
     const { store, statePath } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.selectProject(null);
 
@@ -735,7 +751,7 @@ describe('Project lifecycle and membership', () => {
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'b1' })];
     const { store } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.selectProject('p_one');
 
@@ -760,7 +776,7 @@ describe('Project lifecycle and membership', () => {
       projectIds: ['p_one'],
     });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.selectProject('p_one');
 
@@ -774,7 +790,7 @@ describe('Project lifecycle and membership', () => {
       projectIds: ['p_one'],
     });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.focusSession('a1');
     expect(store.snapshot().selectedProjectId).toBe('p_one');
@@ -788,7 +804,7 @@ describe('Project lifecycle and membership', () => {
     const directory = tempDirectory();
     const first = createStore(directory, [discovered({ id: 'a1' })], { projectIds: ['p_one'] });
     await first.store.refresh();
-    first.store.createProject('Alpha');
+    createProjectFixture(first.store, 'Alpha');
     first.store.moveSession('a1', 'p_one');
     first.store.setArchived('a1', true);
 
@@ -812,8 +828,8 @@ describe('Project lifecycle and membership', () => {
         name: 'Alpha',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -830,15 +846,15 @@ describe('Project Note persistence', () => {
     const directory = tempDirectory();
     const { store, statePath } = createStore(directory, [], { projectIds: ['p_one'] });
     await store.refresh();
-    const created = store.createProject('Acme');
+    const created = createProjectFixture(store, 'Acme');
     expect(created.projects).toEqual([
       {
         id: 'p_one',
         name: 'Acme',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -848,8 +864,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -859,7 +875,7 @@ describe('Project Note persistence', () => {
     const directory = tempDirectory();
     const first = createStore(directory, [], { projectIds: ['p_one'] });
     await first.store.refresh();
-    first.store.createProject('Acme');
+    createProjectFixture(first.store, 'Acme');
     const notes = 'Line one\nLine two with unicode \u2026 and trailing spaces   ';
     const updated = first.store.setProjectNotes('p_one', notes);
     expect(updated.projects).toEqual([
@@ -868,8 +884,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes,
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -879,8 +895,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes,
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -893,8 +909,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes,
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -906,8 +922,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -917,7 +933,7 @@ describe('Project Note persistence', () => {
     const directory = tempDirectory();
     const { store } = createStore(directory, [], { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Acme');
+    createProjectFixture(store, 'Acme');
     const before = store.snapshot();
     expect(store.setProjectNotes('p_missing', 'Nope')).toBe(before);
     expect(store.setProjectNotes('p_one', '')).toBe(before);
@@ -927,8 +943,8 @@ describe('Project Note persistence', () => {
         name: 'Acme',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -938,8 +954,8 @@ describe('Project Note persistence', () => {
     const directory = tempDirectory();
     const { store, statePath } = createStore(directory, [], { projectIds: ['p_one', 'p_two'] });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.setProjectNotes('p_one', 'Alpha note');
     store.setProjectNotes('p_two', 'Beta note');
 
@@ -950,8 +966,8 @@ describe('Project Note persistence', () => {
         name: 'Gamma',
         notes: 'Alpha note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -959,8 +975,8 @@ describe('Project Note persistence', () => {
         name: 'Beta',
         notes: 'Beta note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -970,8 +986,8 @@ describe('Project Note persistence', () => {
         name: 'Gamma',
         notes: 'Alpha note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -979,8 +995,8 @@ describe('Project Note persistence', () => {
         name: 'Beta',
         notes: 'Beta note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -993,8 +1009,8 @@ describe('Project Note persistence', () => {
         name: 'Beta',
         notes: 'Beta note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -1004,8 +1020,8 @@ describe('Project Note persistence', () => {
         name: 'Beta',
         notes: 'Beta note',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -1051,7 +1067,7 @@ describe('createSessionStore addSession and title', () => {
     const sessions = [discovered({ id: 'a1' })];
     const { store, statePath } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha', '/work/new');
 
     store.setLastWorkingDirectory(' /work/new// ');
     const added = store.addSession({
@@ -1082,8 +1098,8 @@ describe('createSessionStore addSession and title', () => {
           name: 'Alpha',
           notes: '',
           archived: false,
-          directory: null,
-          branch: null,
+          directory: '/work/new',
+          branch: FIXTURE_BRANCH,
           initialRepoPaths: [],
         },
       ],
@@ -1156,7 +1172,7 @@ describe('createSessionStore addSession and title', () => {
     ];
     const { store, statePath } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('b1', 'p_one');
     store.focusSession('b1');
     const beforeState = readAppState(statePath);
@@ -1183,8 +1199,8 @@ describe('Project archiving', () => {
       projectIds: ['p_one', 'p_two'],
     });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.moveSession('a1', 'p_one');
     store.moveSession('a2', 'p_one');
     store.setArchived('a2', true);
@@ -1199,8 +1215,8 @@ describe('Project archiving', () => {
         name: 'Alpha',
         notes: '',
         archived: true,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -1208,8 +1224,8 @@ describe('Project archiving', () => {
         name: 'Beta',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -1223,8 +1239,8 @@ describe('Project archiving', () => {
         name: 'Alpha',
         notes: '',
         archived: true,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
       {
@@ -1232,8 +1248,8 @@ describe('Project archiving', () => {
         name: 'Beta',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: FIXTURE_BRANCH,
         initialRepoPaths: [],
       },
     ]);
@@ -1244,8 +1260,8 @@ describe('Project archiving', () => {
       name: 'Alpha',
       notes: '',
       archived: false,
-      directory: null,
-      branch: null,
+      directory: '/work/alpha',
+      branch: FIXTURE_BRANCH,
       initialRepoPaths: [],
     });
     expect(unarchived.selectedProjectId).toBe('p_one');
@@ -1257,8 +1273,8 @@ describe('Project archiving', () => {
     const directory = tempDirectory();
     const { store } = createStore(directory, [], { projectIds: ['p_one', 'p_two'] });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.selectProject('p_two');
 
     const fallback = store.archiveProject('p_two');
@@ -1276,8 +1292,8 @@ describe('Project archiving', () => {
     const sessions = [discovered({ id: 'a1' })];
     const { store } = createStore(directory, sessions, { projectIds: ['p_one', 'p_two'] });
     await store.refresh();
-    store.createProject('Alpha');
-    store.createProject('Beta');
+    createProjectFixture(store, 'Alpha');
+    createProjectFixture(store, 'Beta');
     store.archiveProject('p_one');
     store.selectProject('p_two');
 
@@ -1300,7 +1316,7 @@ describe('Project archiving', () => {
     const sessions = [discovered({ id: 'a1' }), discovered({ id: 'a2' })];
     const { store } = createStore(directory, sessions, { projectIds: ['p_one'] });
     await store.refresh();
-    store.createProject('Alpha');
+    createProjectFixture(store, 'Alpha');
     store.moveSession('a1', 'p_one');
     store.moveSession('a2', 'p_one');
     store.setArchived('a2', true);

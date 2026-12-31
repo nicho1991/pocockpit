@@ -18,7 +18,7 @@ import { normalizeSessionName } from './session';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
-import { normalizeProjectName } from './project';
+import { normalizeProjectName, parseOptionalProjectField } from './project';
 import { isProjectBranch } from './project-branch';
 import type { ProjectPullRequest, ProjectRepoState, ProjectReposSnapshot } from './project-repos';
 export type { ProjectReposSnapshot } from './project-repos';
@@ -160,11 +160,18 @@ export interface CreateProjectDetailsRequest {
   readonly note: string;
 }
 
+export type CreateProjectFailureReason =
+  | 'invalid-name'
+  | 'invalid-directory'
+  | 'invalid-branch'
+  | 'branch-collision'
+  | 'not-found';
+
 export type CreateProjectResult =
   | { readonly ok: true; readonly project: ProjectRecord }
   | {
       readonly ok: false;
-      readonly reason: 'invalid-name' | 'invalid-directory' | 'invalid-branch' | 'branch-collision';
+      readonly reason: CreateProjectFailureReason;
       readonly error: string;
     };
 
@@ -297,7 +304,6 @@ export interface PocockpitBridge {
   onCatalogChanged(listener: (snapshot: CatalogSnapshot) => void): void;
   focusSession(sessionId: string): void;
   selectProject(projectId: string | null): void;
-  createProject(name: string): Promise<ProjectRecord | null>;
   createProjectWithDetails(request: CreateProjectDetailsRequest): Promise<CreateProjectResult>;
   suggestProjectBranch(directory?: string | null): Promise<string | null>;
   inspectProjectDirectory(directory?: string | null): Promise<ProjectDirectoryInspection>;
@@ -992,17 +998,6 @@ export function parseSessionQueueState(value: unknown): SessionQueueState | null
   return { steering, followUp };
 }
 
-function parseOptionalProjectField(value: unknown): string | null | undefined {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 export function parseProjectRecord(value: unknown): ProjectRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -1164,7 +1159,8 @@ export function parseCreateProjectResult(value: unknown): CreateProjectResult | 
     reason !== 'invalid-name' &&
     reason !== 'invalid-directory' &&
     reason !== 'invalid-branch' &&
-    reason !== 'branch-collision'
+    reason !== 'branch-collision' &&
+    reason !== 'not-found'
   ) {
     return null;
   }

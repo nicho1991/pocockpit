@@ -269,10 +269,28 @@ describe('Draft Working Directory lock UI', () => {
     expect(rendererSource).toContain('moveToProjectCompatibility(catalog.projects, session)');
     const compatibility = moveToProjectCompatibility(
       [
-        { id: 'p_payout', name: 'Payout', archived: false, directory: PROJECT_DIRECTORY },
-        { id: 'p_legacy', name: 'Legacy', archived: false, directory: null },
-        { id: 'p_archived', name: 'Archived', archived: true, directory: PROJECT_DIRECTORY },
-        { id: 'p_other', name: 'Other', archived: false, directory: '/work/other' },
+        {
+          id: 'p_payout',
+          name: 'Payout',
+          archived: false,
+          directory: PROJECT_DIRECTORY,
+          branch: PROJECT_BRANCH,
+        },
+        { id: 'p_legacy', name: 'Legacy', archived: false, directory: null, branch: null },
+        {
+          id: 'p_archived',
+          name: 'Archived',
+          archived: true,
+          directory: PROJECT_DIRECTORY,
+          branch: PROJECT_BRANCH,
+        },
+        {
+          id: 'p_other',
+          name: 'Other',
+          archived: false,
+          directory: '/work/other',
+          branch: 'feat/amber-lisbon-otter',
+        },
       ],
       { workingDirectory: PROJECT_DIRECTORY, projectId: null },
     );

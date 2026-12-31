@@ -40,12 +40,23 @@ export function checkProjectName(value: string): ProjectNameCheck {
   return { status: 'valid', name: normalized };
 }
 
+export function parseOptionalProjectField(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function normalizeProjectName(value: string): string | null {
   const check = checkProjectName(value);
   return check.status === 'valid' ? check.name : null;
 }
 
-function normalizeProjectDirectory(value: string | null | undefined): string | null {
+export function normalizeProjectDirectory(value: string | null | undefined): string | null {
   if (typeof value !== 'string') {
     return null;
   }
@@ -56,11 +67,41 @@ function normalizeProjectDirectory(value: string | null | undefined): string | n
   return collapsed.length > 1 && collapsed.endsWith('/') ? collapsed.slice(0, -1) : collapsed;
 }
 
-export interface MoveCandidateProject {
+export interface ProjectTargetLike {
+  readonly archived?: boolean;
+  readonly directory?: string | null;
+  readonly branch?: string | null;
+}
+
+export function hasProjectTarget(project: ProjectTargetLike): boolean {
+  if (project.archived === true) {
+    return false;
+  }
+  if (normalizeProjectDirectory(project.directory) === null) {
+    return false;
+  }
+  return typeof project.branch === 'string' && project.branch.trim().length > 0;
+}
+
+export function projectAcceptsWorkingDirectory(
+  project: ProjectTargetLike,
+  workingDirectory: string | null | undefined,
+): boolean {
+  if (!hasProjectTarget(project)) {
+    return false;
+  }
+  const directory = normalizeProjectDirectory(project.directory);
+  const sessionDirectory = normalizeProjectDirectory(workingDirectory);
+  return directory !== null && sessionDirectory !== null && directory === sessionDirectory;
+}
+
+export const PROJECT_TARGET_UNAVAILABLE_ERROR =
+  'Set the Project Directory and Project Branch before using this Project for Sessions.';
+
+export interface MoveCandidateProject extends ProjectTargetLike {
   readonly id: string;
   readonly name: string;
   readonly archived: boolean;
-  readonly directory?: string | null;
 }
 
 export interface MoveToProjectSession {
@@ -84,12 +125,7 @@ export function canMoveSessionToProject(
   project: MoveCandidateProject,
   workingDirectory: string,
 ): boolean {
-  if (project.archived) {
-    return false;
-  }
-  const directory = normalizeProjectDirectory(project.directory);
-  const sessionDirectory = normalizeProjectDirectory(workingDirectory);
-  return directory !== null && sessionDirectory !== null && directory === sessionDirectory;
+  return projectAcceptsWorkingDirectory(project, workingDirectory);
 }
 
 export function moveToProjectCompatibility(
@@ -103,8 +139,6 @@ export function moveToProjectCompatibility(
     }
     const current = project.id === session.projectId;
     const allowed = canMoveSessionToProject(project, session.workingDirectory);
-    // Legacy Projects without a directory are never move targets, but a grandfathered
-    // existing membership stays visible as the current (unchanged) destination.
     if (!allowed && !current) {
       continue;
     }

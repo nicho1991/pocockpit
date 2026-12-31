@@ -15,7 +15,14 @@ import type {
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
+import {
+  hasProjectTarget,
+  normalizeProjectDirectory,
+  normalizeProjectName,
+  PROJECT_DIRECTORY_INVALID_ERROR,
+  PROJECT_TARGET_UNAVAILABLE_ERROR,
+  projectAcceptsWorkingDirectory,
+} from '../shared/project';
 import {
   isProjectBranch,
   suggestProjectBranch as suggestBranchName,
@@ -102,11 +109,14 @@ export interface SessionManagerOptions {
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
-  prepareDraft(workingDirectory: string | null): Promise<readonly DraftCommand[]>;
+  prepareDraft(
+    workingDirectory: string | null,
+    targetProjectId?: string | null,
+  ): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectId: string | null): void;
   createProject(name: string): ProjectRecord | null;
-  createProjectWithDetails(request: CreateProjectDetailsRequest): CreateProjectResult;
+  createProjectWithDetails(request: CreateProjectDetailsRequest): Promise<CreateProjectResult>;
   suggestProjectBranch(directory?: string | null): Promise<string | null>;
   inspectProjectDirectory(directory?: string | null): ProjectDirectoryInspection;
   setProjectDirectory(projectId: string, directory: string): Promise<CreateProjectResult>;
@@ -1013,12 +1023,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   return {
     snapshot,
     focusSession,
-    async prepareDraft(workingDirectory: string | null): Promise<readonly DraftCommand[]> {
+    async prepareDraft(
+      workingDirectory: string | null,
+      targetProjectId?: string | null,
+    ): Promise<readonly DraftCommand[]> {
       if (shuttingDown) {
         cancelDraftRuntime();
         return [];
       }
-      const normalized = normalizeOptionalWorkingDirectory(workingDirectory);
+      const requestedProjectId = targetProjectId ?? null;
+      const targetProject =
+        requestedProjectId === null
+          ? undefined
+          : store
+              .snapshot()
+              .projects.find(
+                (project) => project.id === requestedProjectId && !project.archived,
+              );
+      if (targetProject !== undefined && !hasProjectTarget(targetProject)) {
+        cancelDraftRuntime();
+        return [];
+      }
+      const normalized =
+        targetProject !== undefined
+          ? normalizeProjectDirectory(targetProject.directory)
+          : normalizeOptionalWorkingDirectory(workingDirectory);
       if (normalized === null || !directoryExists(normalized)) {
         cancelDraftRuntime();
         return [];
@@ -1070,11 +1099,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           : store
               .snapshot()
               .projects.find((project) => project.id === requestedProjectId && !project.archived);
+      if (targetProject !== undefined && !hasProjectTarget(targetProject)) {
+        return { ok: false, error: PROJECT_TARGET_UNAVAILABLE_ERROR };
+      }
       const workingDirectory =
-        targetProject !== undefined &&
-        targetProject.directory !== null &&
-        targetProject.branch !== null
-          ? targetProject.directory
+        targetProject !== undefined
+          ? (normalizeProjectDirectory(targetProject.directory) ?? '')
           : normalizeWorkingDirectory(request.workingDirectory);
       const prompt = request.prompt.trim();
       if (workingDirectory.length === 0 || prompt.length === 0) {
@@ -1120,7 +1150,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         clearDraftIdleTimer();
         const projectId =
           targetProject !== undefined &&
-          (targetProject.directory === null || targetProject.directory === workingDirectory)
+          projectAcceptsWorkingDirectory(targetProject, workingDirectory)
             ? targetProject.id
             : null;
         store.setLastWorkingDirectory(workingDirectory);
@@ -1168,7 +1198,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       notifyCatalog();
       return created;
     },
-    createProjectWithDetails(request: CreateProjectDetailsRequest): CreateProjectResult {
+    async createProjectWithDetails(
+      request: CreateProjectDetailsRequest,
+    ): Promise<CreateProjectResult> {
       const name = normalizeProjectName(request.name);
       if (name === null) {
         return { ok: false, reason: 'invalid-name', error: 'Enter a Project name.' };
@@ -1180,8 +1212,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (!isProjectBranch(request.branch)) {
         return { ok: false, reason: 'invalid-branch', error: 'Choose a valid Project Branch.' };
       }
-      const branchDuplicates = collectActiveProjectBranches().includes(request.branch);
-      if (branchDuplicates) {
+      const taken = await takenBranchNames(directory);
+      if (taken.includes(request.branch)) {
         return {
           ok: false,
           reason: 'branch-collision',
@@ -1224,7 +1256,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       const project = store.snapshot().projects.find((entry) => entry.id === projectId);
       const normalized = normalizeOptionalWorkingDirectory(directory);
       if (project === undefined) {
-        return { ok: false, reason: 'invalid-name', error: 'Project not found.' };
+        return { ok: false, reason: 'not-found', error: 'Project not found.' };
       }
       if (normalized === null || !directoryExists(normalized)) {
         return { ok: false, reason: 'invalid-directory', error: PROJECT_DIRECTORY_INVALID_ERROR };
@@ -1248,7 +1280,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       store.setProjectDirectory(projectId, normalized, branch, directoryRepos(normalized));
       const updated = store.snapshot().projects.find((entry) => entry.id === projectId);
       if (updated === undefined) {
-        return { ok: false, reason: 'invalid-name', error: 'Project not found.' };
+        return { ok: false, reason: 'not-found', error: 'Project not found.' };
       }
       notifyCatalog();
       return { ok: true, project: updated };
@@ -1312,6 +1344,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         !before.projects.some((project) => project.id === projectId && !project.archived)
       ) {
         return false;
+      }
+      if (projectId !== null) {
+        const project = before.projects.find(
+          (entry) => entry.id === projectId && !entry.archived,
+        );
+        if (
+          project === undefined ||
+          (target.projectId !== projectId &&
+            !projectAcceptsWorkingDirectory(project, target.workingDirectory))
+        ) {
+          return false;
+        }
       }
       const next = store.moveSession(sessionId, projectId);
       if (next !== before) {

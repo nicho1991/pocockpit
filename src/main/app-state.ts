@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { parseAttachmentsState } from '../shared/attachment-store';
 import type { AttachmentsState } from '../shared/attachment-store';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName } from '../shared/project';
+import { normalizeProjectName, parseOptionalProjectField } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
@@ -69,17 +69,6 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseOptionalProjectString(value: unknown): string | null | undefined {
-  if (value === undefined || value === null) {
-    return null;
-  }
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
 function parseInitialRepoPaths(value: unknown): readonly string[] | undefined {
   if (value === undefined || value === null) {
     return [];
@@ -122,8 +111,8 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   if (requireNotes && typeof rawNotes !== 'string') {
     return null;
   }
-  const directory = parseOptionalProjectString(value['directory']);
-  const branch = parseOptionalProjectString(value['branch']);
+  const directory = parseOptionalProjectField(value['directory']);
+  const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
   if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
     return null;

@@ -47,22 +47,31 @@ describe('Move to Project compatibility', () => {
     name: 'Alpha',
     archived: false,
     directory: '/work/alpha',
+    branch: 'feat/teal-kyoto-otter',
   };
   const legacyProject = {
     id: 'p_legacy',
     name: 'Legacy',
     archived: false,
     directory: null,
+    branch: null,
   };
   const archivedProject = {
     id: 'p_archived',
     name: 'Archived',
     archived: true,
     directory: '/work/alpha',
+    branch: 'feat/teal-kyoto-otter',
   };
   const moveProjects = [
     alphaProject,
-    { id: 'p_beta', name: 'Beta', archived: false, directory: '/work/beta' },
+    {
+      id: 'p_beta',
+      name: 'Beta',
+      archived: false,
+      directory: '/work/beta',
+      branch: 'feat/amber-lisbon-otter',
+    },
     legacyProject,
     archivedProject,
   ];
@@ -73,6 +82,9 @@ describe('Move to Project compatibility', () => {
     expect(canMoveSessionToProject(alphaProject, '/work/beta')).toBe(false);
     expect(canMoveSessionToProject(legacyProject, '/work/alpha')).toBe(false);
     expect(canMoveSessionToProject(archivedProject, '/work/alpha')).toBe(false);
+    expect(
+      canMoveSessionToProject({ ...alphaProject, branch: null }, '/work/alpha'),
+    ).toBe(false);
   });
 
   it('lists only compatible Projects and always allows Ungrouped', () => {

@@ -30,13 +30,11 @@ export interface MainTabState {
 export interface MainTabVisibilityInput {
   readonly draftOpen: boolean;
   readonly focusedSessionId: string | null;
-  readonly projectSelected?: boolean;
   readonly focusedSessionInProject?: boolean;
   readonly focusedProjectId?: string | null;
   readonly archiveOpen?: boolean;
   readonly newProjectOpen?: boolean;
   readonly projectOverviewOpen?: boolean;
-  readonly selectedProjectId?: string | null;
 }
 
 export interface MainTabVisibility {
@@ -95,18 +93,7 @@ export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibil
   if (input.newProjectOpen === true || input.draftOpen) {
     return hiddenTabs();
   }
-  const overviewOpen =
-    input.projectOverviewOpen === true ||
-    (input.projectOverviewOpen === undefined &&
-      input.selectedProjectId !== undefined &&
-      mainPaneMode({
-        newProjectOpen: false,
-        draftOpen: false,
-        archiveOpen: input.archiveOpen === true,
-        selectedProjectId: input.selectedProjectId,
-        focusedSessionId: input.focusedSessionId,
-      }) === 'project-overview');
-  if (overviewOpen) {
+  if (input.projectOverviewOpen === true) {
     return hiddenTabs();
   }
   if (input.archiveOpen === true) {

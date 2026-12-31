@@ -1,4 +1,4 @@
-import { UNGROUPED_PROJECT_NAME } from './project';
+import { UNGROUPED_PROJECT_NAME, hasProjectTarget, normalizeProjectDirectory } from './project';
 import type { ProjectSummary } from './project';
 
 export const DRAFT_WORKING_DIRECTORY_LOCKED_LABEL = 'Locked';
@@ -66,14 +66,8 @@ function normalizeTargetProjectId(value: string | null): string | null {
   return normalized.length === 0 ? null : normalized;
 }
 
-function projectDirectory(project: ProjectSummary): string | null {
-  return typeof project.directory === 'string'
-    ? normalizeOptionalWorkingDirectory(project.directory)
-    : null;
-}
-
 function isDraftTargetProject(project: ProjectSummary): boolean {
-  return !project.archived && projectDirectory(project) !== null;
+  return hasProjectTarget(project);
 }
 
 function findDraftTargetProject(
@@ -129,7 +123,9 @@ export function canSendDraft(draft: DraftState, projects: readonly ProjectSummar
     projects,
   );
   const effectiveWorkingDirectory =
-    targetProject !== undefined ? projectDirectory(targetProject) : storedWorkingDirectory;
+    targetProject !== undefined
+      ? normalizeProjectDirectory(targetProject.directory)
+      : storedWorkingDirectory;
   return effectiveWorkingDirectory !== null && draft.prompt.trim().length > 0;
 }
 
@@ -174,7 +170,8 @@ export function projectDraft(
   const targetProject = findDraftTargetProject(requestedTarget, projects);
   const targetProjectId = targetProject?.id ?? null;
   const targetLabel = targetProject?.name ?? UNGROUPED_PROJECT_NAME;
-  const targetDirectory = targetProject === undefined ? null : projectDirectory(targetProject);
+  const targetDirectory =
+    targetProject === undefined ? null : normalizeProjectDirectory(targetProject.directory);
   const locked = targetDirectory !== null;
   const effectiveWorkingDirectory = targetDirectory ?? storedWorkingDirectory;
   return {

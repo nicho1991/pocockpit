@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName } from '../shared/project';
+import { normalizeProjectName, projectAcceptsWorkingDirectory } from '../shared/project';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
@@ -547,7 +547,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         const session = catalog.sessions.find((entry) => entry.id === sessionId);
         if (
           session === undefined ||
-          (project.directory !== null && session.workingDirectory !== project.directory)
+          (session.projectId !== projectId &&
+            !projectAcceptsWorkingDirectory(project, session.workingDirectory))
         ) {
           return catalog;
         }
@@ -575,7 +576,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
             );
       const projectId =
         requestedProject !== undefined &&
-        (requestedProject.directory === null || requestedProject.directory === workingDirectory)
+        projectAcceptsWorkingDirectory(requestedProject, workingDirectory)
           ? requestedProject.id
           : null;
       const title = record.title.trim().length > 0 ? record.title : SESSION_TITLE_FALLBACK;

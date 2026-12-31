@@ -843,8 +843,6 @@ function hideProjectPane(): void {
   overviewVisibleProjectId = null;
 }
 
-// Only repo-relevant Project fields take part: note edits or renames still notify the catalog
-// but must not trigger a repository/Pull Request refresh.
 function projectOverviewCatalogSignature(projects: readonly ProjectRecord[]): string {
   return projects
     .map((project) =>
@@ -956,7 +954,6 @@ async function setLegacyProjectDirectory(projectId: string): Promise<void> {
 
 function renderProjectOverview(project: ProjectRecord): void {
   if (overviewVisibleProjectId !== project.id) {
-    // Re-entering the Overview refreshes repositories and Pull Requests.
     projectReposRequested.delete(project.id);
     overviewVisibleProjectId = project.id;
   }
@@ -1081,7 +1078,6 @@ function syncMainPane(focusTerminal = true): void {
     newProjectOpen: paneMode === 'new-project',
     archiveOpen: paneMode === 'archive',
     projectOverviewOpen: paneMode === 'project-overview',
-    selectedProjectId: paneSelectedProjectId,
     focusedSessionId: paneFocusedSessionId,
     focusedSessionInProject: focusedProjectForVisibility !== undefined,
     focusedProjectId: focusedProjectIdForVisibility,
@@ -1089,7 +1085,6 @@ function syncMainPane(focusTerminal = true): void {
   if (paneMode === 'new-project') {
     activeMainTab = 'terminal';
     mainTabs.hidden = true;
-    hideSandboxesPane();
     hideFocusedContentPanes();
     hideProjectPane();
     archivePane.hidden = true;
@@ -1100,19 +1095,8 @@ function syncMainPane(focusTerminal = true): void {
   if (paneMode === 'draft') {
     activeMainTab = 'terminal';
     mainTabs.hidden = true;
-    hideArtifactsPane();
-    hideQuestionsPane();
-    hideSandboxesPane();
-    hideTerminalWaiting();
+    hideFocusedContentPanes();
     hideProjectPane();
-    terminalViewsElement.hidden = true;
-    for (const terminalView of terminalViews.values()) {
-      terminalView.visible = false;
-      terminalView.container.hidden = true;
-    }
-    idlePane.hidden = true;
-    errorBanner.hidden = true;
-    sessionHeader.hidden = true;
     archivePane.hidden = true;
     archivePane.replaceChildren();
     draftPane.hidden = false;
@@ -1121,7 +1105,6 @@ function syncMainPane(focusTerminal = true): void {
   if (paneMode === 'project-overview') {
     activeMainTab = 'terminal';
     mainTabs.hidden = true;
-    hideSandboxesPane();
     hideFocusedContentPanes();
     archivePane.hidden = true;
     archivePane.replaceChildren();
@@ -1135,20 +1118,8 @@ function syncMainPane(focusTerminal = true): void {
   }
   if (archiveOpen) {
     draftPane.hidden = true;
-    hideArtifactsPane();
-    hideQuestionsPane();
-    hideSandboxesPane();
+    hideFocusedContentPanes();
     hideProjectPane();
-    hideTerminalWaiting();
-    terminalViewsElement.hidden = true;
-    for (const terminalView of terminalViews.values()) {
-      terminalView.visible = false;
-      terminalView.container.hidden = true;
-    }
-    idlePane.hidden = true;
-    errorBanner.hidden = true;
-    sessionHeader.hidden = true;
-    queuePanel.hidden = true;
     mainTabs.hidden = false;
     artifactsTab.disabled = true;
     questionsTab.disabled = true;
@@ -3071,11 +3042,16 @@ async function chooseNewProjectDirectory(): Promise<void> {
     console.error('[pocockpit] failed to open the Project Directory picker:', error);
     return;
   }
-  const page = currentNewProjectPage();
-  if (inspection === null || page === null) {
+  if (inspection === null || newProjectPage === null) {
     return;
   }
-  newProjectPage = applyProjectDirectoryInspection(page, inspection);
+  newProjectPage = applyProjectDirectoryInspection(newProjectPage, inspection);
+  if (inspection.ok) {
+    const branch = await suggestedNewProjectBranch(inspection.directory);
+    if (newProjectPage !== null) {
+      newProjectPage = setNewProjectBranch(newProjectPage, branch);
+    }
+  }
   focusAfterRender('#new-project-choose-directory');
   render(false);
 }
@@ -3086,11 +3062,10 @@ async function rerollNewProjectBranch(): Promise<void> {
   }
   const directory = newProjectPage.directory;
   const branch = await suggestedNewProjectBranch(directory);
-  const page = currentNewProjectPage();
-  if (page === null) {
+  if (newProjectPage === null) {
     return;
   }
-  newProjectPage = setNewProjectBranch(page, branch);
+  newProjectPage = setNewProjectBranch(newProjectPage, branch);
   focusAfterRender('#new-project-reroll');
   render(false);
 }
@@ -3121,12 +3096,11 @@ async function submitNewProject(): Promise<void> {
       error: NEW_PROJECT_CREATE_FAILED_ERROR,
     };
   }
-  const page = currentNewProjectPage();
-  if (page === null) {
+  if (newProjectPage === null) {
     return;
   }
   if (!result.ok) {
-    const outcome = applyNewProjectCreateFailure(page, result);
+    const outcome = applyNewProjectCreateFailure(newProjectPage, result);
     newProjectPage = outcome.draft;
     focusAfterRender('#new-project-name');
     render(false);
@@ -3147,10 +3121,6 @@ async function submitNewProject(): Promise<void> {
   activeMainTab = 'project';
   focusAfterRender(`#${railProjectButtonId(created.id)}`);
   render(false);
-}
-
-function currentNewProjectPage(): NewProjectDraft | null {
-  return newProjectPage;
 }
 
 function renderNewProjectPaneDom(): void {

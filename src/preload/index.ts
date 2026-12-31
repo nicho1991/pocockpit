@@ -11,7 +11,6 @@ import {
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
   parseCreateProjectDetailsRequest,
-  parseCreateProjectRequest,
   parseCreateProjectResult,
   parseDeleteProjectRequest,
   parseDraftCommandsResponse,
@@ -27,7 +26,6 @@ import {
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectDirectoryInspection,
-  parseProjectRecord,
   parseProjectReposRequest,
   parseProjectReposSnapshot,
   parseQuestionnaireDismissRequest,
@@ -56,7 +54,7 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import type { ProjectRecord } from '../shared/project';
+import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -187,14 +185,6 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectId);
   },
-  async createProject(name: string): Promise<ProjectRecord | null> {
-    const parsed = parseCreateProjectRequest({ name });
-    if (parsed === null) {
-      throw new Error('Refused to send an invalid Project name');
-    }
-    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogCreateProject, parsed);
-    return parseProjectRecord(payload);
-  },
   async createProjectWithDetails(
     request: CreateProjectDetailsRequest,
   ): Promise<CreateProjectResult> {
@@ -238,7 +228,7 @@ const bridge: PocockpitBridge = {
     return (
       parseProjectDirectoryInspection(payload) ?? {
         ok: false,
-        error: 'Choose an existing directory.',
+        error: PROJECT_DIRECTORY_INVALID_ERROR,
       }
     );
   },
@@ -270,7 +260,7 @@ const bridge: PocockpitBridge = {
       parseCreateProjectResult(payload) ?? {
         ok: false,
         reason: 'invalid-directory',
-        error: 'Choose an existing directory.',
+        error: PROJECT_DIRECTORY_INVALID_ERROR,
       }
     );
   },
