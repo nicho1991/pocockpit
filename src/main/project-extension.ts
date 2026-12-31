@@ -5,6 +5,7 @@ import type {
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import type { Static } from 'typebox';
 
 import type { ProjectSummary } from '../shared/project';
 import {
@@ -21,8 +22,25 @@ import type { ProjectStateFilter } from '../shared/project-context';
 export const CURRENT_PROJECT_TOOL_NAME = 'current_project';
 export const ALL_PROJECTS_TOOL_NAME = 'all_projects';
 export const PROJECT_NOTES_TOOL_NAME = 'project_notes';
+export const REFRESH_PROJECT_TLDR_TOOL_NAME = 'refresh_project_tldr';
+
+export const PROJECT_TLDR_REFRESH_ACK_TEXT =
+  'Project TLDR refresh noted for the end of this turn; the writer runs in the background.';
+export const PROJECT_TLDR_REFRESH_UNGROUPED_TEXT =
+  'This Session is not in a Project (Ungrouped); there is no Project TLDR to refresh.';
+export const PROJECT_TLDR_HARNESS_NOTE =
+  "You are running inside pocockpit. Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with a short brief of what changed, and also when the human asks for a Project TLDR refresh. Do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone. It returns immediately; the Project TLDR writer runs in the background after the turn completes and never blocks this turn.";
 
 const EMPTY_PARAMETERS = Type.Object({});
+const REFRESH_PROJECT_TLDR_PARAMETERS = Type.Object({
+  brief: Type.Optional(
+    Type.String({
+      description:
+        'Optional short brief of what materially changed in the Project, used by the background TLDR writer',
+    }),
+  ),
+});
+type RefreshProjectTldrParams = Static<typeof REFRESH_PROJECT_TLDR_PARAMETERS>;
 
 interface ProjectStateToolDetails {
   readonly ok: boolean;
@@ -36,7 +54,16 @@ export interface ProjectNotesToolOptions {
   readonly requestProjectNotes: () => Promise<string>;
 }
 
-export interface ProjectExtensionOptions extends ProjectStateToolOptions, ProjectNotesToolOptions {
+export interface ProjectTldrRefreshToolOptions {
+  readonly readProjectContext: () => ProjectSummary | null;
+  readonly markProjectTldrRefresh: (brief?: string) => void;
+}
+
+export interface ProjectExtensionOptions
+  extends
+    ProjectStateToolOptions,
+    ProjectNotesToolOptions,
+    Partial<Pick<ProjectTldrRefreshToolOptions, 'markProjectTldrRefresh'>> {
   readonly readProjectContext: () => ProjectSummary | null;
 }
 
@@ -192,6 +219,43 @@ export function createProjectNotesTool(
   };
 }
 
+export function createRefreshProjectTldrTool(
+  options: ProjectTldrRefreshToolOptions,
+): ToolDefinition<typeof REFRESH_PROJECT_TLDR_PARAMETERS, ProjectStateToolDetails> {
+  return {
+    name: REFRESH_PROJECT_TLDR_TOOL_NAME,
+    label: 'Refresh Project TLDR',
+    description:
+      "Mark this turn so Pocockpit refreshes this Project's TLDR in the background after the turn completes. Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with an optional short brief of what changed, or when the human asks for a Project TLDR refresh. Do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone. Returns immediately without blocking the turn and fails gracefully when this Session is not in a Project.",
+    promptSnippet: "Mark this turn to refresh this Project's TLDR after it completes",
+    promptGuidelines: [
+      "Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with a short brief of what changed.",
+      'Also call refresh_project_tldr when the human asks for a Project TLDR refresh; do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone.',
+      'refresh_project_tldr returns immediately; the Project TLDR writer runs in the background after the turn completes and never blocks this turn.',
+    ],
+    executionMode: 'sequential',
+    annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
+    parameters: REFRESH_PROJECT_TLDR_PARAMETERS,
+    execute(
+      _toolCallId,
+      params: RefreshProjectTldrParams,
+    ): Promise<AgentToolResult<ProjectStateToolDetails>> {
+      if (!isActiveProject(options.readProjectContext())) {
+        return Promise.resolve({
+          content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_UNGROUPED_TEXT }],
+          details: { ok: true },
+        });
+      }
+      const brief = typeof params.brief === 'string' ? params.brief.trim() : '';
+      options.markProjectTldrRefresh(brief.length > 0 ? brief : undefined);
+      return Promise.resolve({
+        content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_ACK_TEXT }],
+        details: { ok: true },
+      });
+    },
+  };
+}
+
 export function createProjectExtension(options: ProjectExtensionOptions): ExtensionFactory {
   return function projectExtension(pi: ExtensionAPI): void {
     pi.registerTool(
@@ -202,6 +266,12 @@ export function createProjectExtension(options: ProjectExtensionOptions): Extens
     );
     pi.registerTool(createAllProjectsTool({ requestProjectState: options.requestProjectState }));
     pi.registerTool(createProjectNotesTool({ requestProjectNotes: options.requestProjectNotes }));
+    pi.registerTool(
+      createRefreshProjectTldrTool({
+        readProjectContext: options.readProjectContext,
+        markProjectTldrRefresh: options.markProjectTldrRefresh ?? (() => undefined),
+      }),
+    );
     pi.on('before_agent_start', (event) => {
       event.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME] = projectPromptContext(
         options.readProjectContext(),

@@ -5,10 +5,15 @@ import {
   ALL_PROJECTS_TOOL_NAME,
   CURRENT_PROJECT_TOOL_NAME,
   PROJECT_NOTES_TOOL_NAME,
+  PROJECT_TLDR_HARNESS_NOTE,
+  PROJECT_TLDR_REFRESH_ACK_TEXT,
+  PROJECT_TLDR_REFRESH_UNGROUPED_TEXT,
+  REFRESH_PROJECT_TLDR_TOOL_NAME,
   createAllProjectsTool,
   createCurrentProjectTool,
   createProjectExtension,
   createProjectNotesTool,
+  createRefreshProjectTldrTool,
 } from '../src/main/project-extension';
 import {
   CURRENT_PROJECT_UNGROUPED_TEXT,
@@ -330,9 +335,110 @@ describe('project_notes tool', () => {
   });
 });
 
+describe('refresh_project_tldr tool', () => {
+  const project = { id: 'p_1', name: 'Acme', archived: false };
+
+  it('exposes the exact metadata and an optional brief schema', () => {
+    const tool = createRefreshProjectTldrTool({
+      readProjectContext: () => project,
+      markProjectTldrRefresh: () => undefined,
+    });
+
+    expect(REFRESH_PROJECT_TLDR_TOOL_NAME).toBe('refresh_project_tldr');
+    expect(tool.name).toBe('refresh_project_tldr');
+    expect(tool.label).toBe('Refresh Project TLDR');
+    expect(tool.executionMode).toBe('sequential');
+    expect(tool.annotations).toEqual({
+      readOnlyHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(tool.promptSnippet?.trim().length).toBeGreaterThan(0);
+    expect(tool.promptGuidelines?.length ?? 0).toBeGreaterThan(0);
+    const guidelines = tool.promptGuidelines?.join(' ') ?? '';
+    expect(guidelines).toContain('refresh_project_tldr');
+    expect(guidelines).toContain('materially changes');
+    expect(guidelines).toContain('human asks');
+    expect(guidelines).toContain('routine chatter');
+    expect(guidelines).toContain('sub-steps');
+    expect(guidelines).toContain('no-op edits');
+    expect(guidelines).toContain('Project Note edits alone');
+    expect(guidelines).toContain('returns immediately');
+    expect(tool.description).toContain('Returns immediately');
+    const schema = tool.parameters as unknown as {
+      readonly type?: unknown;
+      readonly properties?: Record<string, { readonly type?: unknown }>;
+      readonly required?: readonly string[];
+    };
+    expect(schema.type).toBe('object');
+    expect(Object.keys(schema.properties ?? {})).toEqual(['brief']);
+    expect(schema.properties?.['brief']?.type).toBe('string');
+    expect(schema.required ?? []).toEqual([]);
+  });
+
+  it('marks the turn and returns immediately with a non-blocking acknowledgement', async () => {
+    const marks: (string | undefined)[] = [];
+    const tool = createRefreshProjectTldrTool({
+      readProjectContext: () => project,
+      markProjectTldrRefresh: (brief) => {
+        marks.push(brief);
+      },
+    });
+
+    const pending = tool.execute(
+      'call-1',
+      { brief: '  Ledger diff blocks review  ' },
+      undefined,
+      undefined,
+      toolContext,
+    );
+    expect(marks).toEqual(['Ledger diff blocks review']);
+    const result = await pending;
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([{ type: 'text', text: PROJECT_TLDR_REFRESH_ACK_TEXT }]);
+    expect(result.details).toEqual({ ok: true });
+
+    await tool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(marks).toEqual(['Ledger diff blocks review', undefined]);
+  });
+
+  it('fails gracefully without marking when the Session is ungrouped', async () => {
+    for (const current of [
+      null,
+      { id: '', name: 'Acme', archived: false },
+      { id: 'p_1', name: '   ', archived: false },
+    ]) {
+      let marks = 0;
+      const tool = createRefreshProjectTldrTool({
+        readProjectContext: () => current,
+        markProjectTldrRefresh: () => {
+          marks += 1;
+        },
+      });
+      const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+      expect(marks).toBe(0);
+      expect(result.isError).toBeUndefined();
+      expect(result.content).toEqual([{ type: 'text', text: PROJECT_TLDR_REFRESH_UNGROUPED_TEXT }]);
+      expect(result.details).toEqual({ ok: true });
+    }
+  });
+
+  it('includes harness prompt guidance for material changes, manual refresh and exclusions', () => {
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('refresh_project_tldr');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('materially changes');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('human asks');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('routine chatter');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('sub-steps');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('no-op edits');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('Project Note edits alone');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('never blocks');
+  });
+});
+
 describe('Project pi extension', () => {
-  it('registers current_project, all_projects and project_notes and injects the exact prompt section on every before_agent_start', async () => {
+  it('registers current_project, all_projects, project_notes and refresh_project_tldr and injects the exact prompt section on every before_agent_start', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
+    const marks: (string | undefined)[] = [];
     const fake = createFakeExtensionApi();
     await createProjectExtension({
       readProjectContext: () => project,
@@ -345,12 +451,16 @@ describe('Project pi extension', () => {
             notes: 'Ship small PRs.\nAsk before reading notes.',
           }),
         ),
+      markProjectTldrRefresh: (brief) => {
+        marks.push(brief);
+      },
     })(fake.api);
 
     expect(fake.registered.map((tool) => tool.name)).toEqual([
       'current_project',
       'all_projects',
       'project_notes',
+      'refresh_project_tldr',
     ]);
     expect(fake.beforeAgentStartHandler).toBeDefined();
     expect(fake.appended).toEqual([]);
@@ -380,6 +490,21 @@ describe('Project pi extension', () => {
         "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
     );
+
+    const refreshTool = fake.registered.find((tool) => tool.name === 'refresh_project_tldr');
+    if (refreshTool === undefined) {
+      throw new Error('refresh_project_tldr was not registered');
+    }
+    const refreshed = await refreshTool.execute(
+      'call-1',
+      { brief: 'New blocker' },
+      undefined,
+      undefined,
+      toolContext,
+    );
+    expect(marks).toEqual(['New blocker']);
+    expect(resultText(refreshed)).toBe(PROJECT_TLDR_REFRESH_ACK_TEXT);
+    expect(fake.appended).toEqual([]);
 
     project = null;
     const moved = promptEvent();

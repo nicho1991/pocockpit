@@ -30,6 +30,9 @@ import {
 import type { ProjectReposSnapshot } from '../shared/project-repos';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
+import { createProjectTldrCoordinator } from './project-tldr-coordinator';
+import type { ProjectTldrWriterRunner } from './project-tldr-coordinator';
+import { defaultProjectTldrWriterRunner } from './project-tldr-writer-host';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -104,6 +107,8 @@ export interface SessionManagerOptions {
   readonly questionnaires?: QuestionnaireStore;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
+  readonly writerRunner?: ProjectTldrWriterRunner;
+  readonly projectTldrTimeoutMs?: number;
 }
 
 export interface SessionManager {
@@ -320,6 +325,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     syncProjectContexts();
   };
 
+  const projectTldr = createProjectTldrCoordinator({
+    getProject: (projectId) =>
+      store.snapshot().projects.find((project) => project.id === projectId),
+    setTldrRecord: (projectId, record) => {
+      store.setProjectTldr(projectId, record);
+    },
+    onTransition: (projectId, updating) => {
+      if (updating) {
+        tldrUpdatingProjectIds.add(projectId);
+      } else {
+        tldrUpdatingProjectIds.delete(projectId);
+      }
+      notifyCatalog();
+    },
+    readRepos: (project) => readProjectRepos(project, repoDeps),
+    runWriter: options.writerRunner ?? defaultProjectTldrWriterRunner,
+    ...(options.projectTldrTimeoutMs !== undefined
+      ? { timeoutMs: options.projectTldrTimeoutMs }
+      : {}),
+  });
+
   const emitOutput = (event: TerminalOutputEvent): void => {
     for (const listener of outputListeners) {
       listener(event);
@@ -527,6 +553,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           });
         } catch {
           // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'turn-complete') {
+        if (!isCurrent() || runtime.draft) {
+          return;
+        }
+        const session = store.snapshot().sessions.find((entry) => entry.id === sessionId);
+        const projectId = session?.projectId ?? null;
+        if (projectId !== null) {
+          projectTldr.handleTurnComplete(projectId, {
+            materialChange: message.materialChange,
+            ...(message.brief !== undefined ? { brief: message.brief } : {}),
+          });
         }
         return;
       }
@@ -948,6 +988,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       errors.delete(session.id);
       attachments.detachSandbox(session.id);
     }
+    projectTldr.cancel(projectId);
     store.archiveProject(projectId);
     notifyCatalog();
     return true;
@@ -1313,6 +1354,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (!before.projects.some((project) => project.id === projectId)) {
         return false;
       }
+      projectTldr.cancel(projectId);
       const next = store.deleteProject(projectId);
       if (next !== before) {
         notifyCatalog();
@@ -1437,6 +1479,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       shuttingDown = true;
+      projectTldr.cancelAll();
       clearDraftIdleTimer();
       draftRuntime = null;
       const stopping = [...runtimes.entries()].map(([sessionId, runtime]) =>

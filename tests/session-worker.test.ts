@@ -55,6 +55,7 @@ interface FakeSession {
       signal?: AbortSignal,
     ) => Promise<QuestionnaireRecord>;
     readonly requestProjectNotes?: () => Promise<string>;
+    readonly markProjectTldrRefresh?: (brief?: string) => void;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -1345,6 +1346,36 @@ describe('Session Worker wrapper', () => {
 
     await expect(requestProjectNotes()).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
   });
+  it('reports one turn-complete per settled main-agent turn with any material-change mark and brief', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+    expect(session.options.markProjectTldrRefresh).toBeTypeOf('function');
+    port.sent.length = 0;
+
+    session.options.markProjectTldrRefresh?.('  First brief  ');
+    session.options.markProjectTldrRefresh?.('Second brief');
+    session.options.markProjectTldrRefresh?.();
+    session.onEvent?.({ type: 'turn-complete' });
+    session.onEvent?.({ type: 'turn-complete' });
+    expect(port.sent.filter((message) => message.type === 'turn-complete')).toEqual([
+      { type: 'turn-complete', materialChange: true, brief: 'Second brief' },
+      { type: 'turn-complete', materialChange: false },
+    ]);
+
+    port.sent.length = 0;
+    session.onEvent?.({ type: 'turn-complete' });
+    expect(port.sent.filter((message) => message.type === 'turn-complete')).toEqual([
+      { type: 'turn-complete', materialChange: false },
+    ]);
+  });
+
   it('reports start failures and pi crashes as errors with a non-zero exit', async () => {
     const failingPort = createFakePort();
     const failingExits: number[] = [];

@@ -118,6 +118,106 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `current_project`, `all_projects`, `project_notes` or `projects` section),
   `tests/sandbox-agent-dir.test.ts`.
 
+## Project TLDR refresh tool, turn-completion report and background writer
+
+- `refresh_project_tldr` is registered in the same parent-only
+  `createProjectExtension` as `current_project`, `all_projects` and
+  `project_notes`, with label `Refresh Project TLDR`, `executionMode:
+'sequential'`, annotations `{ readOnlyHint: false, idempotentHint: true,
+openWorldHint: false }`, and a schema with one optional string `brief`. Its
+  `execute` reads the live Project from `readProjectContext()` and fails
+  gracefully with a message when the Session is ungrouped, without marking
+  anything. When grouped it calls the worker-provided
+  `markProjectTldrRefresh(brief)` synchronously and returns immediately with a
+  non-blocking acknowledgement; it never waits for the writer. Prompt guidance
+  (`promptGuidelines` and the appended `PROJECT_TLDR_HARNESS_NOTE`) tells the
+  main agent to call it once after a turn that materially changes the Project's
+  goal or scope, current state, next step, or blocker/decision, or when the
+  human asks for a TLDR refresh, and not for routine chatter, sub-steps, no-op
+  edits, or Project Note edits alone.
+- Turn completion is reported once per completed main-agent turn, when pi's
+  `agent_settled` subscription event fires. `subscribePiSessionEvents` emits
+  `generating: false` followed by `turn-complete`; the worker keeps the latest
+  pending material-change mark (including its optional brief) from tool calls
+  in the current turn, clears it when reporting, and posts strictly one
+  `turn-complete { materialChange, brief? }` message to main. Internal tool
+  steps never report or trigger. Main ignores reports from Draft runtimes,
+  ungrouped Sessions, stopping/exited workers and archived Projects. Project
+  Note saves do not report a turn completion and never trigger a refresh.
+  Subagents and child Sessions are separate pi runs without
+  `createProjectExtension`, so they have no `refresh_project_tldr` tool, no
+  `project_tldr` tool, and no turn-completion report path.
+- The main-process Project TLDR coordinator (`src/main/project-tldr-coordinator.ts`)
+  is created and owned by `SessionManager` and is the source of truth for
+  per-Project writer exclusivity and live updating state. It applies the pure
+  state machine in `src/shared/project-tldr.ts` (`idleProjectTldrCoordinatorState`,
+  `requestProjectTldrRefresh`, `settleProjectTldrWriter`, `cancelProjectTldr`):
+  one active writer per Project with one queued follow-up slot whose brief is
+  coalesced on further requests, immediate promotion after both success and
+  failure, and cancellation that clears active/queued state without writing a
+  paragraph or failure. The current turn policy
+  (`projectTldrRefreshRequestForTurn`) requests one refresh only when the turn
+  report has a material-change mark (which is also the manual refresh mark);
+  retry-when-missing-or-failed is left to ticket #161.
+- When the state machine starts a writer, the coordinator aborts/ignores stale
+  completions by writer token and launches the injected writer runner.
+  Production uses `defaultProjectTldrWriterRunner`
+  (`src/main/project-tldr-writer-host.ts`), which forks the bundled
+  `project-tldr-writer.js` entry in its own `utilityProcess` (service name
+  `pocockpit-tldr-<projectId>`), sends `{ prompt, cwd }`, resolves on its
+  `{ type: 'result', text }` message, and rejects on `{ type: 'error' }`,
+  process exit, launch failure, abort or the per-attempt timeout. It is not a
+  Session: it has no Sidebar entry, Project Tab, transcript record, artifacts
+  or questions, and is not a pi-subagents child. The writer entry creates a pi
+  agent session with `SessionManager.inMemory`, `noTools: 'all'`, a
+  `DefaultResourceLoader` with no extensions, skills, prompt templates, themes
+  or context files, the app-configured `SettingsManager`/agent-dir model and
+  auth, runs one prompt with template expansion disabled, returns the last
+  assistant text and disposes. The prompt built by `buildProjectTldrWriterPrompt`
+  includes the Project name, Project Directory, Project Branch, Project Note,
+  existing TLDR, optional material-change brief, and available repository and
+  Project Pull Request status, and asks for one plain present-tense paragraph
+  targeting 25–35 words (hard maximum 40) covering what the Project is, where
+  it stands, and what is next or blocking. `validateProjectTldrParagraph`
+  accepts a trimmed single-paragraph plain-text result of 1–40 words and
+  rejects empty, multiline, labelled, markdown-block and over-40-word results;
+  launch errors, timeouts, model errors and invalid results are failed attempts
+  and are never stored.
+- Persistence and broadcast: success stores the validated paragraph with
+  `lastAttempt: 'succeeded'` through `SessionStore.setProjectTldr`, and failure
+  keeps the last good paragraph and stores `lastAttempt: 'failed'`. Both
+  persist in `state.json` through the existing catalog path, so they survive
+  restart; the active writer token and queued follow-up live only in coordinator
+  memory and are never persisted, so a restart never shows a stuck
+  `Updating TLDR…`. Every coordinator transition (writer start, success,
+  failure, queue promotion and cancellation) updates the live `tldrUpdating`
+  overlay and broadcasts the existing catalog snapshot through
+  `SessionManager.notifyCatalog` / `catalog:changed`; no new renderer IPC
+  channel exists. Archiving or deleting the Project and app `shutdown` call
+  the coordinator's cancel path, aborting the active utility process and
+  clearing the queue without overwriting the stored paragraph or adding
+  failure noise.
+- Source: `src/main/project-extension.ts`, `src/shared/project-tldr.ts`,
+  `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`,
+  `src/main/session-worker.ts`, `src/main/session-manager.ts`,
+  `src/main/project-tldr-coordinator.ts`, `src/main/project-tldr-writer-host.ts`,
+  `src/main/project-tldr-writer.ts`, `src/main/session-store.ts`,
+  `electron.vite.config.ts`.
+- Tests: `tests/project-tldr.test.ts` (validator, state machine, trigger policy
+  and writer prompt), `tests/project-extension.test.ts`
+  (`refresh_project_tldr` metadata, schema, immediate acknowledgement,
+  ungrouped behavior, prompt guidance), `tests/session-worker-protocol.test.ts`
+  (`turn-complete` round-trip and rejection),
+  `tests/session-worker.test.ts` (one report per settled turn, pending brief
+  coalescing and clearing), `tests/pi-runtime.test.ts` (tool registration,
+  harness note, `agent_settled` → `turn-complete` event forwarding, mark
+  callback), `tests/sandbox-extension.test.ts` (child has no
+  `refresh_project_tldr`), `tests/project-tldr-main.test.ts` (fake workers and
+  injectable fake writer runner: triggers, one writer per Project across
+  Sessions, queue coalescing/promotion, broadcasts, persistence/restart,
+  launch error/invalid/timeout failure, Project Note save no-trigger,
+  shutdown/archival cancellation).
+
 ## Questionnaire tool, harness note, and pending-Questionnaire settle
 
 - `createQuestionnaireExtension` is the fourth inline factory in

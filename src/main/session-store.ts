@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName, projectAcceptsWorkingDirectory } from '../shared/project';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import type { ProjectTldrRecord } from '../shared/project-tldr';
 import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
 import { CATALOG_VERSION } from './app-state';
@@ -63,6 +64,7 @@ export interface SessionStore {
   unarchiveProject(projectId: string): SessionCatalog;
   deleteProject(projectId: string): SessionCatalog;
   setProjectNotes(projectId: string, notes: string): SessionCatalog;
+  setProjectTldr(projectId: string, tldr: ProjectTldrRecord): SessionCatalog;
   moveSession(sessionId: string, projectId: string | null): SessionCatalog;
   setArchived(sessionId: string, archived: boolean): SessionCatalog;
   setTitle(sessionId: string, title: string): SessionCatalog;
@@ -468,6 +470,25 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
       const projects = catalog.projects.map((project) =>
         project.id === projectId ? { ...project, notes } : project,
+      );
+      return apply({ ...catalog, projects }, true);
+    },
+    setProjectTldr(projectId: string, tldr: ProjectTldrRecord): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target === undefined) {
+        return catalog;
+      }
+      const currentTldr = target.tldr;
+      if (currentTldr !== undefined) {
+        if (
+          currentTldr.paragraph === tldr.paragraph &&
+          currentTldr.lastAttempt === tldr.lastAttempt
+        ) {
+          return catalog;
+        }
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { ...project, tldr } : project,
       );
       return apply({ ...catalog, projects }, true);
     },
