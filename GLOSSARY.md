@@ -121,8 +121,16 @@ The left rail that groups **Sessions** under their **Projects** plus a virtual *
 _Avoid_: explorer, panel, nav
 
 **Settings**:
-The modal area opened from the project rail for app-wide preferences. Currently a placeholder shell with General, Appearance, and Skills sections; selection lives in memory only.
-_Avoid_: settings panel
+The full main-pane page opened from the project rail gear for app-wide preferences, with its own tab bar styled like the main tabs (`General | Appearance | Skills | Footprint`) and a Close action that returns to the previous view.
+_Avoid_: settings modal, settings dialog, settings panel
+
+**Footprint**:
+The files, sandbox data, temp scratch, and git worktrees and branches that Pocockpit and its **Sessions** leave on the computer.
+_Avoid_: workspace health, computer health
+
+**Footprint Tab**:
+The **Settings** tab showing the **Footprint** grouped into App data, Sandboxes, Temp & agent scratch, and Repos, with a Refresh action and cleanup actions for stale or orphan items.
+_Avoid_: health tab, storage tab, cleanup tab
 
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
