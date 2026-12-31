@@ -19,6 +19,7 @@ export interface ProjectRecord extends ProjectSummary {
 }
 
 export const PROJECT_DIRECTORY_INVALID_ERROR = 'Choose an existing directory.';
+export const PROJECT_CREATE_FAILED_ERROR = 'Couldn’t create Project.';
 
 type ProjectNameCheck =
   | { readonly status: 'valid'; readonly name: string }
@@ -49,6 +50,31 @@ export function parseOptionalProjectField(value: unknown): string | null | undef
   }
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+export function parseInitialRepoPaths(value: unknown): readonly string[] | undefined {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const paths: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return undefined;
+    }
+    if (entry === '') {
+      paths.push('');
+      continue;
+    }
+    const trimmed = entry.trim();
+    if (trimmed.length === 0) {
+      return undefined;
+    }
+    paths.push(trimmed);
+  }
+  return paths;
 }
 
 export function normalizeProjectName(value: string): string | null {

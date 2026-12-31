@@ -3219,6 +3219,33 @@ describe('Session Manager Project Directory and Branch', () => {
     );
   });
 
+  it('records the Project Directory itself as an empty-path baseline repo', async () => {
+    const harness = createHarness({
+      repoDeps: {
+        readdir: () => [],
+        isDirectory: (target) => target === PROJECT_DIR,
+        hasGitEntry: (target) => target === PROJECT_DIR,
+        run: mainOnlyRun(),
+      },
+    });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+    const created = await harness.manager.createProjectWithDetails({
+      name: 'Root repo',
+      directory: PROJECT_DIR,
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      throw new Error(created.error);
+    }
+    expect(created.project.initialRepoPaths).toEqual(['']);
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      expect.objectContaining({ id: created.project.id, initialRepoPaths: [''] }),
+    ]);
+  });
+
   it('suggests Project Branches avoiding active Projects and remote repo branches', async () => {
     const randomValues: number[] = [];
     const harness = createHarness({

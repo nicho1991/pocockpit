@@ -3,7 +3,7 @@ import type {
   CreateProjectFailureReason,
   ProjectDirectoryInspection,
 } from '../shared/bridge';
-import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
+import { PROJECT_CREATE_FAILED_ERROR, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { validateProjectNameDraft } from './project-editor';
 
 export const NEW_PROJECT_TITLE = 'New Project';
@@ -23,7 +23,7 @@ export const NEW_PROJECT_NOTE_LABEL = 'Note (optional)';
 export const NEW_PROJECT_NOTE_PLACEHOLDER = 'Anything to remember about this Project…';
 export const NEW_PROJECT_CREATE_LABEL = 'Create Project';
 export const NEW_PROJECT_DIRECTORY_ERROR = PROJECT_DIRECTORY_INVALID_ERROR;
-export const NEW_PROJECT_CREATE_FAILED_ERROR = 'Couldn’t create Project.';
+export const NEW_PROJECT_CREATE_FAILED_ERROR = PROJECT_CREATE_FAILED_ERROR;
 
 export interface NewProjectDraft {
   readonly name: string;
@@ -126,18 +126,21 @@ export function applyNewProjectCreateFailure(
   draft: NewProjectDraft,
   failure: { readonly reason: CreateProjectFailureReason; readonly error: string },
 ): NewProjectFailureOutcome {
+  const failed: NewProjectDraft = { ...draft, saving: false };
   switch (failure.reason) {
     case 'invalid-name':
-      return { draft: { ...draft, nameError: failure.error, error: null }, rerollBranch: false };
+      return { draft: { ...failed, nameError: failure.error, error: null }, rerollBranch: false };
     case 'invalid-directory':
       return {
-        draft: { ...draft, directoryError: failure.error, error: null },
+        draft: { ...failed, directoryError: failure.error, error: null },
         rerollBranch: false,
       };
     case 'invalid-branch':
     case 'branch-collision':
-      return { draft: { ...draft, error: failure.error }, rerollBranch: true };
+      return { draft: { ...failed, error: failure.error }, rerollBranch: true };
     case 'not-found':
-      return { draft: { ...draft, error: failure.error }, rerollBranch: false };
+      return { draft: { ...failed, error: failure.error }, rerollBranch: false };
+    case 'failed':
+      return { draft: { ...failed, error: NEW_PROJECT_CREATE_FAILED_ERROR }, rerollBranch: false };
   }
 }

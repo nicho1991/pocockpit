@@ -3101,7 +3101,7 @@ async function submitNewProject(): Promise<void> {
     console.error('[pocockpit] failed to create the Project:', error);
     result = {
       ok: false as const,
-      reason: 'invalid-name' as const,
+      reason: 'failed' as const,
       error: NEW_PROJECT_CREATE_FAILED_ERROR,
     };
   }

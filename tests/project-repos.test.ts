@@ -155,6 +155,23 @@ describe('gh PR query service', () => {
     expect(cleared.repos.find((repo) => repo.name === 'new_repo')?.conflict).toBe(false);
   });
 
+  it('matches an empty baseline path to the Project Directory repo without conflict', async () => {
+    const run: CommandRunner = (command) =>
+      Promise.resolve(command === 'git' ? ok('refs/heads/feat/teal-kyoto-otter\n') : ok('[]'));
+    const snapshot = await readProjectRepos(
+      { ...project, initialRepoPaths: [''] },
+      {
+        readdir: () => [],
+        isDirectory: (path) => path === '/proj',
+        hasGitEntry: (path) => path === '/proj',
+        run,
+      },
+    );
+    expect(snapshot.repos).toEqual([
+      { name: 'proj', relativePath: '', conflict: false, pullRequests: [] },
+    ]);
+  });
+
   it('marks pull requests unavailable while keeping repo discovery and conflicts', async () => {
     const run: CommandRunner = (command) => {
       if (command === 'git') {
