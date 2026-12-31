@@ -1,0 +1,20 @@
+=== clip 2 writer utilityProcess during writer run (Ledger updating/failed) ===
+   2590    2312 /work/pocockpit/node_modules/electron/dist/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US --service-sandbox-type=none --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=f7d5f1c7-9e93-4ffc-aba6-622553e0154e,no_channel --user-data-dir=/home/sandbox/.config/pocockpit --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,17704027541039424017,12132640707835010972,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,11756352291302744625,13463582728057569361,4 --trace-process-track-uuid=3190708990997080739
+   3369    2312 /work/pocockpit/node_modules/electron/dist/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US --service-sandbox-type=none --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=f7d5f1c7-9e93-4ffc-aba6-622553e0154e,no_channel --user-data-dir=/home/sandbox/.config/pocockpit --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,17704027541039424017,12132640707835010972,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,11756352291302744625,13463582728057569361,4 --trace-process-track-uuid=3190708992871164437
+   3431    2312 /work/pocockpit/node_modules/electron/dist/electron --type=utility --utility-sub-type=node.mojom.NodeService --lang=en-US --service-sandbox-type=none --render-node-override=/dev/dri/renderD128 --enable-crash-reporter=f7d5f1c7-9e93-4ffc-aba6-622553e0154e,no_channel --user-data-dir=/home/sandbox/.config/pocockpit --shared-files=v8_context_snapshot_data:100 --field-trial-handle=3,i,17704027541039424017,12132640707835010972,262144 --enable-features=GlobalShortcutsPortalPreferredTrigger,PdfUseShowSaveFilePicker --disable-features=DropInputEventsWhilePaintHolding,LocalNetworkAccessChecks,ScreenAIOCREnabled,SpareRendererForSitePerProcess,TraceSiteInstanceGetProcessCreation --variations-seed-version --pseudonymization-salt-handle=7,i,11756352291302744625,13463582728057569361,4 --trace-process-track-uuid=3190708993808206286
+
+=== clip 1 writer utilityProcess during firstUpdate (excerpt) ===
+utility-sub-type=network.mojom.NetworkService
+utility-sub-type=node.mojom.NodeService
+utility-sub-type=node.mojom.NodeService
+
+=== clip 3 baseline=2 NodeService before writer; during writer=3 (pid 4831 child of electron main 2312); after=2 ===
+DURING_WRITER
+2590 2312
+3369 2312
+4831 2312
+AFTER_WRITER
+2590 2312
+3369 2312
+STATE
+[('p_payout', {'paragraph': 'Payout reconciliation matches Stripe payouts against the internal ledger and flags unmatched rows. The matching report is ready for review and the first live payout run is next.', 'lastAttempt': 'succeeded'}), ('p_ledger', {'paragraph': 'Ledger migration moves settlement entries onto the new posting engine. Backfill validation runs on staged data and the cutover checklist is next.', 'lastAttempt': 'succeeded'})]

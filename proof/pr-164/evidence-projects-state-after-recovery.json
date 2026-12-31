@@ -1,0 +1,28 @@
+[
+  {
+    "id": "p_payout",
+    "name": "Payout reconciliation",
+    "archived": false,
+    "notes": "Pocockpit Project used for the live Project TLDR proof.",
+    "directory": "/tmp/tldr-project",
+    "branch": "feat/tldr-proof",
+    "initialRepoPaths": [],
+    "tldr": {
+      "paragraph": "Payout reconciliation matches Stripe payouts against the internal ledger and flags unmatched rows. The matching report is ready for review and the first live payout run is next.",
+      "lastAttempt": "succeeded"
+    }
+  },
+  {
+    "id": "p_ledger",
+    "name": "Ledger migration",
+    "archived": false,
+    "notes": "Pocockpit Project with a stored TLDR used for the live proof.",
+    "directory": "/tmp/tldr-project",
+    "branch": "feat/tldr-proof",
+    "initialRepoPaths": [],
+    "tldr": {
+      "paragraph": "Ledger migration moves settlement entries onto the new posting engine. Backfill validation runs on staged data and the cutover checklist is next.",
+      "lastAttempt": "succeeded"
+    }
+  }
+]

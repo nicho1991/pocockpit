@@ -1,0 +1,42 @@
+== a11y-failed-prior.json
+  landmark     name='TL;DR' text='￼￼￼' @358,211 712x119
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  paragraph    name='' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 682x40
+  static       name='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 659x38
+  status bar   name='' text="Couldn't update TLDR" @373,301 123x16
+  static       name="Couldn't update TLDR" text="Couldn't update TLDR" @383,300 113x16
+== a11y-first-update.json
+  landmark     name='TL;DR' text='￼￼' @358,211 712x46
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  status bar   name='' text='Updating TLDR…' @358,241 97x16
+  static       name='Updating TLDR…' text='Updating TLDR…' @368,240 87x16
+== a11y-ready-payout.json
+  landmark     name='TL;DR' text='￼￼' @358,211 712x92
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  paragraph    name='' text='Payout reconciliation matches Stripe payouts against the internal ledger and flags unmatched rows. The matching report…' @373,250 682x40
+  static       name='Payout reconciliation matches Stripe payouts against the internal ledger and flags unmatched rows. The matching report…' text='Payout reconciliation matches Stripe payouts against the internal ledger and flags unmatched rows. The matching report…' @373,250 635x38
+== a11y-recovery-ready.json
+  landmark     name='TL;DR' text='￼￼' @358,211 712x92
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  paragraph    name='' text='Ledger migration moves settlement entries onto the new posting engine. Backfill validation runs on staged data and the…' @373,250 682x40
+  static       name='Ledger migration moves settlement entries onto the new posting engine. Backfill validation runs on staged data and the…' text='Ledger migration moves settlement entries onto the new posting engine. Backfill validation runs on staged data and the…' @373,250 653x38
+== a11y-recovery-updating.json
+  landmark     name='TL;DR' text='￼￼￼' @358,211 712x119
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  paragraph    name='' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 682x40
+  static       name='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 659x38
+  status bar   name='' text='Updating TLDR…' @373,301 97x16
+  static       name='Updating TLDR…' text='Updating TLDR…' @383,300 87x16
+== a11y-updating-prior.json
+  landmark     name='TL;DR' text='￼￼￼' @358,211 712x119
+  heading      name='TL;DR' text='TL;DR' @358,211 36x18
+  static       name='TL;DR' text='TL;DR' @358,210 36x18
+  paragraph    name='' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 682x40
+  static       name='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' text='Ledger migration moves settlement entries onto the old posting table. Validation of the staging backfill runs slowly an…' @373,250 659x38
+  status bar   name='' text='Updating TLDR…' @373,301 97x16
+  static       name='Updating TLDR…' text='Updating TLDR…' @383,300 87x16
