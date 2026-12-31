@@ -1,0 +1,70 @@
+{
+  "window": {
+    "width": 1100,
+    "height": 750
+  },
+  "catalog": {
+    "version": 4,
+    "projects": [
+      {
+        "id": "proj-atlas",
+        "name": "Atlas",
+        "archived": false,
+        "notes": "",
+        "directory": "/tmp/proof-atlas",
+        "branch": "main",
+        "initialRepoPaths": []
+      },
+      {
+        "id": "proj-beacon",
+        "name": "Beacon",
+        "archived": false,
+        "notes": "",
+        "directory": "/tmp/proof-beacon",
+        "branch": "main",
+        "initialRepoPaths": []
+      }
+    ],
+    "sessions": [
+      {
+        "id": "proof-session-beacon",
+        "path": "/tmp/pi-q-agent/sessions/proof/session-beacon.jsonl",
+        "archived": false,
+        "projectId": "proj-beacon"
+      },
+      {
+        "id": "proof-session-atlas",
+        "path": "/tmp/pi-q-agent/sessions/proof/session-atlas.jsonl",
+        "archived": false,
+        "projectId": "proj-atlas"
+      }
+    ],
+    "selectedProjectId": "proj-beacon",
+    "focusedSessionId": "proof-session-beacon",
+    "lastWorkingDirectory": "/tmp/proof-atlas"
+  },
+  "questionnaires": {
+    "version": 1,
+    "sessions": {
+      "proof-session-beacon": [
+        {
+          "id": "49cab43a-8fe0-475d-8092-5ba07d894c97",
+          "status": "Stale",
+          "context": "Release scope check for the Questionnaire UI proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Questions tab in this release?",
+              "recommendation": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week"
+            }
+          ],
+          "createdAt": "2026-12-31T15:15:00.218Z",
+          "resolvedAt": "2026-12-31T15:15:00.218Z"
+        }
+      ]
+    }
+  }
+}
