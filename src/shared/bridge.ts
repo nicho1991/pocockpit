@@ -146,13 +146,6 @@ export interface CatalogSnapshot {
   readonly lastWorkingDirectory: string | null;
 }
 
-export interface CreateProjectRequest {
-  readonly name: string;
-  readonly directory?: string;
-  readonly branch?: string;
-  readonly note?: string;
-}
-
 export interface CreateProjectDetailsRequest {
   readonly name: string;
   readonly directory: string;
@@ -161,11 +154,7 @@ export interface CreateProjectDetailsRequest {
 }
 
 export type CreateProjectFailureReason =
-  | 'invalid-name'
-  | 'invalid-directory'
-  | 'invalid-branch'
-  | 'branch-collision'
-  | 'not-found';
+  'invalid-name' | 'invalid-directory' | 'invalid-branch' | 'branch-collision' | 'not-found';
 
 export type CreateProjectResult =
   | { readonly ok: true; readonly project: ProjectRecord }
@@ -1089,7 +1078,7 @@ export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
   };
 }
 
-export function parseCreateProjectRequest(value: unknown): CreateProjectRequest | null {
+export function parseCreateProjectRequest(value: unknown): CreateProjectDetailsRequest | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -1102,17 +1091,14 @@ export function parseCreateProjectRequest(value: unknown): CreateProjectRequest 
     return null;
   }
   const directory = value['directory'];
-  const branch = value['branch'];
-  const note = value['note'];
-  if (directory === undefined && branch === undefined && note === undefined) {
-    return { name };
-  }
   if (typeof directory !== 'string' || directory.trim().length === 0) {
     return null;
   }
+  const branch = value['branch'];
   if (!isProjectBranch(branch)) {
     return null;
   }
+  const note = value['note'];
   if (note !== undefined && typeof note !== 'string') {
     return null;
   }
@@ -1127,19 +1113,7 @@ export function parseCreateProjectRequest(value: unknown): CreateProjectRequest 
 export function parseCreateProjectDetailsRequest(
   value: unknown,
 ): CreateProjectDetailsRequest | null {
-  const parsed = parseCreateProjectRequest(value);
-  if (parsed === null) {
-    return null;
-  }
-  if (parsed.directory === undefined || parsed.branch === undefined) {
-    return null;
-  }
-  return {
-    name: parsed.name,
-    directory: parsed.directory,
-    branch: parsed.branch,
-    note: parsed.note ?? '',
-  };
+  return parseCreateProjectRequest(value);
 }
 
 export function parseCreateProjectResult(value: unknown): CreateProjectResult | null {

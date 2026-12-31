@@ -29,6 +29,7 @@ import {
   validateNewProjectSubmission,
 } from '../src/renderer/new-project';
 import type { NewProjectDraft } from '../src/renderer/new-project';
+import { functionBody } from './helpers/source';
 
 const root = path.resolve(__dirname, '..');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
@@ -242,6 +243,13 @@ describe('New Project renderer wiring', () => {
     expect(rendererSource).toContain('validateNewProjectSubmission');
     expect(rendererSource).toContain('window.pocockpit.selectProject(created.id)');
     expect(rendererSource).toContain("activeMainTab = 'project'");
+  });
+
+  it('re-suggests the Project Branch against a newly chosen Directory', () => {
+    const choose = functionBody(rendererSource, 'chooseNewProjectDirectory');
+    expect(choose).toContain('applyProjectDirectoryInspection(newProjectPage, inspection)');
+    expect(choose).toContain('suggestedNewProjectBranch(inspection.directory)');
+    expect(choose).toContain('setNewProjectBranch(newProjectPage, branch)');
   });
 
   it('closes on Cancel and Escape and returns to the previous view', () => {

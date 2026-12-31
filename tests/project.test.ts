@@ -5,8 +5,10 @@ import {
   UNGROUPED_PROJECT_NAME,
   canMoveSessionToProject,
   checkProjectName,
+  hasProjectTarget,
   moveToProjectCompatibility,
   normalizeProjectName,
+  projectAcceptsWorkingDirectory,
   projectNameLength,
 } from '../src/shared/project';
 
@@ -82,9 +84,7 @@ describe('Move to Project compatibility', () => {
     expect(canMoveSessionToProject(alphaProject, '/work/beta')).toBe(false);
     expect(canMoveSessionToProject(legacyProject, '/work/alpha')).toBe(false);
     expect(canMoveSessionToProject(archivedProject, '/work/alpha')).toBe(false);
-    expect(
-      canMoveSessionToProject({ ...alphaProject, branch: null }, '/work/alpha'),
-    ).toBe(false);
+    expect(canMoveSessionToProject({ ...alphaProject, branch: null }, '/work/alpha')).toBe(false);
   });
 
   it('lists only compatible Projects and always allows Ungrouped', () => {
@@ -125,5 +125,48 @@ describe('Move to Project compatibility', () => {
         projectId: null,
       }).projects,
     ).toEqual([]);
+  });
+});
+
+describe('Project target membership rule', () => {
+  it('requires an active Project with a directory and a branch', () => {
+    expect(
+      hasProjectTarget({
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toBe(true);
+    expect(hasProjectTarget({ archived: false, directory: '/work/alpha', branch: null })).toBe(
+      false,
+    );
+    expect(
+      hasProjectTarget({ archived: false, directory: null, branch: 'feat/teal-kyoto-otter' }),
+    ).toBe(false);
+    expect(
+      hasProjectTarget({
+        archived: true,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toBe(false);
+  });
+
+  it('accepts only a matching Working Directory for a fully configured Project', () => {
+    const target = { archived: false, directory: '/work/alpha', branch: 'feat/teal-kyoto-otter' };
+    expect(projectAcceptsWorkingDirectory(target, '/work/alpha/')).toBe(true);
+    expect(projectAcceptsWorkingDirectory(target, '/work/beta')).toBe(false);
+    expect(projectAcceptsWorkingDirectory(target, null)).toBe(false);
+    expect(projectAcceptsWorkingDirectory({ ...target, branch: null }, '/work/alpha')).toBe(false);
+  });
+
+  it('refuses a legacy null-directory Project as a membership target', () => {
+    expect(hasProjectTarget({ archived: false, directory: null, branch: null })).toBe(false);
+    expect(
+      projectAcceptsWorkingDirectory(
+        { archived: false, directory: null, branch: null },
+        '/work/alpha',
+      ),
+    ).toBe(false);
   });
 });

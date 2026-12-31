@@ -28,7 +28,7 @@ import {
   suggestProjectBranch as suggestBranchName,
 } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
-import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import type { ProjectSummary } from '../shared/project';
 import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
@@ -115,7 +115,6 @@ export interface SessionManager {
   ): Promise<readonly DraftCommand[]>;
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectId: string | null): void;
-  createProject(name: string): ProjectRecord | null;
   createProjectWithDetails(request: CreateProjectDetailsRequest): Promise<CreateProjectResult>;
   suggestProjectBranch(directory?: string | null): Promise<string | null>;
   inspectProjectDirectory(directory?: string | null): ProjectDirectoryInspection;
@@ -1037,9 +1036,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           ? undefined
           : store
               .snapshot()
-              .projects.find(
-                (project) => project.id === requestedProjectId && !project.archived,
-              );
+              .projects.find((project) => project.id === requestedProjectId && !project.archived);
       if (targetProject !== undefined && !hasProjectTarget(targetProject)) {
         cancelDraftRuntime();
         return [];
@@ -1186,17 +1183,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (next !== before) {
         notifyCatalog();
       }
-    },
-    createProject(name: string): ProjectRecord | null {
-      const before = store.snapshot();
-      const next = store.createProject(name);
-      if (next === before) {
-        return null;
-      }
-      const beforeIds = new Set(before.projects.map((project) => project.id));
-      const created = next.projects.find((project) => !beforeIds.has(project.id)) ?? null;
-      notifyCatalog();
-      return created;
     },
     async createProjectWithDetails(
       request: CreateProjectDetailsRequest,
@@ -1346,9 +1332,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return false;
       }
       if (projectId !== null) {
-        const project = before.projects.find(
-          (entry) => entry.id === projectId && !entry.archived,
-        );
+        const project = before.projects.find((entry) => entry.id === projectId && !entry.archived);
         if (
           project === undefined ||
           (target.projectId !== projectId &&

@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { functionBody } from './helpers/source';
+
 import { draftSubmission } from '../src/shared/questionnaire';
 import type {
   PendingQuestionnaire,
@@ -22,26 +24,6 @@ const questionsSource = readFileSync(path.join(root, 'src/renderer/questions.ts'
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const preloadSource = readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
 const sidebarSource = readFileSync(path.join(root, 'src/shared/sidebar.ts'), 'utf8');
-
-function functionBody(source: string, name: string): string {
-  const start = source.indexOf(`function ${name}(`);
-  expect(start).toBeGreaterThanOrEqual(0);
-  let depth = 0;
-  let started = false;
-  for (let index = start; index < source.length; index += 1) {
-    const character = source[index];
-    if (character === '{') {
-      depth += 1;
-      started = true;
-    } else if (character === '}') {
-      depth -= 1;
-      if (started && depth === 0) {
-        return source.slice(start, index + 1);
-      }
-    }
-  }
-  throw new Error(`unbalanced function ${name}`);
-}
 
 const PENDING: PendingQuestionnaire = {
   id: 'q-pending',

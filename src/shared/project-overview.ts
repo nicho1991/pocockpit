@@ -252,8 +252,7 @@ function buildRepositories(
   }
   ordered.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.order - b.order));
   const loading = snapshot === null;
-  const emptyMessage =
-    !loading && repos.length === 0 ? PROJECT_OVERVIEW_REPOSITORIES_EMPTY : null;
+  const emptyMessage = !loading && repos.length === 0 ? PROJECT_OVERVIEW_REPOSITORIES_EMPTY : null;
   return {
     heading: PROJECT_OVERVIEW_REPOSITORIES_HEADING,
     meta: loading ? '' : repositoriesMeta(repos.length, openCount, conflictCount, mergedCount),

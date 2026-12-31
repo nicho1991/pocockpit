@@ -3042,13 +3042,13 @@ async function chooseNewProjectDirectory(): Promise<void> {
     console.error('[pocockpit] failed to open the Project Directory picker:', error);
     return;
   }
-  if (inspection === null || newProjectPage === null) {
+  if (inspection === null || (newProjectPage as NewProjectDraft | null) === null) {
     return;
   }
   newProjectPage = applyProjectDirectoryInspection(newProjectPage, inspection);
   if (inspection.ok) {
     const branch = await suggestedNewProjectBranch(inspection.directory);
-    if (newProjectPage !== null) {
+    if ((newProjectPage as NewProjectDraft | null) !== null) {
       newProjectPage = setNewProjectBranch(newProjectPage, branch);
     }
   }
@@ -3062,7 +3062,7 @@ async function rerollNewProjectBranch(): Promise<void> {
   }
   const directory = newProjectPage.directory;
   const branch = await suggestedNewProjectBranch(directory);
-  if (newProjectPage === null) {
+  if ((newProjectPage as NewProjectDraft | null) === null) {
     return;
   }
   newProjectPage = setNewProjectBranch(newProjectPage, branch);
@@ -3096,7 +3096,7 @@ async function submitNewProject(): Promise<void> {
       error: NEW_PROJECT_CREATE_FAILED_ERROR,
     };
   }
-  if (newProjectPage === null) {
+  if ((newProjectPage as NewProjectDraft | null) === null) {
     return;
   }
   if (!result.ok) {

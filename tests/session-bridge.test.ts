@@ -234,7 +234,7 @@ async function createProject(
       { name, directory, branch: FIXTURE_BRANCH, note: '' },
     ),
   );
-  if (result === null || !result.ok) {
+  if (!result?.ok) {
     throw new Error('create project failed');
   }
   return result.project.id;

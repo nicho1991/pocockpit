@@ -16,12 +16,17 @@ import type {
   SessionWorkerStart,
   TerminalOutputEvent,
 } from '../src/main/session-manager';
+import type { CommandResult, CommandRunner, ProjectRepoDeps } from '../src/main/project-repos';
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession, SessionStore } from '../src/main/session-store';
 import type { SessionArtifact } from '../src/shared/bridge';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import { projectSidebar } from '../src/shared/sidebar';
+import {
+  PROJECT_DIRECTORY_INVALID_ERROR,
+  PROJECT_TARGET_UNAVAILABLE_ERROR,
+} from '../src/shared/project';
 import type { DraftCommand } from '../src/shared/draft-command';
 import type {
   MainToWorkerMessage,
@@ -185,6 +190,8 @@ function createHarness(
     readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
     readonly seedState?: (statePath: string) => void;
     readonly now?: string;
+    readonly repoDeps?: ProjectRepoDeps;
+    readonly random?: () => number;
   } = {},
 ): Harness {
   const directory = tempDirectory();
@@ -254,6 +261,8 @@ function createHarness(
     ...(options.sandboxSnapshotFor !== undefined
       ? { sandboxSnapshotFor: options.sandboxSnapshotFor }
       : {}),
+    ...(options.repoDeps !== undefined ? { repoDeps: options.repoDeps } : {}),
+    ...(options.random !== undefined ? { random: options.random } : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date(currentNow),
     confirmArchive: (request) => {
@@ -306,8 +315,9 @@ function nextFixtureBranch(): string {
   projectFixtureIndex += 1;
   const color = PROJECT_BRANCH_COLORS[index % PROJECT_BRANCH_COLORS.length] ?? 'teal';
   const city =
-    PROJECT_BRANCH_CITIES[Math.floor(index / PROJECT_BRANCH_COLORS.length) % PROJECT_BRANCH_CITIES.length] ??
-    'kyoto';
+    PROJECT_BRANCH_CITIES[
+      Math.floor(index / PROJECT_BRANCH_COLORS.length) % PROJECT_BRANCH_CITIES.length
+    ] ?? 'kyoto';
   const animal =
     PROJECT_BRANCH_ANIMALS[
       Math.floor(index / (PROJECT_BRANCH_COLORS.length * PROJECT_BRANCH_CITIES.length)) %
@@ -316,17 +326,12 @@ function nextFixtureBranch(): string {
   return `feat/${color}-${city}-${animal}`;
 }
 
-async function createProjectFixture(
-  harness: Harness,
-  name: string,
-  directory = '/work/alpha',
-) {
+async function createProjectFixture(harness: Harness, name: string, directory = '/work/alpha') {
   const result = await harness.manager.createProjectWithDetails({
     name,
     directory,
     branch: nextFixtureBranch(),
     note: '',
-    initialRepoPaths: [],
   });
   if (!result.ok) {
     throw new Error(`failed to create fixture Project: ${result.error}`);
@@ -601,15 +606,15 @@ describe('Session Manager archiving', () => {
 
     expect(projection.projects.map((item) => item.name)).toEqual(['Acme', 'Ungrouped']);
     expect(projection.projects[0]).toMatchObject({
-      id: project?.id,
+      id: project.id,
       selected: true,
       sessionCount: 0,
       archivedCount: 1,
     });
-    expect(projection.sessionList.project.id).toBe(project?.id);
+    expect(projection.sessionList.project.id).toBe(project.id);
     expect(projection.sessionList.rows).toEqual([]);
     expect(projection.sessionList.archived.rows.map((row) => row.id)).toEqual(['a1']);
-    expect(snapshot.selectedProjectId).toBe(project?.id);
+    expect(snapshot.selectedProjectId).toBe(project.id);
 
     harness.manager.unarchiveSession('a1');
     const restored = harness.manager.snapshot();
@@ -618,13 +623,13 @@ describe('Session Manager archiving', () => {
       archivedExpanded: true,
     });
     expect(restoredProjection.projects[0]).toMatchObject({
-      id: project?.id,
+      id: project.id,
       sessionCount: 1,
       archivedCount: 0,
     });
     expect(restoredProjection.sessionList.archived.count).toBe(0);
     expect(sessionOf(harness, 'a1')?.archived).toBe(false);
-    expect(sessionOf(harness, 'a1')?.projectId).toBe(project?.id);
+    expect(sessionOf(harness, 'a1')?.projectId).toBe(project.id);
   });
 
   it('routes Artifacts from a resumed worker after an archived Session is unarchived', async () => {
@@ -1804,34 +1809,51 @@ describe('Session Manager Projects and Session moves', () => {
     await refreshHarness(harness);
     const notifications = harness.notifyCount();
 
-    const created = harness.manager.createProject('  Acme   Labs ');
-    expect(created?.name).toBe('Acme Labs');
-    expect(created?.id.startsWith('p_')).toBe(true);
+    const result = await harness.manager.createProjectWithDetails({
+      name: '  Acme   Labs ',
+      directory: '/work/alpha',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    const created = result.project;
+    expect(created.name).toBe('Acme Labs');
+    expect(created.id.startsWith('p_')).toBe(true);
     expect(harness.manager.snapshot().projects).toEqual([created]);
-    expect(harness.manager.snapshot().selectedProjectId).toBe(created?.id);
+    expect(harness.manager.snapshot().selectedProjectId).toBe(created.id);
     expect(harness.notifyCount()).toBe(notifications + 1);
 
-    expect(harness.manager.createProject('   ')).toBeNull();
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: '   ',
+        directory: '/work/alpha',
+        branch: 'feat/amber-lisbon-otter',
+        note: '',
+      }),
+    ).toEqual({ ok: false, reason: 'invalid-name', error: 'Enter a Project name.' });
     expect(harness.notifyCount()).toBe(notifications + 1);
 
-    expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
+    expect(harness.manager.renameProject(created.id, '  Renamed  ')).toBe(true);
     expect(harness.manager.snapshot().projects).toEqual([
       {
-        id: created?.id,
+        id: created.id,
         name: 'Renamed',
         notes: '',
         archived: false,
-        directory: null,
-        branch: null,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
       },
     ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
     expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
-    expect(harness.manager.renameProject(created?.id ?? '', '   ')).toBe(false);
+    expect(harness.manager.renameProject(created.id, '   ')).toBe(false);
     expect(harness.notifyCount()).toBe(notifications + 2);
 
-    expect(harness.manager.deleteProject(created?.id ?? '')).toBe(true);
+    expect(harness.manager.deleteProject(created.id)).toBe(true);
     expect(harness.manager.snapshot().projects).toEqual([]);
     expect(harness.manager.snapshot().selectedProjectId).toBeNull();
     expect(harness.manager.deleteProject('p_missing')).toBe(false);
@@ -1842,19 +1864,26 @@ describe('Session Manager Projects and Session moves', () => {
     const harness = createHarness();
     await refreshHarness(harness);
     const base = harness.store;
-    const existing = base.createProject('Existing');
+    const existing = base.createProjectWithDetails({
+      name: 'Existing',
+      directory: '/work/alpha',
+      branch: 'feat/amber-lisbon-otter',
+      note: '',
+      initialRepoPaths: [],
+    });
     const reorderedStore: SessionStore = {
       ...base,
-      createProject(name) {
+      createProjectWithDetails(details) {
         const before = base.snapshot();
-        const next = base.createProject(name);
-        const created = next.projects.at(-1);
+        const next = base.createProjectWithDetails(details);
+        const beforeIds = new Set(before.projects.map((project) => project.id));
+        const created = next.projects.find((project) => !beforeIds.has(project.id));
         if (next === before || created === undefined) {
           return next;
         }
         return {
           ...next,
-          projects: [created, ...next.projects.slice(0, -1)],
+          projects: [created, ...next.projects.filter((project) => project.id !== created.id)],
         };
       },
     };
@@ -1862,13 +1891,23 @@ describe('Session Manager Projects and Session moves', () => {
       store: reorderedStore,
       attachments: harness.attachments,
       spawnWorker: harness.workers.factory,
+      directoryExists: () => true,
     });
 
-    const created = manager.createProject('  Acme  ');
-    expect(created?.name).toBe('Acme');
-    expect(created?.id).toMatch(/^p_/u);
-    expect(created?.id).not.toBe(existing.projects[0]?.id);
-    expect(manager.snapshot().projects.map((project) => project.id)).toContain(created?.id);
+    const result = await manager.createProjectWithDetails({
+      name: '  Acme  ',
+      directory: '/work/alpha',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    expect(result.project.name).toBe('Acme');
+    expect(result.project.id).toMatch(/^p_/u);
+    expect(result.project.id).not.toBe(existing.projects[0]?.id);
+    expect(manager.snapshot().projects.map((project) => project.id)).toContain(result.project.id);
   });
 
   it('moves active and archived Sessions without touching focus, selection, runtime or archive state', async () => {
@@ -1883,14 +1922,14 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.manager.moveSession('a1', project.id)).toBe(true);
     const after = harness.manager.snapshot();
     expect(after.sessions.find((session) => session.id === 'a1')).toMatchObject({
-      projectId: project?.id,
+      projectId: project.id,
       archived: true,
       workingDirectory: '/work/alpha',
     });
     expect(after.focusedSessionId).toBe(before.focusedSessionId);
     expect(after.selectedProjectId).toBe(before.selectedProjectId);
     expect(harness.workers.spawned).toHaveLength(1);
-    expect(harness.manager.moveSession('missing', project?.id ?? '')).toBe(false);
+    expect(harness.manager.moveSession('missing', project.id)).toBe(false);
     expect(harness.manager.moveSession('b1', 'p_missing')).toBe(false);
   });
 
@@ -3056,6 +3095,376 @@ describe('Session Manager Project prompt context and project state', () => {
         (message) => message.type === 'projects-state-response' && message.requestId === 5,
       ),
     ).toBe(false);
+  });
+});
+
+describe('Session Manager Project Directory and Branch', () => {
+  const PROJECT_DIR = '/work/proj';
+
+  function projectRepoDeps(repos: readonly string[], run: CommandRunner): ProjectRepoDeps {
+    return {
+      readdir: (directory: string) => (directory === PROJECT_DIR ? [...repos] : []),
+      isDirectory: (target: string) =>
+        target === PROJECT_DIR || repos.some((name) => target === `${PROJECT_DIR}/${name}`),
+      hasGitEntry: (target: string) => repos.some((name) => target === `${PROJECT_DIR}/${name}`),
+      run,
+    };
+  }
+
+  function mainOnlyRun(onGit?: (cwd: string) => readonly string[]): CommandRunner {
+    return (command, args, cwd) => {
+      if (command === 'git' && args[0] === 'for-each-ref') {
+        const lines = onGit?.(cwd) ?? ['refs/heads/main'];
+        return Promise.resolve({
+          ok: true,
+          stdout: lines.join('\n'),
+          stderr: '',
+          missing: false,
+        });
+      }
+      return Promise.resolve({ ok: false, stdout: '', stderr: 'unexpected', missing: false });
+    };
+  }
+
+  it('validates createProjectWithDetails, rejects repo branch collisions and never writes git refs', async () => {
+    const calls: { readonly command: string; readonly args: readonly string[] }[] = [];
+    const run: CommandRunner = (command, args, cwd) => {
+      calls.push({ command, args });
+      if (command === 'git' && args[0] === 'for-each-ref') {
+        const stdout =
+          cwd === `${PROJECT_DIR}/alpha`
+            ? 'refs/heads/main\nrefs/remotes/upstream/feat/teal-kyoto-otter\n'
+            : 'refs/heads/main\n';
+        return Promise.resolve({ ok: true, stdout, stderr: '', missing: false });
+      }
+      return Promise.resolve({ ok: false, stdout: '', stderr: 'unexpected', missing: false });
+    };
+    const repos = ['alpha', 'beta'];
+    const harness = createHarness({ repoDeps: projectRepoDeps(repos, run) });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: '   ',
+        directory: PROJECT_DIR,
+        branch: 'feat/teal-kyoto-otter',
+        note: '',
+      }),
+    ).toEqual({ ok: false, reason: 'invalid-name', error: 'Enter a Project name.' });
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: 'Acme',
+        directory: '/work/missing',
+        branch: 'feat/teal-kyoto-otter',
+        note: '',
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'invalid-directory',
+      error: PROJECT_DIRECTORY_INVALID_ERROR,
+    });
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: 'Acme',
+        directory: PROJECT_DIR,
+        branch: 'main',
+        note: '',
+      }),
+    ).toEqual({ ok: false, reason: 'invalid-branch', error: 'Choose a valid Project Branch.' });
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: 'Acme',
+        directory: PROJECT_DIR,
+        branch: 'feat/teal-kyoto-otter',
+        note: '',
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'branch-collision',
+      error: 'Branch feat/teal-kyoto-otter is already in use.',
+    });
+    expect(harness.manager.snapshot().projects).toEqual([]);
+
+    const created = await harness.manager.createProjectWithDetails({
+      name: 'Acme',
+      directory: PROJECT_DIR,
+      branch: 'feat/amber-lisbon-otter',
+      note: 'Start',
+    });
+    expect(created.ok).toBe(true);
+    if (created.ok) {
+      expect(created.project).toMatchObject({
+        name: 'Acme',
+        directory: PROJECT_DIR,
+        branch: 'feat/amber-lisbon-otter',
+        notes: 'Start',
+        initialRepoPaths: ['alpha', 'beta'],
+      });
+    }
+    expect(
+      await harness.manager.createProjectWithDetails({
+        name: 'Beta',
+        directory: PROJECT_DIR,
+        branch: 'feat/amber-lisbon-otter',
+        note: '',
+      }),
+    ).toEqual({
+      ok: false,
+      reason: 'branch-collision',
+      error: 'Branch feat/amber-lisbon-otter is already in use.',
+    });
+    expect(calls.every((call) => call.command === 'git' && call.args[0] === 'for-each-ref')).toBe(
+      true,
+    );
+  });
+
+  it('suggests Project Branches avoiding active Projects and remote repo branches', async () => {
+    const randomValues: number[] = [];
+    const harness = createHarness({
+      random: () => randomValues.shift() ?? 0,
+      repoDeps: projectRepoDeps(['alpha'], (command, args, cwd) => {
+        if (command === 'git' && args[0] === 'for-each-ref') {
+          const stdout =
+            cwd === `${PROJECT_DIR}/alpha` ? 'refs/remotes/upstream/feat/teal-kyoto-otter\n' : '';
+          return Promise.resolve({ ok: true, stdout, stderr: '', missing: false });
+        }
+        return Promise.resolve({ ok: false, stdout: '', stderr: '', missing: true });
+      }),
+    });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+
+    const created = await harness.manager.createProjectWithDetails({
+      name: 'Acme',
+      directory: '/work/alpha',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
+    expect(created.ok).toBe(true);
+
+    randomValues.splice(0, randomValues.length, 0, 0, 0, 0.14, 0, 0);
+    expect(await harness.manager.suggestProjectBranch()).toBe('feat/amber-kyoto-otter');
+    randomValues.splice(0, randomValues.length, 0, 0, 0, 0.14, 0, 0);
+    expect(await harness.manager.suggestProjectBranch(PROJECT_DIR)).toBe('feat/amber-kyoto-otter');
+  });
+
+  it('inspects a Project Directory with sorted repos and rejects missing paths', async () => {
+    const harness = createHarness({
+      repoDeps: projectRepoDeps(['beta', 'alpha'], mainOnlyRun()),
+    });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+
+    expect(harness.manager.inspectProjectDirectory(PROJECT_DIR)).toEqual({
+      ok: true,
+      directory: PROJECT_DIR,
+      repos: ['alpha', 'beta'],
+    });
+    expect(harness.manager.inspectProjectDirectory('/work/missing')).toEqual({
+      ok: false,
+      error: PROJECT_DIRECTORY_INVALID_ERROR,
+    });
+    expect(harness.manager.inspectProjectDirectory()).toEqual({
+      ok: false,
+      error: PROJECT_DIRECTORY_INVALID_ERROR,
+    });
+  });
+
+  it('sets a legacy Project Directory once, captures the baseline and keeps grandfathered members', async () => {
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            catalog: {
+              version: 3,
+              projects: [{ id: 'p_legacy', name: 'Legacy', notes: 'Keep', archived: false }],
+              sessions: [
+                {
+                  id: 'a1',
+                  path: '/pi/a1.jsonl',
+                  archived: false,
+                  projectId: 'p_legacy',
+                },
+              ],
+            },
+          }),
+        );
+      },
+      repoDeps: projectRepoDeps(['alpha', 'beta'], mainOnlyRun()),
+      random: () => 0,
+    });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+    expect(sessionOf(harness, 'a1')?.projectId).toBe('p_legacy');
+
+    const result = await harness.manager.setProjectDirectory('p_legacy', PROJECT_DIR);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.project).toMatchObject({
+        directory: PROJECT_DIR,
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: ['alpha', 'beta'],
+        notes: 'Keep',
+      });
+    }
+    expect(sessionOf(harness, 'a1')).toMatchObject({
+      projectId: 'p_legacy',
+      workingDirectory: '/work/alpha',
+    });
+    expect(await harness.manager.setProjectDirectory('p_legacy', PROJECT_DIR)).toEqual({
+      ok: false,
+      reason: 'invalid-directory',
+      error: 'Project Directory is already set.',
+    });
+    expect(await harness.manager.setProjectDirectory('p_missing', PROJECT_DIR)).toEqual({
+      ok: false,
+      reason: 'not-found',
+      error: 'Project not found.',
+    });
+  });
+
+  it('reads Project repos through the manager, surfaces gh unavailability and clears later-repo conflicts', async () => {
+    const repos = ['alpha'];
+    let laterHasBranch = true;
+    let ghResult: CommandResult = { ok: false, stdout: '', stderr: 'missing', missing: true };
+    const run: CommandRunner = (command, _args, cwd) => {
+      if (command === 'git') {
+        if (cwd === `${PROJECT_DIR}/later` && laterHasBranch) {
+          return Promise.resolve({
+            ok: true,
+            stdout: 'refs/remotes/origin/feat/teal-kyoto-otter\n',
+            stderr: '',
+            missing: false,
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          stdout: 'refs/heads/main\n',
+          stderr: '',
+          missing: false,
+        });
+      }
+      return Promise.resolve(ghResult);
+    };
+    const harness = createHarness({ repoDeps: projectRepoDeps(repos, run), random: () => 0 });
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+    const created = await harness.manager.createProjectWithDetails({
+      name: 'Acme',
+      directory: PROJECT_DIR,
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
+    if (!created.ok) {
+      throw new Error(created.error);
+    }
+    repos.push('later');
+
+    const unavailable = await harness.manager.getProjectRepos(created.project.id);
+    expect(unavailable?.pullRequestsUnavailable).toBe(true);
+    expect(unavailable?.repos.find((repo) => repo.name === 'later')?.conflict).toBe(true);
+    expect(unavailable?.repos.find((repo) => repo.name === 'alpha')?.conflict).toBe(false);
+
+    ghResult = { ok: false, stdout: '', stderr: 'not authed', missing: false };
+    expect(
+      (await harness.manager.getProjectRepos(created.project.id))?.pullRequestsUnavailable,
+    ).toBe(true);
+
+    ghResult = { ok: true, stdout: '[]', stderr: '', missing: false };
+    laterHasBranch = false;
+    const cleared = await harness.manager.getProjectRepos(created.project.id);
+    expect(cleared?.pullRequestsUnavailable).toBe(false);
+    expect(cleared?.repos.find((repo) => repo.name === 'later')?.conflict).toBe(false);
+    expect(await harness.manager.getProjectRepos('p_missing')).toBeNull();
+  });
+
+  it('refuses legacy Projects as Draft and moved-Session targets while keeping grandfathered memberships', async () => {
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            catalog: {
+              version: 3,
+              projects: [{ id: 'p_legacy', name: 'Legacy', notes: '', archived: false }],
+              sessions: [
+                {
+                  id: 'a1',
+                  path: '/pi/a1.jsonl',
+                  archived: false,
+                  projectId: 'p_legacy',
+                },
+              ],
+            },
+          }),
+        );
+      },
+    });
+    await refreshHarness(harness);
+    harness.directories.add('/work/alpha');
+    expect(sessionOf(harness, 'a1')?.projectId).toBe('p_legacy');
+
+    expect(harness.manager.moveSession('b1', 'p_legacy')).toBe(false);
+    expect(sessionOf(harness, 'b1')?.projectId).toBeNull();
+
+    const refusedDraft = await harness.manager.sendDraft({
+      workingDirectory: '/work/alpha',
+      prompt: 'Fix it',
+      targetProjectId: 'p_legacy',
+    });
+    expect(refusedDraft).toEqual({ ok: false, error: PROJECT_TARGET_UNAVAILABLE_ERROR });
+    expect(harness.workers.spawned).toHaveLength(0);
+    await expect(harness.manager.prepareDraft('/work/alpha', 'p_legacy')).resolves.toEqual([]);
+    expect(harness.workers.spawned).toHaveLength(0);
+
+    const added = harness.store.addSession({
+      id: 'new1',
+      path: '/pi/new1.jsonl',
+      workingDirectory: '/work/alpha',
+      projectId: 'p_legacy',
+      title: 'New',
+      modifiedAt: '2025-02-01T00:00:00.000Z',
+    });
+    expect(added.sessions.find((session) => session.id === 'new1')?.projectId).toBeNull();
+    expect(sessionOf(harness, 'a1')?.projectId).toBe('p_legacy');
+  });
+
+  it('lands Draft Sessions in the target Project Directory and prepares them there', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add(PROJECT_DIR);
+    const project = await createProjectFixture(harness, 'Acme', PROJECT_DIR);
+
+    const pending = harness.manager.sendDraft({
+      workingDirectory: '/work/stale',
+      prompt: 'Fix it',
+      targetProjectId: project.id,
+    });
+    const spawned = harness.workers.spawned.at(-1);
+    expect(spawned?.start.cwd).toBe(PROJECT_DIR);
+    spawned?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-1',
+      sessionFile: '/pi/sessions/new-1.jsonl',
+    });
+    await expect(pending).resolves.toEqual({ ok: true, sessionId: 'new-1' });
+    expect(sessionOf(harness, 'new-1')).toMatchObject({
+      workingDirectory: PROJECT_DIR,
+      projectId: project.id,
+    });
+
+    const prepared = harness.manager.prepareDraft('/work/stale', project.id);
+    const draftWorker = harness.workers.spawned.at(-1);
+    expect(draftWorker?.start.cwd).toBe(PROJECT_DIR);
+    draftWorker?.worker.emit({
+      type: 'ready',
+      sessionId: 'new-2',
+      sessionFile: '/pi/sessions/new-2.jsonl',
+    });
+    draftWorker?.worker.emit({ type: 'commands', commands: [] });
+    await expect(prepared).resolves.toEqual([]);
   });
 });
 

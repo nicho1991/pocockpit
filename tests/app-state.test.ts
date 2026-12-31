@@ -127,8 +127,8 @@ const questionnaires: QuestionnairesState = {
   sessions: { 'sess-1': [answeredQuestionnaire] },
 };
 
-describe('parseAppState catalog v3', () => {
-  it('parses a valid v3 catalog with Projects, notes, membership, selection and last Working Directory', () => {
+describe('parseAppState catalog v4', () => {
+  it('parses a valid v4 catalog with Projects, notes, membership, selection and last Working Directory', () => {
     expect(parseAppState({ catalog })).toEqual({ catalog });
   });
 
@@ -361,7 +361,7 @@ describe('parseAppState catalog v3', () => {
     });
   });
 
-  it('migrates a v2 catalog to v3 with active Projects and empty notes by default', () => {
+  it('migrates a v2 catalog to v4 with active Projects and empty notes by default', () => {
     expect(
       parseAppState({
         catalog: {
@@ -391,7 +391,7 @@ describe('parseAppState catalog v3', () => {
     });
   });
 
-  it('migrates unknown notes on v3 Projects safely by dropping only that Project record', () => {
+  it('migrates unknown notes on catalog Projects safely by dropping only that Project record', () => {
     expect(
       parseAppState({
         catalog: {
@@ -434,7 +434,7 @@ describe('parseAppState catalog v3', () => {
     });
   });
 
-  it('parses and preserves a Project archived flag in v3 catalogs', () => {
+  it('parses and preserves a Project archived flag in v4 catalogs', () => {
     const catalogWithArchived: CatalogState = {
       version: CATALOG_VERSION,
       projects: [
@@ -473,7 +473,7 @@ describe('parseAppState catalog v3', () => {
     ).toEqual({ catalog: { version: 4, projects: [], sessions: [] } });
   });
 
-  it('migrates a v2 catalog to v3 with empty notes while preserving Projects, membership and selection', () => {
+  it('migrates a v2 catalog to v4 with empty notes while preserving Projects, membership and selection', () => {
     expect(
       parseAppState({
         catalog: {
@@ -525,7 +525,7 @@ describe('parseAppState catalog v3', () => {
     });
   });
 
-  it('writes v3 Projects with notes and reads them back unchanged', () => {
+  it('writes v4 Projects with notes and reads them back unchanged', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     const state: AppState = { catalog };
@@ -760,7 +760,7 @@ describe('readAppState and writeAppState', () => {
 });
 
 describe('createStateStore', () => {
-  it('persists the window geometry and v3 catalog together', () => {
+  it('persists the window geometry and v4 catalog together', () => {
     const directory = tempDirectory();
     const statePath = statePathIn(directory);
     const store = createStateStore(statePath);

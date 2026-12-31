@@ -51,7 +51,6 @@ export interface SessionStore {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): SessionCatalog;
   selectProject(projectId: string | null): SessionCatalog;
-  createProject(name: string): SessionCatalog;
   createProjectWithDetails(details: CreateProjectDetails): SessionCatalog;
   setProjectDirectory(
     projectId: string,
@@ -384,33 +383,6 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         return catalog;
       }
       return apply({ ...catalog, selectedProjectId: projectId }, true);
-    },
-    createProject(name: string): SessionCatalog {
-      const normalized = normalizeProjectName(name);
-      if (normalized === null) {
-        return catalog;
-      }
-      const id = nextUniqueProjectId(createProjectId, catalog.projects);
-      if (id === null) {
-        return catalog;
-      }
-      const project: ProjectRecord = {
-        id,
-        name: normalized,
-        notes: '',
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      };
-      return apply(
-        {
-          ...catalog,
-          projects: [...catalog.projects, project],
-          selectedProjectId: project.id,
-        },
-        true,
-      );
     },
     createProjectWithDetails(details: CreateProjectDetails): SessionCatalog {
       const normalized = normalizeProjectName(details.name);

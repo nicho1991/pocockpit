@@ -69,7 +69,12 @@ export function registerDraftBridge(
         return [];
       }
       try {
-        return [...(await manager.prepareDraft(request.workingDirectory, request.targetProjectId ?? null))];
+        return [
+          ...(await manager.prepareDraft(
+            request.workingDirectory,
+            request.targetProjectId ?? null,
+          )),
+        ];
       } catch (error) {
         console.error('[pocockpit] failed to prepare Draft commands:', error);
         return [];

@@ -1,28 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
 import { pullRequestStatus } from '../src/shared/project-repos';
-import type { ProjectPullRequest } from '../src/shared/project-repos';
-import { listPullRequestsForRepo, readProjectRepos } from '../src/main/project-repos';
-import type { CommandResult, CommandRunner } from '../src/main/project-repos';
+import {
+  branchExistsInRepo,
+  listBranchNames,
+  listPullRequestsForRepo,
+  readProjectRepos,
+} from '../src/main/project-repos';
+import type { CommandRunner } from '../src/main/project-repos';
 import type { ProjectRecord } from '../src/shared/project';
-
-function ok(stdout: string): CommandResult {
-  return { ok: true, stdout, stderr: '', missing: false };
-}
-
-function pr(overrides: Partial<ProjectPullRequest> = {}): ProjectPullRequest {
-  return {
-    number: 142,
-    title: 'Add payouts',
-    draft: false,
-    state: 'open',
-    url: 'https://github.com/acme/stripe_tax/pull/142',
-    headRefName: 'feat/teal-kyoto-otter',
-    baseRefName: 'main',
-    updatedAt: '2025-01-02T00:00:00.000Z',
-    ...overrides,
-  };
-}
+import { okCommandResult as ok, projectPullRequestFixture as pr } from './helpers/project-repos';
 
 const project: ProjectRecord = {
   id: 'p_acme',
@@ -49,6 +36,35 @@ describe('PR status mapping and meta', () => {
     expect(pullRequestStatus(pr({ draft: false }))).toBe('ready');
     expect(pullRequestStatus(pr({ state: 'merged' }))).toBe('merged');
     expect(pullRequestStatus(pr({ state: 'closed', draft: true }))).toBe('merged');
+  });
+});
+
+describe('git branch name discovery', () => {
+  it('recognizes local and remote branches under any remote prefix', async () => {
+    const run: CommandRunner = () =>
+      Promise.resolve(
+        ok(
+          [
+            'refs/heads/main',
+            'refs/heads/feat/already-local',
+            'refs/remotes/origin/HEAD',
+            'refs/remotes/upstream/feat/teal-kyoto-otter',
+            'refs/remotes/fork/feat/amber-lisbon-otter',
+          ].join('\n'),
+        ),
+      );
+    const names = await listBranchNames('/proj/repo', run);
+    expect(names).toContain('main');
+    expect(names).toContain('feat/already-local');
+    expect(names).toContain('feat/teal-kyoto-otter');
+    expect(names).toContain('feat/amber-lisbon-otter');
+    expect(await branchExistsInRepo('/proj/repo', 'feat/teal-kyoto-otter', run)).toBe(true);
+  });
+
+  it('fails closed to no branch names when git is unavailable', async () => {
+    const run: CommandRunner = () =>
+      Promise.resolve({ ok: false, stdout: '', stderr: 'missing', missing: true });
+    expect(await listBranchNames('/proj/repo', run)).toEqual([]);
   });
 });
 

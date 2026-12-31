@@ -15,7 +15,7 @@ import {
 } from '../src/shared/bridge';
 
 describe('Project Bridge v4 parsers', () => {
-  it('parses full createProject requests with name, directory, branch and note while keeping legacy requests', () => {
+  it('parses full createProject requests with name, directory, branch and note', () => {
     expect(
       parseCreateProjectRequest({
         name: '  Acme   Labs ',
@@ -29,7 +29,7 @@ describe('Project Bridge v4 parsers', () => {
       branch: 'feat/teal-kyoto-otter',
       note: 'Remember this',
     });
-    expect(parseCreateProjectRequest({ name: 'Acme' })).toEqual({ name: 'Acme' });
+    expect(parseCreateProjectRequest({ name: 'Acme' })).toBeNull();
     for (const value of [
       { name: 'Acme', directory: '', branch: 'feat/teal-kyoto-otter' },
       { name: 'Acme', directory: '/proj', branch: 'main' },
