@@ -49,7 +49,7 @@ One of the five fixed stages of the **Workflow**: **Explore & decide**, **Protot
 _Avoid_: phase, step, macro stage, skill
 
 **Stage Entry**:
-One occurrence of a **Workflow Stage** in a **Round**, holding its status (upcoming, active, completed, or skipped), its linked **Stage Sessions**, **Stage Work Items**, and **Stage Evidence**. A combined **Stage Session** is linked to the adjacent **Stage Entries** it covers, and an explicitly skipped stage is marked skipped on its entry.
+One occurrence of a **Workflow Stage** in a **Round**, holding its status (upcoming, active, completed, or skipped), its linked **Stage Sessions**, **Stage Work Items**, and **Stage Evidence**. A combined **Stage Session** is linked to the adjacent **Stage Entries** it covers, and an explicitly skipped stage is marked skipped on its entry. An explicitly recorded **Stage Entry** is authoritative; one recovered from **Stage Evidence** during backfill is marked inferred.
 _Avoid_: stage record, stage row, stage instance
 
 **Round**:
@@ -73,11 +73,11 @@ A **Side Session** whose stage could not be inferred, typically a legacy **Sessi
 _Avoid_: unknown session, unsorted session
 
 **Stage Work Item**:
-A planned unit of work inside one **Stage Entry**, usually carried out by a **Stage Session** (for example one ticket on a Wayfinder map) and counted as pending, active, or done; a stage's items may be known up front ("7 Wayfinder sessions pending") or added as it runs.
+A planned unit of work inside one **Stage Entry**, usually carried out by a **Stage Session** (for example one ticket on a Wayfinder map) and counted as pending, active, or done; a stage's items may be known up front ("7 Wayfinder sessions pending") or added as it runs, coming either from a linked Wayfinder map's issues or from the user.
 _Avoid_: todo, task, ticket count
 
 **Stage Evidence**:
-The concrete output a **Stage Entry** references to show what the stage did or produced: a handoff, a prototype branch with its settled interactions, a spec issue, a pull request, or retro notes.
+The concrete output a **Stage Entry** references to show what the stage did or produced: a handoff, a GLOSSARY or ADR write, a resolved grilling or Wayfinder issue, a prototype branch with its settled interactions, a published prototype, a spec issue or created tickets, a pull request or commits on the **Project Branch**, or retro notes. Evidence is explicit when recorded by the user or launcher and inferred when detected from a **Session**.
 _Avoid_: stage artifact, stage signal, proof
 
 **Working Directory**:
