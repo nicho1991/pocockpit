@@ -6,7 +6,7 @@ export HOME=/home/sandbox
 STATE_DIR="$HOME/.config/pocockpit"
 
 rm -rf "$STATE_DIR" "$HOME/.pi" "/tmp/proof-repo" "$HOME/.cache/kde-sandbox" "$HOME/workspace/proof"
-rm -rf /tmp/pocockpit-agent-proof-* /tmp/jiti /tmp/pi-subagents-uid-1000 /tmp/pi-bash-*.log /run/user/1000/pocockpit-sandbox-snapshots
+rm -rf /tmp/pocockpit-agent-* /tmp/jiti /tmp/pi-subagents-uid-1000 /tmp/pi-bash-*.log /run/user/1000/pocockpit-sandbox-snapshots
 
 mkdir -p "$STATE_DIR" \
   "$HOME/.pi/agent/sessions/seed" \

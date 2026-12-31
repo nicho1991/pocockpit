@@ -1,100 +1,616 @@
 [
  {
-  "role": "toggle button",
-  "name": "Footprint Proof",
-  "text": "",
-  "busy": false,
-  "enabled": true
+  "at": 0.11,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "landmark",
-  "name": "Sessions in Footprint Proof",
-  "text": "￼￼￼￼￼",
-  "busy": false,
-  "enabled": true
+  "at": 0.37,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "heading",
-  "name": "Footprint Proof",
-  "text": "Footprint Proof",
-  "busy": false,
-  "enabled": true
+  "at": 0.64,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "static",
-  "name": "Footprint Proof",
-  "text": "Footprint Proof",
-  "busy": false,
-  "enabled": true
+  "at": 1.65,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
  },
  {
-  "role": "button",
-  "name": "Footprint Proof Session, /tmp/proof-repo",
-  "text": "Footprint Proof Session￼",
-  "busy": false,
-  "enabled": true
+  "at": 1.91,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "static",
-  "name": "Footprint Proof Session",
-  "text": "Footprint Proof Session",
-  "busy": false,
-  "enabled": true
+  "at": 2.17,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "button",
-  "name": "Session actions for Footprint Proof Session",
-  "text": "…",
-  "busy": false,
-  "enabled": true
+  "at": 3.15,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
  },
  {
-  "role": "page tab",
-  "name": "Footprint",
-  "text": "Footprint",
-  "busy": false,
-  "enabled": true
+  "at": 3.41,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "scroll pane",
-  "name": "Footprint",
-  "text": "￼",
-  "busy": false,
-  "enabled": true
+  "at": 3.66,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "section",
-  "name": "",
-  "text": "￼￼",
-  "busy": true,
-  "enabled": true
+  "at": 4.67,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
  },
  {
-  "role": "landmark",
-  "name": "Footprint groups",
-  "text": "￼17 items reported￼￼",
-  "busy": false,
-  "enabled": true
+  "at": 4.97,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "section",
-  "name": "",
-  "text": "Refreshing…",
-  "busy": false,
-  "enabled": true
+  "at": 5.22,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  },
  {
-  "role": "static",
-  "name": "Refreshing…",
-  "text": "Refreshing…",
-  "busy": false,
-  "enabled": true
+  "at": 6.11,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
  },
  {
-  "role": "button",
-  "name": "Refreshing…",
-  "text": "Refreshing…",
-  "busy": false,
-  "enabled": false
+  "at": 6.38,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 6.61,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 7.59,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
+ },
+ {
+  "at": 7.87,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 8.1,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 9.1,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "￼￼",
+    "busy": true,
+    "enabled": true
+   },
+   {
+    "role": "section",
+    "name": "",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refreshing…",
+    "text": "Refreshing…",
+    "busy": false,
+    "enabled": false
+   }
+  ]
+ },
+ {
+  "at": 9.38,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 9.66,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
+ },
+ {
+  "at": 9.95,
+  "rows": [
+   {
+    "role": "section",
+    "name": "",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "static",
+    "name": "Rescanned just now — no changes",
+    "text": "Rescanned just now — no changes",
+    "busy": false,
+    "enabled": true
+   },
+   {
+    "role": "button",
+    "name": "Refresh",
+    "text": "Refresh",
+    "busy": false,
+    "enabled": true
+   }
+  ]
  }
 ]

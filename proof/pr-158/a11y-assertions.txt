@@ -1,29 +1,51 @@
-PASS c1-00-session present=3/3 absent=0/0
-PASS c1-01-general present=7/7 absent=1/1
+PASS c1-00-session present=8/8 absent=0/0
+PASS c1-01-general present=9/9 absent=1/1
 PASS c1-02-appearance present=2/2 absent=0/0
 PASS c1-03-skills present=2/2 absent=0/0
-PASS r-02-scanning present=3/3 absent=0/0
-PASS c1-04-footprint-scanned present=14/14 absent=0/0
-PASS c1-05-repos present=7/7 absent=0/0
-PASS r-04-copied present=2/2 absent=0/0
-PASS c1-07-sandboxes present=5/5 absent=0/0
-PASS c1-08-item-confirm present=3/3 absent=0/0
-PASS c1-09-item-cancelled present=1/1 absent=1/1
+PASS c1-03c-scanning present=1/1 absent=0/0
+PASS c1-04-footprint-scanned present=9/9 absent=0/0
+PASS c1-05-repos present=8/8 absent=0/0
+PASS c1-06-copied present=1/1 absent=0/0
+PASS c1-07-sandboxes present=11/11 absent=0/0
+PASS c1-07-sandboxes item stale-proof-box buttons=['Remove']
+PASS c1-07-sandboxes item kept no Remove buttons=[]
+PASS c1-07-sandboxes item report no Remove buttons=['Copy']
+PASS c1-08-item-confirm present=4/4 absent=0/0
+PASS c1-09-item-cancelled present=3/3 absent=2/2
 PASS c1-10-item-confirm-again present=3/3 absent=0/0
-PASS c1-11-final present=6/6 absent=2/2
-PASS refresh-fast3 present=2/2 absent=0/0
-PASS c2-00-session present=2/2 absent=0/0
-PASS c2-02-scanned present=2/2 absent=0/0
-PASS c2f-final present=6/6 absent=1/1
-PASS c3-01-repos present=4/4 absent=0/0
-PASS c3-02-group-confirm present=3/3 absent=0/0
-PASS c3-03-group-cancelled present=3/3 absent=1/1
-PASS c3-04-group-confirm-again present=3/3 absent=0/0
-PASS c3-05-group-removed present=6/6 absent=3/3
-PASS c3-06-temp present=3/3 absent=0/0
-PASS c3-07-after-escape1 present=3/3 absent=2/2
-PASS c3-08-final present=3/3 absent=2/2
-PASS r-19-close-button present=4/4 absent=1/1
-PASS r-20-rail-project present=4/4 absent=1/1
-PASS r-21-session-row present=3/3 absent=1/1
-PASS c4-final present=2/2 absent=1/1
+PASS c1-11-final present=6/6 absent=1/1
+PASS c1-11-final stale row absent item_buttons=None
+PASS c1-11-final no Remove button buttons=['+ New Project', '+ New Session', 'Archived (0)', 'Archived Projects', 'Close', 'Copy', 'Footprint Proof Session, /tmp/proof-repo', 'Maximise', 'Minimise', 'Project actions', 'Refresh', 'Session actions for Footprint Proof Session', 'footprint-proof · unavailable']
+PASS c1-11-final kept no Remove buttons=[]
+PASS c2-00-session present=2/2 absent=1/1
+PASS c2-01-general present=3/3 absent=0/0
+PASS c2-02-scanned present=3/3 absent=0/0
+PASS c2-03b-refreshing present=2/2 absent=0/0
+PASS c2-04-after-refresh present=3/3 absent=0/0
+PASS c2-06-general present=1/1 absent=1/1
+PASS c2-07-retained present=3/3 absent=1/1
+PASS refresh-probe in-flight AT-SPI snapshots=22 busy_rows=6 disabled_refreshing=6 in_flight_at=[1.65, 3.15, 4.67, 6.11, 7.59, 9.1]
+PASS c3-00-before-temp present=5/5 absent=0/0
+PASS c3-01-temp present=10/10 absent=0/0
+PASS c3-01-temp live item no Remove buttons=[]
+PASS c3-01-temp stale item Remove buttons=['Remove']
+PASS c3-01-temp report item Copy only buttons=['Copy']
+PASS c3-02-temp-before-clean present=3/3 absent=0/0
+PASS c3-03-temp-group-confirm present=5/5 absent=0/0
+PASS c3-04-temp-group-cancelled present=6/6 absent=2/2
+PASS c3-05-temp-group-confirm-again present=3/3 absent=0/0
+PASS c3-06-temp-group-removed present=7/7 absent=4/4
+PASS c3-06-temp-removed no Remove button buttons=['+ New Project', '+ New Session', 'Archived (0)', 'Archived Projects', 'Close', 'Copy', 'Footprint Proof Session, /tmp/proof-repo', 'Maximise', 'Minimise', 'Project actions', 'Refresh', 'Session actions for Footprint Proof Session', 'footprint-proof · unavailable']
+PASS c3-06-temp-removed live item no Remove buttons=[]
+PASS c3-06-temp-removed report item Copy only buttons=['Copy']
+PASS c3-07-repos-item-confirm present=7/7 absent=1/1
+PASS c3-07b-repos-confirm-open present=4/4 absent=0/0
+PASS c3-08-after-escape1 present=4/4 absent=3/3
+PASS c3-08b-repos-confirm-cancelled present=4/4 absent=3/3
+PASS c3-09-after-escape2 present=3/3 absent=2/2
+PASS focus-after-escape2 {'role': 'toggle button', 'name': 'Settings', 'text': '', 'focused': True, 'pressed': False, 'selected': False, 'busy': False, 'enabled': True}
+PASS c4-00-session present=2/2 absent=1/1
+PASS c4-01-close present=2/2 absent=0/0
+PASS c4-01b-after-close present=2/2 absent=1/1
+PASS c4-02-rail-project present=3/3 absent=1/1
+PASS c4-03-final present=2/2 absent=1/1
