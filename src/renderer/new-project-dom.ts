@@ -32,18 +32,6 @@ export interface NewProjectPaneModel {
   readonly actions: NewProjectPaneActions;
 }
 
-export interface NewProjectPaneRefs {
-  readonly nameInput: HTMLInputElement;
-  readonly nameError: HTMLElement;
-  readonly directoryPath: HTMLElement;
-  readonly directoryError: HTMLElement;
-  readonly reposHint: HTMLElement;
-  readonly branchPill: HTMLElement;
-  readonly error: HTMLElement;
-  readonly createButton: HTMLButtonElement;
-  readonly chooseButton: HTMLButtonElement;
-}
-
 function field(labelText: string, control: HTMLElement, hint?: HTMLElement): HTMLElement {
   const wrapper = createElement('div', 'new-project-field');
   const label = createElement('span', 'new-project-label', labelText);
@@ -54,10 +42,7 @@ function field(labelText: string, control: HTMLElement, hint?: HTMLElement): HTM
   return wrapper;
 }
 
-export function renderNewProjectPane(
-  container: HTMLElement,
-  model: NewProjectPaneModel,
-): NewProjectPaneRefs {
+export function renderNewProjectPane(container: HTMLElement, model: NewProjectPaneModel): void {
   const active = document.activeElement;
   const activeId = active instanceof HTMLElement && container.contains(active) ? active.id : null;
 
@@ -174,16 +159,4 @@ export function renderNewProjectPane(
       replacement.focus({ preventScroll: true });
     }
   }
-
-  return {
-    nameInput,
-    nameError,
-    directoryPath,
-    directoryError,
-    reposHint,
-    branchPill,
-    error,
-    createButton: create,
-    chooseButton,
-  };
 }

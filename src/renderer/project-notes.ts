@@ -139,13 +139,14 @@ export function createProjectNoteAutosave(
       if (renderedProjectId !== binding.projectId) {
         if (pending !== null && pending.projectId !== binding.projectId) {
           void flush();
+          clearTimer();
         }
-        clearTimer();
         renderedProjectId = binding.projectId;
       }
       currentProjectId = binding.projectId;
       currentNotes = binding.notes;
       elements = { editor: binding.editor, status: binding.status };
+      const freshEditor = wiredEditor !== binding.editor;
       wireEditor(binding.editor);
       if (elements.editor.placeholder !== binding.placeholder) {
         elements.editor.placeholder = binding.placeholder;
@@ -155,7 +156,9 @@ export function createProjectNoteAutosave(
       }
       const focused = document.activeElement === elements.editor;
       const localPending = pendingFor(binding.projectId) !== null;
-      if (!focused && !localPending && elements.editor.value !== binding.notes) {
+      if (freshEditor) {
+        elements.editor.value = localPending && pending !== null ? pending.notes : binding.notes;
+      } else if (!focused && !localPending && elements.editor.value !== binding.notes) {
         elements.editor.value = binding.notes;
       }
       updateStatusDom();
