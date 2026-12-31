@@ -10,6 +10,7 @@ import {
   parseOptionalProjectField,
 } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
+import { parseProjectTldrRecord } from '../shared/project-tldr';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
 import { parseWindowGeometry } from './window-geometry';
@@ -97,6 +98,8 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
+  // An unrecognized stored TLDR is treated as never written so the Project and its Sessions survive.
+  const tldr = parseProjectTldrRecord(value['tldr']) ?? null;
   if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
     return null;
   }
@@ -109,6 +112,7 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
     directory,
     branch,
     initialRepoPaths,
+    ...(tldr === null ? {} : { tldr }),
   };
 }
 

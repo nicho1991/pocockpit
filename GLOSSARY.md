@@ -25,7 +25,7 @@ A pull request for one slice of a **Project**'s work that targets the **Project 
 _Avoid_: child PR, sub-PR, feature PR
 
 **Project Overview**:
-The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
+The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the read-only **Project TLDR**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
@@ -35,6 +35,10 @@ _Avoid_: notes tab, overview tab
 **Project Note**:
 Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it. Written on the **Project Overview** or while creating the **Project** on the **New Project** page.
 _Avoid_: scratchpad, memo, project description
+
+**Project TLDR**:
+A short, AI-written, read-only summary of one **Project** shown at the top of its **Project Overview** so the human can catch up quickly. Not part of any **Session**'s context unless an agent explicitly asks for it.
+_Avoid_: project summary, project status, project description
 
 **New Project**:
 The full main-pane page that creates a **Project**, opened from the project rail `+`: its name, **Project Directory** with a directory picker and repos-found hint, generated **Project Branch** with a reroll action, and an optional **Project Note**. It follows the **Draft Session** full-page design language, with `New Project` as the heading on the left and Cancel on the right.

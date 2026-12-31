@@ -1,3 +1,4 @@
+import type { ProjectTldrRecord } from './project-tldr';
 import { collapseWhitespace } from './session';
 
 export const PROJECT_NAME_MAX_LENGTH = 60;
@@ -16,6 +17,8 @@ export interface ProjectRecord extends ProjectSummary {
   readonly directory: string | null;
   readonly branch: string | null;
   readonly initialRepoPaths: readonly string[];
+  readonly tldr?: ProjectTldrRecord;
+  readonly tldrUpdating?: boolean;
 }
 
 export const PROJECT_DIRECTORY_INVALID_ERROR = 'Choose an existing directory.';

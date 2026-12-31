@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  parseCatalogSnapshot,
   parseCreateProjectDetailsRequest,
   parseCreateProjectRequest,
   parseCreateProjectResult,
@@ -109,6 +110,61 @@ describe('Project Bridge v4 parsers', () => {
         error: 'Couldn’t create Project.',
       }),
     ).toEqual({ ok: false, reason: 'failed', error: 'Couldn’t create Project.' });
+  });
+
+  it('parses optional stored TLDR records and live updating flags and rejects malformed ones', () => {
+    const base = {
+      id: 'p_1',
+      name: 'Acme',
+      notes: '',
+      archived: false,
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      initialRepoPaths: [],
+    };
+    const tldr = { paragraph: 'Ships the ledger sync.', lastAttempt: 'failed' };
+    expect(parseProjectRecord(base)).toEqual(base);
+    expect(parseProjectRecord({ ...base, tldr })).toEqual({ ...base, tldr });
+    expect(parseProjectRecord({ ...base, tldr, tldrUpdating: true })).toEqual({
+      ...base,
+      tldr,
+      tldrUpdating: true,
+    });
+    for (const tldrValue of [
+      'text',
+      7,
+      [],
+      { paragraph: 7, lastAttempt: 'succeeded' },
+      { paragraph: null, lastAttempt: 'cancelled' },
+    ]) {
+      expect(parseProjectRecord({ ...base, tldr: tldrValue })).toEqual(base);
+    }
+    expect(parseProjectRecord({ ...base, tldrUpdating: 'yes' })).toBeNull();
+
+    const session = {
+      id: 's_1',
+      path: '/pi/s_1.jsonl',
+      workingDirectory: '/proj',
+      projectId: 'p_1',
+      title: 'Session s_1',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+    };
+    expect(
+      parseCatalogSnapshot({
+        projects: [{ ...base, tldr: { paragraph: 7, lastAttempt: 'succeeded' } }],
+        sessions: [session],
+        focusedSessionId: null,
+        selectedProjectId: null,
+        lastWorkingDirectory: null,
+      }),
+    ).toEqual({
+      projects: [base],
+      sessions: [session],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    });
   });
 
   it('validates suggested branch, directory inspection and set-directory payloads', () => {

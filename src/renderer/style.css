@@ -4207,6 +4207,63 @@ button.sbx-session-prefix {
   white-space: nowrap;
 }
 
+.tldr-band {
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.tldr-body {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.tldr-placeholder {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.tldr-band .tldr-placeholder {
+  font-size: 12.5px;
+}
+
+.tldr-band-foot {
+  margin-top: 8px;
+}
+
+.tldr-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.tldr-dot {
+  flex: 0 0 auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  opacity: 0.8;
+}
+
+.tldr-note-updating .tldr-dot {
+  background: var(--accent);
+  opacity: 0.7;
+}
+
+.tldr-note-failed .tldr-dot {
+  background: var(--red);
+  opacity: 0.7;
+}
+
 .note-area {
   display: block;
   width: 100%;
