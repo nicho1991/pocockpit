@@ -172,13 +172,6 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
 .tl-detail.is-readonly{background:var(--surface-2)}
 
 /* Stage Sessions links */
-.tl-step-col{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:stretch;gap:2px}
-.tl-step-col .tl-node{flex:0 0 auto;width:100%}
-.tl-sessions{display:flex;flex-direction:column;gap:2px;padding:0 4px}
-.tl-session-link{display:block;width:100%;text-align:left;border:0;background:transparent;color:var(--accent);font-size:9.5px;line-height:1.3;padding:1px 2px;border-radius:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tl-session-link:hover{background:var(--hover);text-decoration:underline}
-.tl-session-link.is-focused{color:var(--text);font-weight:650}
-.tl-session-more{font-size:9px;color:var(--muted);padding:0 2px}
 .ss-block{margin-top:10px}
 .ss-head{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
 .ss-count{font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
@@ -431,17 +424,6 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
       if(s.stageKey === stageKey) return true;
       return !!(s.covers && s.covers.indexOf(stageKey) !== -1);
     });
-  }
-
-  function stageSessionLinksHtml(rd, e){
-    if(e.status !== 'completed' && e.status !== 'active') return '';
-    var list = sessionsForStage(rd.id, e.key);
-    if(!list.length) return '';
-    var shown = list.slice(0, 2).map(function(s){
-      return '<button type="button" class="tl-session-link' + (ui.focusedSession === s.id ? ' is-focused' : '') + '" data-action="focus-session" data-id="' + esc(s.id) + '" title="Open Session: ' + esc(s.title) + '">' + esc(s.title) + '</button>';
-    }).join('');
-    if(list.length > 2) shown += '<span class="tl-session-more">+' + (list.length - 2) + ' more</span>';
-    return '<div class="tl-sessions">' + shown + '</div>';
   }
 
   function stageSessionsHtml(rd, e){
@@ -1050,7 +1032,7 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
 
   function roundAHtml(rd){
     var steps = rd.entries.map(function(e, i){
-      return '<div class="tl-step"><div class="tl-step-col">' + stageNodeHtml(rd, e) + stageSessionLinksHtml(rd, e) + '</div>' + (i < rd.entries.length - 1 ? '<span class="tl-link" aria-hidden="true"></span>' : '') + '</div>';
+      return '<div class="tl-step">' + stageNodeHtml(rd, e) + (i < rd.entries.length - 1 ? '<span class="tl-link" aria-hidden="true"></span>' : '') + '</div>';
     }).join('');
     var expanded = null;
     if(ui.expanded && ui.expanded.roundId === rd.id) expanded = entryByKey(rd, ui.expanded.stageKey);

@@ -196,11 +196,6 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
 @media (max-width:940px){.lower-grid{grid-template-columns:1fr}}
 
 /* Stage Sessions links */
-.ledger-sessions{display:flex;flex-wrap:wrap;gap:4px;padding:0 11px 8px}
-.ledger-session-link{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface-2);color:var(--accent);border-radius:999px;padding:1px 7px;font-size:10px;line-height:1.5;max-width:230px}
-.ledger-session-link:hover{border-color:var(--accent);background:var(--hover)}
-.ledger-session-link.is-focused{border-color:rgba(61,174,233,.45);background:var(--selected);color:var(--text)}
-.ledger-session-link span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ss-block{margin-top:10px}
 .ss-head{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
 .ss-count{font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
@@ -453,15 +448,6 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
       if(s.stageKey === stageKey) return true;
       return !!(s.covers && s.covers.indexOf(stageKey) !== -1);
     });
-  }
-
-  function stageSessionChipsHtml(rd, e){
-    if(e.status !== 'completed' && e.status !== 'active') return '';
-    var list = sessionsForStage(rd.id, e.key);
-    if(!list.length) return '';
-    return '<div class="ledger-sessions">' + list.map(function(s){
-      return '<button type="button" class="ledger-session-link' + (ui.focusedSession === s.id ? ' is-focused' : '') + '" data-action="focus-session" data-id="' + esc(s.id) + '" title="Open Session: ' + esc(s.title) + '"><span>' + (s.running ? '● ' : '▸ ') + esc(s.title) + (s.combined ? ' · Combined' : '') + '</span></button>';
-    }).join('') + '</div>';
   }
 
   function stageSessionsHtml(rd, e){
@@ -1087,11 +1073,10 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
       + ledgerWiHtml(e)
       + '</button>';
     var skip = e.status === 'skipped' ? '<div class="ledger-skip">' + esc(e.skipReason || 'Explicitly skipped.') + '</div>' : '';
-    var sessionChips = stageSessionChipsHtml(rd, e);
     var detail = selected ? '<div class="ledger-detail">' + stageDetailHtml(rd, e) + '</div>' : '';
     return '<div class="ledger-row status-' + e.status + (rd.readOnly ? ' is-readonly' : '') + '">'
       + '<div class="ledger-rail" aria-hidden="true"><span class="dot ' + e.status + '"></span></div>'
-      + '<div class="ledger-main">' + head + sessionChips + skip + detail + '</div>'
+      + '<div class="ledger-main">' + head + skip + detail + '</div>'
       + '</div>';
   }
 
