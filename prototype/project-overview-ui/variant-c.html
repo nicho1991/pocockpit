@@ -162,6 +162,9 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
 .picker-clear:hover{background:var(--hover);border-color:var(--border-strong);color:var(--text)}
 .dir-chip{width:100%;height:34px;min-width:0;display:flex;align-items:center;gap:8px;background:#171a21;border:1px solid #3a4150;border-radius:7px;padding:0 10px;color:var(--text);font-size:12.5px;text-align:left}
 .dir-chip:hover{border-color:var(--accent)}
+.dir-chip-locked{cursor:default}
+.dir-chip-locked:hover{border-color:var(--border-strong)}
+.dir-locked{flex:0 0 auto;margin-left:auto;padding-left:10px;border-left:1px solid #2a2f3a;color:var(--muted);font-size:11.5px;white-space:nowrap}
 .dir-icon{flex:0 0 auto;color:var(--muted)}
 .dir-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
 .dir-action{flex:0 0 auto;margin-left:auto;padding-left:10px;border-left:1px solid #2a2f3a;color:var(--accent);font-size:11.5px;font-weight:500;white-space:nowrap}
@@ -229,6 +232,7 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
     draftPrompt: '',
     draftProjectIdx: 0,
     draftDirIdx: 0,
+    draftDirChosen: false,
     draftSandbox: false
   };
   var copyTimer = null;
@@ -428,9 +432,21 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
     var dir = DRAFT_DIRS[state.draftDirIdx];
     var sendDisabled = !state.draftPrompt.trim();
     var folderIcon = '<svg class="dir-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.3 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>';
-    var dirChip = noProject
-      ? folderIcon + '<span class="dir-path muted">Choose a directory</span><span class="dir-action">Browse…</span>'
-      : folderIcon + '<span class="dir-path mono">' + esc(dir) + '</span><span class="dir-action">Change…</span>';
+    var dirChip;
+    if(noProject){
+      dirChip = '<button type="button" class="dir-chip" data-action="cycle-draft-dir" title="' + esc(state.draftDirChosen ? dir : 'Choose a directory') + '">'
+        + folderIcon
+        + (state.draftDirChosen
+          ? '<span class="dir-path mono">' + esc(dir) + '</span><span class="dir-action">Change…</span>'
+          : '<span class="dir-path muted">Choose a directory</span><span class="dir-action">Browse…</span>')
+        + '</button>';
+    } else {
+      dirChip = '<div class="dir-chip dir-chip-locked" aria-disabled="true" title="Working Directory is locked to the Project Directory">'
+        + folderIcon
+        + '<span class="dir-path mono">' + esc(PROJECT.directory) + '</span>'
+        + '<span class="dir-locked">Locked</span>'
+        + '</div>';
+    }
     return '<div class="draft-page">'
       + '<div class="draft-doc">'
       + '<div class="draft-head">'
@@ -450,7 +466,7 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
       + '</div>'
       + '<div class="draft-field">'
       + '<span class="draft-label">Working Directory</span>'
-      + '<button type="button" class="dir-chip" data-action="cycle-draft-dir" title="' + esc(noProject ? 'Choose a directory' : dir) + '">' + dirChip + '</button>'
+      + dirChip
       + '</div>'
       + '</div>'
       + '<div class="draft-composer">'
@@ -501,6 +517,7 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
     state.draftPrompt = '';
     state.draftProjectIdx = 0;
     state.draftDirIdx = 0;
+    state.draftDirChosen = false;
     state.draftSandbox = false;
     if(key === 'newsession'){
       state.drafting = true;
@@ -610,8 +627,11 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
       state.draftProjectIdx = 1;
       render();
     } else if(action === 'cycle-draft-dir'){
-      state.draftDirIdx = (state.draftDirIdx + 1) % DRAFT_DIRS.length;
-      render();
+      if(state.draftProjectIdx === 1){
+        state.draftDirIdx = state.draftDirChosen ? (state.draftDirIdx + 1) % DRAFT_DIRS.length : 0;
+        state.draftDirChosen = true;
+        render();
+      }
     } else if(action === 'reroll-branch'){
       state.newBranchIdx = (state.newBranchIdx + 1) % BRANCHES.length;
       render();

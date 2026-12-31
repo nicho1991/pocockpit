@@ -40,7 +40,7 @@ The prototype shell omits the app Sidebar (the session list); it keeps the title
 - Creation: name validation ("Enter a Project name."), Choose Directory cycles 2 demo presets, Reroll cycles 4 generated branch names, header Cancel returns to the overview, Create Project creates in memory and returns to the overview.
 - Project Note is editable in memory; branch Copy shows a "Copied" flash.
 - Esc closes the full-page New Project view.
-- New Session page: typing a prompt enables `Send` (empty keeps it disabled); the Project picker cycles `Payout reconciliation` ↔ `No Project`, the `×` clear button sets `No Project`, and the directory chip cycles two demo directories (showing `Choose a directory` / `Browse…` when there is no Project); the Sandbox checkbox toggles visually; `Cancel` returns to the focused-Project overview. No backend or persistence.
+- New Session page: typing a prompt enables `Send` (empty keeps it disabled); the Project picker cycles `Payout reconciliation` ↔ `No Project` and the `×` clear button sets `No Project`. With a Project selected the Working Directory chip is locked to the Project Directory (`/home/nicholas/workspace/payout-reconciliation`) with no change affordance; with `No Project` the chip is choosable (`Choose a directory` / `Browse…`, then the path + `Change…`, cycling two demo directories). The Sandbox checkbox toggles visually; `Cancel` returns to the focused-Project overview. No backend or persistence.
 
 ## Known prototype limits
 
