@@ -7,6 +7,8 @@ import {
 } from '../shared/settings';
 import type { SettingsTabId } from '../shared/settings';
 import { createButton, createElement } from './dom';
+import { renderFootprintTab } from './footprint-page';
+import type { FootprintTabModel } from './footprint-page';
 
 export const SETTINGS_RAIL_BUTTON_ID = 'rail-settings';
 
@@ -17,6 +19,7 @@ export interface SettingsPageActions {
 
 export interface SettingsPageModel {
   readonly activeTab: SettingsTabId;
+  readonly footprint: FootprintTabModel;
   readonly actions: SettingsPageActions;
 }
 
@@ -69,17 +72,21 @@ export function renderSettingsPage(container: HTMLElement, model: SettingsPageMo
   body.setAttribute('role', 'tabpanel');
   body.setAttribute('aria-labelledby', `settings-tab-${activeTab.id}`);
 
-  const wrap = createElement('div', 'placeholder-wrap');
-  const card = createElement('div', 'placeholder-card');
-  const mark = createElement('span', 'placeholder-mark', activeTab.label.charAt(0));
-  mark.setAttribute('aria-hidden', 'true');
-  card.append(
-    mark,
-    createElement('h3', '', activeTab.label),
-    createElement('p', '', activeTab.body),
-  );
-  wrap.append(card);
-  body.append(wrap);
+  if (activeTab.id === 'footprint') {
+    renderFootprintTab(body, model.footprint);
+  } else {
+    const wrap = createElement('div', 'placeholder-wrap');
+    const card = createElement('div', 'placeholder-card');
+    const mark = createElement('span', 'placeholder-mark', activeTab.label.charAt(0));
+    mark.setAttribute('aria-hidden', 'true');
+    card.append(
+      mark,
+      createElement('h3', '', activeTab.label),
+      createElement('p', '', activeTab.body),
+    );
+    wrap.append(card);
+    body.append(wrap);
+  }
 
   page.append(header, tabBar, body);
   container.replaceChildren(page);

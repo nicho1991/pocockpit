@@ -16,11 +16,16 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'General', body: PLACEHOLDER_BODY },
   { id: 'appearance', label: 'Appearance', body: PLACEHOLDER_BODY },
   { id: 'skills', label: 'Skills', body: 'A Skills section would live here later.' },
+  { id: 'footprint', label: 'Footprint', body: '' },
 ] as const satisfies readonly SettingsTabShape[];
 
 export type SettingsTabId = (typeof SETTINGS_TABS)[number]['id'];
 
 export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general';
+
+export function isSettingsTabId(value: unknown): value is SettingsTabId {
+  return SETTINGS_TABS.some((tab) => tab.id === value);
+}
 
 export function settingsTabFor(id: SettingsTabId) {
   const tab = SETTINGS_TABS.find((entry) => entry.id === id);

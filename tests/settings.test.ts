@@ -6,14 +6,27 @@ import {
   SETTINGS_SUBTITLE,
   SETTINGS_TABS,
   SETTINGS_TITLE,
+  isSettingsTabId,
   settingsTabFor,
 } from '../src/shared/settings';
 
 describe('Settings page model', () => {
-  it('lists General, Appearance and Skills tabs in order with stable ids', () => {
-    expect(SETTINGS_TABS.map((tab) => tab.id)).toEqual(['general', 'appearance', 'skills']);
-    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual(['General', 'Appearance', 'Skills']);
-    expect(SETTINGS_TABS.map((tab) => tab.id)).not.toContain('footprint');
+  it('lists General, Appearance, Skills and Footprint tabs in order with stable ids', () => {
+    expect(SETTINGS_TABS.map((tab) => tab.id)).toEqual([
+      'general',
+      'appearance',
+      'skills',
+      'footprint',
+    ]);
+    expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual([
+      'General',
+      'Appearance',
+      'Skills',
+      'Footprint',
+    ]);
+    expect(isSettingsTabId('general')).toBe(true);
+    expect(isSettingsTabId('footprint')).toBe(true);
+    expect(isSettingsTabId('bogus')).toBe(false);
   });
 
   it('uses the settled page copy', () => {
@@ -37,7 +50,9 @@ describe('Settings page model', () => {
     }
   });
 
-  it('throws for an unknown tab id', () => {
-    expect(() => settingsTabFor('footprint' as never)).toThrow('Unknown Settings tab: footprint');
+  it('reserves the Footprint tab body for the Footprint page and throws for unknown ids', () => {
+    expect(settingsTabFor('footprint')).toMatchObject({ id: 'footprint', label: 'Footprint' });
+    expect(settingsTabFor('footprint').body).toBe('');
+    expect(() => settingsTabFor('bogus' as never)).toThrow('Unknown Settings tab: bogus');
   });
 });

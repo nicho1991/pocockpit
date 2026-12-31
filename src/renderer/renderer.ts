@@ -30,7 +30,13 @@ import type { ProjectReposSnapshot } from '../shared/project-repos';
 import { moveToProjectCompatibility } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import type { MainPaneMode, MainTab } from '../shared/main-tabs';
-import { DEFAULT_SETTINGS_TAB } from '../shared/settings';
+import {
+  FOOTPRINT_COPY_FEEDBACK_MS,
+  FOOTPRINT_SCAN_FAILED_ERROR,
+  footprintReduce,
+  initialFootprintState,
+} from '../shared/footprint';
+import type { FootprintGroupId, FootprintItem, FootprintUiState } from '../shared/footprint';
 import type { SettingsTabId } from '../shared/settings';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -236,7 +242,9 @@ let sandboxStartError: { readonly sessionId: string; readonly error: string } | 
 let pendingMainTab: MainTab | null = null;
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
-let settingsActiveTab: SettingsTabId = DEFAULT_SETTINGS_TAB;
+let footprintState: FootprintUiState = initialFootprintState();
+let footprintScanInFlight = false;
+let footprintCopyTimer: number | null = null;
 let overviewProjectOverride: string | null = null;
 let overviewVisibleProjectId: string | null = null;
 let copiedBranchProjectId: string | null = null;
@@ -3059,9 +3067,11 @@ function openSettingsPage(): void {
   closeTransientMenus();
   projectEditor = null;
   renameEditor.close();
+  footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
   settingsPageOpen = true;
-  focusAfterRender(`#settings-tab-${settingsActiveTab}`);
+  focusAfterRender(`#settings-tab-${footprintState.activeTab}`);
   render(false);
+  maybeStartFootprintScan();
 }
 
 function closeSettingsPage(): void {
@@ -3069,6 +3079,7 @@ function closeSettingsPage(): void {
     return;
   }
   settingsPageOpen = false;
+  footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
   focusAfterRender(`#${SETTINGS_RAIL_BUTTON_ID}`);
   render(false);
 }
@@ -3165,6 +3176,67 @@ async function submitNewProject(): Promise<void> {
   render(false);
 }
 
+function renderFootprintIfVisible(): void {
+  if (settingsPageOpen && footprintState.activeTab === 'footprint') {
+    renderSettingsPaneDom();
+  }
+}
+
+function maybeStartFootprintScan(): void {
+  if (footprintScanInFlight || !footprintState.scanning) {
+    return;
+  }
+  footprintScanInFlight = true;
+  void window.pocockpit.scanFootprint().then(
+    (result) => {
+      footprintScanInFlight = false;
+      footprintState = footprintReduce(
+        footprintState,
+        result.ok
+          ? { type: 'scan-succeeded', report: result.report }
+          : { type: 'scan-failed', error: result.error },
+      );
+      renderFootprintIfVisible();
+    },
+    () => {
+      footprintScanInFlight = false;
+      footprintState = footprintReduce(footprintState, {
+        type: 'scan-failed',
+        error: FOOTPRINT_SCAN_FAILED_ERROR,
+      });
+      renderFootprintIfVisible();
+    },
+  );
+}
+
+function refreshFootprint(): void {
+  footprintState = footprintReduce(footprintState, { type: 'refresh-requested' });
+  renderSettingsPaneDom();
+  maybeStartFootprintScan();
+}
+
+function selectFootprintGroup(group: FootprintGroupId): void {
+  footprintState = footprintReduce(footprintState, { type: 'select-group', group });
+  renderSettingsPaneDom();
+}
+
+function copyFootprintCommand(item: FootprintItem): void {
+  if (item.command === undefined || item.command.length === 0) {
+    return;
+  }
+  window.pocockpit.writeClipboardText(item.command);
+  footprintState = footprintReduce(footprintState, { type: 'copy-command', itemId: item.id });
+  renderSettingsPaneDom();
+  if (footprintCopyTimer !== null) {
+    window.clearTimeout(footprintCopyTimer);
+  }
+  footprintCopyTimer = window.setTimeout(() => {
+    footprintCopyTimer = null;
+    footprintState = footprintReduce(footprintState, { type: 'clear-copied' });
+    renderFootprintIfVisible();
+  }, FOOTPRINT_COPY_FEEDBACK_MS);
+}
+
 function renderSettingsPaneDom(): void {
   if (!settingsPageOpen) {
     settingsPane.hidden = true;
@@ -3173,12 +3245,21 @@ function renderSettingsPaneDom(): void {
   }
   settingsPane.hidden = false;
   renderSettingsPage(settingsPane, {
-    activeTab: settingsActiveTab,
+    activeTab: footprintState.activeTab,
+    footprint: {
+      state: footprintState,
+      actions: {
+        refresh: refreshFootprint,
+        selectGroup: selectFootprintGroup,
+        copyCommand: copyFootprintCommand,
+      },
+    },
     actions: {
       close: closeSettingsPage,
       selectTab: (tab: SettingsTabId): void => {
-        settingsActiveTab = tab;
+        footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });
         renderSettingsPaneDom();
+        maybeStartFootprintScan();
       },
     },
   });
@@ -4605,6 +4686,11 @@ document.addEventListener(
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
+        if (footprintState.pendingConfirm !== null) {
+          footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
+          renderFootprintIfVisible();
+          return;
+        }
         closeSettingsPage();
       }
       return;

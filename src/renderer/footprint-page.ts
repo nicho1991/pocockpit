@@ -1,0 +1,238 @@
+import {
+  FOOTPRINT_COPY,
+  FOOTPRINT_GROUPS,
+  footprintCopyLabel,
+  footprintGroupDefinition,
+  footprintGroupStats,
+  footprintIsRefreshing,
+  footprintItemsForGroup,
+  footprintRefreshLabel,
+  footprintReportTotals,
+  footprintScanStatusText,
+  footprintSizeLabel,
+  formatFootprintSize,
+} from '../shared/footprint';
+import type {
+  FootprintGroupId,
+  FootprintItem,
+  FootprintReport,
+  FootprintUiState,
+} from '../shared/footprint';
+import { createButton, createElement } from './dom';
+
+export interface FootprintTabActions {
+  readonly refresh: () => void;
+  readonly selectGroup: (group: FootprintGroupId) => void;
+  readonly copyCommand: (item: FootprintItem) => void;
+}
+
+export interface FootprintTabModel {
+  readonly state: FootprintUiState;
+  readonly actions: FootprintTabActions;
+}
+
+function buildScanningPlaceholder(): HTMLElement {
+  const view = createElement('div', 'fp-scanning-view');
+  view.setAttribute('role', 'status');
+  const spinner = createElement('span', 'fp-spinner fp-spinner-lg');
+  spinner.setAttribute('aria-hidden', 'true');
+  view.append(
+    spinner,
+    createElement('div', '', FOOTPRINT_COPY.scanHeading),
+    createElement('p', '', FOOTPRINT_COPY.scanHint),
+  );
+  return view;
+}
+
+function buildResultLine(text: string, error = false): HTMLElement {
+  const result = createElement('div', error ? 'fp-result fp-result-error' : 'fp-result');
+  result.setAttribute('role', 'status');
+  const mark = createElement('span', '', error ? '!' : '✓');
+  mark.setAttribute('aria-hidden', 'true');
+  result.append(mark, createElement('span', '', text));
+  return result;
+}
+
+function buildRefreshControl(state: FootprintUiState, refresh: () => void): HTMLElement {
+  const wrap = createElement('div', 'fp-refresh');
+  const status = createElement('span', 'fp-scan-status', footprintScanStatusText(state));
+  status.setAttribute('aria-live', 'polite');
+  const button = createButton(footprintRefreshLabel(state), 'btn btn-secondary btn-small');
+  button.id = 'footprint-refresh';
+  button.dataset['action'] = 'refresh';
+  if (state.scanning) {
+    button.disabled = true;
+    const spinner = createElement('span', 'fp-spinner');
+    spinner.setAttribute('aria-hidden', 'true');
+    button.prepend(spinner);
+  }
+  button.addEventListener('click', () => {
+    if (!state.scanning) {
+      refresh();
+    }
+  });
+  wrap.append(status, button);
+  return wrap;
+}
+
+function buildIndex(
+  state: FootprintUiState,
+  report: FootprintReport | null,
+  selectGroup: (group: FootprintGroupId) => void,
+): HTMLElement {
+  const totals = footprintReportTotals(report);
+  const aside = createElement('aside', 'fp-b-index');
+  aside.setAttribute('aria-label', 'Footprint groups');
+  aside.append(createElement('div', 'fp-b-index-title', FOOTPRINT_COPY.indexTitle));
+  const totalLine = createElement('div', 'fp-b-totals');
+  totalLine.append(
+    createElement('span', '', `${String(totals.count)} ${FOOTPRINT_COPY.itemsReported}`),
+    createElement('strong', '', formatFootprintSize(totals.bytes)),
+  );
+  aside.append(totalLine);
+
+  const list = createElement('nav', 'fp-b-index-list');
+  for (const group of FOOTPRINT_GROUPS) {
+    const stats = footprintGroupStats(report, group.id);
+    const selected = state.selectedGroup === group.id;
+    const button = createElement('button', 'fp-b-group-btn');
+    button.type = 'button';
+    button.id = `footprint-group-${group.id}`;
+    button.dataset['action'] = 'select-group';
+    button.dataset['group'] = group.id;
+    button.classList.toggle('active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+    const top = createElement('span', 'fp-b-group-top');
+    top.append(
+      createElement('span', 'fp-b-group-name', group.title),
+      createElement('span', 'fp-size mono', formatFootprintSize(stats.bytes)),
+    );
+    const meta = createElement('span', 'fp-b-group-meta');
+    meta.append(createElement('span', '', `${String(stats.count)} ${FOOTPRINT_COPY.itemsUnit}`));
+    if (stats.safeCount > 0) {
+      meta.append(
+        createElement(
+          'span',
+          'fp-b-safe-tag',
+          `${String(stats.safeCount)} ${FOOTPRINT_COPY.safeTagSuffix}`,
+        ),
+      );
+    } else {
+      meta.append(
+        createElement(
+          'span',
+          '',
+          stats.reportBytes > 0 ? FOOTPRINT_COPY.reportOnlyTag : FOOTPRINT_COPY.keptTag,
+        ),
+      );
+    }
+    button.append(top, meta);
+    button.addEventListener('click', () => {
+      selectGroup(group.id);
+    });
+    list.append(button);
+  }
+  aside.append(list);
+  return aside;
+}
+
+function buildRow(
+  state: FootprintUiState,
+  item: FootprintItem,
+  copyCommand: (item: FootprintItem) => void,
+): HTMLElement {
+  const row = createElement('li', 'fp-row fp-row-table');
+  row.dataset['item'] = item.id;
+  const main = createElement('div', 'fp-cell-main');
+  main.append(
+    createElement('div', 'fp-row-path mono', item.path),
+    createElement('div', 'fp-row-meta', item.meta),
+  );
+  const size = createElement('div', 'fp-cell-size', footprintSizeLabel(item.size));
+  const status = createElement('div', 'fp-cell-status');
+  status.append(createElement('span', `fp-pill fp-pill-${item.status}`, item.statusLabel));
+  const action = createElement('div', 'fp-cell-action');
+  row.append(main, size, status, action);
+  if (item.status === 'report' && item.command !== undefined && item.command.length > 0) {
+    const extra = createElement('div', 'fp-cell-cmd');
+    const command = createElement('div', 'fp-cmd');
+    const code = createElement('code', '', item.command);
+    const copy = createButton(footprintCopyLabel(state, item.id), 'btn btn-secondary btn-small');
+    copy.id = `footprint-copy-${item.id}`;
+    copy.dataset['action'] = 'copy';
+    copy.dataset['item'] = item.id;
+    copy.addEventListener('click', () => {
+      copyCommand(item);
+    });
+    command.append(code, copy);
+    extra.append(command);
+    row.append(extra);
+  }
+  return row;
+}
+
+function buildGroupRows(
+  state: FootprintUiState,
+  report: FootprintReport | null,
+  group: FootprintGroupId,
+  copyCommand: (item: FootprintItem) => void,
+): HTMLElement {
+  if (report === null) {
+    if (state.scanning) {
+      return buildScanningPlaceholder();
+    }
+    const view = createElement('div', 'fp-scanning-view');
+    view.setAttribute('role', 'status');
+    view.append(createElement('div', '', state.scanError ?? FOOTPRINT_COPY.emptyGroup));
+    return view;
+  }
+  const items = footprintItemsForGroup(report, group);
+  if (items.length === 0) {
+    return createElement('div', 'fp-lane-empty', FOOTPRINT_COPY.emptyGroup);
+  }
+  const rows = createElement('ul', 'fp-rows');
+  for (const item of items) {
+    rows.append(buildRow(state, item, copyCommand));
+  }
+  return rows;
+}
+
+export function renderFootprintTab(container: HTMLElement, model: FootprintTabModel): void {
+  const { state, actions } = model;
+  const busy = footprintIsRefreshing(state);
+  const wrapper = createElement('div', busy ? 'fp-busy' : '');
+  if (busy) {
+    wrapper.setAttribute('aria-busy', 'true');
+  }
+  const root = createElement('div', 'fp-b');
+  root.append(buildIndex(state, state.report, actions.selectGroup));
+
+  const detail = createElement('section', 'fp-b-detail');
+  detail.setAttribute('aria-labelledby', 'fp-b-detail-title');
+  const group = footprintGroupDefinition(state.selectedGroup);
+  const head = createElement('header', 'fp-b-detail-head');
+  const heading = createElement('div');
+  const title = createElement('h3', '', group.title);
+  title.id = 'fp-b-detail-title';
+  heading.append(title, createElement('p', '', group.blurb));
+  const actionsWrap = createElement('div', 'fp-b-detail-actions');
+  actionsWrap.append(buildRefreshControl(state, actions.refresh));
+  head.append(heading, actionsWrap);
+  detail.append(head);
+
+  const resultText = state.results[state.selectedGroup];
+  if (resultText !== undefined) {
+    const resultWrap = createElement('div', 'fp-b-detail-result');
+    resultWrap.append(buildResultLine(resultText));
+    detail.append(resultWrap);
+  } else if (state.scanError !== null) {
+    const resultWrap = createElement('div', 'fp-b-detail-result');
+    resultWrap.append(buildResultLine(state.scanError, true));
+    detail.append(resultWrap);
+  }
+
+  detail.append(buildGroupRows(state, state.report, state.selectedGroup, actions.copyCommand));
+  root.append(detail);
+  wrapper.append(root);
+  container.append(wrapper);
+}

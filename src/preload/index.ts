@@ -21,6 +21,7 @@ import {
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseFootprintScanResult,
   parseInspectProjectDirectoryRequest,
   parseMoveSessionRequest,
   parseOpenArtifactRequest,
@@ -66,6 +67,7 @@ import type {
   DraftSandboxStartRequest,
   DraftSendRequest,
   DraftSendResult,
+  FootprintScanResult,
   OpenArtifactResult,
   PocockpitBridge,
   ProjectDirectoryInspection,
@@ -77,6 +79,7 @@ import type {
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
+import { FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -583,6 +586,14 @@ const bridge: PocockpitBridge = {
         listener(snapshot);
       }
     });
+  },
+  async scanFootprint(): Promise<FootprintScanResult> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.footprintScan);
+      return parseFootprintScanResult(payload) ?? { ok: false, error: FOOTPRINT_SCAN_FAILED_ERROR };
+    } catch {
+      return { ok: false, error: FOOTPRINT_SCAN_FAILED_ERROR };
+    }
   },
 };
 
