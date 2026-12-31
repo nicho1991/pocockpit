@@ -146,6 +146,39 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
 .path-row{display:flex;gap:7px;align-items:stretch}
 .path-field{flex:1;width:auto;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .create-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:14px;border-top:1px solid var(--border);margin-top:8px}
+
+/* New Session page: Draft Session full-page composer */
+.draft-page{flex:1;min-height:0;overflow-y:auto;background:var(--bg)}
+.draft-doc{max-width:760px;margin:0 auto;padding:26px 28px 30px;display:flex;flex-direction:column;gap:18px}
+.draft-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.draft-head h2{margin:0;font-size:16px;font-weight:600;letter-spacing:.01em}
+.draft-sub{margin:3px 0 0;font-size:12px;color:var(--muted)}
+.draft-fields{display:grid;grid-template-columns:minmax(160px,.85fr) minmax(240px,1.35fr);gap:12px;align-items:start}
+.draft-field{min-width:0}
+.draft-label{display:block;font-size:10.5px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+.picker-row{display:flex;gap:6px;align-items:center}
+.picker-btn{flex:1;min-width:0;height:34px;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#171a21;border:1px solid #3a4150;border-radius:7px;padding:0 10px;font-size:12.5px;color:var(--text);text-align:left}
+.picker-btn:hover{border-color:var(--accent)}
+.picker-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picker-chevron{flex:0 0 auto;color:var(--muted);font-size:11px}
+.picker-clear{width:34px;height:34px;flex:0 0 34px;border:1px solid #2a2f3a;border-radius:7px;background:transparent;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:14px;line-height:1}
+.picker-clear:hover{background:var(--hover);border-color:var(--border-strong);color:var(--text)}
+.dir-chip{width:100%;height:34px;min-width:0;display:flex;align-items:center;gap:8px;background:#171a21;border:1px solid #3a4150;border-radius:7px;padding:0 10px;color:var(--text);font-size:12.5px;text-align:left}
+.dir-chip:hover{border-color:var(--accent)}
+.dir-icon{flex:0 0 auto;color:var(--muted)}
+.dir-path{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px}
+.dir-action{flex:0 0 auto;margin-left:auto;padding-left:10px;border-left:1px solid #2a2f3a;color:var(--accent);font-size:11.5px;font-weight:500;white-space:nowrap}
+.draft-composer{background:#171a21;border:1px solid #3a4150;border-radius:8px;overflow:hidden}
+.draft-textarea{display:block;width:100%;min-height:168px;padding:13px 14px;background:transparent;border:0;outline:none;color:var(--text);font-size:12.5px;line-height:1.5;resize:vertical}
+.draft-textarea::placeholder{color:var(--muted)}
+.draft-actions{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 10px 9px 14px;border-top:1px solid #2a2f3a;background:#1b1f27}
+.draft-hint{font-size:11.5px;color:var(--muted)}
+.draft-send{min-width:72px}
+.draft-send:disabled{opacity:.45;cursor:default;filter:none}
+.sandbox-row{display:flex;align-items:flex-start;gap:9px}
+.sandbox-row input{flex:0 0 auto;width:14px;height:14px;margin:2px 0 0;accent-color:var(--accent)}
+.sandbox-title{display:block;font-size:12px;color:var(--text)}
+.sandbox-sub{display:block;margin-top:2px;font-size:11px;color:var(--muted);line-height:1.4}
 </style>
 </head>
 <body>
@@ -164,6 +197,11 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   var DIRECTORIES = [
     { path: '/home/nicholas/workspace/payout-reconciliation', repos: ['stripe_tax','admin_console','billing_api'] },
     { path: '/home/nicholas/workspace', repos: ['stripe_tax','admin_console','billing_api','desktop_timer'] }
+  ];
+  var DRAFT_PROJECTS = ['Payout reconciliation', 'No Project'];
+  var DRAFT_DIRS = [
+    '/home/nicholas/workspace/payout-reconciliation',
+    '/home/nicholas/workspace/desktop_timer'
   ];
   var SESSIONS = [
     { id: 'reconcile', title: 'Reconcile payout batches', time: '12m ago', running: true },
@@ -189,7 +227,12 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     newDirIdx: 0,
     newBranchIdx: 0,
     newNote: '',
-    validationError: false
+    validationError: false,
+    drafting: false,
+    draftPrompt: '',
+    draftProjectIdx: 0,
+    draftDirIdx: 0,
+    draftSandbox: false
   };
   var copyTimer = null;
 
@@ -383,9 +426,57 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     return '<div class="placeholder"></div>';
   }
 
+  function draftPageHtml(){
+    var projectName = DRAFT_PROJECTS[state.draftProjectIdx];
+    var noProject = state.draftProjectIdx === 1;
+    var dir = DRAFT_DIRS[state.draftDirIdx];
+    var sendDisabled = !state.draftPrompt.trim();
+    var folderIcon = '<svg class="dir-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 4.5a1 1 0 0 1 1-1h3l1.3 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"/></svg>';
+    var dirChip = noProject
+      ? folderIcon + '<span class="dir-path muted">Choose a directory</span><span class="dir-action">Browse…</span>'
+      : folderIcon + '<span class="dir-path mono">' + esc(dir) + '</span><span class="dir-action">Change…</span>';
+    return '<div class="draft-page">'
+      + '<div class="draft-doc">'
+      + '<div class="draft-head">'
+      + '<div><h2>Draft Session</h2><p class="draft-sub">Choose a Project and Working Directory, then write the first prompt.</p></div>'
+      + '<button type="button" class="btn btn-secondary" data-action="cancel-draft">Cancel</button>'
+      + '</div>'
+      + '<div class="draft-fields">'
+      + '<div class="draft-field">'
+      + '<span class="draft-label">Project</span>'
+      + '<div class="picker-row">'
+      + '<button type="button" class="picker-btn" data-action="cycle-draft-project" title="Cycle demo Projects">'
+      + '<span class="picker-value' + (noProject ? ' muted' : '') + '">' + esc(projectName) + '</span>'
+      + '<span class="picker-chevron" aria-hidden="true">▾</span>'
+      + '</button>'
+      + '<button type="button" class="picker-clear" data-action="clear-draft-project" title="Clear Project" aria-label="Clear Project">×</button>'
+      + '</div>'
+      + '</div>'
+      + '<div class="draft-field">'
+      + '<span class="draft-label">Working Directory</span>'
+      + '<button type="button" class="dir-chip" data-action="cycle-draft-dir" title="' + esc(noProject ? 'Choose a directory' : dir) + '">' + dirChip + '</button>'
+      + '</div>'
+      + '</div>'
+      + '<div class="draft-composer">'
+      + '<textarea id="draft-prompt" class="draft-textarea" placeholder="Describe what pi should do…" rows="6">' + esc(state.draftPrompt) + '</textarea>'
+      + '<div class="draft-actions">'
+      + '<span class="draft-hint">Choose a Working Directory and write a prompt to send.</span>'
+      + '<button type="button" class="btn btn-primary draft-send" data-draft-send' + (sendDisabled ? ' disabled' : '') + '>Send</button>'
+      + '</div>'
+      + '</div>'
+      + '<label class="sandbox-row" for="draft-sandbox">'
+      + '<input type="checkbox" id="draft-sandbox"' + (state.draftSandbox ? ' checked' : '') + '>'
+      + '<span><span class="sandbox-title">Start a Sandbox now</span><span class="sandbox-sub">Starts a Harness Sandbox immediately and links it when you send.</span></span>'
+      + '</label>'
+      + '</div>'
+      + '</div>';
+  }
+
   function render(){
     var mainHtml;
-    if(state.creating){
+    if(state.drafting){
+      mainHtml = draftPageHtml();
+    } else if(state.creating){
       mainHtml = createPageHtml();
     } else if(state.focused === 'ungrouped'){
       mainHtml = sessionHeaderHtml(UNGROUPED.title, UNGROUPED.path)
@@ -410,7 +501,14 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     state.creating = false;
     state.conflict = false;
     state.validationError = false;
-    if(key === 'create'){
+    state.drafting = false;
+    state.draftPrompt = '';
+    state.draftProjectIdx = 0;
+    state.draftDirIdx = 0;
+    state.draftSandbox = false;
+    if(key === 'newsession'){
+      state.drafting = true;
+    } else if(key === 'create'){
       state.creating = true;
     } else if(key === 'conflict'){
       state.conflict = true;
@@ -424,6 +522,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
 
   function openCreate(){
     state.creating = true;
+    state.drafting = false;
     state.validationError = false;
     state.newName = '';
     state.newNote = '';
@@ -437,6 +536,13 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   function closeCreate(){
     state.creating = false;
     state.validationError = false;
+    render();
+  }
+
+  function closeDraft(){
+    state.drafting = false;
+    state.focused = 'project';
+    state.activeTab = 'project';
     render();
   }
 
@@ -492,12 +598,24 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       state.focused = null;
       state.activeTab = 'project';
       state.creating = false;
+      state.drafting = false;
       state.validationError = false;
       render();
     } else if(action === 'new-project'){
       openCreate();
     } else if(action === 'cancel-create'){
       closeCreate();
+    } else if(action === 'cancel-draft'){
+      closeDraft();
+    } else if(action === 'cycle-draft-project'){
+      state.draftProjectIdx = (state.draftProjectIdx + 1) % DRAFT_PROJECTS.length;
+      render();
+    } else if(action === 'clear-draft-project'){
+      state.draftProjectIdx = 1;
+      render();
+    } else if(action === 'cycle-draft-dir'){
+      state.draftDirIdx = (state.draftDirIdx + 1) % DRAFT_DIRS.length;
+      render();
     } else if(action === 'reroll-branch'){
       state.newBranchIdx = (state.newBranchIdx + 1) % BRANCHES.length;
       render();
@@ -534,6 +652,16 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       }
     } else if(t.id === 'new-project-note'){
       state.newNote = t.value;
+    } else if(t.id === 'draft-prompt'){
+      state.draftPrompt = t.value;
+      var send = document.querySelector('[data-draft-send]');
+      if(send) send.disabled = !t.value.trim();
+    }
+  });
+
+  document.addEventListener('change', function(e){
+    if(e.target && e.target.id === 'draft-sandbox'){
+      state.draftSandbox = e.target.checked;
     }
   });
 

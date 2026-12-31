@@ -37,6 +37,7 @@ iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:block;ba
   <select id="scenario" aria-label="Scenario">
     <option value="overview">Overview</option>
     <option value="create">New Project page</option>
+    <option value="newsession">New Session page</option>
     <option value="conflict">Conflict</option>
     <option value="mainpane">Project selected — no Session</option>
     <option value="ungrouped">Ungrouped</option>
@@ -51,7 +52,7 @@ iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:block;ba
     { key: 'b', file: 'variant-b.html', name: 'Split summary + repo list' },
     { key: 'c', file: 'variant-c.html', name: 'Branch hero + repo board' }
   ];
-  var SCREENS = ['overview', 'create', 'conflict', 'mainpane', 'ungrouped'];
+  var SCREENS = ['overview', 'create', 'newsession', 'conflict', 'mainpane', 'ungrouped'];
 
   var frame = document.getElementById('frame');
   var label = document.getElementById('variant-label');
