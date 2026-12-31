@@ -21,6 +21,7 @@ import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
@@ -75,6 +76,7 @@ export interface StartPiSessionOptions {
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
+  readonly requestProjectTldr?: () => Promise<string>;
   readonly markProjectTldrRefresh?: (brief?: string) => void;
 }
 
@@ -149,6 +151,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             requestProjectNotes:
               options.requestProjectNotes ??
               (() => Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT))),
+            requestProjectTldr:
+              options.requestProjectTldr ??
+              (() => Promise.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT))),
             markProjectTldrRefresh: options.markProjectTldrRefresh ?? (() => undefined),
           }),
           createQuestionnaireExtension({ requestQuestionnaire }),

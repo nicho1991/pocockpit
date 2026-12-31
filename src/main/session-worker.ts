@@ -11,6 +11,7 @@ import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
@@ -54,6 +55,7 @@ interface PendingQuestionnaireState {
 
 export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_NOTES_TIMEOUT_MS = 5000;
+export const DEFAULT_PROJECT_TLDR_TIMEOUT_MS = 5000;
 
 export type SessionStarter = (options: StartPiSessionOptions) => Promise<PiSessionHandle>;
 
@@ -63,6 +65,7 @@ export interface SessionWorkerOptions {
   readonly exitProcess?: (code: number) => void;
   readonly projectStateTimeoutMs?: number;
   readonly projectNotesTimeoutMs?: number;
+  readonly projectTldrTimeoutMs?: number;
 }
 
 export interface SessionWorkerRuntime {
@@ -89,6 +92,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let projectContext: ProjectSummary | null = null;
   let nextProjectStateRequestId = 1;
   let nextProjectNotesRequestId = 1;
+  let nextProjectTldrRequestId = 1;
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
   let pendingTldrRefresh: { readonly brief: string | null } | null = null;
@@ -100,6 +104,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
   >();
   const pendingProjectNotes = new Map<
+    number,
+    {
+      readonly resolve: (payload: string) => void;
+      readonly reject: (error: Error) => void;
+    }
+  >();
+  const pendingProjectTldrs = new Map<
     number,
     {
       readonly resolve: (payload: string) => void;
@@ -133,6 +144,14 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     pendingProjectNotes.clear();
     for (const entry of pending) {
       entry.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
+    }
+  };
+
+  const failPendingProjectTldrs = (): void => {
+    const pending = [...pendingProjectTldrs.values()];
+    pendingProjectTldrs.clear();
+    for (const entry of pending) {
+      entry.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
     }
   };
 
@@ -318,6 +337,51 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     });
   };
 
+  const requestProjectTldr = (): Promise<string> => {
+    if (finished || stopRequested) {
+      return Promise.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
+    }
+    const requestId = nextProjectTldrRequestId;
+    nextProjectTldrRequestId += 1;
+    return new Promise<string>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = (): void => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        pendingProjectTldrs.delete(requestId);
+      };
+      pendingProjectTldrs.set(requestId, {
+        resolve: (payload) => {
+          cleanup();
+          resolve(payload);
+        },
+        reject: (error) => {
+          cleanup();
+          reject(error);
+        },
+      });
+      if (!post({ type: 'project-tldr-request', requestId })) {
+        cleanup();
+        reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
+        return;
+      }
+      if (!pendingProjectTldrs.has(requestId)) {
+        return;
+      }
+      const timeoutMs = options.projectTldrTimeoutMs ?? DEFAULT_PROJECT_TLDR_TIMEOUT_MS;
+      timer = setTimeout(
+        () => {
+          const pending = pendingProjectTldrs.get(requestId);
+          pending?.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
+        },
+        Math.max(0, timeoutMs),
+      );
+      timer.unref();
+    });
+  };
+
   const markProjectTldrRefresh = (brief?: string): void => {
     if (finished || stopRequested) {
       return;
@@ -335,6 +399,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
+    failPendingProjectTldrs();
     post({ type: 'exited', code });
     terminal?.close();
     exitProcess(code);
@@ -458,6 +523,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
+    failPendingProjectTldrs();
     await queueOps;
     await renameOps;
     stopping = true;
@@ -494,6 +560,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestProjectState,
           requestQuestionnaire,
           requestProjectNotes,
+          requestProjectTldr,
           markProjectTldrRefresh,
         });
         handle = sessionHandle;
@@ -542,6 +609,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
             .get(record.requestId)
             ?.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
         }
+        if (
+          record.type === 'project-tldr-response' &&
+          typeof record.requestId === 'number' &&
+          Number.isInteger(record.requestId) &&
+          record.requestId > 0
+        ) {
+          pendingProjectTldrs
+            .get(record.requestId)
+            ?.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
+        }
       }
       return;
     }
@@ -576,6 +653,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       }
       case 'project-notes-response': {
         const pending = pendingProjectNotes.get(message.requestId);
+        if (pending !== undefined) {
+          pending.resolve(message.payload);
+        }
+        return;
+      }
+      case 'project-tldr-response': {
+        const pending = pendingProjectTldrs.get(message.requestId);
         if (pending !== undefined) {
           pending.resolve(message.payload);
         }

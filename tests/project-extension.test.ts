@@ -8,11 +8,13 @@ import {
   PROJECT_TLDR_HARNESS_NOTE,
   PROJECT_TLDR_REFRESH_ACK_TEXT,
   PROJECT_TLDR_REFRESH_UNGROUPED_TEXT,
+  PROJECT_TLDR_TOOL_NAME,
   REFRESH_PROJECT_TLDR_TOOL_NAME,
   createAllProjectsTool,
   createCurrentProjectTool,
   createProjectExtension,
   createProjectNotesTool,
+  createProjectTldrTool,
   createRefreshProjectTldrTool,
 } from '../src/main/project-extension';
 import {
@@ -21,6 +23,8 @@ import {
   PROJECT_NOTES_UNGROUPED_TEXT,
   PROJECT_PROMPT_SECTION_NAME,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNGROUPED_TEXT,
   projectPromptContext,
 } from '../src/shared/project-context';
 import type { ProjectSummary } from '../src/shared/project';
@@ -30,6 +34,10 @@ const toolContext = {} as unknown as ExtensionToolContext;
 const EMPTY_PAYLOAD = '{"projects":[],"sessions":[]}';
 const NO_NOTES_TEXT = 'Project "Acme" has no notes.';
 const NOTES_TEXT = 'Project: Acme\nNotes:\nShip small PRs.\nAsk before reading notes.';
+const TLDR_PARAGRAPH =
+  'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+const TLDR_TEXT = `Project: Acme\nTL;DR:\n${TLDR_PARAGRAPH}`;
+const NO_TLDR_TEXT = 'Project "Acme" has no TL;DR yet.';
 
 function resultText(result: {
   readonly content: readonly { readonly type: string; readonly text?: string }[];
@@ -335,6 +343,134 @@ describe('project_notes tool', () => {
   });
 });
 
+describe('project_tldr tool', () => {
+  it('exposes the exact read-only metadata and a zero-argument schema', () => {
+    const tool = createProjectTldrTool({ requestProjectTldr: () => Promise.resolve('{}') });
+
+    expect(PROJECT_TLDR_TOOL_NAME).toBe('project_tldr');
+    expect(tool.name).toBe('project_tldr');
+    expect(tool.label).toBe('Read Project TLDR');
+    expect(tool.executionMode).toBe('sequential');
+    expect(tool.annotations).toEqual({
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(tool.promptSnippet?.trim().length).toBeGreaterThan(0);
+    expect(tool.promptGuidelines?.length ?? 0).toBeGreaterThan(0);
+    expect(tool.promptGuidelines?.join(' ')).toContain('project_tldr');
+    expect(tool.promptGuidelines?.join(' ')).toContain('never included in your prompt');
+    expect(tool.description).toContain('Takes no arguments');
+    expect(tool.description).toContain('never included in your prompt automatically');
+    const schema = tool.parameters as unknown as {
+      readonly type?: unknown;
+      readonly properties?: Record<string, unknown>;
+      readonly required?: readonly string[];
+    };
+    expect(schema.type).toBe('object');
+    expect(Object.keys(schema.properties ?? {})).toEqual([]);
+    expect(schema.required ?? []).toEqual([]);
+  });
+
+  it('calls the requester with no arguments and returns the current TLDR paragraph', async () => {
+    const calls: number[] = [];
+    const tool = createProjectTldrTool({
+      requestProjectTldr: (...args: unknown[]) => {
+        calls.push(args.length);
+        return Promise.resolve(
+          JSON.stringify({
+            status: 'project',
+            project: { id: 'p_acme', name: 'Acme' },
+            paragraph: TLDR_PARAGRAPH,
+          }),
+        );
+      },
+    });
+
+    const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+
+    expect(calls).toEqual([0]);
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([{ type: 'text', text: TLDR_TEXT }]);
+    expect(result.details).toEqual({ ok: true });
+  });
+
+  it('returns an explicit missing message when the Project has no TLDR', async () => {
+    const tool = createProjectTldrTool({
+      requestProjectTldr: () =>
+        Promise.resolve(
+          JSON.stringify({
+            status: 'project',
+            project: { id: 'p_acme', name: 'Acme' },
+            paragraph: null,
+          }),
+        ),
+    });
+
+    const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([{ type: 'text', text: NO_TLDR_TEXT }]);
+    expect(result.details).toEqual({ ok: true });
+  });
+
+  it('returns a clear Ungrouped message when the Session is not in a Project', async () => {
+    const tool = createProjectTldrTool({
+      requestProjectTldr: () => Promise.resolve('{"status":"ungrouped"}'),
+    });
+
+    const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+
+    expect(result.isError).toBeUndefined();
+    expect(result.content).toEqual([{ type: 'text', text: PROJECT_TLDR_UNGROUPED_TEXT }]);
+    expect(result.details).toEqual({ ok: true });
+  });
+
+  it('fails closed with no cached TLDR when the request rejects or the payload is malformed', async () => {
+    let response: () => Promise<string> = () =>
+      Promise.resolve(
+        JSON.stringify({
+          status: 'project',
+          project: { id: 'p_acme', name: 'Acme' },
+          paragraph: TLDR_PARAGRAPH,
+        }),
+      );
+    const tool = createProjectTldrTool({ requestProjectTldr: () => response() });
+
+    const first = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+    expect(resultText(first)).toBe(TLDR_TEXT);
+
+    response = () => Promise.reject(new Error('timeout'));
+    const rejected = await tool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content).toEqual([{ type: 'text', text: PROJECT_TLDR_UNAVAILABLE_TEXT }]);
+    expect(resultText(rejected)).not.toContain(TLDR_PARAGRAPH);
+    expect(rejected.details).toEqual({ ok: false });
+
+    for (const payload of [
+      '',
+      'not json',
+      '{}',
+      '[]',
+      'null',
+      '{"status":"unknown"}',
+      '{"status":"project"}',
+      '{"status":"project","project":null,"paragraph":"x"}',
+      '{"status":"project","project":{"id":"","name":"Acme"},"paragraph":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"  "},"paragraph":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"}}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"paragraph":7}',
+    ]) {
+      response = () => Promise.resolve(payload);
+      const malformed = await tool.execute('call-3', {}, undefined, undefined, toolContext);
+      expect(malformed.isError).toBe(true);
+      expect(resultText(malformed)).toBe(PROJECT_TLDR_UNAVAILABLE_TEXT);
+      expect(resultText(malformed)).not.toContain(TLDR_PARAGRAPH);
+      expect(malformed.details).toEqual({ ok: false });
+    }
+  });
+});
+
 describe('refresh_project_tldr tool', () => {
   const project = { id: 'p_1', name: 'Acme', archived: false };
 
@@ -436,8 +572,9 @@ describe('refresh_project_tldr tool', () => {
 });
 
 describe('Project pi extension', () => {
-  it('registers current_project, all_projects, project_notes and refresh_project_tldr and injects the exact prompt section on every before_agent_start', async () => {
+  it('registers current_project, all_projects, project_notes, refresh_project_tldr and project_tldr and injects the exact prompt section on every before_agent_start', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
+    let tldrCalls = 0;
     const marks: (string | undefined)[] = [];
     const fake = createFakeExtensionApi();
     await createProjectExtension({
@@ -451,6 +588,16 @@ describe('Project pi extension', () => {
             notes: 'Ship small PRs.\nAsk before reading notes.',
           }),
         ),
+      requestProjectTldr: () => {
+        tldrCalls += 1;
+        return Promise.resolve(
+          JSON.stringify({
+            status: 'project',
+            project: { id: 'p_acme', name: 'Acme' },
+            paragraph: TLDR_PARAGRAPH,
+          }),
+        );
+      },
       markProjectTldrRefresh: (brief) => {
         marks.push(brief);
       },
@@ -461,7 +608,9 @@ describe('Project pi extension', () => {
       'all_projects',
       'project_notes',
       'refresh_project_tldr',
+      'project_tldr',
     ]);
+    expect(tldrCalls).toBe(0);
     expect(fake.beforeAgentStartHandler).toBeDefined();
     expect(fake.appended).toEqual([]);
     expect(fake.sentMessages).toEqual([]);
@@ -476,20 +625,10 @@ describe('Project pi extension', () => {
     expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).not.toContain(
       'Ship small PRs.',
     );
-    expect('forceSystemPrompt' in first.systemPromptOptions).toBe(false);
-
-    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
-    const renamed = promptEvent();
-    const secondResult = await fake.beforeAgentStartHandler?.(renamed, {});
-    expect(secondResult).toBeUndefined();
-    expect(renamed.systemPrompt).toBe('base prompt');
-    expect(renamed.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
-      [
-        'Pocockpit Projects: This Session belongs to Project "Acme Labs" (id: p_acme).',
-        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
-        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
-      ].join('\n'),
+    expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).not.toContain(
+      TLDR_PARAGRAPH,
     );
+    expect('forceSystemPrompt' in first.systemPromptOptions).toBe(false);
 
     const refreshTool = fake.registered.find((tool) => tool.name === 'refresh_project_tldr');
     if (refreshTool === undefined) {
@@ -506,6 +645,27 @@ describe('Project pi extension', () => {
     expect(resultText(refreshed)).toBe(PROJECT_TLDR_REFRESH_ACK_TEXT);
     expect(fake.appended).toEqual([]);
 
+    const tldrTool = fake.registered.find((tool) => tool.name === 'project_tldr');
+    if (tldrTool === undefined) {
+      throw new Error('project_tldr was not registered');
+    }
+    const tldrResult = await tldrTool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(tldrCalls).toBe(1);
+    expect(resultText(tldrResult)).toBe(TLDR_TEXT);
+
+    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
+    const renamed = promptEvent();
+    const secondResult = await fake.beforeAgentStartHandler?.(renamed, {});
+    expect(secondResult).toBeUndefined();
+    expect(renamed.systemPrompt).toBe('base prompt');
+    expect(renamed.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme Labs" (id: p_acme).',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+
     project = null;
     const moved = promptEvent();
     await fake.beforeAgentStartHandler?.(moved, {});
@@ -516,5 +676,6 @@ describe('Project pi extension', () => {
         'Call all_projects to read the current Projects and Sessions.',
       ].join('\n'),
     );
+    expect(tldrCalls).toBe(1);
   });
 });

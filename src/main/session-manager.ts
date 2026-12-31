@@ -29,7 +29,11 @@ import {
 } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
-import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
+import {
+  buildProjectNotesPayload,
+  buildProjectStatePayload,
+  buildProjectTldrPayload,
+} from '../shared/project-context';
 import { createProjectTldrCoordinator } from './project-tldr-coordinator';
 import type { ProjectTldrWriterRunner } from './project-tldr-coordinator';
 import { defaultProjectTldrWriterRunner } from './project-tldr-writer-host';
@@ -567,6 +571,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
             materialChange: message.materialChange,
             ...(message.brief !== undefined ? { brief: message.brief } : {}),
           });
+        }
+        return;
+      }
+      if (message.type === 'project-tldr-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectTldrPayload(
+            { projects: catalog.projects, sessions: catalog.sessions },
+            sessionId,
+          );
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'project-tldr-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
         }
         return;
       }

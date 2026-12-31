@@ -22,7 +22,7 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `tests/pi-runtime.test.ts` ("registers the Sandbox extension with the stable
   prompt section and live snapshot tools"), `tests/sandbox-agent.test.ts`.
 
-## Per-Session Project prompt context, `current_project`, `all_projects` and `project_notes` are parent-only
+## Per-Session Project prompt context, `current_project`, `all_projects`, `project_notes` and `project_tldr` are parent-only
 
 - `createProjectExtension` is an inline factory in `createRuntime`'s
   `extensionFactories` (alongside the Artifact, Questionnaire and Sandbox
@@ -88,6 +88,31 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `projectNotesText` renders the readable `Project: … / Notes:` text, a
   `Project "…" has no notes.` message for an empty or whitespace note, or the
   Ungrouped message.
+- `project_tldr` is registered next to `project_notes` by the same inline
+  extension with label `Read Project TLDR`, `executionMode: 'sequential'`,
+  annotations `{ readOnlyHint: true, idempotentHint: true, openWorldHint: false }`,
+  a zero-argument object schema, and `promptSnippet`/`promptGuidelines`. It is
+  read-only and is the only way an agent reads the **Project TLDR**. `execute`
+  sends `project-tldr-request { requestId }` and resolves only from the
+  correlated `project-tldr-response { requestId, payload }`; on timeout,
+  malformed response, stop or exit it returns an `isError` result saying current
+  Project TLDR is unavailable with no cached fallback. The request type is not in
+  `DELIVERABLE_AFTER_EXIT_TYPES`, so a stale reply cannot arrive after the worker
+  exits, and stop/exit reject every pending request.
+- Main answers `project-tldr-request` from the live in-memory catalog for the
+  calling Session id through `buildProjectTldrPayload`, never from `state.json`
+  or a per-worker copy, so moves, renames and Project TLDR updates appear on the
+  next call. The payload carries the Project name and the trimmed current TLDR
+  paragraph (or `null` when no TLDR has been written), or `ungrouped`;
+  `parseProjectTldrPayload` validates it before `projectTldrText` renders the
+  readable `Project: … / TL;DR:` text, a `Project "…" has no TL;DR yet.`
+  message, or the Ungrouped message.
+- **Explicit-only exposure:** Project TLDR content is never written into Session
+  prompts, the `projects` prompt section (`projectPromptContext`),
+  `current_project`/`all_projects` payloads, `project_notes` payloads or text,
+  Project Note data, or subagent/child prompts. `project_tldr` returns it only
+  when the agent calls it explicitly; the prompt guidance only explains when to
+  call the tool.
 - Subagents: pi-subagents children build their own `DefaultResourceLoader` with
   `extensionFactories: [...launch.hooks, ...commands, ...codemode, ...builtinMcp]`
   and `appendSystemPrompt` only from the launch's tagged prompt
@@ -96,26 +121,28 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   tool allowlists in the overlay `settings.json`, and the required child extension
   registration adds only `pocockpit-sandbox`. No disk-based extension path adds
   Project context, `current_project`, `all_projects` or `project_notes` to
-  children, so children inherit none of them and the parent relays grouping
-  facts in the task prompt.
+  children, so children inherit none of them (including `project_tldr` and any
+  Project TLDR content) and the parent relays grouping facts in the task prompt.
 - Source: `src/shared/project-context.ts`, `src/main/project-extension.ts`,
   `src/main/session-worker.ts`, `src/main/session-manager.ts`,
   `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`.
-- Tests: `tests/project-context.test.ts` (including notes kept out of prompts
-  and project state payloads), `tests/project-extension.test.ts`
-  (`current_project`, `all_projects` and `project_notes` metadata, schema, output
-  and fail-closed errors),
+- Tests: `tests/project-context.test.ts` (including notes and TLDR kept out of
+  prompts, project state payloads and `project_notes`), `tests/project-extension.test.ts`
+  (`current_project`, `all_projects`, `project_notes` and `project_tldr`
+  metadata, schema, output and fail-closed errors),
   `tests/session-worker-protocol.test.ts`,
-  `tests/session-worker.test.ts` (`project-notes-request`/`-response`
-  round-trip, timeout, malformed response, stop/exit rejection),
-  `tests/session-manager.test.ts` (live catalog round-trip, context push, Draft
-  and dormant exclusions, live `project_notes` across moves, renames and note
-  edits), `tests/pi-runtime.test.ts` ("registers the Project extension with live
-  prompt context, current_project, all_projects and project_notes tools", plus
-  the fail-closed default requester), `tests/sandbox-extension.test.ts`
-  ("registers the Session toolset into child Sessions from the shared snapshot
-  provider" — child gets only `sandbox_*` tools and the `<sandbox>` section, no
-  `current_project`, `all_projects`, `project_notes` or `projects` section),
+  `tests/session-worker.test.ts` (`project-notes-request`/`-response` and
+  `project-tldr-request`/`-response` round-trip, timeout, malformed response,
+  stop/exit rejection), `tests/session-manager.test.ts` (live catalog round-trip,
+  context push, Draft and dormant exclusions, live `project_notes` and
+  `project_tldr` across moves, renames and updates, TLDR absence from state and
+  notes payloads), `tests/pi-runtime.test.ts` ("registers the Project extension
+  with live prompt context, current_project, all_projects, project_notes and
+  project_tldr tools", plus the fail-closed default requesters),
+  `tests/sandbox-extension.test.ts` ("registers the Session toolset into child
+  Sessions from the shared snapshot provider" — child gets only `sandbox_*`
+  tools and the `<sandbox>` section, no `current_project`, `all_projects`,
+  `project_notes`, `project_tldr` or `projects` section),
   `tests/sandbox-agent-dir.test.ts`.
 
 ## Project TLDR refresh tool, turn-completion report and background writer

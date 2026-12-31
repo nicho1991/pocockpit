@@ -21,6 +21,7 @@ import type { ProjectSummary } from '../src/shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_NOTES_UNGROUPED_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
   projectPromptContext,
 } from '../src/shared/project-context';
 import { createFakeExtensionApi } from './fake-extension-api';
@@ -562,14 +563,22 @@ describe('startPiSession', () => {
     expect(note).toContain('terminal tui');
   });
 
-  it('registers the Project extension with live prompt context, current_project, all_projects, project_notes and refresh_project_tldr tools', async () => {
+  it('registers the Project extension with live prompt context, current_project, all_projects, project_notes, refresh_project_tldr and project_tldr tools', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
     let notesPayload =
       '{"status":"project","project":{"id":"p_acme","name":"Acme"},"notes":"Ship small PRs."}';
+    const tldrParagraph =
+      'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+    let tldrPayload = JSON.stringify({
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      paragraph: tldrParagraph,
+    });
     let requests = 0;
     const filters: ({ readonly projectId?: string } | undefined)[] = [];
     let notesRequests = 0;
+    let tldrRequests = 0;
     const marks: (string | undefined)[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
@@ -584,6 +593,10 @@ describe('startPiSession', () => {
         notesRequests += 1;
         return Promise.resolve(notesPayload);
       },
+      requestProjectTldr: () => {
+        tldrRequests += 1;
+        return Promise.resolve(tldrPayload);
+      },
       markProjectTldrRefresh: (brief) => {
         marks.push(brief);
       },
@@ -597,6 +610,7 @@ describe('startPiSession', () => {
       'all_projects',
       'project_notes',
       'refresh_project_tldr',
+      'project_tldr',
     ]);
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
@@ -614,6 +628,8 @@ describe('startPiSession', () => {
     expect(event.systemPromptOptions.sections['projects']).toBe(
       projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }),
     );
+    expect(event.systemPromptOptions.sections['projects']).not.toContain(tldrParagraph);
+    expect(tldrRequests).toBe(0);
 
     project = { id: 'p_acme', name: 'Acme Labs', archived: false };
     const renamed = {
@@ -682,6 +698,7 @@ describe('startPiSession', () => {
     );
     expect(ungrouped.content).toEqual([{ type: 'text', text: PROJECT_NOTES_UNGROUPED_TEXT }]);
     expect(notesRequests).toBe(2);
+
     const refreshTool = fake.registered.find(
       (candidate) => candidate.name === 'refresh_project_tldr',
     );
@@ -702,6 +719,62 @@ describe('startPiSession', () => {
         text: 'Project TLDR refresh noted for the end of this turn; the writer runs in the background.',
       },
     ]);
+
+    const tldrTool = fake.registered.find((candidate) => candidate.name === 'project_tldr');
+    if (tldrTool === undefined) {
+      throw new Error('project_tldr was not registered');
+    }
+    const tldrResult = await tldrTool.execute(
+      'call-5',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(tldrRequests).toBe(1);
+    expect(tldrResult.content).toEqual([
+      { type: 'text', text: `Project: Acme\nTL;DR:\n${tldrParagraph}` },
+    ]);
+    tldrPayload = '{"status":"ungrouped"}';
+    const ungroupedTldr = await tldrTool.execute(
+      'call-6',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(tldrRequests).toBe(2);
+    expect(ungroupedTldr.content).toEqual([
+      {
+        type: 'text',
+        text: 'This Session is not in a Project (Ungrouped); there is no Project TLDR.',
+      },
+    ]);
+    await session.stop();
+  });
+
+  it('fails project_tldr closed when the runtime has no TLDR requester', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+
+    const tool = fake.registered.find((candidate) => candidate.name === 'project_tldr');
+    if (tool === undefined) {
+      throw new Error('project_tldr was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      {},
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: PROJECT_TLDR_UNAVAILABLE_TEXT }]);
     await session.stop();
   });
 
