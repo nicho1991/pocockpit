@@ -175,6 +175,20 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
 .c-detail-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
 .c-detail-kicker{font-size:10px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted)}
 
+/* Stage Sessions links */
+.ss-block{margin-top:10px}
+.ss-head{display:flex;align-items:center;gap:6px;font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-bottom:5px}
+.ss-count{font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
+.ss-list{display:flex;flex-direction:column;gap:4px}
+.ss-link{display:flex;align-items:center;gap:6px;width:100%;text-align:left;border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:7px;padding:5px 8px;font-size:11.5px;line-height:1.35}
+.ss-link:hover{border-color:var(--accent);background:var(--hover)}
+.ss-link.is-focused{border-color:rgba(61,174,233,.45);background:var(--selected)}
+.ss-glyph{flex:0 0 auto;display:inline-flex;align-items:center;color:var(--muted);font-size:10px}
+.ss-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:550}
+.ss-age{flex:0 0 auto;font-size:10px;color:var(--muted)}
+.ss-tag{flex:0 0 auto;font-size:9.5px;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:0 5px}
+.ss-empty{font-size:11px;color:var(--muted)}
+
 /* Shared stage detail */
 .detail-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .detail-title{font-size:14px;font-weight:650}
@@ -415,6 +429,23 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
       if(s.stageKey === stageKey) return true;
       return !!(s.covers && s.covers.indexOf(stageKey) !== -1);
     });
+  }
+
+  function stageSessionsHtml(rd, e){
+    if(e.status !== 'completed' && e.status !== 'active') return '';
+    var list = sessionsForStage(rd.id, e.key);
+    var body = list.length
+      ? '<div class="ss-list">' + list.map(function(s){
+          return '<button type="button" class="ss-link' + (ui.focusedSession === s.id ? ' is-focused' : '') + '" data-action="focus-session" data-id="' + esc(s.id) + '" title="Open Session: ' + esc(s.title) + '">'
+            + '<span class="ss-glyph">' + (s.running ? runningIndicatorHtml() : '▸') + '</span>'
+            + '<span class="ss-title">' + esc(s.title) + '</span>'
+            + '<span class="ss-age">' + esc(s.age || '') + '</span>'
+            + (s.combined ? '<span class="ss-tag">Combined</span>' : '')
+            + (s.inferred ? '<span class="ss-tag">Inferred</span>' : '')
+            + '</button>';
+        }).join('') + '</div>'
+      : '<div class="ss-empty">No Session yet for this stage.</div>';
+    return '<div class="ss-block"><div class="ss-head"><span>Stage Sessions</span><span class="ss-count">' + list.length + '</span></div>' + body + '</div>';
   }
 
   function promptFor(stageKey, opts){
@@ -936,6 +967,7 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
       if(dprev && canReopen(rd, dprev)) html += '<div class="detail-note">' + esc(STAGE_BY_KEY[dprev.key].name) + ' completed, and no ' + esc(STAGE_BY_KEY[e.key].name) + ' Session has started yet — you can still reopen it.</div>';
     }
     if(launcherOpenForStage(rd.id, e.key)) html += '<div class="detail-note">Draft Session open above — nothing sent yet, so no Session exists for this stage.</div>';
+    html += stageSessionsHtml(rd, e);
     html += workItemsHtml(e);
     if(e.key === 'explore') html += exploreChoiceHtml(rd, e);
     if(e.status !== 'upcoming' && e.status !== 'skipped') html += evidenceHtml(rd, e);
