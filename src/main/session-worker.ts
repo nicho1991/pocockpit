@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ParentPort } from 'electron';
 
 import { errorMessage } from './error-message';
@@ -13,10 +14,21 @@ import {
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
+import {
+  resolveQuestionnaireRecord,
+  staleQuestionnaireRecord,
+  toPendingQuestionnaire,
+} from '../shared/questionnaire';
+import type {
+  QuestionnaireInput,
+  QuestionnaireRecord,
+  QuestionnaireResolution,
+} from '../shared/questionnaire';
 import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
+  MainToWorkerMessage,
   StartWorkerMessage,
   WorkerTerminalSize,
   WorkerToMainMessage,
@@ -30,7 +42,15 @@ export interface WorkerMessagePort {
 const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = new Set([
   'exited',
   'rename-result',
+  'questionnaire-stale',
 ]);
+
+interface PendingQuestionnaireState {
+  readonly id: string;
+  readonly record: QuestionnaireRecord;
+  readonly resolve: (record: QuestionnaireRecord) => void;
+  readonly cleanup: () => void;
+}
 
 export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_NOTES_TIMEOUT_MS = 5000;
@@ -70,6 +90,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let nextProjectStateRequestId = 1;
   let nextProjectNotesRequestId = 1;
   let stopRequested = false;
+  let pendingQuestionnaire: PendingQuestionnaireState | null = null;
   const pendingProjectStates = new Map<
     number,
     {
@@ -168,6 +189,89 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     });
   };
 
+  const settlePendingQuestionnaireStale = (): void => {
+    const current = pendingQuestionnaire;
+    if (current === null) {
+      return;
+    }
+    pendingQuestionnaire = null;
+    current.cleanup();
+    const staleRecord = staleQuestionnaireRecord(current.record, new Date().toISOString());
+    post({ type: 'questionnaire-stale', id: current.id });
+    current.resolve(staleRecord);
+  };
+
+  const requestQuestionnaire = (
+    input: QuestionnaireInput,
+    signal?: AbortSignal,
+  ): Promise<QuestionnaireRecord> => {
+    const record: QuestionnaireRecord = {
+      id: randomUUID(),
+      status: 'Pending',
+      ...(input.context !== undefined ? { context: input.context } : {}),
+      questions: input.questions.map((question) => ({
+        prompt: question.prompt,
+        ...(question.recommendation !== undefined
+          ? { recommendation: question.recommendation }
+          : {}),
+      })),
+      createdAt: new Date().toISOString(),
+    };
+    if (finished || stopRequested) {
+      return Promise.resolve(staleQuestionnaireRecord(record, new Date().toISOString()));
+    }
+    if (pendingQuestionnaire !== null) {
+      return Promise.reject(new Error('A Questionnaire is already pending in this Session.'));
+    }
+    if (signal?.aborted === true) {
+      return Promise.resolve(staleQuestionnaireRecord(record, new Date().toISOString()));
+    }
+    const pending = toPendingQuestionnaire(record);
+    if (pending === null || !post({ type: 'questionnaire-pending', pending })) {
+      return Promise.resolve(staleQuestionnaireRecord(record, new Date().toISOString()));
+    }
+    return new Promise<QuestionnaireRecord>((resolve) => {
+      const onAbort = (): void => {
+        if (pendingQuestionnaire?.id !== record.id) {
+          return;
+        }
+        settlePendingQuestionnaireStale();
+      };
+      const cleanup = (): void => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+      pendingQuestionnaire = { id: record.id, record, resolve, cleanup };
+      if (signal !== undefined) {
+        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) {
+          onAbort();
+        }
+      }
+    });
+  };
+
+  const resolvePendingQuestionnaire = (
+    message: Extract<MainToWorkerMessage, { readonly type: 'questionnaire-resolve' }>,
+  ): void => {
+    const current = pendingQuestionnaire;
+    if (current?.id !== message.id) {
+      return;
+    }
+    pendingQuestionnaire = null;
+    current.cleanup();
+    const resolution: QuestionnaireResolution =
+      message.outcome === 'Answered'
+        ? {
+            outcome: 'Answered',
+            ...(message.answers !== undefined ? { answers: message.answers } : {}),
+            ...(message.remarks !== undefined ? { remarks: message.remarks } : {}),
+          }
+        : { outcome: 'Dismissed' };
+    current.resolve(
+      resolveQuestionnaireRecord(current.record, resolution, new Date().toISOString()),
+    );
+  };
+
   const requestProjectNotes = (): Promise<string> => {
     if (finished || stopRequested) {
       return Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
@@ -219,6 +323,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
     finished = true;
     failPendingProjectStates();
+    settlePendingQuestionnaireStale();
     failPendingProjectNotes();
     post({ type: 'exited', code });
     terminal?.close();
@@ -330,6 +435,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   const stopHandle = async (): Promise<void> => {
     stopRequested = true;
     failPendingProjectStates();
+    settlePendingQuestionnaireStale();
     failPendingProjectNotes();
     await queueOps;
     await renameOps;
@@ -365,6 +471,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           sandboxSnapshot: () => sandboxSnapshot,
           projectContext: () => projectContext,
           requestProjectState,
+          requestQuestionnaire,
           requestProjectNotes,
         });
         handle = sessionHandle;
@@ -455,6 +562,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       case 'sandbox-snapshot':
         sandboxSnapshot = message.snapshot;
         notifySandboxSnapshot(sandboxSnapshot);
+        return;
+      case 'questionnaire-resolve':
+        resolvePendingQuestionnaire(message);
         return;
       case 'stop':
         void stopHandle();

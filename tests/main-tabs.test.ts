@@ -14,9 +14,9 @@ const ARTIFACT: Artifact = {
   ref: 'http://localhost:5173/checkout',
 };
 
-describe('MAIN_TABS order', () => {
-  it('lists Terminal, Artifacts, Sandboxes and Notes in order', () => {
-    expect(MAIN_TABS).toEqual(['terminal', 'artifacts', 'sandboxes', 'notes']);
+describe('MAIN_TABS', () => {
+  it('orders Questions between Artifacts and Sandboxes and Notes last', () => {
+    expect(MAIN_TABS).toEqual(['terminal', 'artifacts', 'questions', 'sandboxes', 'notes']);
   });
 });
 
@@ -26,6 +26,8 @@ describe('mainTabState', () => {
       activeTab: 'terminal',
       artifactCount: 0,
       sandboxCount: 0,
+      questionnaireCount: 0,
+      questionnairePending: false,
     });
   });
 
@@ -34,6 +36,8 @@ describe('mainTabState', () => {
       activeTab: 'artifacts',
       artifactCount: 0,
       sandboxCount: 0,
+      questionnaireCount: 0,
+      questionnairePending: false,
     });
   });
 
@@ -42,6 +46,8 @@ describe('mainTabState', () => {
       activeTab: 'terminal',
       artifactCount: 2,
       sandboxCount: 3,
+      questionnaireCount: 0,
+      questionnairePending: false,
     });
   });
 
@@ -50,6 +56,18 @@ describe('mainTabState', () => {
       activeTab: 'sandboxes',
       artifactCount: 0,
       sandboxCount: 4,
+      questionnaireCount: 0,
+      questionnairePending: false,
+    });
+  });
+
+  it('reports the Questionnaire count and pending flag', () => {
+    expect(mainTabState('questions', [], 1, 3, true)).toEqual({
+      activeTab: 'questions',
+      artifactCount: 0,
+      sandboxCount: 1,
+      questionnaireCount: 3,
+      questionnairePending: true,
     });
   });
 
@@ -58,27 +76,31 @@ describe('mainTabState', () => {
       activeTab: 'notes',
       artifactCount: 1,
       sandboxCount: 2,
+      questionnaireCount: 0,
+      questionnairePending: false,
     });
   });
 });
 
 describe('mainTabVisibility', () => {
-  it('hides the tab bar including Notes during a Draft Session', () => {
+  it('hides the tab bar including Questions and Notes during a Draft Session', () => {
     expect(
       mainTabVisibility({ draftOpen: true, focusedSessionId: 's1', projectSelected: true }),
     ).toEqual({
       visible: false,
       artifactsEnabled: false,
+      questionsEnabled: false,
       notesEnabled: false,
     });
   });
 
-  it('keeps the tab bar visible with no Focused Session, disabling Artifacts', () => {
+  it('keeps the tab bar visible with no Focused Session, disabling Artifacts and Questions', () => {
     expect(
       mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: false }),
     ).toEqual({
       visible: true,
       artifactsEnabled: false,
+      questionsEnabled: false,
       notesEnabled: false,
     });
   });
@@ -89,32 +111,55 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: true,
       artifactsEnabled: true,
+      questionsEnabled: true,
       notesEnabled: true,
     });
   });
 
-  it('hides Notes for Ungrouped while keeping Terminal, Artifacts and Sandboxes', () => {
+  it('hides Notes for Ungrouped while keeping Terminal, Artifacts, Questions and Sandboxes', () => {
     expect(
       mainTabVisibility({ draftOpen: false, focusedSessionId: 's1', projectSelected: false }),
     ).toEqual({
       visible: true,
       artifactsEnabled: true,
+      questionsEnabled: true,
       notesEnabled: false,
+    });
+  });
+
+  it('enables Notes for a selected Project even with no Focused Session', () => {
+    expect(
+      mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: true }),
+    ).toEqual({
+      visible: true,
+      artifactsEnabled: false,
+      questionsEnabled: false,
+      notesEnabled: true,
     });
   });
 });
 
 describe('resolveMainTab', () => {
-  it('falls back to Terminal when the selected Artifacts tab becomes disabled', () => {
-    expect(resolveMainTab('artifacts', false, true)).toBe('terminal');
-    expect(resolveMainTab('artifacts', true, true)).toBe('artifacts');
-    expect(resolveMainTab('sandboxes', false, false)).toBe('sandboxes');
-    expect(resolveMainTab('terminal', false, false)).toBe('terminal');
+  it('falls back to Terminal when a selected tab becomes disabled', () => {
+    expect(resolveMainTab('artifacts', false, true, true)).toBe('terminal');
+    expect(resolveMainTab('artifacts', true, true, true)).toBe('artifacts');
+    expect(resolveMainTab('questions', true, false, true)).toBe('terminal');
+    expect(resolveMainTab('questions', true, true, true)).toBe('questions');
+    expect(resolveMainTab('questions', false, false, true)).toBe('terminal');
+    expect(resolveMainTab('sandboxes', false, false, false)).toBe('sandboxes');
+    expect(resolveMainTab('terminal', false, false, false)).toBe('terminal');
+  });
+
+  it('defaults Questions and Notes to the Artifacts flag when omitted', () => {
+    expect(resolveMainTab('questions', false)).toBe('terminal');
+    expect(resolveMainTab('questions', true)).toBe('questions');
+    expect(resolveMainTab('notes', false)).toBe('terminal');
+    expect(resolveMainTab('notes', true)).toBe('notes');
   });
 
   it('falls back to Terminal when Notes is active and Ungrouped is selected', () => {
-    expect(resolveMainTab('notes', true, false)).toBe('terminal');
-    expect(resolveMainTab('notes', true, true)).toBe('notes');
-    expect(resolveMainTab('notes', false, true)).toBe('notes');
+    expect(resolveMainTab('notes', true, true, false)).toBe('terminal');
+    expect(resolveMainTab('notes', true, true, true)).toBe('notes');
+    expect(resolveMainTab('notes', false, true, true)).toBe('notes');
   });
 });

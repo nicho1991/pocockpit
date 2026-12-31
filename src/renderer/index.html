@@ -81,6 +81,16 @@
             Artifacts <span id="artifact-count" class="tab-count">0</span>
           </button>
           <button
+            id="tab-questions"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="questions-pane"
+          >
+            Questions <span id="questionnaire-count" class="tab-count">0</span>
+          </button>
+          <button
             id="tab-sandboxes"
             class="main-tab"
             type="button"
@@ -109,11 +119,70 @@
           hidden
         ></section>
         <div id="terminal-views" class="terminal-views"></div>
+        <div id="terminal-waiting" class="terminal-waiting" hidden>
+          <div class="term-wait" role="status">
+            <span class="term-wait-dot" aria-hidden="true"></span>
+            <span id="terminal-waiting-text" class="term-wait-text"></span>
+            <button id="open-questions" class="btn btn-primary btn-small" type="button">
+              Open Questions
+            </button>
+          </div>
+          <div class="term-paused" aria-disabled="true">
+            <svg
+              class="term-paused-lock"
+              viewBox="0 0 12 12"
+              width="12"
+              height="12"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <rect
+                x="2"
+                y="5.2"
+                width="8"
+                height="5.4"
+                rx="1.2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.1"
+              />
+              <path
+                d="M3.9 5.2V4a2.1 2.1 0 0 1 4.2 0v1.2"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.1"
+                stroke-linecap="round"
+              />
+            </svg>
+            <span id="terminal-paused-prompt" class="term-paused-prompt"></span>
+            <input
+              id="terminal-paused-input"
+              class="term-paused-input"
+              type="text"
+              placeholder="Terminal input paused while the Questionnaire is pending"
+              aria-label="Terminal input paused while the Questionnaire is pending"
+              aria-disabled="true"
+              disabled
+              readonly
+              tabindex="-1"
+            />
+          </div>
+          <p id="terminal-waiting-hint" class="term-hint">
+            Submit or dismiss the Questionnaire to resume terminal input.
+          </p>
+        </div>
         <section
           id="artifacts-pane"
           class="artifacts-pane"
           role="tabpanel"
           aria-label="Artifacts"
+          hidden
+        ></section>
+        <section
+          id="questions-pane"
+          class="questions-pane"
+          role="tabpanel"
+          aria-label="Questions"
           hidden
         ></section>
         <section

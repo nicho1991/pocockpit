@@ -11,6 +11,12 @@ import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
 import { createProjectExtension } from './project-extension';
+import {
+  QUESTIONNAIRE_HARNESS_NOTE,
+  QUESTIONNAIRE_UNAVAILABLE_TEXT,
+  createQuestionnaireExtension,
+} from './questionnaire-extension';
+import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
 import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
@@ -63,6 +69,10 @@ export interface StartPiSessionOptions {
   readonly sandboxSnapshot?: () => WorkerSandboxSnapshot;
   readonly projectContext?: () => ProjectSummary | null;
   readonly requestProjectState?: (filter?: ProjectStateFilter) => Promise<string>;
+  readonly requestQuestionnaire?: (
+    input: QuestionnaireInput,
+    signal?: AbortSignal,
+  ) => Promise<QuestionnaireRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
 }
 
@@ -105,6 +115,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   }
   const childExtensionPath = resolveSandboxChildExtensionPath();
   const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
+  const requestQuestionnaire =
+    options.requestQuestionnaire ??
+    (() => Promise.reject(new Error(QUESTIONNAIRE_UNAVAILABLE_TEXT)));
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -135,12 +148,13 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
               options.requestProjectNotes ??
               (() => Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT))),
           }),
+          createQuestionnaireExtension({ requestQuestionnaire }),
           createSandboxExtension({
             readSnapshot: readSandboxSnapshot,
             ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
           }),
         ],
-        appendSystemPrompt: [ARTIFACT_HARNESS_NOTE],
+        appendSystemPrompt: [ARTIFACT_HARNESS_NOTE, QUESTIONNAIRE_HARNESS_NOTE],
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
       },
     });

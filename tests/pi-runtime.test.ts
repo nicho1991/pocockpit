@@ -7,6 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
+import {
+  QUESTIONNAIRE_HARNESS_NOTE,
+  QUESTIONNAIRE_TOOL_NAME,
+} from '../src/main/questionnaire-extension';
+import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
@@ -38,6 +43,17 @@ function sandboxExtensionFactory(): unknown {
   );
   if (factory === undefined) {
     throw new Error('sandbox extension factory was not registered');
+  }
+  return factory;
+}
+
+function questionnaireExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'questionnaireExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('Questionnaire extension factory was not registered');
   }
   return factory;
 }
@@ -447,13 +463,100 @@ describe('startPiSession', () => {
   it('registers the Artifact extension and harness note in the resource loader', async () => {
     const session = await startSession();
 
-    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
+      ARTIFACT_HARNESS_NOTE,
+      QUESTIONNAIRE_HARNESS_NOTE,
+    ]);
     const artifactFactory = artifactExtensionFactory();
     const fakePi = createFakeExtensionApi();
     await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
     expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
     await session.stop();
+  });
+
+  it('registers the Questionnaire extension and harness note in the resource loader', async () => {
+    const inputs: QuestionnaireInput[] = [];
+    const record: QuestionnaireRecord = {
+      id: 'q-1',
+      status: 'Answered',
+      questions: [
+        { prompt: 'First?', answer: 'One' },
+        { prompt: 'Second?', answer: '' },
+      ],
+      createdAt: '2026-12-30T10:00:00.000Z',
+      resolvedAt: '2026-12-30T10:05:00.000Z',
+    };
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      requestQuestionnaire: (input) => {
+        inputs.push(input);
+        return Promise.resolve(record);
+      },
+    });
+    activeSessions.push(session);
+
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
+      ARTIFACT_HARNESS_NOTE,
+      QUESTIONNAIRE_HARNESS_NOTE,
+    ]);
+    const fake = createFakeExtensionApi();
+    await (questionnaireExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([QUESTIONNAIRE_TOOL_NAME]);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('questionnaire tool was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      { questions: [{ prompt: 'First?' }, { prompt: 'Second?' }] },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(inputs).toEqual([{ questions: [{ prompt: 'First?' }, { prompt: 'Second?' }] }]);
+    expect(result.isError).toBeUndefined();
+    expect(result.details).toMatchObject({ id: 'q-1', status: 'Answered' });
+    await session.stop();
+  });
+
+  it('rejects questionnaire calls with a clear error when no worker requester is passed', async () => {
+    const session = await startSession();
+    const fake = createFakeExtensionApi();
+    await (questionnaireExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('questionnaire tool was not registered');
+    }
+
+    const result = await tool.execute(
+      'call-1',
+      { questions: [{ prompt: 'First?' }, { prompt: 'Second?' }] },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(
+      result.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join(''),
+    ).toContain('unavailable');
+    await session.stop();
+  });
+
+  it('appends a Questionnaire harness note covering the two-Question rule, chat deferral, subagent wait, and optional recommendation', () => {
+    const note = QUESTIONNAIRE_HARNESS_NOTE.toLowerCase();
+    expect(QUESTIONNAIRE_HARNESS_NOTE).toContain(QUESTIONNAIRE_TOOL_NAME);
+    expect(note).toContain('two or more');
+    expect(note).toContain('single questions stay in ordinary chat');
+    expect(note).toContain('one questionnaire');
+    expect(note).toContain('subagent');
+    expect(note).toContain('wait');
+    expect(note).toContain('de-duplicate');
+    expect(note).toContain('recommendation');
+    expect(note).toContain('partial');
+    expect(note).toContain('terminal tui');
   });
 
   it('registers the Project extension with live prompt context, project_state and project_notes tools', async () => {
@@ -481,7 +584,10 @@ describe('startPiSession', () => {
     await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
 
     expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state', 'project_notes']);
-    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([ARTIFACT_HARNESS_NOTE]);
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
+      ARTIFACT_HARNESS_NOTE,
+      QUESTIONNAIRE_HARNESS_NOTE,
+    ]);
     const event = {
       type: 'before_agent_start',
       systemPrompt: 'base',

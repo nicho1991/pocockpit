@@ -24,6 +24,10 @@ import {
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
   parseProjectRecord,
+  parseQuestionnaireDismissRequest,
+  parseQuestionnaireSnapshot,
+  parseQuestionnaireSnapshotRequest,
+  parseQuestionnaireSubmitRequest,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
   parseSandboxSnapshot,
@@ -55,6 +59,7 @@ import type {
   DraftSendResult,
   OpenArtifactResult,
   PocockpitBridge,
+  QuestionnaireSnapshot,
   SandboxStartResult,
   SandboxTerminateRequest,
   SandboxTerminateResult,
@@ -416,6 +421,59 @@ const bridge: PocockpitBridge = {
     } catch {
       return { ok: false, error: 'The Sandbox could not be terminated.' };
     }
+  },
+  async getQuestionnaireSnapshot(sessionId: string): Promise<QuestionnaireSnapshot> {
+    const request = parseQuestionnaireSnapshotRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Questionnaire snapshot request');
+    }
+    const fallback: QuestionnaireSnapshot = { sessionId: request.sessionId, records: [] };
+    try {
+      const payload: unknown = await ipcRenderer.invoke(
+        IPC_CHANNELS.questionnaireSnapshot,
+        request,
+      );
+      return parseQuestionnaireSnapshot(payload) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  async submitQuestionnaire(
+    sessionId: string,
+    id: string,
+    answers: readonly string[],
+    remarks: string,
+  ): Promise<boolean> {
+    const parsed = parseQuestionnaireSubmitRequest({ sessionId, id, answers, remarks });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Questionnaire submit request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.questionnaireSubmit, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  async dismissQuestionnaire(sessionId: string, id: string): Promise<boolean> {
+    const parsed = parseQuestionnaireDismissRequest({ sessionId, id });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Questionnaire dismiss request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.questionnaireDismiss, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  onQuestionnaireChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.questionnaireChanged, (_event, payload: unknown) => {
+      const snapshot = parseQuestionnaireSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
   },
 };
 

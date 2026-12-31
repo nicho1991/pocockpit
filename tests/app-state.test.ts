@@ -28,6 +28,8 @@ import type {
   StateErrorLogger,
 } from '../src/main/app-state';
 import type { AttachmentsState } from '../src/shared/attachment-store';
+import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
+import type { QuestionnaireRecord, QuestionnairesState } from '../src/shared/questionnaire';
 
 const cleanups: (() => void)[] = [];
 
@@ -95,6 +97,31 @@ const attachments: AttachmentsState = {
       sandboxName: 'work-ab12cd',
     },
   },
+};
+
+const answeredQuestionnaire: QuestionnaireRecord = {
+  id: 'q-answered',
+  status: 'Answered',
+  context: 'Lock the schema.',
+  questions: [
+    { prompt: 'Which database?', recommendation: 'PostgreSQL', answer: 'PostgreSQL' },
+    { prompt: 'Which deployment?', answer: '' },
+  ],
+  remarks: 'Ready when you are.',
+  createdAt: '2026-12-30T10:00:00.000Z',
+  resolvedAt: '2026-12-30T10:05:00.000Z',
+};
+
+const pendingQuestionnaire: QuestionnaireRecord = {
+  id: 'q-pending',
+  status: 'Pending',
+  questions: [{ prompt: 'First?' }, { prompt: 'Second?', recommendation: 'Recommended' }],
+  createdAt: '2026-12-30T10:10:00.000Z',
+};
+
+const questionnaires: QuestionnairesState = {
+  version: QUESTIONNAIRES_STATE_VERSION,
+  sessions: { 'sess-1': [answeredQuestionnaire] },
 };
 
 describe('parseAppState catalog v3', () => {
@@ -432,6 +459,97 @@ describe('parseAppState catalog v3', () => {
   });
 });
 
+describe('parseAppState questionnaires', () => {
+  it('parses versioned Questionnaires state and keeps sections independent', () => {
+    expect(parseAppState({ questionnaires })).toEqual({ questionnaires });
+    expect(
+      parseAppState({
+        window: { width: 900, height: 600 },
+        catalog,
+        attachments,
+        questionnaires: {
+          version: QUESTIONNAIRES_STATE_VERSION,
+          sessions: { 'sess-1': [answeredQuestionnaire, pendingQuestionnaire] },
+        },
+      }),
+    ).toEqual({
+      window: { width: 900, height: 600 },
+      catalog,
+      attachments,
+      questionnaires: {
+        version: 1,
+        sessions: {
+          'sess-1': [
+            answeredQuestionnaire,
+            {
+              ...pendingQuestionnaire,
+              status: 'Stale',
+              resolvedAt: pendingQuestionnaire.createdAt,
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('skips malformed Questionnaire records and Sessions', () => {
+    expect(
+      parseAppState({
+        questionnaires: {
+          version: QUESTIONNAIRES_STATE_VERSION,
+          sessions: {
+            s1: [
+              answeredQuestionnaire,
+              { id: 'broken' },
+              null,
+              { ...answeredQuestionnaire, id: 'bad-status', status: 'Nope' },
+            ],
+            s2: 'not an array',
+            '': [answeredQuestionnaire],
+          },
+        },
+      }),
+    ).toEqual({
+      questionnaires: { version: 1, sessions: { s1: [answeredQuestionnaire] } },
+    });
+  });
+
+  it('normalizes persisted Pending records to Stale with a deterministic resolvedAt', () => {
+    expect(
+      parseAppState({
+        questionnaires: {
+          version: QUESTIONNAIRES_STATE_VERSION,
+          sessions: { s1: [pendingQuestionnaire] },
+        },
+      }),
+    ).toEqual({
+      questionnaires: {
+        version: 1,
+        sessions: {
+          s1: [
+            {
+              ...pendingQuestionnaire,
+              status: 'Stale',
+              resolvedAt: pendingQuestionnaire.createdAt,
+            },
+          ],
+        },
+      },
+    });
+  });
+
+  it('drops an unknown Questionnaires version without touching other sections', () => {
+    expect(
+      parseAppState({
+        window: { width: 900, height: 600 },
+        catalog,
+        attachments,
+        questionnaires: { version: 2, sessions: { s1: [answeredQuestionnaire] } },
+      }),
+    ).toEqual({ window: { width: 900, height: 600 }, catalog, attachments });
+  });
+});
+
 describe('mergeAppState', () => {
   it('merges window, catalog and attachments independently', () => {
     const current: AppState = {
@@ -459,6 +577,32 @@ describe('mergeAppState', () => {
     expect(mergeAppState(current, {})).toEqual(current);
     expect(mergeAppState(null, { catalog })).toEqual({ catalog });
     expect(mergeAppState(null, {})).toEqual({});
+  });
+
+  it('merges Questionnaires shallowly and preserves them when other sections change', () => {
+    const current: AppState = {
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments,
+      questionnaires,
+    };
+
+    expect(mergeAppState(current, { catalog: { version: 3, projects: [], sessions: [] } })).toEqual(
+      {
+        window: { width: 800, height: 600 },
+        catalog: { version: 3, projects: [], sessions: [] },
+        attachments,
+        questionnaires,
+      },
+    );
+    const nextQuestionnaires: QuestionnairesState = { version: 1, sessions: {} };
+    expect(mergeAppState(current, { questionnaires: nextQuestionnaires })).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments,
+      questionnaires: nextQuestionnaires,
+    });
+    expect(mergeAppState(null, { questionnaires })).toEqual({ questionnaires });
   });
 });
 
@@ -688,5 +832,39 @@ describe('createStateStore', () => {
     expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(false);
     expect(messages.filter((message) => message.includes('failed to read'))).toHaveLength(2);
     expect(messages.filter((message) => message.includes('failed to write'))).toHaveLength(2);
+  });
+
+  it('persists Questionnaires without clobbering window, catalog or attachments', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.getQuestionnaires()).toBeNull();
+    expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveAttachments(attachments)).toBe(true);
+    expect(store.saveQuestionnaires(questionnaires)).toBe(true);
+
+    expect(store.getQuestionnaires()).toEqual(questionnaires);
+    expect(readAppState(statePath)).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments,
+      questionnaires,
+    });
+  });
+
+  it('keeps Questionnaires when catalog, window geometry or attachments change', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.saveQuestionnaires(questionnaires)).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveWindowGeometry({ width: 1024, height: 768 })).toBe(true);
+    expect(store.saveAttachments(attachments)).toBe(true);
+
+    expect(store.getQuestionnaires()).toEqual(questionnaires);
+    expect(readAppState(statePath)?.questionnaires).toEqual(questionnaires);
   });
 });

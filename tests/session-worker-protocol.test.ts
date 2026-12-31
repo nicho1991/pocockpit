@@ -6,6 +6,16 @@ import {
 } from '../src/shared/session-worker-protocol';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 
+const PENDING_QUESTIONNAIRE = {
+  id: 'q-1',
+  context: 'We need to lock down the schema.',
+  questions: [
+    { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
+    { prompt: 'Which deployment target?' },
+  ],
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
 const SANDBOX_SNAPSHOT: WorkerSandboxSnapshot = {
   attachedName: 'alpha-abc123',
   state: 'live',
@@ -114,6 +124,41 @@ describe('parseMainToWorkerMessage', () => {
     });
     expect(
       parseMainToWorkerMessage({
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: ['PostgreSQL', ''],
+        remarks: 'Ship it',
+      }),
+    ).toEqual({
+      type: 'questionnaire-resolve',
+      id: 'q-1',
+      outcome: 'Answered',
+      answers: ['PostgreSQL', ''],
+      remarks: 'Ship it',
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'questionnaire-resolve',
+        id: 'q-2',
+        outcome: 'Answered',
+        answers: ['PostgreSQL'],
+      }),
+    ).toEqual({
+      type: 'questionnaire-resolve',
+      id: 'q-2',
+      outcome: 'Answered',
+      answers: ['PostgreSQL'],
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'questionnaire-resolve',
+        id: 'q-3',
+        outcome: 'Dismissed',
+      }),
+    ).toEqual({ type: 'questionnaire-resolve', id: 'q-3', outcome: 'Dismissed' });
+    expect(
+      parseMainToWorkerMessage({
         type: 'project-notes-response',
         requestId: 5,
         payload: '{"status":"ungrouped"}',
@@ -194,6 +239,38 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'projects-state-response', requestId: 1, payload: '' },
       { type: 'projects-state-response', requestId: 1, payload: null },
       { type: 'projects-state-response', requestId: 1, payload: 7 },
+      { type: 'questionnaire-resolve', outcome: 'Answered', answers: [] },
+      { type: 'questionnaire-resolve', id: '', outcome: 'Answered', answers: [] },
+      { type: 'questionnaire-resolve', id: 7, outcome: 'Answered', answers: [] },
+      { type: 'questionnaire-resolve', id: 'q-1' },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Pending' },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Stale' },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'answered', answers: [] },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered' },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: 'yes' },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: null },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: [7] },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: ['ok', null] },
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: Array.from({ length: 21 }, () => ''),
+      },
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: ['ok'],
+        remarks: 7,
+      },
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Dismissed',
+        answers: [],
+      },
+      { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed', remarks: 'no' },
       { type: 'project-notes-response', payload: '{}' },
       { type: 'project-notes-response', requestId: 0, payload: '{}' },
       { type: 'project-notes-response', requestId: -1, payload: '{}' },
@@ -321,6 +398,16 @@ describe('parseWorkerToMainMessage', () => {
       requestId: 10,
       projectId: 'p_1',
     });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'questionnaire-pending',
+        pending: PENDING_QUESTIONNAIRE,
+      }),
+    ).toEqual({ type: 'questionnaire-pending', pending: PENDING_QUESTIONNAIRE });
+    expect(parseWorkerToMainMessage({ type: 'questionnaire-stale', id: 'q-1' })).toEqual({
+      type: 'questionnaire-stale',
+      id: 'q-1',
+    });
     expect(parseWorkerToMainMessage({ type: 'project-notes-request', requestId: 11 })).toEqual({
       type: 'project-notes-request',
       requestId: 11,
@@ -369,6 +456,28 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'projects-state-request', requestId: 9, projectId: '' },
       { type: 'projects-state-request', requestId: 9, projectId: 7 },
       { type: 'projects-state-request', requestId: 9, projectId: null },
+      { type: 'questionnaire-pending' },
+      { type: 'questionnaire-pending', pending: null },
+      { type: 'questionnaire-pending', pending: {} },
+      { type: 'questionnaire-pending', pending: { ...PENDING_QUESTIONNAIRE, id: '' } },
+      {
+        type: 'questionnaire-pending',
+        pending: { ...PENDING_QUESTIONNAIRE, context: '   ' },
+      },
+      {
+        type: 'questionnaire-pending',
+        pending: { ...PENDING_QUESTIONNAIRE, questions: [{ prompt: 'Only one?' }] },
+      },
+      {
+        type: 'questionnaire-pending',
+        pending: {
+          ...PENDING_QUESTIONNAIRE,
+          questions: [{ prompt: 'First?' }, { prompt: 'Second?', recommendation: '   ' }],
+        },
+      },
+      { type: 'questionnaire-stale' },
+      { type: 'questionnaire-stale', id: '' },
+      { type: 'questionnaire-stale', id: 7 },
       { type: 'project-notes-request' },
       { type: 'project-notes-request', requestId: 0 },
       { type: 'project-notes-request', requestId: -1 },

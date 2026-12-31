@@ -66,7 +66,13 @@ describe('Project Note exact copy and states', () => {
 describe('Notes main tab shell and visibility', () => {
   it('declares the Notes tab after Sandboxes and the Notes pane hidden by default', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
-    expect(ids).toEqual(['tab-terminal', 'tab-artifacts', 'tab-sandboxes', 'tab-notes']);
+    expect(ids).toEqual([
+      'tab-terminal',
+      'tab-artifacts',
+      'tab-questions',
+      'tab-sandboxes',
+      'tab-notes',
+    ]);
     expect(html).toMatch(/id="tab-notes"[^>]*hidden/u);
     expect(html).toContain('id="notes-pane"');
     expect(html).toContain('class="notes-pane"');
@@ -80,7 +86,7 @@ describe('Notes main tab shell and visibility', () => {
     expect(rendererSource).toContain('projectSelected: selectedProject !== null');
     expect(rendererSource).toContain('notesTab.hidden = !visibility.notesEnabled;');
     expect(rendererSource).toContain(
-      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.notesEnabled,\n  )',
+      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.questionsEnabled,\n    visibility.notesEnabled,\n  )',
     );
     expect(rendererSource).toContain(
       'if (resolvedTab !== activeMainTab) {\n    activeMainTab = resolvedTab;\n  }',

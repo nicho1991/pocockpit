@@ -1,4 +1,5 @@
 import type { SessionQueueState } from './queue';
+import type { PendingQuestionnaire } from './questionnaire';
 
 export const SESSION_TITLE_MAX_LENGTH = 60;
 export const SESSION_TITLE_FALLBACK = 'Untitled session';
@@ -16,6 +17,7 @@ export interface SessionSummary {
   readonly unread?: boolean;
   readonly queue?: SessionQueueState;
   readonly error?: string;
+  readonly pendingQuestionnaire?: PendingQuestionnaire;
 }
 
 export interface SessionTitleSource {

@@ -28,6 +28,30 @@ _Avoid_: chat, thread, agent
 A link, image, or file that the agent of a **Session** explicitly published into that **Session** for the human to open. Belongs to one **Session** only.
 _Avoid_: attachment, output, deliverable, asset
 
+**Questionnaire**:
+A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
+_Avoid_: interview form, survey, question batch
+
+**Question**:
+One question on a **Questionnaire**, with its own free-text answer field and optional recommendation. Single questions asked in chat are not a **Questionnaire**.
+_Avoid_: query, prompt
+
+**Stale Questionnaire**:
+An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Questions Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
+_Avoid_: expired questionnaire, cancelled form
+
+**Dismissed Questionnaire**:
+An unanswered **Questionnaire** the human explicitly closes via Dismiss without filling it in; the agent is told the human skipped it. It stays in the **Questions Tab** history.
+_Avoid_: cancelled questionnaire
+
+**Remarks**:
+Optional free text the human attaches to a whole **Questionnaire**, alongside the per-**Question** answers.
+_Avoid_: additional context, notes
+
+**Questions Tab**:
+The main-pane tab next to **Artifacts** where a **Session**'s **Questionnaires** are listed: unanswered ones render their form there, and answered ones stay as history to revisit.
+_Avoid_: interview tab, questions panel
+
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
@@ -61,7 +85,7 @@ The main-pane page opened from the project rail's icon-only Archived Projects bu
 _Avoid_: archive view, archived projects dialog
 
 **Archived Project Page**:
-The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Artifacts` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
+The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Artifacts` / `Questions` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
 _Avoid_: archive view, archived project modal
 
 **Sidebar**:

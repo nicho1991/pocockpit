@@ -22,6 +22,12 @@ import { normalizeProjectName } from './project';
 import type { ProjectRecord } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
+import {
+  QUESTIONNAIRE_MAX_QUESTIONS,
+  parsePendingQuestionnaire,
+  parseQuestionnaireRecord,
+} from './questionnaire';
+import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
 
 export type { DraftCommand } from './draft-command';
 
@@ -67,6 +73,10 @@ export const IPC_CHANNELS = {
   sandboxChanged: 'sandbox:changed',
   sandboxStart: 'sandbox:start',
   sandboxTerminate: 'sandbox:terminate',
+  questionnaireSnapshot: 'questionnaire:snapshot',
+  questionnaireChanged: 'questionnaire:changed',
+  questionnaireSubmit: 'questionnaire:submit',
+  questionnaireDismiss: 'questionnaire:dismiss',
 } as const;
 
 export interface TerminalSize {
@@ -191,6 +201,32 @@ export type DraftSendResult =
   | { readonly ok: true; readonly sessionId: string }
   | { readonly ok: false; readonly error: string };
 
+export interface QuestionnaireSnapshot {
+  readonly sessionId: string;
+  readonly records: readonly QuestionnaireRecord[];
+}
+
+export const EMPTY_QUESTIONNAIRE_SNAPSHOT: QuestionnaireSnapshot = {
+  sessionId: '',
+  records: [],
+};
+
+export interface QuestionnaireSnapshotRequest {
+  readonly sessionId: string;
+}
+
+export interface QuestionnaireSubmitRequest {
+  readonly sessionId: string;
+  readonly id: string;
+  readonly answers: readonly string[];
+  readonly remarks: string;
+}
+
+export interface QuestionnaireDismissRequest {
+  readonly sessionId: string;
+  readonly id: string;
+}
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   projects: [],
   sessions: [],
@@ -244,6 +280,15 @@ export interface PocockpitBridge {
   onSandboxChanged(listener: (snapshot: SandboxSnapshot) => void): void;
   startSandbox(sessionId: string): Promise<SandboxStartResult>;
   terminateSandbox(request: SandboxTerminateRequest): Promise<SandboxTerminateResult>;
+  getQuestionnaireSnapshot(sessionId: string): Promise<QuestionnaireSnapshot>;
+  submitQuestionnaire(
+    sessionId: string,
+    id: string,
+    answers: readonly string[],
+    remarks: string,
+  ): Promise<boolean>;
+  dismissQuestionnaire(sessionId: string, id: string): Promise<boolean>;
+  onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -824,6 +869,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     unread?: boolean;
     queue?: SessionQueueState;
     error?: string;
+    pendingQuestionnaire?: PendingQuestionnaire;
   } = {
     id,
     path: sessionPath,
@@ -856,6 +902,14 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
       return null;
     }
     summary.error = error;
+  }
+  const rawPendingQuestionnaire = record['pendingQuestionnaire'];
+  if (rawPendingQuestionnaire !== undefined) {
+    const pendingQuestionnaire = parsePendingQuestionnaire(rawPendingQuestionnaire);
+    if (pendingQuestionnaire === null) {
+      return null;
+    }
+    summary.pendingQuestionnaire = pendingQuestionnaire;
   }
   return summary;
 }
@@ -1159,6 +1213,79 @@ export function parseDraftSandboxDropRequest(value: unknown): DraftSandboxDropRe
 
 export function parseDraftSandboxDropResult(value: unknown): boolean {
   return value === true;
+}
+
+const MAX_QUESTIONNAIRE_TEXT_LENGTH = 20000;
+
+export function parseQuestionnaireSnapshotRequest(
+  value: unknown,
+): QuestionnaireSnapshotRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  return isNonEmptyString(sessionId) ? { sessionId } : null;
+}
+
+export function parseQuestionnaireSnapshot(value: unknown): QuestionnaireSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const rawRecords = value['records'];
+  if (!isNonEmptyString(sessionId) || !Array.isArray(rawRecords)) {
+    return null;
+  }
+  const records: QuestionnaireRecord[] = [];
+  for (const entry of rawRecords) {
+    const record = parseQuestionnaireRecord(entry);
+    if (record === null) {
+      return null;
+    }
+    records.push(record);
+  }
+  return { sessionId, records };
+}
+
+export function parseQuestionnaireSubmitRequest(value: unknown): QuestionnaireSubmitRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const id = value['id'];
+  const rawAnswers = value['answers'];
+  const remarks = value['remarks'];
+  if (!isNonEmptyString(sessionId) || !isNonEmptyString(id)) {
+    return null;
+  }
+  if (!Array.isArray(rawAnswers) || rawAnswers.length > QUESTIONNAIRE_MAX_QUESTIONS) {
+    return null;
+  }
+  const answers: string[] = [];
+  for (const entry of rawAnswers) {
+    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+      return null;
+    }
+    answers.push(entry);
+  }
+  if (typeof remarks !== 'string' || remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+    return null;
+  }
+  return { sessionId, id, answers, remarks };
+}
+
+export function parseQuestionnaireDismissRequest(
+  value: unknown,
+): QuestionnaireDismissRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const id = value['id'];
+  if (!isNonEmptyString(sessionId) || !isNonEmptyString(id)) {
+    return null;
+  }
+  return { sessionId, id };
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

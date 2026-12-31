@@ -6,6 +6,8 @@ import type { AttachmentsState } from '../shared/attachment-store';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
+import { parseQuestionnairesState } from '../shared/questionnaire';
+import type { QuestionnairesState } from '../shared/questionnaire';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
@@ -34,6 +36,7 @@ export interface AppState {
   readonly window?: WindowGeometry;
   readonly catalog?: CatalogState;
   readonly attachments?: AttachmentsState;
+  readonly questionnaires?: QuestionnairesState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -43,9 +46,11 @@ export interface AppStateStore {
   getWindowGeometry(): WindowGeometry | null;
   getCatalog(): CatalogState | null;
   getAttachments(): AttachmentsState | null;
+  getQuestionnaires(): QuestionnairesState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
+  saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -242,6 +247,7 @@ export function parseAppState(value: unknown): AppState | null {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
+    questionnaires?: QuestionnairesState;
   } = {};
 
   const geometry = parseWindowGeometry(value['window']);
@@ -257,6 +263,11 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedAttachments = parseAttachmentsState(value['attachments']);
   if (parsedAttachments !== null) {
     state.attachments = parsedAttachments;
+  }
+
+  const parsedQuestionnaires = parseQuestionnairesState(value['questionnaires']);
+  if (parsedQuestionnaires !== null) {
+    state.questionnaires = parsedQuestionnaires;
   }
 
   return state;
@@ -323,15 +334,18 @@ export function mergeAppState(
     readonly window?: WindowGeometry;
     readonly catalog?: CatalogState;
     readonly attachments?: AttachmentsState;
+    readonly questionnaires?: QuestionnairesState;
   },
 ): AppState {
   const window = patch.window ?? current?.window;
   const catalog = patch.catalog ?? current?.catalog;
   const attachments = patch.attachments ?? current?.attachments;
+  const questionnaires = patch.questionnaires ?? current?.questionnaires;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
+    questionnaires?: QuestionnairesState;
   } = {};
   if (window !== undefined) {
     next.window = window;
@@ -341,6 +355,9 @@ export function mergeAppState(
   }
   if (attachments !== undefined) {
     next.attachments = attachments;
+  }
+  if (questionnaires !== undefined) {
+    next.questionnaires = questionnaires;
   }
   return next;
 }
@@ -362,6 +379,9 @@ export function createStateStore(
     getAttachments() {
       return readState()?.attachments ?? null;
     },
+    getQuestionnaires() {
+      return readState()?.questionnaires ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
@@ -370,6 +390,9 @@ export function createStateStore(
     },
     saveAttachments(attachments) {
       return writeAppState(statePath, mergeAppState(readState(), { attachments }), logError);
+    },
+    saveQuestionnaires(questionnaires) {
+      return writeAppState(statePath, mergeAppState(readState(), { questionnaires }), logError);
     },
   };
 }

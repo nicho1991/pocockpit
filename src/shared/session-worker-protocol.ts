@@ -5,6 +5,8 @@ import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
+import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
+import type { PendingQuestionnaire } from './questionnaire';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
@@ -44,6 +46,13 @@ export type MainToWorkerMessage =
       readonly payload: string;
     }
   | { readonly type: 'sandbox-snapshot'; readonly snapshot: WorkerSandboxSnapshot }
+  | {
+      readonly type: 'questionnaire-resolve';
+      readonly id: string;
+      readonly outcome: 'Answered' | 'Dismissed';
+      readonly answers?: readonly string[];
+      readonly remarks?: string;
+    }
   | { readonly type: 'stop' };
 
 export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
@@ -54,6 +63,8 @@ export type WorkerToMainMessage =
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
+  | { readonly type: 'questionnaire-pending'; readonly pending: PendingQuestionnaire }
+  | { readonly type: 'questionnaire-stale'; readonly id: string }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
   | {
@@ -195,6 +206,44 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     const snapshot = parseWorkerSandboxSnapshot(value['snapshot']);
     return snapshot === null ? null : { type: 'sandbox-snapshot', snapshot };
   }
+  if (type === 'questionnaire-resolve') {
+    const id = value['id'];
+    const outcome = value['outcome'];
+    if (!isNonEmptyString(id)) {
+      return null;
+    }
+    if (outcome === 'Answered') {
+      const rawAnswers = value['answers'];
+      if (!Array.isArray(rawAnswers) || rawAnswers.length > QUESTIONNAIRE_MAX_QUESTIONS) {
+        return null;
+      }
+      const answers: string[] = [];
+      for (const entry of rawAnswers) {
+        if (typeof entry !== 'string') {
+          return null;
+        }
+        answers.push(entry);
+      }
+      const remarks = value['remarks'];
+      if (remarks !== undefined && typeof remarks !== 'string') {
+        return null;
+      }
+      return {
+        type: 'questionnaire-resolve',
+        id,
+        outcome: 'Answered',
+        answers,
+        ...(remarks !== undefined ? { remarks } : {}),
+      };
+    }
+    if (outcome === 'Dismissed') {
+      if (value['answers'] !== undefined || value['remarks'] !== undefined) {
+        return null;
+      }
+      return { type: 'questionnaire-resolve', id, outcome: 'Dismissed' };
+    }
+    return null;
+  }
   if (type === 'stop') {
     return { type: 'stop' };
   }
@@ -266,6 +315,14 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'artifact') {
     const artifact = parseArtifact(value['artifact']);
     return artifact === null ? null : { type: 'artifact', artifact };
+  }
+  if (type === 'questionnaire-pending') {
+    const pending = parsePendingQuestionnaire(value['pending']);
+    return pending === null ? null : { type: 'questionnaire-pending', pending };
+  }
+  if (type === 'questionnaire-stale') {
+    const id = value['id'];
+    return isNonEmptyString(id) ? { type: 'questionnaire-stale', id } : null;
   }
   if (type === 'error') {
     const message = value['message'];

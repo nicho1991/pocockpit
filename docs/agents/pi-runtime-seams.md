@@ -25,7 +25,8 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 ## Per-Session Project prompt context, `project_state` and `project_notes` are parent-only
 
 - `createProjectExtension` is an inline factory in `createRuntime`'s
-  `extensionFactories` (alongside the Artifact and Sandbox extensions), so it is
+  `extensionFactories` (alongside the Artifact, Questionnaire and Sandbox
+  extensions), so it is
   Session-scoped and available from the first request. On every
   `before_agent_start` it writes `projectPromptContext(...)` into
   `event.systemPromptOptions.sections['projects']` and returns no `systemPrompt`
@@ -104,6 +105,34 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   toolset into child Sessions from the shared snapshot provider" — child gets
   only `sandbox_*` tools and the `<sandbox>` section, no `project_state`,
   `project_notes` or `projects` section), `tests/sandbox-agent-dir.test.ts`.
+
+## Questionnaire tool, harness note, and pending-Questionnaire settle
+
+- `createQuestionnaireExtension` is the fourth inline factory in
+  `createRuntime`'s `extensionFactories`, next to the Artifact, Project and
+  Sandbox extensions, so the `questionnaire` tool is Session-scoped from the
+  first request. `QUESTIONNAIRE_HARNESS_NOTE` is appended after
+  `ARTIFACT_HARNESS_NOTE` in `appendSystemPrompt`.
+- The tool takes two or more Questions with an optional recommendation each and
+  an optional context note, calls `requestQuestionnaire(input, signal)`, and
+  returns the settled record. `requestQuestionnaire` is passed in by the worker
+  (`session-worker.ts`), so a missing requester fails closed with
+  `QUESTIONNAIRE_UNAVAILABLE_TEXT` instead of asking silently.
+- One Questionnaire is pending per Session at a time: the worker rejects a
+  second concurrent request, posts `questionnaire-pending` to main, and settles
+  only from the correlated `questionnaire-resolve { id, outcome, answers?,
+remarks? }`. `questionnaire-stale { id }` closes a pending Questionnaire when
+  the Session aborts, stops, exits or the worker runtime is disposed, so the
+  agent learns it was superseded rather than receiving answers.
+- Source: `src/main/questionnaire-extension.ts`, `src/shared/questionnaire.ts`,
+  `src/main/session-worker.ts`, `src/main/pi-runtime.ts`,
+  `src/shared/session-worker-protocol.ts`.
+- Tests: `tests/questionnaire-extension.test.ts`,
+  `tests/questionnaire.test.ts`, `tests/session-worker-protocol.test.ts`,
+  `tests/session-worker.test.ts` (pending, answered, dismissed, aborted, stop
+  and dispose settle), `tests/pi-runtime.test.ts` ("registers the Questionnaire
+  extension and harness note in the resource loader", plus the fail-closed
+  default requester).
 
 ## All `sandbox_*` tools are registered per Session and fail closed
 
