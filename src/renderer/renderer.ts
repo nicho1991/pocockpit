@@ -3231,6 +3231,15 @@ function requestFootprintRemove(itemId: string): void {
   document.getElementById('footprint-confirm-remove')?.focus({ preventScroll: true });
 }
 
+function requestFootprintGroupRemove(group: FootprintGroupId): void {
+  footprintState = footprintReduce(footprintState, { type: 'request-group-confirm', group });
+  if (footprintState.pendingConfirm === null) {
+    return;
+  }
+  renderSettingsPaneDom();
+  document.getElementById('footprint-confirm-group-remove')?.focus({ preventScroll: true });
+}
+
 function cancelFootprintRemove(): void {
   const pending = footprintState.pendingConfirm;
   if (pending === null) {
@@ -3243,7 +3252,9 @@ function cancelFootprintRemove(): void {
       document.querySelectorAll<HTMLElement>('[data-action="remove"]'),
     ).find((element) => element.dataset['item'] === pending.id);
     target?.focus({ preventScroll: true });
+    return;
   }
+  document.getElementById('footprint-clean-safe-items')?.focus({ preventScroll: true });
 }
 
 function confirmFootprintRemove(): void {
@@ -3252,7 +3263,7 @@ function confirmFootprintRemove(): void {
   }
   const pending = footprintState.pendingConfirm;
   const request = footprintState.pendingCleanup;
-  if (pending?.kind !== 'item' || request === null) {
+  if (pending === null || request === null) {
     return;
   }
   const group = footprintState.selectedGroup;
@@ -3313,6 +3324,7 @@ function renderSettingsPaneDom(): void {
         selectGroup: selectFootprintGroup,
         copyCommand: copyFootprintCommand,
         requestRemove: requestFootprintRemove,
+        requestGroupRemove: requestFootprintGroupRemove,
         cancelRemove: cancelFootprintRemove,
         confirmRemove: confirmFootprintRemove,
       },

@@ -297,8 +297,9 @@ describe('Footprint tab renderer', () => {
     expect(footprintPageSource).toContain('FOOTPRINT_COPY.cancel');
     expect(footprintPageSource).toContain("confirm.setAttribute('role', 'group');");
     expect(footprintPageSource).toContain("confirm.setAttribute('aria-label', 'Confirm remove');");
+    expect(footprintPageSource).toContain("createElement('span', 'fp-confirm-text', text)");
     expect(footprintPageSource).toContain(
-      "createElement('span', 'fp-confirm-text', FOOTPRINT_COPY.itemConfirm)",
+      "buildConfirmControls(FOOTPRINT_COPY.itemConfirm, 'item', item.id, actions)",
     );
     expect(footprintPageSource).toContain("confirmButton.dataset['action'] = 'confirm-remove';");
     expect(footprintPageSource).toContain("cancelButton.dataset['action'] = 'cancel-remove';");
@@ -330,6 +331,81 @@ describe('Footprint tab renderer', () => {
     expect(pane).toContain('cancelRemove: cancelFootprintRemove,');
     expect(pane).toContain('confirmRemove: confirmFootprintRemove,');
     expect(rendererSource).not.toContain('setInterval');
+  });
+
+  it('offers Clean safe items with a count pill only when the group has safe items', () => {
+    expect(footprintPageSource).toContain('buildGroupCleanControl');
+    expect(footprintPageSource).toContain('footprintGroupStats');
+    expect(footprintPageSource).toContain('if (stats.safeCount === 0) {');
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.cleanSafeItems');
+    expect(footprintPageSource).toContain("button.id = 'footprint-clean-safe-items';");
+    expect(footprintPageSource).toContain("button.dataset['action'] = 'clean-safe-items';");
+    expect(footprintPageSource).toContain("button.dataset['group'] = group;");
+    expect(footprintPageSource).toContain(
+      "createElement('span', 'fp-count-pill', String(stats.safeCount))",
+    );
+    expect(footprintPageSource).toContain('footprintSafeCountLabel(stats.safeCount)');
+    expect(footprintPageSource).toContain('actions.requestGroupRemove(group)');
+    expect(footprintPageSource).toContain("createElement('div', 'fp-b-clean')");
+    const detailHead = footprintPageSource.slice(
+      footprintPageSource.indexOf(
+        "const actionsWrap = createElement('div', 'fp-b-detail-actions');",
+      ),
+      footprintPageSource.indexOf('detail.append(head);'),
+    );
+    expect(detailHead).toContain('buildRefreshControl(state, actions.refresh)');
+    expect(detailHead).toContain('buildGroupCleanControl(');
+    expect(detailHead).toContain('actionsWrap.append(cleanControl);');
+  });
+
+  it('confirms group cleanup inline with the settled copy and no modal shell', () => {
+    expect(footprintPageSource).toContain('footprintGroupConfirmCopy(report, group)');
+    expect(footprintPageSource).toContain('isConfirmingGroup(state, group)');
+    expect(footprintPageSource).toContain(
+      "const suffix = targetKey === 'item' ? 'remove' : 'group-remove';",
+    );
+    expect(footprintPageSource).toContain('confirmButton.id = `footprint-confirm-${suffix}`;');
+    expect(footprintPageSource).toContain('cancelButton.id = `footprint-cancel-${suffix}`;');
+    expect(footprintPageSource).toContain("confirm.setAttribute('role', 'group');");
+    expect(footprintPageSource).toContain("confirm.setAttribute('aria-label', 'Confirm remove');");
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.confirmRemove');
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.cancel');
+    expect(footprintPageSource).toContain("confirmButton.dataset['action'] = 'confirm-remove';");
+    expect(footprintPageSource).toContain("cancelButton.dataset['action'] = 'cancel-remove';");
+    expect(footprintPageSource).not.toMatch(/dialog|modal|aria-modal|backdrop/iu);
+    expect(footprintPageSource).not.toContain('innerHTML');
+  });
+
+  it('wires group cleanup through the preload bridge and shared state transitions', () => {
+    const requestGroup = functionBody(rendererSource, 'requestFootprintGroupRemove');
+    expect(requestGroup).toContain("type: 'request-group-confirm'");
+    expect(requestGroup).toContain('renderSettingsPaneDom();');
+    expect(requestGroup).toContain("document.getElementById('footprint-confirm-group-remove')");
+    expect(requestGroup).toContain('?.focus({ preventScroll: true })');
+
+    const confirm = functionBody(rendererSource, 'confirmFootprintRemove');
+    expect(confirm).toContain('window.pocockpit.cleanupFootprint(request)');
+    expect(confirm).toContain('pending === null || request === null');
+    expect(confirm).not.toContain("pending?.kind !== 'item'");
+    expect(confirm).toContain("type: 'cleanup-completed'");
+
+    const cancel = functionBody(rendererSource, 'cancelFootprintRemove');
+    expect(cancel).toContain("document.getElementById('footprint-clean-safe-items')");
+
+    const pane = functionBody(rendererSource, 'renderSettingsPaneDom');
+    expect(pane).toContain('requestGroupRemove: requestFootprintGroupRemove,');
+
+    const keydown = rendererSource.slice(
+      rendererSource.indexOf("document.addEventListener(\n  'keydown',"),
+      rendererSource.indexOf('emptyNewSessionButton.addEventListener'),
+    );
+    expect(keydown).toContain('if (footprintState.pendingConfirm !== null) {');
+    expect(keydown).toContain("type: 'cancel-confirm'");
+    expect(keydown).toContain('closeSettingsPage();');
+    const settingsEscape = keydown.slice(keydown.indexOf('if (settingsPageOpen) {'));
+    expect(settingsEscape.indexOf("type: 'cancel-confirm'")).toBeLessThan(
+      settingsEscape.indexOf('closeSettingsPage();'),
+    );
   });
 
   it('renders inline results below the detail header and reports failures inline', () => {
@@ -399,6 +475,8 @@ describe('Settings page styling', () => {
       '.fp-confirm',
       '.fp-confirm-text',
       '.fp-cell-confirm',
+      '.fp-b-clean',
+      '.fp-count-pill',
     ]) {
       expect(styleSource).toContain(selector);
     }

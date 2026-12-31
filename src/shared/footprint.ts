@@ -121,6 +121,22 @@ export function footprintSizeLabel(bytes: number): string {
   return bytes > 0 ? formatFootprintSize(bytes) : FOOTPRINT_COPY.sizeDash;
 }
 
+function safeItemsUnit(count: number): string {
+  return count === 1 ? 'safe item' : 'safe items';
+}
+
+export function footprintSafeCountLabel(count: number): string {
+  return `${String(count)} ${safeItemsUnit(count)}`;
+}
+
+export function footprintGroupConfirmCopy(
+  report: FootprintReport | null,
+  group: FootprintGroupId,
+): string {
+  const stats = footprintGroupStats(report, group);
+  return `Remove ${footprintSafeCountLabel(stats.safeCount)} (${formatFootprintSize(stats.safeBytes)})?`;
+}
+
 export interface FootprintItem {
   readonly id: string;
   readonly path: string;
@@ -150,11 +166,17 @@ export interface FootprintCleanupRequest {
   readonly ids: readonly string[];
 }
 
+export interface FootprintCleanupFailure {
+  readonly id: string;
+  readonly message: string;
+}
+
 export type FootprintCleanupResult =
   | {
       readonly ok: true;
       readonly removed: readonly string[];
       readonly freedBytes: number;
+      readonly failed: readonly FootprintCleanupFailure[];
     }
   | { readonly ok: false; readonly error: string };
 
@@ -314,7 +336,12 @@ export function parseFootprintCleanupResult(value: unknown): FootprintCleanupRes
   if (value['ok'] === true) {
     const rawRemoved = value['removed'];
     const freedBytes = value['freedBytes'];
-    if (!Array.isArray(rawRemoved) || !isNonNegativeInteger(freedBytes)) {
+    const rawFailed = value['failed'];
+    if (
+      !Array.isArray(rawRemoved) ||
+      !isNonNegativeInteger(freedBytes) ||
+      !Array.isArray(rawFailed)
+    ) {
       return null;
     }
     const removed: string[] = [];
@@ -324,7 +351,19 @@ export function parseFootprintCleanupResult(value: unknown): FootprintCleanupRes
       }
       removed.push(entry);
     }
-    return { ok: true, removed, freedBytes };
+    const failed: FootprintCleanupFailure[] = [];
+    for (const entry of rawFailed) {
+      if (!isRecord(entry)) {
+        return null;
+      }
+      const id = entry['id'];
+      const message = entry['message'];
+      if (!isNonEmptyString(id) || !isNonEmptyString(message)) {
+        return null;
+      }
+      failed.push({ id, message });
+    }
+    return { ok: true, removed, freedBytes, failed };
   }
   if (value['ok'] === false) {
     const error = value['error'];
@@ -579,6 +618,12 @@ function pruneReport(
   };
 }
 
+function cleanupFailureText(failed: readonly FootprintCleanupFailure[]): string {
+  const messages = [...new Set(failed.map((entry) => entry.message))];
+  const subject = failed.length === 1 ? '1 item' : `${String(failed.length)} items`;
+  return `${subject} could not be removed: ${messages.join(' ')}`;
+}
+
 function withFootprintResult(
   state: FootprintUiState,
   group: FootprintGroupId,
@@ -760,14 +805,18 @@ export function footprintReduce(
       }
       const removedIds = new Set(parsed.removed);
       const itemResult = pendingItemId !== null ? reportItem(state.report, pendingItemId) : null;
-      const message =
+      const removedText =
         itemResult !== null
           ? `Removed ${itemResult.item.path} — freed ${formatFootprintSize(parsed.freedBytes)}`
-          : `Removed ${String(parsed.removed.length)} safe ${parsed.removed.length === 1 ? 'item' : 'items'} — freed ${formatFootprintSize(parsed.freedBytes)}`;
+          : `Removed ${footprintSafeCountLabel(parsed.removed.length)} — freed ${formatFootprintSize(parsed.freedBytes)}`;
+      const message =
+        parsed.failed.length > 0
+          ? `${removedText}; ${cleanupFailureText(parsed.failed)}`
+          : removedText;
       return {
         ...cleared,
         report: pruneReport(state.report, removedIds),
-        results: withFootprintResult(cleared, group, message, false),
+        results: withFootprintResult(cleared, group, message, parsed.failed.length > 0),
         copiedItemId:
           state.copiedItemId !== null && removedIds.has(state.copiedItemId)
             ? null

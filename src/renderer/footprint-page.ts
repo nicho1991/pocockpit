@@ -2,12 +2,14 @@ import {
   FOOTPRINT_COPY,
   FOOTPRINT_GROUPS,
   footprintCopyLabel,
+  footprintGroupConfirmCopy,
   footprintGroupDefinition,
   footprintGroupStats,
   footprintIsRefreshing,
   footprintItemsForGroup,
   footprintRefreshLabel,
   footprintReportTotals,
+  footprintSafeCountLabel,
   footprintScanStatusText,
   footprintSizeLabel,
   formatFootprintSize,
@@ -25,6 +27,7 @@ export interface FootprintTabActions {
   readonly selectGroup: (group: FootprintGroupId) => void;
   readonly copyCommand: (item: FootprintItem) => void;
   readonly requestRemove: (itemId: string) => void;
+  readonly requestGroupRemove: (group: FootprintGroupId) => void;
   readonly cancelRemove: () => void;
   readonly confirmRemove: () => void;
 }
@@ -143,27 +146,67 @@ function isConfirmingItem(state: FootprintUiState, itemId: string): boolean {
   return state.pendingConfirm?.kind === 'item' && state.pendingConfirm.id === itemId;
 }
 
-function buildConfirmControls(item: FootprintItem, actions: FootprintTabActions): HTMLElement {
+function isConfirmingGroup(state: FootprintUiState, group: FootprintGroupId): boolean {
+  return state.pendingConfirm?.kind === 'group' && state.pendingConfirm.group === group;
+}
+
+function buildConfirmControls(
+  text: string,
+  targetKey: 'item' | 'group',
+  targetId: string,
+  actions: FootprintTabActions,
+): HTMLElement {
+  const suffix = targetKey === 'item' ? 'remove' : 'group-remove';
   const confirm = createElement('div', 'fp-confirm');
   confirm.setAttribute('role', 'group');
   confirm.setAttribute('aria-label', 'Confirm remove');
-  confirm.append(createElement('span', 'fp-confirm-text', FOOTPRINT_COPY.itemConfirm));
+  confirm.append(createElement('span', 'fp-confirm-text', text));
   const confirmButton = createButton(FOOTPRINT_COPY.confirmRemove, 'btn btn-danger btn-small');
-  confirmButton.id = 'footprint-confirm-remove';
+  confirmButton.id = `footprint-confirm-${suffix}`;
   confirmButton.dataset['action'] = 'confirm-remove';
-  confirmButton.dataset['item'] = item.id;
+  confirmButton.dataset[targetKey] = targetId;
   confirmButton.addEventListener('click', () => {
     actions.confirmRemove();
   });
   const cancelButton = createButton(FOOTPRINT_COPY.cancel, 'btn btn-secondary btn-small');
-  cancelButton.id = 'footprint-cancel-remove';
+  cancelButton.id = `footprint-cancel-${suffix}`;
   cancelButton.dataset['action'] = 'cancel-remove';
-  cancelButton.dataset['item'] = item.id;
+  cancelButton.dataset[targetKey] = targetId;
   cancelButton.addEventListener('click', () => {
     actions.cancelRemove();
   });
   confirm.append(confirmButton, cancelButton);
   return confirm;
+}
+
+function buildGroupCleanControl(
+  state: FootprintUiState,
+  report: FootprintReport | null,
+  group: FootprintGroupId,
+  actions: FootprintTabActions,
+): HTMLElement | null {
+  const stats = footprintGroupStats(report, group);
+  if (stats.safeCount === 0) {
+    return null;
+  }
+  const wrap = createElement('div', 'fp-b-clean');
+  if (isConfirmingGroup(state, group)) {
+    wrap.append(
+      buildConfirmControls(footprintGroupConfirmCopy(report, group), 'group', group, actions),
+    );
+    return wrap;
+  }
+  const button = createButton(FOOTPRINT_COPY.cleanSafeItems, 'btn btn-secondary btn-small');
+  button.id = 'footprint-clean-safe-items';
+  button.dataset['action'] = 'clean-safe-items';
+  button.dataset['group'] = group;
+  button.addEventListener('click', () => {
+    actions.requestGroupRemove(group);
+  });
+  const pill = createElement('span', 'fp-count-pill', String(stats.safeCount));
+  pill.title = footprintSafeCountLabel(stats.safeCount);
+  wrap.append(button, pill);
+  return wrap;
 }
 
 function buildRow(
@@ -209,7 +252,7 @@ function buildRow(
     row.append(extra);
   } else if (confirming) {
     const extra = createElement('div', 'fp-cell-confirm');
-    extra.append(buildConfirmControls(item, actions));
+    extra.append(buildConfirmControls(FOOTPRINT_COPY.itemConfirm, 'item', item.id, actions));
     row.append(extra);
   }
   return row;
@@ -261,6 +304,10 @@ export function renderFootprintTab(container: HTMLElement, model: FootprintTabMo
   heading.append(title, createElement('p', '', group.blurb));
   const actionsWrap = createElement('div', 'fp-b-detail-actions');
   actionsWrap.append(buildRefreshControl(state, actions.refresh));
+  const cleanControl = buildGroupCleanControl(state, state.report, state.selectedGroup, actions);
+  if (cleanControl !== null) {
+    actionsWrap.append(cleanControl);
+  }
   head.append(heading, actionsWrap);
   detail.append(head);
 

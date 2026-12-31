@@ -9,6 +9,7 @@ import {
   parseFootprintCleanupRequest,
 } from '../shared/footprint';
 import type {
+  FootprintCleanupFailure,
   FootprintCleanupResult,
   FootprintGroup,
   FootprintGroupId,
@@ -612,26 +613,27 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
         }
         const requested = [...new Set(parsed.ids)];
         const removed: string[] = [];
+        const failed: FootprintCleanupFailure[] = [];
         let freedBytes = 0;
-        let firstError: string | null = null;
         const context: CleanupContext = { paths: options.paths, fs, runGit: gitRunner };
         for (const id of requested) {
           const item = safeItems.get(id);
           if (item === undefined) {
+            failed.push({ id, message: FOOTPRINT_CLEANUP_REFUSED_ERROR });
             continue;
           }
           const outcome = await deleteSafeFootprintItem(id, item, context);
           if (outcome.removed) {
             removed.push(id);
             freedBytes += outcome.freedBytes;
-          } else if (outcome.error !== null && firstError === null) {
-            firstError = outcome.error;
+          } else {
+            failed.push({ id, message: outcome.error ?? FOOTPRINT_CLEANUP_REFUSED_ERROR });
           }
         }
         if (removed.length > 0) {
-          return { ok: true, removed, freedBytes };
+          return { ok: true, removed, freedBytes, failed };
         }
-        return { ok: false, error: firstError ?? FOOTPRINT_CLEANUP_REFUSED_ERROR };
+        return { ok: false, error: failed[0]?.message ?? FOOTPRINT_CLEANUP_REFUSED_ERROR };
       } catch (error: unknown) {
         return { ok: false, error: errorMessage(error) };
       }

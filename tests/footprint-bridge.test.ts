@@ -73,7 +73,7 @@ function createHarness(options: HarnessOptions = {}): Harness {
     remove(ids) {
       removeCalls.push([...ids]);
       return Promise.resolve(
-        options.cleanupResult ?? { ok: true, removed: [...ids], freedBytes: 1024 },
+        options.cleanupResult ?? { ok: true, removed: [...ids], freedBytes: 1024, failed: [] },
       );
     },
   };
@@ -146,12 +146,12 @@ describe('Footprint cleanup bridge', () => {
   it('registers the cleanup channel and passes explicit item ids to the scanner', async () => {
     expect(IPC_CHANNELS.footprintCleanup).toBe('footprint:cleanup');
     const harness = createHarness({
-      cleanupResult: { ok: true, removed: ['safe-one'], freedBytes: 2048 },
+      cleanupResult: { ok: true, removed: ['safe-one'], freedBytes: 2048, failed: [] },
     });
 
     await expect(
       harness.cleanupHandler({ sender: harness.sender }, { ids: ['safe-one'] }),
-    ).resolves.toEqual({ ok: true, removed: ['safe-one'], freedBytes: 2048 });
+    ).resolves.toEqual({ ok: true, removed: ['safe-one'], freedBytes: 2048, failed: [] });
     expect(harness.removeCalls).toEqual([['safe-one']]);
   });
 
@@ -187,6 +187,20 @@ describe('Footprint cleanup bridge', () => {
       expect(result).toMatchObject({ ok: false });
     }
     expect(harness.removeCalls).toEqual([]);
+  });
+
+  it('passes through group batches and partial-failure results with explicit ids', async () => {
+    const partial: FootprintCleanupResult = {
+      ok: true,
+      removed: ['safe-one'],
+      freedBytes: 2048,
+      failed: [{ id: 'safe-two', message: 'Removal refused — the item no longer qualifies.' }],
+    };
+    const harness = createHarness({ cleanupResult: partial });
+    await expect(
+      harness.cleanupHandler({ sender: harness.sender }, { ids: ['safe-one', 'safe-two'] }),
+    ).resolves.toEqual(partial);
+    expect(harness.removeCalls).toEqual([['safe-one', 'safe-two']]);
   });
 
   it('passes through cleanup failures', async () => {

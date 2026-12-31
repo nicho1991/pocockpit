@@ -114,6 +114,7 @@ describe('Footprint cleanup preload bridge', () => {
       ok: true,
       removed: ['sandbox-dir-orphan'],
       freedBytes: 1024,
+      failed: [],
     };
     mocks.invoke.mockResolvedValueOnce(result);
 
@@ -151,6 +152,29 @@ describe('Footprint cleanup preload bridge', () => {
       ok: false,
       error: FOOTPRINT_CLEANUP_FAILED_ERROR,
     });
+  });
+
+  it('passes through partial-failure cleanup results with per-item failures', async () => {
+    const partial: FootprintCleanupResult = {
+      ok: true,
+      removed: ['sandbox-dir-orphan'],
+      freedBytes: 1024,
+      failed: [{ id: 'tmp-agent-stale1', message: 'Couldn’t remove the item.' }],
+    };
+    mocks.invoke.mockResolvedValueOnce(partial);
+    await expect(
+      bridge.cleanupFootprint({ ids: ['sandbox-dir-orphan', 'tmp-agent-stale1'] }),
+    ).resolves.toEqual(partial);
+
+    mocks.invoke.mockResolvedValueOnce({
+      ok: true,
+      removed: ['sandbox-dir-orphan'],
+      freedBytes: 1024,
+      failed: [{ id: 'tmp-agent-stale1' }],
+    });
+    await expect(
+      bridge.cleanupFootprint({ ids: ['sandbox-dir-orphan', 'tmp-agent-stale1'] }),
+    ).resolves.toEqual({ ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR });
   });
 
   it('passes through validated cleanup failures', async () => {
