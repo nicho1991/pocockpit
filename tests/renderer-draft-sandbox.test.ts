@@ -72,7 +72,7 @@ describe('Draft composer Sandbox opt-in', () => {
   it('wires validated start, retry and drop calls with an explicit Draft identity', () => {
     const renderer = functionBody(rendererSource, 'renderDraftPane');
     expect(renderer).toContain(
-      'startDraftSandbox({ draftId, workingDirectory: draftUi.draft?.workingDirectory ?? null })',
+      'startDraftSandbox({ draftId, workingDirectory: currentDraftWorkingDirectory() })',
     );
     expect(renderer).toContain('dropDraftSandboxFor(draftId)');
     expect(rendererSource).toContain('window.pocockpit.dropDraftSandbox(draftId)');

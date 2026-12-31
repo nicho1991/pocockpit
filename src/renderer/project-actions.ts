@@ -17,15 +17,3 @@ export function projectDestinationName(
   }
   return projects.find((project) => project.id === projectId)?.name ?? UNGROUPED_PROJECT_NAME;
 }
-
-export function restoredProjectSelection(
-  previousSelectedProjectId: string | null,
-  projects: readonly { readonly id: string }[],
-): string | null {
-  if (previousSelectedProjectId === null) {
-    return null;
-  }
-  return projects.some((project) => project.id === previousSelectedProjectId)
-    ? previousSelectedProjectId
-    : null;
-}

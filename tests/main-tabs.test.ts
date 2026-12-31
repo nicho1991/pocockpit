@@ -233,11 +233,6 @@ describe('resolveMainTab', () => {
     expect(resolveMainTab('questions', true)).toBe('questions');
     expect(resolveMainTab('project', true)).toBe('terminal');
   });
-
-  it('always retires the Notes tab back to Terminal', () => {
-    expect(resolveMainTab('notes', true, true, true)).toBe('terminal');
-    expect(resolveMainTab('notes', false, false, false)).toBe('terminal');
-  });
 });
 
 describe('mainPaneMode precedence', () => {

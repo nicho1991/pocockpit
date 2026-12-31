@@ -1,6 +1,5 @@
 import { PROJECT_NAME_MAX_LENGTH, checkProjectName, projectNameLength } from '../shared/project';
 
-export const NEW_PROJECT_PROVISIONAL_NAME = 'New Project';
 export const PROJECT_NAME_EMPTY_ERROR = 'Enter a Project name.';
 export const PROJECT_NAME_TOO_LONG_ERROR = `Project name must be ${String(PROJECT_NAME_MAX_LENGTH)} characters or fewer.`;
 export const PROJECT_RENAME_FAILED_ERROR = 'Couldn’t rename Project.';

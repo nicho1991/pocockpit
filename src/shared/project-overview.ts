@@ -19,6 +19,7 @@ export const PROJECT_OVERVIEW_PULL_REQUESTS_UNAVAILABLE =
   'Pull Requests unavailable. Check that gh is installed and signed in.';
 export const PROJECT_OVERVIEW_CONFLICT_BADGE = 'Conflict';
 export const PROJECT_OVERVIEW_SET_DIRECTORY_LABEL = 'Set Project Directory…';
+export const PROJECT_OVERVIEW_COPY_FLASH_MS = 1200;
 export const PROJECT_OVERVIEW_PR_STATUS_LABELS = {
   draft: 'Draft',
   ready: 'Ready',
