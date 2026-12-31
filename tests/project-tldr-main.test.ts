@@ -331,7 +331,9 @@ function lastProjectSnapshot(harness: Harness, projectId = PROJECT_ID) {
 
 describe('Session Manager Project TLDR coordinator', () => {
   it('triggers one writer per material-change turn, never for plain or ungrouped turns or Project Note saves', async () => {
-    const harness = await createHarness();
+    const harness = await createHarness({
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+    });
     harness.manager.focusSession('a1');
     const alpha = workerFor(harness, 'a1');
 
@@ -350,7 +352,7 @@ describe('Session Manager Project TLDR coordinator', () => {
     expect(prompt).toContain(BRANCH);
     expect(prompt).toContain('Remember the freeze window.');
     expect(prompt).toContain('Ready for review');
-    expect(prompt).toContain('No existing Project TLDR');
+    expect(prompt).toContain(PARAGRAPH);
     expect(prompt).toContain('#12');
     expect(prompt).toContain('draft');
     expect(prompt).toContain('25–35');
@@ -558,5 +560,271 @@ describe('Session Manager Project TLDR coordinator', () => {
     await waitFor(() => projectOf(harness)?.tldrUpdating === false);
     expect(projectOf(harness)?.tldr).toEqual({ paragraph: null, lastAttempt: 'failed' });
     expect(harness.writer.calls[0]?.request.signal.aborted).toBe(true);
+  });
+
+  it('retries a missing TLDR on the next completed turn and stops retrying once a good TLDR exists', async () => {
+    const harness = await createHarness();
+    harness.manager.focusSession('a1');
+    const alpha = workerFor(harness, 'a1');
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(harness.writer.calls[0]?.request.prompt).toContain('No existing Project TLDR');
+    expect(harness.writer.calls[0]?.request.prompt).toContain('No material-change brief');
+    expect(projectOf(harness)?.tldrUpdating).toBe(true);
+    expect(lastProjectSnapshot(harness).tldrUpdating).toBe(true);
+
+    harness.writer.calls[0]?.resolve(PARAGRAPH);
+    await tick();
+    expect(projectOf(harness)?.tldr).toEqual({ paragraph: PARAGRAPH, lastAttempt: 'succeeded' });
+    expect(projectOf(harness)?.tldrUpdating).toBe(false);
+    expect(harness.writer.calls).toHaveLength(1);
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(projectOf(harness)?.tldrUpdating).toBe(false);
+  });
+
+  it('retries when the last stored attempt failed, with or without a prior paragraph', async () => {
+    const priorHarness = await createHarness({
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+    });
+    priorHarness.manager.focusSession('a1');
+    const priorAlpha = workerFor(priorHarness, 'a1');
+    priorAlpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(priorHarness.writer.calls).toHaveLength(1);
+    expect(priorHarness.writer.calls[0]?.request.prompt).toContain(PARAGRAPH);
+    expect(priorHarness.writer.calls[0]?.request.prompt).toContain('No material-change brief');
+    priorHarness.writer.calls[0]?.resolve(PARAGRAPH_TWO);
+    await tick();
+    expect(projectOf(priorHarness)?.tldr).toEqual({
+      paragraph: PARAGRAPH_TWO,
+      lastAttempt: 'succeeded',
+    });
+
+    const firstAttemptHarness = await createHarness({
+      tldr: { paragraph: null, lastAttempt: 'failed' },
+    });
+    firstAttemptHarness.manager.focusSession('a1');
+    const firstAlpha = workerFor(firstAttemptHarness, 'a1');
+    firstAlpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(firstAttemptHarness.writer.calls).toHaveLength(1);
+    expect(firstAttemptHarness.writer.calls[0]?.request.prompt).toContain(
+      'No existing Project TLDR',
+    );
+  });
+
+  it('refreshes a ready TLDR exactly once on a material-change turn and never on a plain turn', async () => {
+    const harness = await createHarness({
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+    });
+    harness.manager.focusSession('a1');
+    const alpha = workerFor(harness, 'a1');
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(0);
+    expect(projectOf(harness)?.tldrUpdating).toBe(false);
+
+    alpha.emit({ type: 'turn-complete', materialChange: true, brief: 'New blocker' });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(harness.writer.calls[0]?.request.prompt).toContain('New blocker');
+    expect(projectOf(harness)?.tldrUpdating).toBe(true);
+
+    harness.writer.calls[0]?.resolve(PARAGRAPH_TWO);
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(projectOf(harness)?.tldr).toEqual({
+      paragraph: PARAGRAPH_TWO,
+      lastAttempt: 'succeeded',
+    });
+    expect(projectOf(harness)?.tldrUpdating).toBe(false);
+  });
+
+  it('makes exactly one refresh request when a material-change mark or manual refresh and a retry condition both apply', async () => {
+    const cases: readonly {
+      readonly label: string;
+      readonly tldr?: { readonly paragraph: string | null; readonly lastAttempt: 'failed' };
+      readonly report: { readonly materialChange: true; readonly brief?: string };
+    }[] = [
+      {
+        label: 'missing TLDR with a material-change brief',
+        report: { materialChange: true, brief: '  Shipped the ledger fix  ' },
+      },
+      {
+        label: 'missing TLDR with a manual refresh mark',
+        report: { materialChange: true },
+      },
+      {
+        label: 'failed prior TLDR with a material-change brief',
+        tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+        report: { materialChange: true, brief: 'Now blocked on review' },
+      },
+      {
+        label: 'failed prior TLDR with a manual refresh mark',
+        tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+        report: { materialChange: true },
+      },
+    ];
+    for (const testCase of cases) {
+      const harness = await createHarness(
+        testCase.tldr === undefined ? {} : { tldr: testCase.tldr },
+      );
+      harness.manager.focusSession('a1');
+      const alpha = workerFor(harness, 'a1');
+      alpha.emit({ type: 'turn-complete', ...testCase.report });
+      await tick();
+      expect(harness.writer.calls, testCase.label).toHaveLength(1);
+      if (testCase.report.brief !== undefined) {
+        expect(harness.writer.calls[0]?.request.prompt).toContain(testCase.report.brief.trim());
+      }
+      harness.writer.calls[0]?.resolve(PARAGRAPH_TWO);
+      await tick();
+      expect(harness.writer.calls, testCase.label).toHaveLength(1);
+      expect(projectOf(harness)?.tldr, testCase.label).toEqual({
+        paragraph: PARAGRAPH_TWO,
+        lastAttempt: 'succeeded',
+      });
+      expect(projectOf(harness)?.tldrUpdating, testCase.label).toBe(false);
+    }
+  });
+
+  it('keeps one active writer and one queued slot for retry-triggered refreshes across Sessions and turns', async () => {
+    const harness = await createHarness();
+    harness.manager.focusSession('a1');
+    harness.manager.focusSession('b1');
+    const alpha = workerFor(harness, 'a1');
+    const beta = workerFor(harness, 'b1');
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(harness.writer.calls[0]?.request.prompt).toContain('No existing Project TLDR');
+
+    beta.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(projectOf(harness)?.tldrUpdating).toBe(true);
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(harness.writer.calls[0]?.request.signal.aborted).toBe(false);
+
+    harness.writer.calls[0]?.resolve(PARAGRAPH);
+    await tick();
+    expect(harness.writer.calls).toHaveLength(2);
+    expect(harness.writer.calls[1]?.request.prompt).toContain(PARAGRAPH);
+    expect(harness.writer.calls[1]?.request.prompt).toContain('No material-change brief');
+    expect(harness.writer.calls[0]?.request.signal.aborted).toBe(false);
+    expect(projectOf(harness)?.tldrUpdating).toBe(true);
+
+    harness.writer.calls[1]?.resolve(PARAGRAPH_TWO);
+    await tick();
+    expect(harness.writer.calls).toHaveLength(2);
+    expect(projectOf(harness)?.tldr).toEqual({
+      paragraph: PARAGRAPH_TWO,
+      lastAttempt: 'succeeded',
+    });
+    expect(projectOf(harness)?.tldrUpdating).toBe(false);
+  });
+
+  it('never lets Project Note saves trigger a retry while the TLDR is missing or failed', async () => {
+    const missingHarness = await createHarness();
+    missingHarness.manager.focusSession('a1');
+    expect(missingHarness.manager.saveProjectNote(PROJECT_ID, 'Fresh note while missing.')).toBe(
+      true,
+    );
+    await tick();
+    expect(missingHarness.writer.calls).toHaveLength(0);
+    expect(projectOf(missingHarness)?.tldrUpdating).toBe(false);
+    expect(projectOf(missingHarness)?.tldr).toBeUndefined();
+
+    const failedHarness = await createHarness({
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+    });
+    failedHarness.manager.focusSession('a1');
+    expect(failedHarness.manager.saveProjectNote(PROJECT_ID, 'Fresh note while failed.')).toBe(
+      true,
+    );
+    await tick();
+    expect(failedHarness.writer.calls).toHaveLength(0);
+    expect(projectOf(failedHarness)?.tldrUpdating).toBe(false);
+    expect(projectOf(failedHarness)?.tldr).toEqual({
+      paragraph: PARAGRAPH,
+      lastAttempt: 'failed',
+    });
+  });
+
+  it('makes at most one retry request per completed turn even with multiple sub-step state updates', async () => {
+    const harness = await createHarness();
+    harness.manager.focusSession('a1');
+    const alpha = workerFor(harness, 'a1');
+    const emptyQueue = { steering: [], followUp: [] };
+
+    alpha.emit({ type: 'state', generating: true, queue: emptyQueue });
+    alpha.emit({ type: 'state', generating: false, queue: emptyQueue });
+    alpha.emit({ type: 'state', generating: true, queue: emptyQueue });
+    alpha.emit({ type: 'state', generating: false, queue: emptyQueue });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(0);
+
+    alpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+
+    harness.writer.calls[0]?.resolve(PARAGRAPH);
+    await tick();
+    expect(harness.writer.calls).toHaveLength(1);
+    expect(projectOf(harness)?.tldr).toEqual({ paragraph: PARAGRAPH, lastAttempt: 'succeeded' });
+  });
+
+  it('retries a persisted failed outcome on the next completed turn after restart without reviving in-flight or queued state', async () => {
+    const first = await createHarness();
+    first.manager.focusSession('a1');
+    const firstAlpha = workerFor(first, 'a1');
+    firstAlpha.emit({ type: 'turn-complete', materialChange: true, brief: 'will fail' });
+    await tick();
+    first.writer.calls[0]?.reject(new Error('model unavailable'));
+    await tick();
+    expect(projectOf(first)?.tldr).toEqual({ paragraph: null, lastAttempt: 'failed' });
+    firstAlpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(first.writer.calls).toHaveLength(2);
+    expect(projectOf(first)?.tldrUpdating).toBe(true);
+    await first.manager.shutdown();
+    expect(first.writer.calls[1]?.request.signal.aborted).toBe(true);
+
+    const restarted = await createHarness({ statePath: first.statePath, seed: false });
+    expect(projectOf(restarted)?.tldr).toEqual({ paragraph: null, lastAttempt: 'failed' });
+    expect(projectOf(restarted)?.tldrUpdating).toBe(false);
+    expect(restarted.writer.calls).toHaveLength(0);
+
+    restarted.manager.focusSession('a1');
+    const restartedAlpha = workerFor(restarted, 'a1');
+    restartedAlpha.emit({ type: 'turn-complete', materialChange: false });
+    await tick();
+    expect(restarted.writer.calls).toHaveLength(1);
+    expect(restarted.writer.calls[0]?.request.prompt).toContain('No existing Project TLDR');
+    restarted.writer.calls[0]?.resolve(PARAGRAPH);
+    await tick();
+    expect(projectOf(restarted)?.tldr).toEqual({
+      paragraph: PARAGRAPH,
+      lastAttempt: 'succeeded',
+    });
+    expect(projectOf(restarted)?.tldrUpdating).toBe(false);
+
+    const persisted = JSON.parse(readFileSync(restarted.statePath, 'utf8')) as {
+      readonly catalog: { readonly projects: readonly { readonly tldr?: unknown }[] };
+    };
+    expect(persisted.catalog.projects[0]?.tldr).toEqual({
+      paragraph: PARAGRAPH,
+      lastAttempt: 'succeeded',
+    });
   });
 });

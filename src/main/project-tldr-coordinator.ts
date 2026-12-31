@@ -232,7 +232,11 @@ export function createProjectTldrCoordinator(
 
   return {
     handleTurnComplete(projectId, report) {
-      const request = projectTldrRefreshRequestForTurn(report);
+      const project = options.getProject(projectId);
+      if (project === undefined || project.archived) {
+        return;
+      }
+      const request = projectTldrRefreshRequestForTurn(stateFor(project).record, report);
       if (request === null) {
         return;
       }

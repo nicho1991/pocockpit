@@ -304,18 +304,44 @@ describe('Project TLDR coordinator state machine', () => {
 });
 
 describe('Project TLDR turn trigger policy', () => {
-  it('requests one refresh for a material-change mark with a normalized brief', () => {
+  it('requests one refresh for a material-change mark with a normalized brief when a good TLDR exists', () => {
     expect(
-      projectTldrRefreshRequestForTurn({ materialChange: true, brief: '  New blocker  ' }),
+      projectTldrRefreshRequestForTurn(READY, { materialChange: true, brief: '  New blocker  ' }),
     ).toEqual({ brief: 'New blocker' });
-    expect(projectTldrRefreshRequestForTurn({ materialChange: true })).toEqual({ brief: null });
+    expect(projectTldrRefreshRequestForTurn(READY, { materialChange: true })).toEqual({
+      brief: null,
+    });
   });
 
-  it('does not request a refresh for a plain turn without a material-change mark', () => {
-    expect(projectTldrRefreshRequestForTurn({ materialChange: false })).toBeNull();
+  it('does not request a refresh for a plain turn when a good TLDR exists', () => {
+    expect(projectTldrRefreshRequestForTurn(READY, { materialChange: false })).toBeNull();
     expect(
-      projectTldrRefreshRequestForTurn({ materialChange: false, brief: 'ignored' }),
+      projectTldrRefreshRequestForTurn(READY, { materialChange: false, brief: 'ignored' }),
     ).toBeNull();
+  });
+
+  it('requests a retry on a plain turn when the stored TLDR is missing or its last attempt failed', () => {
+    for (const record of [
+      null,
+      undefined,
+      { paragraph: null, lastAttempt: 'failed' } as ProjectTldrRecord,
+      { paragraph: null, lastAttempt: 'succeeded' } as ProjectTldrRecord,
+      { paragraph: '   ', lastAttempt: 'succeeded' } as ProjectTldrRecord,
+      FAILED_WITH_PRIOR,
+    ]) {
+      expect(projectTldrRefreshRequestForTurn(record, { materialChange: false })).toEqual({
+        brief: null,
+      });
+    }
+  });
+
+  it('produces only one refresh request when material change and a retry condition both apply', () => {
+    expect(
+      projectTldrRefreshRequestForTurn(null, { materialChange: true, brief: '  Shipped  ' }),
+    ).toEqual({ brief: 'Shipped' });
+    expect(projectTldrRefreshRequestForTurn(FAILED_WITH_PRIOR, { materialChange: true })).toEqual({
+      brief: null,
+    });
   });
 });
 

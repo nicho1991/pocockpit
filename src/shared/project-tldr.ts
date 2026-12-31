@@ -292,13 +292,18 @@ export function cancelProjectTldr(state: ProjectTldrCoordinatorState): ProjectTl
   return { ...state, active: null, queued: null };
 }
 
+function projectTldrNeedsRetry(record: ProjectTldrRecord | null | undefined): boolean {
+  return storedParagraph(record) === null || record?.lastAttempt === 'failed';
+}
+
 export function projectTldrRefreshRequestForTurn(
+  record: ProjectTldrRecord | null | undefined,
   report: ProjectTldrTurnReport,
 ): ProjectTldrRefreshRequest | null {
-  if (!report.materialChange) {
+  if (!report.materialChange && !projectTldrNeedsRetry(record)) {
     return null;
   }
-  return { brief: normalizeBriefValue(report.brief) };
+  return { brief: report.materialChange ? normalizeBriefValue(report.brief) : null };
 }
 
 function formatProjectReposForPrompt(repos: ProjectReposSnapshot | null): string {

@@ -182,10 +182,21 @@ openWorldHint: false }`, and a schema with one optional string `brief`. Its
   one active writer per Project with one queued follow-up slot whose brief is
   coalesced on further requests, immediate promotion after both success and
   failure, and cancellation that clears active/queued state without writing a
-  paragraph or failure. The current turn policy
-  (`projectTldrRefreshRequestForTurn`) requests one refresh only when the turn
-  report has a material-change mark (which is also the manual refresh mark);
-  retry-when-missing-or-failed is left to ticket #161.
+  paragraph or failure. The turn policy (`projectTldrRefreshRequestForTurn`)
+  evaluates one completed turn against the stored Project TLDR record and
+  requests at most one refresh: a refresh is requested when the turn report has
+  a material-change mark (which is also the manual refresh mark), when the
+  stored TLDR is missing (no record or blank paragraph), or when the stored last
+  attempt failed. A material-change/manual refresh mark and a missing/failed
+  retry condition on the same completed turn still produce only one refresh
+  request, and a plain completed turn with a ready TLDR (`lastAttempt:
+'succeeded'` and a stored paragraph) produces none. Retry-triggered requests
+  use the same state machine, so the one-active-writer-per-Project and
+  one-queued-follow-up guarantees still hold without adding an active writer or
+  queue slot. Only the persisted record (including the failed last-attempt
+  outcome) survives restart; the next completed turn retries from that stored
+  failure while in-flight and queued state start empty. Project Note saves never
+  report turn completion and therefore never trigger a retry by themselves.
 - When the state machine starts a writer, the coordinator aborts/ignores stale
   completions by writer token and launches the injected writer runner.
   Production uses `defaultProjectTldrWriterRunner`
@@ -240,8 +251,11 @@ openWorldHint: false }`, and a schema with one optional string `brief`. Its
   harness note, `agent_settled` → `turn-complete` event forwarding, mark
   callback), `tests/sandbox-extension.test.ts` (child has no
   `refresh_project_tldr`), `tests/project-tldr-main.test.ts` (fake workers and
-  injectable fake writer runner: triggers, one writer per Project across
-  Sessions, queue coalescing/promotion, broadcasts, persistence/restart,
+  injectable fake writer runner: material-change triggers, missing/failed
+  retry on completed turns, ready TLDR plain-turn no-retry, one request when
+  material change/manual refresh and retry both apply, one writer per Project
+  and one queued slot across Sessions for retry-triggered refreshes, broadcasts,
+  persistence/restart including retry after a persisted failed outcome,
   launch error/invalid/timeout failure, Project Note save no-trigger,
   shutdown/archival cancellation).
 
