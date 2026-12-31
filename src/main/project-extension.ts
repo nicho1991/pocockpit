@@ -12,15 +12,19 @@ import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_PROMPT_SECTION_NAME,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
   parseProjectNotesPayload,
+  parseProjectTldrPayload,
   projectNotesText,
   projectPromptContext,
+  projectTldrText,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 
 export const CURRENT_PROJECT_TOOL_NAME = 'current_project';
 export const ALL_PROJECTS_TOOL_NAME = 'all_projects';
 export const PROJECT_NOTES_TOOL_NAME = 'project_notes';
+export const PROJECT_TLDR_TOOL_NAME = 'project_tldr';
 
 const EMPTY_PARAMETERS = Type.Object({});
 
@@ -36,7 +40,12 @@ export interface ProjectNotesToolOptions {
   readonly requestProjectNotes: () => Promise<string>;
 }
 
-export interface ProjectExtensionOptions extends ProjectStateToolOptions, ProjectNotesToolOptions {
+export interface ProjectTldrToolOptions {
+  readonly requestProjectTldr: () => Promise<string>;
+}
+
+export interface ProjectExtensionOptions
+  extends ProjectStateToolOptions, ProjectNotesToolOptions, ProjectTldrToolOptions {
   readonly readProjectContext: () => ProjectSummary | null;
 }
 
@@ -68,6 +77,14 @@ function unavailableResult(): AgentToolResult<ProjectStateToolDetails> {
 function notesUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
   return {
     content: [{ type: 'text', text: PROJECT_NOTES_UNAVAILABLE_TEXT }],
+    details: { ok: false },
+    isError: true,
+  };
+}
+
+function tldrUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
+  return {
+    content: [{ type: 'text', text: PROJECT_TLDR_UNAVAILABLE_TEXT }],
     details: { ok: false },
     isError: true,
   };
@@ -192,6 +209,41 @@ export function createProjectNotesTool(
   };
 }
 
+export function createProjectTldrTool(
+  options: ProjectTldrToolOptions,
+): ToolDefinition<typeof EMPTY_PARAMETERS, ProjectStateToolDetails> {
+  return {
+    name: PROJECT_TLDR_TOOL_NAME,
+    label: 'Read Project TLDR',
+    description:
+      "Read the current Pocockpit Project TLDR for this Session on request. Call project_tldr to read the Project TLDR written for this Session's Project; the Project TLDR is never included in your prompt automatically. Takes no arguments and returns the Project name and its current TLDR paragraph, a no-TLDR message when no TLDR has been written, or an Ungrouped message when this Session is not in a Project.",
+    promptSnippet: "Read this Session's Project TLDR on request",
+    promptGuidelines: [
+      "Call project_tldr only when the user or a skill explicitly asks for this Project's TLDR; the Project TLDR is never included in your prompt automatically.",
+      "project_tldr takes no arguments and returns the calling Session's live Project name and current TLDR paragraph, a no-TLDR message, or an Ungrouped message.",
+    ],
+    executionMode: 'sequential',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    parameters: EMPTY_PARAMETERS,
+    async execute(): Promise<AgentToolResult<ProjectStateToolDetails>> {
+      let payload: string;
+      try {
+        payload = await options.requestProjectTldr();
+      } catch {
+        return tldrUnavailableResult();
+      }
+      const parsed = parseProjectTldrPayload(payload);
+      if (parsed === null) {
+        return tldrUnavailableResult();
+      }
+      return {
+        content: [{ type: 'text', text: projectTldrText(parsed) }],
+        details: { ok: true },
+      };
+    },
+  };
+}
+
 export function createProjectExtension(options: ProjectExtensionOptions): ExtensionFactory {
   return function projectExtension(pi: ExtensionAPI): void {
     pi.registerTool(
@@ -202,6 +254,7 @@ export function createProjectExtension(options: ProjectExtensionOptions): Extens
     );
     pi.registerTool(createAllProjectsTool({ requestProjectState: options.requestProjectState }));
     pi.registerTool(createProjectNotesTool({ requestProjectNotes: options.requestProjectNotes }));
+    pi.registerTool(createProjectTldrTool({ requestProjectTldr: options.requestProjectTldr }));
     pi.on('before_agent_start', (event) => {
       event.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME] = projectPromptContext(
         options.readProjectContext(),

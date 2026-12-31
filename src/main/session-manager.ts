@@ -29,7 +29,11 @@ import {
 } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
-import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
+import {
+  buildProjectNotesPayload,
+  buildProjectStatePayload,
+  buildProjectTldrPayload,
+} from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -522,6 +526,31 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           runtime.worker.postMessage({
             type: 'project-notes-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'project-tldr-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectTldrPayload(
+            { projects: catalog.projects, sessions: catalog.sessions },
+            sessionId,
+          );
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'project-tldr-response',
             requestId: message.requestId,
             payload,
           });
