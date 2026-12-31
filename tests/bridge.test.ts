@@ -146,7 +146,17 @@ describe('parseCatalogSnapshot', () => {
     modifiedAt: '2025-01-02T00:00:00.000Z',
     archived: false,
   };
-  const projects = [{ id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false }];
+  const projects = [
+    {
+      id: 'p_alpha',
+      name: 'Alpha',
+      notes: 'Alpha note',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    },
+  ];
 
   it('accepts a valid catalog snapshot with Projects, membership, selection and last directory', () => {
     expect(
@@ -301,6 +311,9 @@ describe('Project and Session move request validators', () => {
       name: 'Alpha',
       notes: '',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     });
     expect(
       parseProjectRecord({ id: 'p_alpha', name: 'Alpha', notes: 'Line one\nLine two' }),
@@ -309,6 +322,9 @@ describe('Project and Session move request validators', () => {
       name: 'Alpha',
       notes: 'Line one\nLine two',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     });
     expect(parseProjectRecord({ id: 'p_alpha', name: 'Alpha', notes: '', archived: true })).toEqual(
       {
@@ -316,6 +332,9 @@ describe('Project and Session move request validators', () => {
         name: 'Alpha',
         notes: '',
         archived: true,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
       },
     );
     for (const value of [
@@ -426,7 +445,17 @@ describe('session rename payload', () => {
 
 describe('catalog queue snapshot', () => {
   const snapshot = {
-    projects: [{ id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false }],
+    projects: [
+      {
+        id: 'p_alpha',
+        name: 'Alpha',
+        notes: 'Alpha note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ],
     focusedSessionId: null,
     selectedProjectId: null,
     lastWorkingDirectory: null,

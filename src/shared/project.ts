@@ -7,11 +7,18 @@ export interface ProjectSummary {
   readonly id: string;
   readonly name: string;
   readonly archived: boolean;
+  readonly directory?: string | null;
+  readonly branch?: string | null;
 }
 
 export interface ProjectRecord extends ProjectSummary {
   readonly notes: string;
+  readonly directory: string | null;
+  readonly branch: string | null;
+  readonly initialRepoPaths: readonly string[];
 }
+
+export const PROJECT_DIRECTORY_INVALID_ERROR = 'Choose an existing directory.';
 
 type ProjectNameCheck =
   | { readonly status: 'valid'; readonly name: string }

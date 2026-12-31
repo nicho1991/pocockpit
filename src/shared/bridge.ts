@@ -19,6 +19,9 @@ import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
 import { normalizeProjectName } from './project';
+import { isProjectBranch } from './project-branch';
+import type { ProjectPullRequest, ProjectRepoState, ProjectReposSnapshot } from './project-repos';
+export type { ProjectReposSnapshot } from './project-repos';
 import type { ProjectRecord } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
@@ -50,6 +53,12 @@ export const IPC_CHANNELS = {
   catalogFocusSession: 'catalog:focus-session',
   catalogSelectProject: 'catalog:select-project',
   catalogCreateProject: 'catalog:create-project',
+  catalogSuggestProjectBranch: 'catalog:suggest-project-branch',
+  catalogInspectProjectDirectory: 'catalog:inspect-project-directory',
+  catalogChooseProjectDirectory: 'catalog:choose-project-directory',
+  catalogSetProjectDirectory: 'catalog:set-project-directory',
+  catalogProjectRepos: 'catalog:project-repos',
+  projectOpenLink: 'project:open-link',
   catalogRenameProject: 'catalog:rename-project',
   catalogArchiveProject: 'catalog:archive-project',
   catalogUnarchiveProject: 'catalog:unarchive-project',
@@ -139,6 +148,41 @@ export interface CatalogSnapshot {
 
 export interface CreateProjectRequest {
   readonly name: string;
+  readonly directory?: string;
+  readonly branch?: string;
+  readonly note?: string;
+}
+
+export interface CreateProjectDetailsRequest {
+  readonly name: string;
+  readonly directory: string;
+  readonly branch: string;
+  readonly note: string;
+}
+
+export type CreateProjectResult =
+  | { readonly ok: true; readonly project: ProjectRecord }
+  | {
+      readonly ok: false;
+      readonly reason: 'invalid-name' | 'invalid-directory' | 'invalid-branch' | 'branch-collision';
+      readonly error: string;
+    };
+
+export interface SuggestedProjectBranchRequest {
+  readonly directory?: string | null;
+}
+
+export interface InspectProjectDirectoryRequest {
+  readonly directory?: string | null;
+}
+
+export type ProjectDirectoryInspection =
+  | { readonly ok: true; readonly directory: string; readonly repos: readonly string[] }
+  | { readonly ok: false; readonly error: string };
+
+export interface SetProjectDirectoryRequest {
+  readonly projectId: string;
+  readonly directory: string;
 }
 
 export interface RenameProjectRequest {
@@ -254,6 +298,13 @@ export interface PocockpitBridge {
   focusSession(sessionId: string): void;
   selectProject(projectId: string | null): void;
   createProject(name: string): Promise<ProjectRecord | null>;
+  createProjectWithDetails(request: CreateProjectDetailsRequest): Promise<CreateProjectResult>;
+  suggestProjectBranch(directory?: string | null): Promise<string | null>;
+  inspectProjectDirectory(directory?: string | null): Promise<ProjectDirectoryInspection>;
+  chooseProjectDirectory(defaultPath?: string | null): Promise<ProjectDirectoryInspection | null>;
+  setProjectDirectory(projectId: string, directory: string): Promise<CreateProjectResult>;
+  getProjectRepos(projectId: string): Promise<ProjectReposSnapshot | null>;
+  openProjectLink(url: string): Promise<OpenArtifactResult>;
   renameProject(projectId: string, name: string): Promise<boolean>;
   archiveProject(projectId: string): Promise<boolean>;
   unarchiveProject(projectId: string): Promise<boolean>;
@@ -941,6 +992,17 @@ export function parseSessionQueueState(value: unknown): SessionQueueState | null
   return { steering, followUp };
 }
 
+function parseOptionalProjectField(value: unknown): string | null | undefined {
+  if (value === undefined || value === null) {
+    return null;
+  }
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
 export function parseProjectRecord(value: unknown): ProjectRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -955,8 +1017,28 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   if (rawArchived !== undefined && typeof rawArchived !== 'boolean') {
     return null;
   }
+  const directory = parseOptionalProjectField(value['directory']);
+  const branch = parseOptionalProjectField(value['branch']);
+  const rawInitialRepoPaths = value['initialRepoPaths'];
+  const initialRepoPaths: string[] = [];
+  if (rawInitialRepoPaths !== undefined && rawInitialRepoPaths !== null) {
+    if (!Array.isArray(rawInitialRepoPaths)) {
+      return null;
+    }
+    for (const entry of rawInitialRepoPaths) {
+      if (typeof entry !== 'string' || entry.trim().length === 0) {
+        return null;
+      }
+      initialRepoPaths.push(entry.trim());
+    }
+  }
+  if (directory === undefined || branch === undefined) {
+    return null;
+  }
   const name = normalizeProjectName(rawName);
-  return name === null ? null : { id, name, notes, archived: rawArchived === true };
+  return name === null
+    ? null
+    : { id, name, notes, archived: rawArchived === true, directory, branch, initialRepoPaths };
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
@@ -1021,7 +1103,230 @@ export function parseCreateProjectRequest(value: unknown): CreateProjectRequest 
     return null;
   }
   const name = normalizeProjectName(rawName);
-  return name === null ? null : { name };
+  if (name === null) {
+    return null;
+  }
+  const directory = value['directory'];
+  const branch = value['branch'];
+  const note = value['note'];
+  if (directory === undefined && branch === undefined && note === undefined) {
+    return { name };
+  }
+  if (typeof directory !== 'string' || directory.trim().length === 0) {
+    return null;
+  }
+  if (!isProjectBranch(branch)) {
+    return null;
+  }
+  if (note !== undefined && typeof note !== 'string') {
+    return null;
+  }
+  return {
+    name,
+    directory: normalizeWorkingDirectory(directory),
+    branch,
+    note: typeof note === 'string' ? note : '',
+  };
+}
+
+export function parseCreateProjectDetailsRequest(
+  value: unknown,
+): CreateProjectDetailsRequest | null {
+  const parsed = parseCreateProjectRequest(value);
+  if (parsed === null) {
+    return null;
+  }
+  if (parsed.directory === undefined || parsed.branch === undefined) {
+    return null;
+  }
+  return {
+    name: parsed.name,
+    directory: parsed.directory,
+    branch: parsed.branch,
+    note: parsed.note ?? '',
+  };
+}
+
+export function parseCreateProjectResult(value: unknown): CreateProjectResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (value['ok'] === true) {
+    const project = parseProjectRecord(value['project']);
+    return project === null ? null : { ok: true, project };
+  }
+  if (value['ok'] !== false) {
+    return null;
+  }
+  const reason = value['reason'];
+  const error = value['error'];
+  if (
+    reason !== 'invalid-name' &&
+    reason !== 'invalid-directory' &&
+    reason !== 'invalid-branch' &&
+    reason !== 'branch-collision'
+  ) {
+    return null;
+  }
+  return typeof error === 'string' ? { ok: false, reason, error } : null;
+}
+
+export function parseSuggestedProjectBranchRequest(
+  value: unknown,
+): SuggestedProjectBranchRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const directory = value['directory'];
+  if (directory === undefined || directory === null) {
+    return {};
+  }
+  if (typeof directory !== 'string' || directory.trim().length === 0) {
+    return null;
+  }
+  return { directory: normalizeWorkingDirectory(directory) };
+}
+
+export function parseSuggestedProjectBranch(value: unknown): string | null {
+  return isProjectBranch(value) ? value : null;
+}
+
+export function parseProjectDirectoryInspection(value: unknown): ProjectDirectoryInspection | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (value['ok'] === true) {
+    const directory = value['directory'];
+    const repos = value['repos'];
+    if (typeof directory !== 'string' || directory.trim().length === 0 || !Array.isArray(repos)) {
+      return null;
+    }
+    if (!repos.every((entry) => typeof entry === 'string' && entry.length > 0)) {
+      return null;
+    }
+    return {
+      ok: true,
+      directory: normalizeWorkingDirectory(directory),
+      repos: repos as readonly string[],
+    };
+  }
+  if (value['ok'] === false && typeof value['error'] === 'string') {
+    return { ok: false, error: value['error'] };
+  }
+  return null;
+}
+
+export function parseInspectProjectDirectoryRequest(
+  value: unknown,
+): InspectProjectDirectoryRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const directory = value['directory'];
+  if (directory === undefined || directory === null) {
+    return {};
+  }
+  if (typeof directory !== 'string' || directory.trim().length === 0) {
+    return null;
+  }
+  return { directory: normalizeWorkingDirectory(directory) };
+}
+
+export function parseSetProjectDirectoryRequest(value: unknown): SetProjectDirectoryRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  const directory = value['directory'];
+  if (!isNonEmptyString(projectId) || typeof directory !== 'string') {
+    return null;
+  }
+  const normalized = normalizeOptionalWorkingDirectory(directory);
+  return normalized === null ? null : { projectId, directory: normalized };
+}
+
+export function parseProjectReposRequest(value: unknown): { readonly projectId: string } | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  return isNonEmptyString(projectId) ? { projectId } : null;
+}
+
+export function parseProjectReposSnapshot(value: unknown): ProjectReposSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  if (!isNonEmptyString(projectId)) {
+    return null;
+  }
+  const branch = value['branch'];
+  const directory = value['directory'];
+  const repos = value['repos'];
+  const unavailable = value['pullRequestsUnavailable'];
+  if (!(branch === null || typeof branch === 'string')) {
+    return null;
+  }
+  if (!(directory === null || typeof directory === 'string')) {
+    return null;
+  }
+  if (!Array.isArray(repos) || typeof unavailable !== 'boolean') {
+    return null;
+  }
+  const parsedRepos: ProjectRepoState[] = [];
+  for (const entry of repos) {
+    if (!isRecord(entry)) {
+      return null;
+    }
+    const name = entry['name'];
+    const relativePath = entry['relativePath'];
+    const conflict = entry['conflict'];
+    const pullRequests = entry['pullRequests'];
+    if (
+      !isNonEmptyString(name) ||
+      typeof relativePath !== 'string' ||
+      typeof conflict !== 'boolean' ||
+      !Array.isArray(pullRequests)
+    ) {
+      return null;
+    }
+    const parsedPrs: ProjectPullRequest[] = [];
+    for (const pr of pullRequests) {
+      if (!isRecord(pr)) {
+        return null;
+      }
+      const number = pr['number'];
+      const title = pr['title'];
+      const draft = pr['draft'];
+      const state = pr['state'];
+      const url = pr['url'];
+      const headRefName = pr['headRefName'];
+      const baseRefName = pr['baseRefName'];
+      const updatedAt = pr['updatedAt'];
+      if (
+        typeof number !== 'number' ||
+        typeof title !== 'string' ||
+        typeof draft !== 'boolean' ||
+        (state !== 'open' && state !== 'merged' && state !== 'closed') ||
+        typeof url !== 'string' ||
+        typeof headRefName !== 'string' ||
+        typeof baseRefName !== 'string' ||
+        typeof updatedAt !== 'string'
+      ) {
+        return null;
+      }
+      parsedPrs.push({ number, title, draft, state, url, headRefName, baseRefName, updatedAt });
+    }
+    parsedRepos.push({ name, relativePath, conflict, pullRequests: parsedPrs });
+  }
+  return {
+    projectId,
+    branch,
+    directory,
+    repos: parsedRepos,
+    pullRequestsUnavailable: unavailable,
+  };
 }
 
 export function parseRenameProjectRequest(value: unknown): RenameProjectRequest | null {

@@ -5,17 +5,24 @@ import {
   isProjectSelection,
   isSessionIdentifier,
   parseArchiveProjectRequest,
+  parseChooseWorkingDirectoryRequest,
+  parseCreateProjectDetailsRequest,
   parseCreateProjectRequest,
   parseDeleteProjectRequest,
+  parseInspectProjectDirectoryRequest,
   parseMoveSessionRequest,
+  parseProjectReposRequest,
   parseRemoveQueuedMessage,
   parseRenameProjectRequest,
   parseSaveProjectNoteRequest,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalSize,
+  parseSetProjectDirectoryRequest,
+  parseSuggestedProjectBranchRequest,
   parseUnarchiveProjectRequest,
 } from '../shared/bridge';
+import type { OpenArtifactResult } from '../shared/bridge';
 import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SessionManager } from './session-manager';
 import type { SessionCatalog } from './session-store';
@@ -24,10 +31,28 @@ export interface SessionBridgeController {
   notifyCatalogChanged(): void;
 }
 
+export interface SessionBridgeOptions {
+  readonly pickProjectDirectory?: (
+    window: BrowserWindow,
+    defaultPath?: string,
+  ) => Promise<string | null>;
+  readonly openExternal?: (url: string) => Promise<void> | void;
+}
+
+function isSafeExternalUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
 export function registerSessionBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
   manager: SessionManager,
+  options: SessionBridgeOptions = {},
 ): SessionBridgeController {
   manager.onCatalogChanged((catalog: SessionCatalog) => {
     sendToWindow(getWindow(), IPC_CHANNELS.catalogChanged, catalog);
@@ -61,11 +86,99 @@ export function registerSessionBridge(
     if (!isFromWindow(event.sender, getWindow())) {
       return null;
     }
+    const details = parseCreateProjectDetailsRequest(payload);
+    if (details !== null) {
+      return manager.createProjectWithDetails(details);
+    }
     const parsed = parseCreateProjectRequest(payload);
     if (parsed === null) {
       return null;
     }
     return manager.createProject(parsed.name);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogSuggestProjectBranch, async (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return null;
+    }
+    const parsed = parseSuggestedProjectBranchRequest(payload);
+    if (parsed === null) {
+      return null;
+    }
+    return manager.suggestProjectBranch(parsed.directory ?? null);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogInspectProjectDirectory, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return { ok: false, error: 'Choose an existing directory.' };
+    }
+    const parsed = parseInspectProjectDirectoryRequest(payload);
+    if (parsed === null) {
+      return { ok: false, error: 'Choose an existing directory.' };
+    }
+    return manager.inspectProjectDirectory(parsed.directory ?? null);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogChooseProjectDirectory, async (event, payload: unknown) => {
+    const window = getWindow();
+    if (!isFromWindow(event.sender, window) || window === null) {
+      return null;
+    }
+    const parsed = parseChooseWorkingDirectoryRequest(payload);
+    const pick = options.pickProjectDirectory;
+    if (parsed === null || pick === undefined) {
+      return null;
+    }
+    const chosen = await pick(window, parsed.defaultPath ?? undefined);
+    if (chosen === null) {
+      return null;
+    }
+    const inspection = manager.inspectProjectDirectory(chosen);
+    return inspection;
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogSetProjectDirectory, (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return null;
+    }
+    const parsed = parseSetProjectDirectoryRequest(payload);
+    if (parsed === null) {
+      return null;
+    }
+    return manager.setProjectDirectory(parsed.projectId, parsed.directory);
+  });
+
+  ipc.handle(IPC_CHANNELS.catalogProjectRepos, async (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return null;
+    }
+    const parsed = parseProjectReposRequest(payload);
+    if (parsed === null) {
+      return null;
+    }
+    return manager.getProjectRepos(parsed.projectId);
+  });
+
+  ipc.handle(IPC_CHANNELS.projectOpenLink, async (event, payload: unknown) => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return { ok: false, error: 'Invalid link.' } satisfies OpenArtifactResult;
+    }
+    if (
+      typeof payload !== 'string' ||
+      !isSafeExternalUrl(payload) ||
+      options.openExternal === undefined
+    ) {
+      return { ok: false, error: 'Invalid link.' } satisfies OpenArtifactResult;
+    }
+    try {
+      await options.openExternal(payload);
+      return { ok: true } satisfies OpenArtifactResult;
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Invalid link.',
+      } satisfies OpenArtifactResult;
+    }
   });
 
   ipc.handle(IPC_CHANNELS.catalogRenameProject, (event, payload: unknown) => {

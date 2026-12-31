@@ -38,12 +38,27 @@ export interface NewSessionRecord {
   readonly modifiedAt: string;
 }
 
+export interface CreateProjectDetails {
+  readonly name: string;
+  readonly directory: string;
+  readonly branch: string;
+  readonly note: string;
+  readonly initialRepoPaths: readonly string[];
+}
+
 export interface SessionStore {
   refresh(): Promise<SessionCatalog>;
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): SessionCatalog;
   selectProject(projectId: string | null): SessionCatalog;
   createProject(name: string): SessionCatalog;
+  createProjectWithDetails(details: CreateProjectDetails): SessionCatalog;
+  setProjectDirectory(
+    projectId: string,
+    directory: string,
+    branch: string,
+    initialRepoPaths: readonly string[],
+  ): SessionCatalog;
   renameProject(projectId: string, name: string): SessionCatalog;
   archiveProject(projectId: string): SessionCatalog;
   unarchiveProject(projectId: string): SessionCatalog;
@@ -100,6 +115,9 @@ function catalogStateOf(
       name: project.name,
       archived: project.archived,
       notes: project.notes,
+      directory: project.directory,
+      branch: project.branch,
+      initialRepoPaths: [...project.initialRepoPaths],
     })),
     sessions: remembered,
     selectedProjectId: catalog.selectedProjectId,
@@ -195,6 +213,9 @@ export function mergeDiscoveredSessions(
       name: project.name,
       archived: project.archived,
       notes: project.notes,
+      directory: project.directory,
+      branch: project.branch,
+      initialRepoPaths: [...project.initialRepoPaths],
     })),
     sessions,
     focusedSessionId,
@@ -373,7 +394,15 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (id === null) {
         return catalog;
       }
-      const project: ProjectRecord = { id, name: normalized, notes: '', archived: false };
+      const project: ProjectRecord = {
+        id,
+        name: normalized,
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      };
       return apply(
         {
           ...catalog,
@@ -382,6 +411,67 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         },
         true,
       );
+    },
+    createProjectWithDetails(details: CreateProjectDetails): SessionCatalog {
+      const normalized = normalizeProjectName(details.name);
+      const directory = normalizeOptionalWorkingDirectory(details.directory);
+      const branch = details.branch.trim();
+      if (normalized === null || directory === null || branch.length === 0) {
+        return catalog;
+      }
+      const id = nextUniqueProjectId(createProjectId, catalog.projects);
+      if (id === null) {
+        return catalog;
+      }
+      const project: ProjectRecord = {
+        id,
+        name: normalized,
+        notes: details.note,
+        archived: false,
+        directory,
+        branch,
+        initialRepoPaths: [...details.initialRepoPaths],
+      };
+      return apply(
+        {
+          ...catalog,
+          projects: [...catalog.projects, project],
+          selectedProjectId: project.id,
+        },
+        true,
+      );
+    },
+    setProjectDirectory(
+      projectId: string,
+      directory: string,
+      branch: string,
+      initialRepoPaths: readonly string[],
+    ): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      const normalizedDirectory = normalizeOptionalWorkingDirectory(directory);
+      const normalizedBranch = branch.trim();
+      if (target === undefined) {
+        return catalog;
+      }
+      if (
+        target.directory !== null ||
+        target.branch !== null ||
+        normalizedDirectory === null ||
+        normalizedBranch.length === 0
+      ) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId
+          ? {
+              ...project,
+              directory: normalizedDirectory,
+              branch: normalizedBranch,
+              initialRepoPaths: [...initialRepoPaths],
+            }
+          : project,
+      );
+      return apply({ ...catalog, projects }, true);
     },
     renameProject(projectId: string, name: string): SessionCatalog {
       const normalized = normalizeProjectName(name);
@@ -449,11 +539,18 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return apply({ ...catalog, projects, sessions, selectedProjectId }, true);
     },
     moveSession(sessionId: string, projectId: string | null): SessionCatalog {
-      if (
-        projectId !== null &&
-        !catalog.projects.some((project) => project.id === projectId && !project.archived)
-      ) {
-        return catalog;
+      if (projectId !== null) {
+        const project = catalog.projects.find((entry) => entry.id === projectId && !entry.archived);
+        if (project === undefined) {
+          return catalog;
+        }
+        const session = catalog.sessions.find((entry) => entry.id === sessionId);
+        if (
+          session === undefined ||
+          (project.directory !== null && session.workingDirectory !== project.directory)
+        ) {
+          return catalog;
+        }
       }
       const target = catalog.sessions.find((session) => session.id === sessionId);
       if (target === undefined || target.projectId === projectId) {
@@ -470,10 +567,16 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         return catalog;
       }
       const requestedProjectId = record.projectId ?? null;
+      const requestedProject =
+        requestedProjectId === null
+          ? undefined
+          : catalog.projects.find(
+              (project) => project.id === requestedProjectId && !project.archived,
+            );
       const projectId =
-        requestedProjectId !== null &&
-        catalog.projects.some((project) => project.id === requestedProjectId && !project.archived)
-          ? requestedProjectId
+        requestedProject !== undefined &&
+        (requestedProject.directory === null || requestedProject.directory === workingDirectory)
+          ? requestedProject.id
           : null;
       const title = record.title.trim().length > 0 ? record.title : SESSION_TITLE_FALLBACK;
       const session: SessionSummary = {
