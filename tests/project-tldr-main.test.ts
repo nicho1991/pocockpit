@@ -508,10 +508,16 @@ describe('Session Manager Project TLDR coordinator', () => {
     alpha.emit({ type: 'turn-complete', materialChange: true, brief: 'queued' });
     await tick();
     expect(harness.writer.calls).toHaveLength(1);
+    const snapshotsBeforeShutdown = harness.catalogs.length;
 
     await harness.manager.shutdown();
     expect(harness.writer.calls[0]?.request.signal.aborted).toBe(true);
     expect(projectOf(harness)?.tldrUpdating).toBe(false);
+    expect(harness.catalogs.length).toBeGreaterThan(snapshotsBeforeShutdown);
+    expect(lastProjectSnapshot(harness).tldrUpdating).toBe(false);
+    expect(harness.catalogs.at(-1)?.projects.find((p) => p.id === PROJECT_ID)?.tldrUpdating).toBe(
+      false,
+    );
     expect(projectOf(harness)?.tldr).toEqual({ paragraph: PARAGRAPH, lastAttempt: 'succeeded' });
     harness.writer.calls[0]?.resolve(PARAGRAPH_TWO);
     await tick();

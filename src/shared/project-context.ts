@@ -1,4 +1,5 @@
 import type { ProjectRecord, ProjectSummary } from './project';
+import { normalizeProjectTldrParagraph } from './project-tldr';
 import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
@@ -65,7 +66,7 @@ export type ProjectNotesPayload =
     }
   | { readonly status: 'ungrouped' };
 
-export interface ProjectNotesCatalog {
+export interface ProjectCatalog {
   readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly SessionSummary[];
 }
@@ -83,7 +84,7 @@ export type ProjectTldrPayload =
     }
   | { readonly status: 'ungrouped' };
 
-export function buildProjectNotesPayload(catalog: ProjectNotesCatalog, sessionId: string): string {
+export function buildProjectNotesPayload(catalog: ProjectCatalog, sessionId: string): string {
   const session = catalog.sessions.find((entry) => entry.id === sessionId);
   const projectId = session?.projectId ?? null;
   const project =
@@ -147,7 +148,7 @@ export function projectNotesText(payload: ProjectNotesPayload): string {
   return `Project: ${payload.project.name}\nNotes:\n${payload.notes}`;
 }
 
-export function buildProjectTldrPayload(catalog: ProjectNotesCatalog, sessionId: string): string {
+export function buildProjectTldrPayload(catalog: ProjectCatalog, sessionId: string): string {
   const session = catalog.sessions.find((entry) => entry.id === sessionId);
   const projectId = session?.projectId ?? null;
   const project =
@@ -156,12 +157,10 @@ export function buildProjectTldrPayload(catalog: ProjectNotesCatalog, sessionId:
   if (project === undefined) {
     payload = { status: 'ungrouped' };
   } else {
-    const raw = project.tldr?.paragraph;
-    const trimmed = typeof raw === 'string' ? raw.trim() : '';
     payload = {
       status: 'project',
       project: { id: project.id, name: project.name },
-      paragraph: trimmed.length > 0 ? trimmed : null,
+      paragraph: normalizeProjectTldrParagraph(project.tldr?.paragraph),
     };
   }
   return JSON.stringify(payload);
@@ -202,11 +201,10 @@ export function parseProjectTldrPayload(text: string): ProjectTldrPayload | null
   if (typeof name !== 'string' || name.trim().length === 0) {
     return null;
   }
-  const trimmed = typeof paragraph === 'string' ? paragraph.trim() : '';
   return {
     status: 'project',
     project: { id, name },
-    paragraph: trimmed.length > 0 ? trimmed : null,
+    paragraph: normalizeProjectTldrParagraph(paragraph),
   };
 }
 

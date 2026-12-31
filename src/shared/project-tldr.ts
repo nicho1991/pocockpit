@@ -25,13 +25,16 @@ const PROJECT_TLDR_UPDATING = 'Updating TLDR…';
 const PROJECT_TLDR_FAILED = "Couldn't update TLDR";
 const PROJECT_TLDR_MISSING = 'No TL;DR yet.';
 
-function storedParagraph(record: ProjectTldrRecord | null | undefined): string | null {
-  const paragraph = record?.paragraph;
-  if (typeof paragraph !== 'string') {
+export function normalizeProjectTldrParagraph(value: string | null | undefined): string | null {
+  if (typeof value !== 'string') {
     return null;
   }
-  const trimmed = paragraph.trim();
+  const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+function storedParagraph(record: ProjectTldrRecord | null | undefined): string | null {
+  return normalizeProjectTldrParagraph(record?.paragraph);
 }
 
 function statusView(
@@ -117,8 +120,7 @@ export function parseProjectTldrRecord(value: unknown): ProjectTldrRecord | null
   if (rawParagraph === undefined || rawParagraph === null) {
     paragraph = null;
   } else if (typeof rawParagraph === 'string') {
-    const trimmed = rawParagraph.trim();
-    paragraph = trimmed.length > 0 ? trimmed : null;
+    paragraph = normalizeProjectTldrParagraph(rawParagraph);
   } else {
     return undefined;
   }
@@ -177,12 +179,16 @@ export interface ProjectTldrWriterPromptInput {
 const WORD_PATTERN = /[A-Za-z0-9]/u;
 const MULTILINE_PATTERN = /[\r\n]/u;
 const MARKDOWN_BLOCK_PATTERN = /^(?:#{1,6}\s|```|~~~|>\s?|[-*+]\s|\d+[.)]\s)/u;
-const LABEL_PATTERN = /^[A-Za-z][A-Za-z0-9 ;_/&-]{0,40}\s*[:—-]\s+\S/u;
+const LABEL_WORD = "[A-Za-z][A-Za-z0-9;/&'-]*";
+// Colon labels may be two words (TL;DR, Project TLDR); dash labels only one (Summary -).
+const LABEL_PATTERN = new RegExp(
+  `^(?:${LABEL_WORD}(?:\\s+${LABEL_WORD})?\\s*:\\s+\\S|${LABEL_WORD}\\s*[\\u2013\\u2014-]\\s+\\S)`,
+  'u',
+);
 const BOLD_LABEL_PATTERN = /^\*\*|^__/u;
 
 function normalizeBriefValue(brief: string | null | undefined): string | null {
-  const trimmed = typeof brief === 'string' ? brief.trim() : '';
-  return trimmed.length > 0 ? trimmed : null;
+  return normalizeProjectTldrParagraph(brief);
 }
 
 function sameRecord(a: ProjectTldrRecord | null, b: ProjectTldrRecord | null): boolean {

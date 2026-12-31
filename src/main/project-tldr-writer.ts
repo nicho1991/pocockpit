@@ -3,36 +3,18 @@ import { existsSync, mkdirSync } from 'node:fs';
 
 import { errorMessage } from './error-message';
 import { preparePiEnvironment } from './pi-runtime';
+import {
+  parseProjectTldrWriterRunMessage,
+  unwrapUtilityMessage,
+} from './project-tldr-writer-protocol';
 
 const WRITER_SYSTEM_PROMPT =
   'You write the Project TLDR for a Pocockpit Project. Return only one plain present-tense paragraph, with no heading, label, markdown, bullets, or commentary.';
 
-interface WriterRunMessage {
-  readonly type: 'run';
-  readonly prompt: string;
-  readonly cwd: string | null;
-}
-
-function parseRunMessage(value: unknown): WriterRunMessage | null {
-  if (typeof value !== 'object' || value === null) {
-    return null;
-  }
-  const record = value as Record<string, unknown>;
-  if (record['type'] !== 'run') {
-    return null;
-  }
-  const prompt = record['prompt'];
-  const cwd = record['cwd'];
-  if (typeof prompt !== 'string' || prompt.trim().length === 0) {
-    return null;
-  }
-  if (!(cwd === null || cwd === undefined || typeof cwd === 'string')) {
-    return null;
-  }
-  return { type: 'run', prompt, cwd: typeof cwd === 'string' ? cwd : null };
-}
-
-async function runWriterPrompt(prompt: string, requestedCwd: string | null): Promise<string> {
+export async function runProjectTldrWriterPrompt(
+  prompt: string,
+  requestedCwd: string | null,
+): Promise<string> {
   preparePiEnvironment();
   const pi = await import('@earendil-works/pi-coding-agent');
   const agentDir = pi.getAgentDir();
@@ -76,7 +58,22 @@ async function runWriterPrompt(prompt: string, requestedCwd: string | null): Pro
   }
 }
 
-function main(parentPort: ParentPort): void {
+export interface ProjectTldrWriterPort {
+  postMessage(message: unknown): void;
+  on(event: 'message', listener: (event: unknown) => void): void;
+}
+
+export interface ProjectTldrWriterMainDeps {
+  readonly runPrompt?: (prompt: string, cwd: string | null) => Promise<string>;
+  readonly exit?: (code: number) => void;
+}
+
+export function startProjectTldrWriter(
+  parentPort: ProjectTldrWriterPort,
+  deps: ProjectTldrWriterMainDeps = {},
+): void {
+  const runPrompt = deps.runPrompt ?? runProjectTldrWriterPrompt;
+  const exit = deps.exit ?? ((code: number) => process.exit(code));
   const post = (message: unknown): void => {
     try {
       parentPort.postMessage(message);
@@ -85,22 +82,22 @@ function main(parentPort: ParentPort): void {
     }
   };
   parentPort.on('message', (event: unknown) => {
-    const payload =
-      typeof event === 'object' && event !== null && 'data' in event
-        ? (event as { readonly data: unknown }).data
-        : event;
-    const message = parseRunMessage(payload);
+    const message = parseProjectTldrWriterRunMessage(unwrapUtilityMessage(event));
     if (message === null) {
       return;
     }
-    void runWriterPrompt(message.prompt, message.cwd).then(
+    void runPrompt(message.prompt, message.cwd).then(
       (text) => {
         post({ type: 'result', text });
-        setTimeout(() => process.exit(0), 0);
+        setTimeout(() => {
+          exit(0);
+        }, 0);
       },
       (error: unknown) => {
         post({ type: 'error', message: errorMessage(error) });
-        setTimeout(() => process.exit(1), 0);
+        setTimeout(() => {
+          exit(1);
+        }, 0);
       },
     );
   });
@@ -108,5 +105,5 @@ function main(parentPort: ParentPort): void {
 
 const parentPort = (process as unknown as { readonly parentPort?: ParentPort }).parentPort;
 if (parentPort !== undefined) {
-  main(parentPort);
+  startProjectTldrWriter(parentPort);
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  parseCatalogSnapshot,
   parseCreateProjectDetailsRequest,
   parseCreateProjectRequest,
   parseCreateProjectResult,
@@ -129,14 +130,41 @@ describe('Project Bridge v4 parsers', () => {
       tldr,
       tldrUpdating: true,
     });
-    for (const value of [
-      { ...base, tldr: 'text' },
-      { ...base, tldr: { paragraph: 7, lastAttempt: 'succeeded' } },
-      { ...base, tldr: { paragraph: null, lastAttempt: 'cancelled' } },
-      { ...base, tldrUpdating: 'yes' },
+    for (const tldrValue of [
+      'text',
+      7,
+      [],
+      { paragraph: 7, lastAttempt: 'succeeded' },
+      { paragraph: null, lastAttempt: 'cancelled' },
     ]) {
-      expect(parseProjectRecord(value)).toBeNull();
+      expect(parseProjectRecord({ ...base, tldr: tldrValue })).toEqual(base);
     }
+    expect(parseProjectRecord({ ...base, tldrUpdating: 'yes' })).toBeNull();
+
+    const session = {
+      id: 's_1',
+      path: '/pi/s_1.jsonl',
+      workingDirectory: '/proj',
+      projectId: 'p_1',
+      title: 'Session s_1',
+      modifiedAt: '2025-01-02T00:00:00.000Z',
+      archived: false,
+    };
+    expect(
+      parseCatalogSnapshot({
+        projects: [{ ...base, tldr: { paragraph: 7, lastAttempt: 'succeeded' } }],
+        sessions: [session],
+        focusedSessionId: null,
+        selectedProjectId: null,
+        lastWorkingDirectory: null,
+      }),
+    ).toEqual({
+      projects: [base],
+      sessions: [session],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    });
   });
 
   it('validates suggested branch, directory inspection and set-directory payloads', () => {

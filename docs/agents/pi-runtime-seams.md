@@ -202,9 +202,12 @@ openWorldHint: false }`, and a schema with one optional string `brief`. Its
   Production uses `defaultProjectTldrWriterRunner`
   (`src/main/project-tldr-writer-host.ts`), which forks the bundled
   `project-tldr-writer.js` entry in its own `utilityProcess` (service name
-  `pocockpit-tldr-<projectId>`), sends `{ prompt, cwd }`, resolves on its
-  `{ type: 'result', text }` message, and rejects on `{ type: 'error' }`,
-  process exit, launch failure, abort or the per-attempt timeout. It is not a
+  `pocockpit-tldr-<projectId>`), sends `{ type: 'run', prompt, cwd }`, resolves
+  on its `{ type: 'result', text }` message, and rejects on `{ type: 'error' }`,
+  process exit, launch failure or abort (the coordinator's per-attempt timeout
+  aborts the run). The host and writer entry share the `{ data }` parent-port
+  envelope unwrap and run/result/error message parsers in
+  `src/main/project-tldr-writer-protocol.ts`. It is not a
   Session: it has no Sidebar entry, Project Tab, transcript record, artifacts
   or questions, and is not a pi-subagents child. The writer entry creates a pi
   agent session with `SessionManager.inMemory`, `noTools: 'all'`, a
@@ -239,8 +242,8 @@ openWorldHint: false }`, and a schema with one optional string `brief`. Its
   `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`,
   `src/main/session-worker.ts`, `src/main/session-manager.ts`,
   `src/main/project-tldr-coordinator.ts`, `src/main/project-tldr-writer-host.ts`,
-  `src/main/project-tldr-writer.ts`, `src/main/session-store.ts`,
-  `electron.vite.config.ts`.
+  `src/main/project-tldr-writer-protocol.ts`, `src/main/project-tldr-writer.ts`,
+  `src/main/session-store.ts`, `electron.vite.config.ts`.
 - Tests: `tests/project-tldr.test.ts` (validator, state machine, trigger policy
   and writer prompt), `tests/project-extension.test.ts`
   (`refresh_project_tldr` metadata, schema, immediate acknowledgement,
@@ -257,7 +260,17 @@ openWorldHint: false }`, and a schema with one optional string `brief`. Its
   and one queued slot across Sessions for retry-triggered refreshes, broadcasts,
   persistence/restart including retry after a persisted failed outcome,
   launch error/invalid/timeout failure, Project Note save no-trigger,
-  shutdown/archival cancellation).
+  shutdown/archival cancellation and its catalog-snapshot broadcast),
+  `tests/project-tldr-writer.test.ts` (parent-port message protocol and
+  run/result/error parsers; `defaultProjectTldrWriterRunner` forking
+  `project-tldr-writer.js` with service name `pocockpit-tldr-<projectId>`,
+  sending `{ type: 'run', prompt, cwd }` and handling result, error, exit,
+  launch-failure and pre/in-flight abort; the writer entry posting result/error
+  and exiting 0/1; the writer pi session using `SettingsManager.create`,
+  `DefaultResourceLoader` with no extensions, skills, prompt templates, themes
+  or context files, `SessionManager.inMemory`, `noTools: 'all'`,
+  `expandPromptTemplates: false`, the last assistant text and `session.dispose`
+  on success and failure).
 
 ## Questionnaire tool, harness note, and pending-Questionnaire settle
 

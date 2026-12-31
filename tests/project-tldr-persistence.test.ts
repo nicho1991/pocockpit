@@ -200,7 +200,7 @@ describe('Project TLDR persistence', () => {
     });
   });
 
-  it('rejects malformed TLDR records while accepting absent, null and blank paragraphs', () => {
+  it('treats malformed TLDR records as absent while keeping the Project and its Sessions', () => {
     const project = {
       id: 'p_one',
       name: 'Acme',
@@ -210,6 +210,7 @@ describe('Project TLDR persistence', () => {
       branch: 'feat/teal-kyoto-otter',
       initialRepoPaths: [],
     };
+    const session = { id: 's_one', path: '/pi/s_one.jsonl', archived: false, projectId: 'p_one' };
     for (const tldr of [
       'text',
       7,
@@ -219,9 +220,10 @@ describe('Project TLDR persistence', () => {
       { paragraph: null, lastAttempt: 'cancelled' },
     ]) {
       const parsed = parseAppState({
-        catalog: { version: 4, projects: [{ ...project, tldr }], sessions: [] },
+        catalog: { version: 4, projects: [{ ...project, tldr }], sessions: [session] },
       });
-      expect(parsed?.catalog?.projects).toEqual([]);
+      expect(parsed?.catalog?.projects).toEqual([project]);
+      expect(parsed?.catalog?.sessions).toEqual([session]);
     }
     expect(
       parseAppState({

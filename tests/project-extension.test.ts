@@ -7,6 +7,7 @@ import {
   PROJECT_NOTES_TOOL_NAME,
   PROJECT_TLDR_HARNESS_NOTE,
   PROJECT_TLDR_REFRESH_ACK_TEXT,
+  PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT,
   PROJECT_TLDR_REFRESH_UNGROUPED_TEXT,
   PROJECT_TLDR_TOOL_NAME,
   REFRESH_PROJECT_TLDR_TOOL_NAME,
@@ -536,6 +537,25 @@ describe('refresh_project_tldr tool', () => {
 
     await tool.execute('call-2', {}, undefined, undefined, toolContext);
     expect(marks).toEqual(['Ledger diff blocks review', undefined]);
+  });
+
+  it('fails closed without acknowledging when the refresh marker is unavailable', async () => {
+    const tool = createRefreshProjectTldrTool({
+      readProjectContext: () => project,
+      markProjectTldrRefresh: () => {
+        throw new Error('Project TLDR refresh is unavailable.');
+      },
+    });
+    const result = await tool.execute(
+      'call-1',
+      { brief: 'Changed' },
+      undefined,
+      undefined,
+      toolContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.details).toEqual({ ok: false });
+    expect(resultText(result)).toBe(PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT);
   });
 
   it('fails gracefully without marking when the Session is ungrouped', async () => {

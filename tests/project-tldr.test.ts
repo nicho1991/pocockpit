@@ -169,6 +169,25 @@ describe('Project TLDR paragraph validator', () => {
     expect(validateProjectTldrParagraph(words(40))).toBe(words(40));
   });
 
+  it('accepts plain prose with internal dashes or colons and rejects actual labels and markdown blocks', () => {
+    for (const prose of [
+      'Ledger sync ships payouts — review pending.',
+      'Ledger sync ships payouts - review pending.',
+      'Ledger sync ships payouts: review pending.',
+      'Payout reconciliation — the ledger sync ships this week.',
+    ]) {
+      expect(validateProjectTldrParagraph(prose)).toBe(prose);
+    }
+    for (const labelled of [
+      'TL;DR: The ledger sync ships payout reconciliation this week.',
+      'Summary: The ledger sync ships payout reconciliation this week.',
+      'Project TLDR: The ledger sync ships payout reconciliation this week.',
+      'Summary - The ledger sync ships payout reconciliation this week.',
+    ]) {
+      expect(validateProjectTldrParagraph(labelled)).toBeNull();
+    }
+  });
+
   it('rejects 41 words, empty results and non-strings', () => {
     expect(validateProjectTldrParagraph(words(41))).toBeNull();
     expect(validateProjectTldrParagraph('')).toBeNull();

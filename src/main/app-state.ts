@@ -98,13 +98,9 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
-  const tldr = parseProjectTldrRecord(value['tldr']);
-  if (
-    directory === undefined ||
-    branch === undefined ||
-    initialRepoPaths === undefined ||
-    tldr === undefined
-  ) {
+  // An unrecognized stored TLDR is treated as never written so the Project and its Sessions survive.
+  const tldr = parseProjectTldrRecord(value['tldr']) ?? null;
+  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
     return null;
   }
   const notes = typeof rawNotes === 'string' ? rawNotes : '';

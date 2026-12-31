@@ -1,116 +1,99 @@
 import { join } from 'node:path';
 
 import type { ProjectTldrWriterRunner } from './project-tldr-coordinator';
+import {
+  parseProjectTldrWriterResponseMessage,
+  unwrapUtilityMessage,
+} from './project-tldr-writer-protocol';
 
-function unwrapChildMessage(message: unknown): unknown {
-  if (typeof message !== 'object' || message === null) {
-    return message;
-  }
-  if ('type' in message) {
-    return message;
-  }
-  if ('data' in message) {
-    return (message as { readonly data: unknown }).data;
-  }
-  return message;
-}
-
-interface UtilityProcessLike {
+export interface ProjectTldrWriterProcess {
   postMessage(message: unknown): void;
-  on(event: string, listener: (arg: never) => void): void;
+  on(event: 'message', listener: (message: unknown) => void): void;
+  on(event: 'exit', listener: (code: number) => void): void;
   kill(): void;
 }
 
-function isResultMessage(message: unknown): message is { readonly text: string } {
-  return (
-    typeof message === 'object' &&
-    message !== null &&
-    (message as { readonly type?: unknown }).type === 'result' &&
-    typeof (message as { readonly text?: unknown }).text === 'string'
-  );
-}
-
-function errorMessageOf(message: unknown): string {
-  if (typeof message === 'object' && message !== null) {
-    const error = (message as { readonly message?: unknown }).message;
-    if (typeof error === 'string' && error.length > 0) {
-      return error;
-    }
-  }
-  return 'Project TLDR writer failed.';
-}
+export type ProjectTldrWriterFork = (projectId: string) => Promise<ProjectTldrWriterProcess>;
 
 const writerPath = join(__dirname, 'project-tldr-writer.js');
 
-export const defaultProjectTldrWriterRunner: ProjectTldrWriterRunner = (request) => {
-  if (request.signal.aborted) {
-    return Promise.reject(new Error('Project TLDR writer cancelled.'));
-  }
-  return new Promise<string>((resolve, reject) => {
-    let settled = false;
-    let child: UtilityProcessLike | null = null;
-    const settle = (callback: () => void): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      request.signal.removeEventListener('abort', onAbort);
-      try {
-        child?.kill();
-      } catch {
-        // The utility process may already be gone.
-      }
-      callback();
-    };
-    const onAbort = (): void => {
-      settle(() => {
-        reject(new Error('Project TLDR writer cancelled.'));
-      });
-    };
-    request.signal.addEventListener('abort', onAbort, { once: true });
-    void import('electron').then(
-      ({ utilityProcess }) => {
+const forkProjectTldrWriter: ProjectTldrWriterFork = async (projectId) => {
+  const { utilityProcess } = await import('electron');
+  return utilityProcess.fork(writerPath, [], {
+    serviceName: `pocockpit-tldr-${projectId}`,
+  });
+};
+
+export function createProjectTldrWriterRunner(
+  forkWriter: ProjectTldrWriterFork,
+): ProjectTldrWriterRunner {
+  return (request) => {
+    if (request.signal.aborted) {
+      return Promise.reject(new Error('Project TLDR writer cancelled.'));
+    }
+    return new Promise<string>((resolve, reject) => {
+      let settled = false;
+      let child: ProjectTldrWriterProcess | null = null;
+      const settle = (callback: () => void): void => {
         if (settled) {
           return;
         }
-        const proc = utilityProcess.fork(writerPath, [], {
-          serviceName: `pocockpit-tldr-${request.projectId}`,
+        settled = true;
+        request.signal.removeEventListener('abort', onAbort);
+        try {
+          child?.kill();
+        } catch {
+          // The utility process may already be gone.
+        }
+        callback();
+      };
+      const onAbort = (): void => {
+        settle(() => {
+          reject(new Error('Project TLDR writer cancelled.'));
         });
-        child = proc as unknown as UtilityProcessLike;
-        proc.on('message', (raw: unknown) => {
-          const message = unwrapChildMessage(raw);
-          if (isResultMessage(message)) {
-            settle(() => {
-              resolve(message.text);
-            });
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      void forkWriter(request.projectId).then(
+        (proc) => {
+          if (settled) {
             return;
           }
-          if (
-            typeof message === 'object' &&
-            message !== null &&
-            (message as { readonly type?: unknown }).type === 'error'
-          ) {
+          child = proc;
+          proc.on('message', (raw: unknown) => {
+            const message = parseProjectTldrWriterResponseMessage(unwrapUtilityMessage(raw));
+            if (message === null) {
+              return;
+            }
+            if (message.type === 'result') {
+              settle(() => {
+                resolve(message.text);
+              });
+              return;
+            }
             settle(() => {
-              reject(new Error(errorMessageOf(message)));
+              reject(new Error(message.message));
             });
-          }
-        });
-        proc.on('exit', (code: number) => {
-          settle(() => {
-            reject(new Error(`Project TLDR writer exited with code ${String(code)}.`));
           });
-        });
-        proc.postMessage({
-          type: 'run',
-          prompt: request.prompt,
-          cwd: request.cwd,
-        });
-      },
-      (error: unknown) => {
-        settle(() => {
-          reject(error instanceof Error ? error : new Error(String(error)));
-        });
-      },
-    );
-  });
-};
+          proc.on('exit', (code: number) => {
+            settle(() => {
+              reject(new Error(`Project TLDR writer exited with code ${String(code)}.`));
+            });
+          });
+          proc.postMessage({
+            type: 'run',
+            prompt: request.prompt,
+            cwd: request.cwd,
+          });
+        },
+        (error: unknown) => {
+          settle(() => {
+            reject(error instanceof Error ? error : new Error(String(error)));
+          });
+        },
+      );
+    });
+  };
+}
+
+export const defaultProjectTldrWriterRunner: ProjectTldrWriterRunner =
+  createProjectTldrWriterRunner(forkProjectTldrWriter);

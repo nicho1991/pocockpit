@@ -102,6 +102,29 @@ export function createProjectTldrCoordinator(
     }
   };
 
+  const cancelState = (projectId: string): void => {
+    const current = states.get(projectId);
+    if (current === undefined) {
+      return;
+    }
+    const next = cancelProjectTldr(current);
+    if (next === current) {
+      return;
+    }
+    states.set(projectId, next);
+    options.onTransition(projectId, false);
+  };
+
+  const cancelRun = (projectId: string, run: ActiveWriterRun): void => {
+    run.cancelled = true;
+    clearRunTimer(run);
+    run.controller.abort();
+    if (activeRuns.get(projectId) === run) {
+      activeRuns.delete(projectId);
+    }
+    cancelState(projectId);
+  };
+
   const launchWriter = async (
     projectId: string,
     writer: ProjectTldrWriter,
@@ -112,19 +135,7 @@ export function createProjectTldrCoordinator(
       if (run.settled || run.cancelled) {
         return;
       }
-      run.cancelled = true;
-      clearRunTimer(run);
-      if (activeRuns.get(projectId) === run) {
-        activeRuns.delete(projectId);
-      }
-      const current = states.get(projectId);
-      if (current !== undefined) {
-        const next = cancelProjectTldr(current);
-        states.set(projectId, next);
-        if (next !== current) {
-          options.onTransition(projectId, false);
-        }
-      }
+      cancelRun(projectId, run);
       return;
     }
     let repos: ProjectReposSnapshot | null = null;
@@ -212,22 +223,16 @@ export function createProjectTldrCoordinator(
 
   const cancel = (projectId: string): void => {
     const run = activeRuns.get(projectId);
-    if (run !== undefined) {
-      run.cancelled = true;
-      clearRunTimer(run);
-      run.controller.abort();
+    if (run === undefined) {
+      cancelState(projectId);
+      return;
+    }
+    if (run.settled || run.cancelled) {
       activeRuns.delete(projectId);
-    }
-    const current = states.get(projectId);
-    if (current === undefined) {
+      cancelState(projectId);
       return;
     }
-    const next = cancelProjectTldr(current);
-    if (next === current) {
-      return;
-    }
-    states.set(projectId, next);
-    options.onTransition(projectId, false);
+    cancelRun(projectId, run);
   };
 
   return {

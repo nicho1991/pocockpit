@@ -53,6 +53,11 @@ interface PendingQuestionnaireState {
   readonly cleanup: () => void;
 }
 
+interface PendingPayloadRequest {
+  readonly resolve: (payload: string) => void;
+  readonly reject: (error: Error) => void;
+}
+
 export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_NOTES_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_TLDR_TIMEOUT_MS = 5000;
@@ -96,27 +101,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
   let pendingTldrRefresh: { readonly brief: string | null } | null = null;
-  const pendingProjectStates = new Map<
-    number,
-    {
-      readonly resolve: (payload: string) => void;
-      readonly reject: (error: Error) => void;
-    }
-  >();
-  const pendingProjectNotes = new Map<
-    number,
-    {
-      readonly resolve: (payload: string) => void;
-      readonly reject: (error: Error) => void;
-    }
-  >();
-  const pendingProjectTldrs = new Map<
-    number,
-    {
-      readonly resolve: (payload: string) => void;
-      readonly reject: (error: Error) => void;
-    }
-  >();
+  const pendingProjectStates = new Map<number, PendingPayloadRequest>();
+  const pendingProjectNotes = new Map<number, PendingPayloadRequest>();
+  const pendingProjectTldrs = new Map<number, PendingPayloadRequest>();
 
   const post = (message: WorkerToMainMessage): boolean => {
     if (finished && !DELIVERABLE_AFTER_EXIT_TYPES.has(message.type)) {
@@ -131,39 +118,40 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
   };
 
-  const failPendingProjectStates = (): void => {
-    const pending = [...pendingProjectStates.values()];
-    pendingProjectStates.clear();
-    for (const entry of pending) {
-      entry.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+  const failPendingPayloads = (
+    pending: Map<number, PendingPayloadRequest>,
+    unavailableText: string,
+  ): void => {
+    const entries = [...pending.values()];
+    pending.clear();
+    for (const entry of entries) {
+      entry.reject(new Error(unavailableText));
     }
+  };
+
+  const failPendingProjectStates = (): void => {
+    failPendingPayloads(pendingProjectStates, PROJECT_STATE_UNAVAILABLE_TEXT);
   };
 
   const failPendingProjectNotes = (): void => {
-    const pending = [...pendingProjectNotes.values()];
-    pendingProjectNotes.clear();
-    for (const entry of pending) {
-      entry.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
-    }
+    failPendingPayloads(pendingProjectNotes, PROJECT_NOTES_UNAVAILABLE_TEXT);
   };
 
   const failPendingProjectTldrs = (): void => {
-    const pending = [...pendingProjectTldrs.values()];
-    pendingProjectTldrs.clear();
-    for (const entry of pending) {
-      entry.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
-    }
+    failPendingPayloads(pendingProjectTldrs, PROJECT_TLDR_UNAVAILABLE_TEXT);
   };
 
-  const requestProjectState = (filter?: ProjectStateFilter): Promise<string> => {
+  const requestProjectPayload = (
+    pending: Map<number, PendingPayloadRequest>,
+    nextRequestId: () => number,
+    unavailableText: string,
+    timeoutMs: number,
+    message: (requestId: number) => WorkerToMainMessage,
+  ): Promise<string> => {
     if (finished || stopRequested) {
-      return Promise.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+      return Promise.reject(new Error(unavailableText));
     }
-    const trimmedProjectId = filter?.projectId?.trim();
-    const projectId =
-      trimmedProjectId !== undefined && trimmedProjectId.length > 0 ? trimmedProjectId : undefined;
-    const requestId = nextProjectStateRequestId;
-    nextProjectStateRequestId += 1;
+    const requestId = nextRequestId();
     return new Promise<string>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const cleanup = (): void => {
@@ -171,9 +159,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           clearTimeout(timer);
           timer = null;
         }
-        pendingProjectStates.delete(requestId);
+        pending.delete(requestId);
       };
-      pendingProjectStates.set(requestId, {
+      pending.set(requestId, {
         resolve: (payload) => {
           cleanup();
           resolve(payload);
@@ -183,30 +171,43 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           reject(error);
         },
       });
-      if (
-        !post({
-          type: 'projects-state-request',
-          requestId,
-          ...(projectId !== undefined ? { projectId } : {}),
-        })
-      ) {
+      if (!post(message(requestId))) {
         cleanup();
-        reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+        reject(new Error(unavailableText));
         return;
       }
-      if (!pendingProjectStates.has(requestId)) {
+      if (!pending.has(requestId)) {
         return;
       }
-      const timeoutMs = options.projectStateTimeoutMs ?? DEFAULT_PROJECT_STATE_TIMEOUT_MS;
       timer = setTimeout(
         () => {
-          const pending = pendingProjectStates.get(requestId);
-          pending?.reject(new Error(PROJECT_STATE_UNAVAILABLE_TEXT));
+          pending.get(requestId)?.reject(new Error(unavailableText));
         },
         Math.max(0, timeoutMs),
       );
       timer.unref();
     });
+  };
+
+  const requestProjectState = (filter?: ProjectStateFilter): Promise<string> => {
+    const trimmedProjectId = filter?.projectId?.trim();
+    const projectId =
+      trimmedProjectId !== undefined && trimmedProjectId.length > 0 ? trimmedProjectId : undefined;
+    return requestProjectPayload(
+      pendingProjectStates,
+      () => {
+        const requestId = nextProjectStateRequestId;
+        nextProjectStateRequestId += 1;
+        return requestId;
+      },
+      PROJECT_STATE_UNAVAILABLE_TEXT,
+      options.projectStateTimeoutMs ?? DEFAULT_PROJECT_STATE_TIMEOUT_MS,
+      (requestId) => ({
+        type: 'projects-state-request',
+        requestId,
+        ...(projectId !== undefined ? { projectId } : {}),
+      }),
+    );
   };
 
   const settlePendingQuestionnaireStale = (): void => {
@@ -292,95 +293,31 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     );
   };
 
-  const requestProjectNotes = (): Promise<string> => {
-    if (finished || stopRequested) {
-      return Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
-    }
-    const requestId = nextProjectNotesRequestId;
-    nextProjectNotesRequestId += 1;
-    return new Promise<string>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const cleanup = (): void => {
-        if (timer !== null) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        pendingProjectNotes.delete(requestId);
-      };
-      pendingProjectNotes.set(requestId, {
-        resolve: (payload) => {
-          cleanup();
-          resolve(payload);
-        },
-        reject: (error) => {
-          cleanup();
-          reject(error);
-        },
-      });
-      if (!post({ type: 'project-notes-request', requestId })) {
-        cleanup();
-        reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
-        return;
-      }
-      if (!pendingProjectNotes.has(requestId)) {
-        return;
-      }
-      const timeoutMs = options.projectNotesTimeoutMs ?? DEFAULT_PROJECT_NOTES_TIMEOUT_MS;
-      timer = setTimeout(
-        () => {
-          const pending = pendingProjectNotes.get(requestId);
-          pending?.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT));
-        },
-        Math.max(0, timeoutMs),
-      );
-      timer.unref();
-    });
-  };
+  const requestProjectNotes = (): Promise<string> =>
+    requestProjectPayload(
+      pendingProjectNotes,
+      () => {
+        const requestId = nextProjectNotesRequestId;
+        nextProjectNotesRequestId += 1;
+        return requestId;
+      },
+      PROJECT_NOTES_UNAVAILABLE_TEXT,
+      options.projectNotesTimeoutMs ?? DEFAULT_PROJECT_NOTES_TIMEOUT_MS,
+      (requestId) => ({ type: 'project-notes-request', requestId }),
+    );
 
-  const requestProjectTldr = (): Promise<string> => {
-    if (finished || stopRequested) {
-      return Promise.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
-    }
-    const requestId = nextProjectTldrRequestId;
-    nextProjectTldrRequestId += 1;
-    return new Promise<string>((resolve, reject) => {
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const cleanup = (): void => {
-        if (timer !== null) {
-          clearTimeout(timer);
-          timer = null;
-        }
-        pendingProjectTldrs.delete(requestId);
-      };
-      pendingProjectTldrs.set(requestId, {
-        resolve: (payload) => {
-          cleanup();
-          resolve(payload);
-        },
-        reject: (error) => {
-          cleanup();
-          reject(error);
-        },
-      });
-      if (!post({ type: 'project-tldr-request', requestId })) {
-        cleanup();
-        reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
-        return;
-      }
-      if (!pendingProjectTldrs.has(requestId)) {
-        return;
-      }
-      const timeoutMs = options.projectTldrTimeoutMs ?? DEFAULT_PROJECT_TLDR_TIMEOUT_MS;
-      timer = setTimeout(
-        () => {
-          const pending = pendingProjectTldrs.get(requestId);
-          pending?.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
-        },
-        Math.max(0, timeoutMs),
-      );
-      timer.unref();
-    });
-  };
+  const requestProjectTldr = (): Promise<string> =>
+    requestProjectPayload(
+      pendingProjectTldrs,
+      () => {
+        const requestId = nextProjectTldrRequestId;
+        nextProjectTldrRequestId += 1;
+        return requestId;
+      },
+      PROJECT_TLDR_UNAVAILABLE_TEXT,
+      options.projectTldrTimeoutMs ?? DEFAULT_PROJECT_TLDR_TIMEOUT_MS,
+      (requestId) => ({ type: 'project-tldr-request', requestId }),
+    );
 
   const markProjectTldrRefresh = (brief?: string): void => {
     if (finished || stopRequested) {

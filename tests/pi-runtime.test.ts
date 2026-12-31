@@ -6,7 +6,10 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
-import { PROJECT_TLDR_HARNESS_NOTE } from '../src/main/project-extension';
+import {
+  PROJECT_TLDR_HARNESS_NOTE,
+  PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT,
+} from '../src/main/project-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import {
   QUESTIONNAIRE_HARNESS_NOTE,
@@ -750,6 +753,33 @@ describe('startPiSession', () => {
         text: 'This Session is not in a Project (Ungrouped); there is no Project TLDR.',
       },
     ]);
+    await session.stop();
+  });
+
+  it('fails refresh_project_tldr closed when the runtime has no refresh marker', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      projectContext: () => ({ id: 'p_acme', name: 'Acme', archived: false }),
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+
+    const tool = fake.registered.find((candidate) => candidate.name === 'refresh_project_tldr');
+    if (tool === undefined) {
+      throw new Error('refresh_project_tldr was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      { brief: 'Changed' },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.isError).toBe(true);
+    expect(result.details).toEqual({ ok: false });
+    expect(result.content).toEqual([{ type: 'text', text: PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT }]);
     await session.stop();
   });
 

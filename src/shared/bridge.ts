@@ -1010,13 +1010,12 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
-  const tldr = parseProjectTldrRecord(value['tldr']);
+  const tldr = parseProjectTldrRecord(value['tldr']) ?? null;
   const rawTldrUpdating = value['tldrUpdating'];
   if (
     directory === undefined ||
     branch === undefined ||
     initialRepoPaths === undefined ||
-    tldr === undefined ||
     (rawTldrUpdating !== undefined && typeof rawTldrUpdating !== 'boolean')
   ) {
     return null;

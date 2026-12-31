@@ -32,6 +32,7 @@ export const PROJECT_TLDR_REFRESH_ACK_TEXT =
   'Project TLDR refresh noted for the end of this turn; the writer runs in the background.';
 export const PROJECT_TLDR_REFRESH_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there is no Project TLDR to refresh.';
+export const PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT = 'Project TLDR refresh is unavailable.';
 export const PROJECT_TLDR_HARNESS_NOTE =
   "You are running inside pocockpit. Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with a short brief of what changed, and also when the human asks for a Project TLDR refresh. Do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone. It returns immediately; the Project TLDR writer runs in the background after the turn completes and never blocks this turn.";
 
@@ -67,14 +68,10 @@ export interface ProjectTldrRefreshToolOptions {
   readonly markProjectTldrRefresh: (brief?: string) => void;
 }
 
-export interface ProjectExtensionOptions
-  extends
-    ProjectStateToolOptions,
-    ProjectNotesToolOptions,
-    ProjectTldrToolOptions,
-    Partial<Pick<ProjectTldrRefreshToolOptions, 'markProjectTldrRefresh'>> {
-  readonly readProjectContext: () => ProjectSummary | null;
-}
+export type ProjectExtensionOptions = ProjectStateToolOptions &
+  ProjectNotesToolOptions &
+  ProjectTldrToolOptions &
+  ProjectTldrRefreshToolOptions;
 
 export interface CurrentProjectToolOptions extends ProjectStateToolOptions {
   readonly readProjectContext: () => ProjectSummary | null;
@@ -112,6 +109,14 @@ function notesUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
 function tldrUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
   return {
     content: [{ type: 'text', text: PROJECT_TLDR_UNAVAILABLE_TEXT }],
+    details: { ok: false },
+    isError: true,
+  };
+}
+
+function tldrRefreshUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
+  return {
+    content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT }],
     details: { ok: false },
     isError: true,
   };
@@ -264,7 +269,11 @@ export function createRefreshProjectTldrTool(
         });
       }
       const brief = typeof params.brief === 'string' ? params.brief.trim() : '';
-      options.markProjectTldrRefresh(brief.length > 0 ? brief : undefined);
+      try {
+        options.markProjectTldrRefresh(brief.length > 0 ? brief : undefined);
+      } catch {
+        return Promise.resolve(tldrRefreshUnavailableResult());
+      }
       return Promise.resolve({
         content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_ACK_TEXT }],
         details: { ok: true },
@@ -321,7 +330,7 @@ export function createProjectExtension(options: ProjectExtensionOptions): Extens
     pi.registerTool(
       createRefreshProjectTldrTool({
         readProjectContext: options.readProjectContext,
-        markProjectTldrRefresh: options.markProjectTldrRefresh ?? (() => undefined),
+        markProjectTldrRefresh: options.markProjectTldrRefresh,
       }),
     );
     pi.registerTool(createProjectTldrTool({ requestProjectTldr: options.requestProjectTldr }));
