@@ -2644,7 +2644,7 @@ describe('Session Manager Sandbox snapshot push', () => {
   });
 });
 
-describe('Session Manager Project prompt context and project_state', () => {
+describe('Session Manager Project prompt context and project state', () => {
   interface ProjectStateLike {
     readonly projects: readonly { readonly id: string; readonly name: string }[];
     readonly sessions: readonly {
@@ -2865,7 +2865,7 @@ describe('Session Manager Project prompt context and project_state', () => {
     });
   });
 
-  it('excludes Draft Sessions, dormant records and filesystem paths from project_state', async () => {
+  it('excludes Draft Sessions, dormant records and filesystem paths from project state', async () => {
     const harness = createHarness({
       seedState: (statePath) => {
         writeFileSync(
@@ -3202,7 +3202,7 @@ describe('Session Manager project_notes requests', () => {
     expect(projectNotesRequest(alpha, 7)).toEqual({ status: 'ungrouped' });
   });
 
-  it('keeps whitespace notes raw and never leaks notes into project_state', async () => {
+  it('keeps whitespace notes raw and never leaks notes into project state', async () => {
     const harness = createHarness();
     await refreshHarness(harness);
     harness.manager.focusSession('a1');

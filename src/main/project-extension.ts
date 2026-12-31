@@ -8,6 +8,7 @@ import { Type } from 'typebox';
 
 import type { ProjectSummary } from '../shared/project';
 import {
+  CURRENT_PROJECT_UNGROUPED_TEXT,
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_PROMPT_SECTION_NAME,
   PROJECT_STATE_UNAVAILABLE_TEXT,
@@ -17,17 +18,11 @@ import {
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 
-export const PROJECT_STATE_TOOL_NAME = 'project_state';
+export const CURRENT_PROJECT_TOOL_NAME = 'current_project';
+export const ALL_PROJECTS_TOOL_NAME = 'all_projects';
 export const PROJECT_NOTES_TOOL_NAME = 'project_notes';
 
-const PROJECT_STATE_PARAMETERS = Type.Object({
-  projectId: Type.Optional(
-    Type.String({
-      description:
-        'Optional Project id to read only that Project and its Sessions; omit to read all Projects and Sessions.',
-    }),
-  ),
-});
+const EMPTY_PARAMETERS = Type.Object({});
 
 interface ProjectStateToolDetails {
   readonly ok: boolean;
@@ -45,7 +40,9 @@ export interface ProjectExtensionOptions extends ProjectStateToolOptions, Projec
   readonly readProjectContext: () => ProjectSummary | null;
 }
 
-const PROJECT_NOTES_PARAMETERS = Type.Object({});
+export interface CurrentProjectToolOptions extends ProjectStateToolOptions {
+  readonly readProjectContext: () => ProjectSummary | null;
+}
 
 function isProjectStatePayload(text: string): boolean {
   try {
@@ -76,28 +73,76 @@ function notesUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
   };
 }
 
-export function createProjectStateTool(
-  options: ProjectStateToolOptions,
-): ToolDefinition<typeof PROJECT_STATE_PARAMETERS, ProjectStateToolDetails> {
+function isActiveProject(project: ProjectSummary | null): project is ProjectSummary {
+  return (
+    project !== null &&
+    typeof project.id === 'string' &&
+    project.id.trim().length > 0 &&
+    typeof project.name === 'string' &&
+    project.name.trim().length > 0
+  );
+}
+
+export function createCurrentProjectTool(
+  options: CurrentProjectToolOptions,
+): ToolDefinition<typeof EMPTY_PARAMETERS, ProjectStateToolDetails> {
   return {
-    name: PROJECT_STATE_TOOL_NAME,
-    label: 'Read Project State',
+    name: CURRENT_PROJECT_TOOL_NAME,
+    label: 'Read Current Project',
     description:
-      'Read the current Pocockpit Projects and Sessions as compact JSON. Call project_state for live Project membership, names, Session titles, archive, running and focus state, and modification timestamps instead of assuming them from earlier context. Pass projectId to read only that Project and its Sessions; omit it to read all Projects and Sessions.',
-    promptSnippet: 'Read the current Pocockpit Projects and Sessions',
+      "Read this Session's current Pocockpit Project and its Sessions as compact JSON. Call current_project for live Project membership, names, Session titles, archive, running and focus state, and modification timestamps instead of assuming them from earlier context. Returns an Ungrouped message when this Session is not in a Project.",
+    promptSnippet: "Read this Session's current Project and its Sessions",
     promptGuidelines: [
-      'Call project_state to read the current Projects and Sessions instead of assuming Project names, membership, or Session state.',
-      'Pass projectId to project_state to read only that Project and its Sessions; omit projectId to read all Projects and Sessions.',
+      "Call current_project to read this Session's Project and its Sessions instead of assuming Project names, membership, or Session state.",
+      'current_project takes no arguments and returns an Ungrouped message when this Session is not in a Project.',
     ],
     executionMode: 'sequential',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-    parameters: PROJECT_STATE_PARAMETERS,
-    async execute(_toolCallId, params): Promise<AgentToolResult<ProjectStateToolDetails>> {
+    parameters: EMPTY_PARAMETERS,
+    async execute(): Promise<AgentToolResult<ProjectStateToolDetails>> {
+      const project = options.readProjectContext();
+      if (!isActiveProject(project)) {
+        return {
+          content: [{ type: 'text', text: CURRENT_PROJECT_UNGROUPED_TEXT }],
+          details: { ok: true },
+        };
+      }
       let payload: string;
       try {
-        payload = await options.requestProjectState(
-          params.projectId !== undefined ? { projectId: params.projectId } : undefined,
-        );
+        payload = await options.requestProjectState({ projectId: project.id });
+      } catch {
+        return unavailableResult();
+      }
+      if (!isProjectStatePayload(payload)) {
+        return unavailableResult();
+      }
+      return {
+        content: [{ type: 'text', text: payload }],
+        details: { ok: true },
+      };
+    },
+  };
+}
+
+export function createAllProjectsTool(
+  options: ProjectStateToolOptions,
+): ToolDefinition<typeof EMPTY_PARAMETERS, ProjectStateToolDetails> {
+  return {
+    name: ALL_PROJECTS_TOOL_NAME,
+    label: 'Read All Projects',
+    description:
+      "Read every Pocockpit Project and Session as compact JSON. Call all_projects only when the user asks about other Projects or a cross-Project overview; use current_project for this Session's Project.",
+    promptSnippet: 'Read all Pocockpit Projects and Sessions',
+    promptGuidelines: [
+      "Call all_projects for a cross-Project overview, when the user asks about other Projects, or when this Session is not in a Project; otherwise use current_project for this Session's Project.",
+    ],
+    executionMode: 'sequential',
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    parameters: EMPTY_PARAMETERS,
+    async execute(): Promise<AgentToolResult<ProjectStateToolDetails>> {
+      let payload: string;
+      try {
+        payload = await options.requestProjectState();
       } catch {
         return unavailableResult();
       }
@@ -114,7 +159,7 @@ export function createProjectStateTool(
 
 export function createProjectNotesTool(
   options: ProjectNotesToolOptions,
-): ToolDefinition<typeof PROJECT_NOTES_PARAMETERS, ProjectStateToolDetails> {
+): ToolDefinition<typeof EMPTY_PARAMETERS, ProjectStateToolDetails> {
   return {
     name: PROJECT_NOTES_TOOL_NAME,
     label: 'Read Project Notes',
@@ -127,7 +172,7 @@ export function createProjectNotesTool(
     ],
     executionMode: 'sequential',
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
-    parameters: PROJECT_NOTES_PARAMETERS,
+    parameters: EMPTY_PARAMETERS,
     async execute(): Promise<AgentToolResult<ProjectStateToolDetails>> {
       let payload: string;
       try {
@@ -149,7 +194,13 @@ export function createProjectNotesTool(
 
 export function createProjectExtension(options: ProjectExtensionOptions): ExtensionFactory {
   return function projectExtension(pi: ExtensionAPI): void {
-    pi.registerTool(createProjectStateTool({ requestProjectState: options.requestProjectState }));
+    pi.registerTool(
+      createCurrentProjectTool({
+        readProjectContext: options.readProjectContext,
+        requestProjectState: options.requestProjectState,
+      }),
+    );
+    pi.registerTool(createAllProjectsTool({ requestProjectState: options.requestProjectState }));
     pi.registerTool(createProjectNotesTool({ requestProjectNotes: options.requestProjectNotes }));
     pi.on('before_agent_start', (event) => {
       event.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME] = projectPromptContext(
