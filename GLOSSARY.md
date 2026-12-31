@@ -36,6 +36,10 @@ _Avoid_: notes tab, overview tab
 Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it. Written on the **Project Overview** or while creating the **Project** on the **New Project** page.
 _Avoid_: scratchpad, memo, project description
 
+**Project TLDR**:
+A short, AI-written, read-only summary of one **Project** shown at the top of its **Project Overview** so the human can catch up quickly. Not part of any **Session**'s context unless an agent explicitly asks for it.
+_Avoid_: project summary, project status, project description
+
 **New Project**:
 The full main-pane page that creates a **Project**, opened from the project rail `+`: its name, **Project Directory** with a directory picker and repos-found hint, generated **Project Branch** with a reroll action, and an optional **Project Note**. It follows the **Draft Session** full-page design language, with `New Project` as the heading on the left and Cancel on the right.
 _Avoid_: project creation dialog, new project modal, project wizard, inline project creation
