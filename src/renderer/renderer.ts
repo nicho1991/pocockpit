@@ -836,12 +836,15 @@ function renderQuestionsPaneForFocused(
 }
 
 function hideProjectPane(): void {
+  void projectOverviewPane.flushPending();
   projectPane.hidden = true;
   projectOverviewPane.clear();
   projectPane.replaceChildren();
   overviewVisibleProjectId = null;
 }
 
+// Only repo-relevant Project fields take part: note edits or renames still notify the catalog
+// but must not trigger a repository/Pull Request refresh.
 function projectOverviewCatalogSignature(projects: readonly ProjectRecord[]): string {
   return projects
     .map((project) =>
@@ -1865,6 +1868,7 @@ function setDraftTarget(projectId: string | null): void {
   const nextDirectory = currentDraftWorkingDirectory();
   if (nextDirectory !== previousDirectory) {
     resetDraftSandboxForWorkingDirectoryChange();
+    dirChooserOpen = false;
     syncDraftCommandsOnDirectoryChange(previousDirectory);
   }
   focusAfterRender('#draft-project-trigger');
@@ -3702,9 +3706,11 @@ function renderRail(projection: SidebarProjection): void {
     renameEditor.close();
     newProjectPage = null;
     overviewProjectOverride = null;
-    archiveView = { kind: 'overview' };
-    focusAfterRender('#rail-archived-projects');
-    render(false);
+    leaveDraftThen(() => {
+      archiveView = { kind: 'overview' };
+      focusAfterRender('#rail-archived-projects');
+      render(false);
+    });
   });
   const divider = document.createElement('div');
   divider.className = 'rail-divider';

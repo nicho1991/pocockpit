@@ -18,13 +18,16 @@ const overviewSource = readFileSync(path.join(root, 'src/renderer/project-overvi
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const htmlSource = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
+const PROJECT_DIRECTORY = '/home/nicholas/workspace/payout-reconciliation';
+const PROJECT_BRANCH = 'feat/teal-kyoto-otter';
+
 const project: ProjectRecord = {
   id: 'p_payout',
   name: 'Payout reconciliation',
   notes: 'Remember the freeze.',
   archived: false,
-  directory: '/home/nicholas/workspace/payout-reconciliation',
-  branch: 'feat/teal-kyoto-otter',
+  directory: PROJECT_DIRECTORY,
+  branch: PROJECT_BRANCH,
   initialRepoPaths: ['stripe_tax'],
 };
 
@@ -93,6 +96,23 @@ describe('Project Overview view model consumption', () => {
     expect(rendererSource).toContain(
       'activeMainTab = pendingMainTab ?? initialMainTabForFocused(snapshot);',
     );
+  });
+
+  it('shows the Project tab only for a Project Session and hides it for Ungrouped Sessions', () => {
+    const sync = functionBody(rendererSource, 'syncMainPane');
+    expect(sync).toContain('projectTab.hidden = !visibility.projectEnabled;');
+    expect(sync).toContain('projectTab.disabled = !visibility.projectEnabled;');
+    expect(sync).toContain("projectTab.classList.toggle('active', activeTab === 'project');");
+    expect(sync).toContain(
+      "projectTab.setAttribute('aria-selected', String(activeTab === 'project'));",
+    );
+    expect(sync).toContain('focusedSessionInProject: focusedProjectForVisibility !== undefined,');
+    expect(sync).toContain(
+      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.questionsEnabled,\n    visibility.projectEnabled,\n  )',
+    );
+    const archiveBranch = sync.slice(sync.indexOf('if (archiveOpen) {'));
+    expect(archiveBranch).toContain('projectTab.hidden = true;');
+    expect(archiveBranch).toContain('projectTab.disabled = true;');
   });
 
   it('keeps the Project Overview to identity, Project Note and Repositories only', () => {
@@ -249,12 +269,12 @@ describe('Draft Working Directory lock UI', () => {
     expect(rendererSource).toContain('moveToProjectCompatibility(catalog.projects, session)');
     const compatibility = moveToProjectCompatibility(
       [
-        { id: 'p_payout', name: 'Payout', archived: false, directory: project.directory },
+        { id: 'p_payout', name: 'Payout', archived: false, directory: PROJECT_DIRECTORY },
         { id: 'p_legacy', name: 'Legacy', archived: false, directory: null },
-        { id: 'p_archived', name: 'Archived', archived: true, directory: project.directory },
+        { id: 'p_archived', name: 'Archived', archived: true, directory: PROJECT_DIRECTORY },
         { id: 'p_other', name: 'Other', archived: false, directory: '/work/other' },
       ],
-      { workingDirectory: project.directory, projectId: null },
+      { workingDirectory: PROJECT_DIRECTORY, projectId: null },
     );
     expect(compatibility.projects.map((entry) => [entry.id, entry.allowed])).toEqual([
       ['p_payout', true],
@@ -268,15 +288,15 @@ describe('Draft Working Directory lock UI', () => {
         id: 'p_payout',
         name: 'Payout',
         archived: false,
-        directory: project.directory,
-        branch: project.branch,
+        directory: PROJECT_DIRECTORY,
+        branch: PROJECT_BRANCH,
       },
       { id: 'p_legacy', name: 'Legacy', archived: false, directory: null, branch: null },
     ];
     const locked = projectDraft(setDraftTargetProject(EMPTY_DRAFT, 'p_payout'), projects);
     expect(locked.locked).toBe(true);
     expect(locked.lockedLabel).toBe(DRAFT_WORKING_DIRECTORY_LOCKED_LABEL);
-    expect(locked.effectiveWorkingDirectory).toBe(project.directory);
+    expect(locked.effectiveWorkingDirectory).toBe(PROJECT_DIRECTORY);
     expect(locked.projectOptions.map((option) => option.id)).toEqual(['p_payout', null]);
   });
 });
