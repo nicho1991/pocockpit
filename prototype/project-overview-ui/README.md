@@ -17,26 +17,26 @@ Host URLs: `?variant=a|b|c&screen=overview|create|conflict|mainpane|ungrouped` (
 ## Files
 
 - `index.html` — host page with iframe + floating variant/scenario switcher.
-- `variant-a.html` — **A — Document column**: centered scrolling document column (max 760px): identity header + mono branch pill with copy, vertically stacked per-repo PR cards, always-visible editable Project Note. Creation is a full main-pane New Project page in the same document-column style with stacked fields and Cancel/Create footer.
-- `variant-b.html` — **B — Split summary + repo list**: narrow left summary column (name, large mono branch + copy, directory, editable Project Note) and wide right workspace of repo PR rows grouped Open first, merged/closed muted at the bottom. Creation is a full main-pane New Project page with the generated branch as a hero row with Reroll.
-- `variant-c.html` — **C — Branch hero + repo board**: full-width hero strip (name, directory, branch, actions), responsive repo card grid, Project Note card at the bottom. Creation is a full main-pane New Project page (Back/Cancel + Create Project).
+- `variant-a.html` — **A — Document column**: centered scrolling document column (max 760px): identity header + mono branch pill with copy, then always-visible editable Project Note, then vertically stacked per-repo PR cards. Creation is a full main-pane New Project page in the same document-column style with stacked fields, title left / Cancel right in the header, and a Create Project footer.
+- `variant-b.html` — **B — Split summary + repo list**: narrow left summary column (name, large mono branch + copy, directory) and wide right workspace with editable Project Note above repo PR rows grouped Open first, merged/closed muted at the bottom. Creation is a full main-pane New Project page with the generated branch as a hero row with Reroll, title left / Cancel right in the header, and a Create Project footer.
+- `variant-c.html` — **C — Branch hero + repo board**: full-width hero strip (name, directory, branch), Project Note card, then a responsive repo card grid. Creation is a full main-pane New Project page with title left / Cancel right in the header and a Create Project footer.
 
 Sessions are not shown in any Project Overview variant; the left session list rail is the only Sessions surface.
 
 ## Scenarios (`?screen=`)
 
 - `overview` — Project session focused, Project tab active, normal repos.
-- `create` — full-page New Project view in the main pane (Back/Cancel + New Project title; no modal or sheet in any variant).
+- `create` — full-page New Project view in the main pane (New Project title left + Cancel right in the header, Create Project in the footer; no back button, modal, or sheet in any variant).
 - `conflict` — overview plus late-discovered `desktop_timer`, which already has `feat/teal-kyoto-otter`; shows a Conflict card (no PR, branch not created there).
 - `mainpane` — Project selected in the rail with no focused Session; Project Overview fills the main pane with no session header or tab bar.
 - `ungrouped` — Ungrouped session focused: tab bar `Terminal | Questions | Artifacts | Sandboxes` (no Project tab), Terminal placeholder active; the Project rail avatar stays visible.
 
 ## In-page interactions
 
-- Rail project avatar → Project selected, no focused Session; rail `+` and overview "New Project" → full-page New Project view.
+- Rail project avatar → Project selected, no focused Session; rail `+` is the only entry point to the full-page New Project view.
 - Session rows in the sidebar focus that Session; Ungrouped row opens the ungrouped state.
 - Tabs are clickable: Project shows Project Overview; Terminal / Questions / Artifacts / Sandboxes show minimal placeholders.
-- Creation: name validation ("Enter a Project name."), Choose Directory cycles 2 demo presets, Reroll cycles 4 generated branch names, Cancel/Back returns to the previous view, Create Project creates in memory and returns to the overview.
+- Creation: name validation ("Enter a Project name."), Choose Directory cycles 2 demo presets, Reroll cycles 4 generated branch names, header Cancel returns to the overview, Create Project creates in memory and returns to the overview.
 - Project Note is editable in memory; branch Copy shows a "Copied" flash.
 - Esc closes the full-page New Project view.
 

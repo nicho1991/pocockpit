@@ -133,9 +133,7 @@ h1{margin:0;font-size:22px;line-height:1.2;font-weight:650;letter-spacing:-.01em
 
 /* Variant A: New Project full page */
 .create-page{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
-.create-top{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
-.back-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:6px;padding:5px 9px;font-size:12px;flex:0 0 auto}
-.back-btn:hover{background:var(--hover);border-color:var(--border-strong)}
+.create-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
 .create-top h2{margin:0;font-size:15px;font-weight:650}
 .create-sub{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
 .create-content{flex:1;min-height:0;overflow-y:auto;padding:24px 24px 48px}
@@ -330,15 +328,14 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '</div>'
       + '<div class="dir-line"><span class="muted">Project Directory</span><span class="mono">' + PROJECT.directory + '</span></div>'
       + '</div>'
-      + '<div class="doc-actions"><button type="button" class="btn btn-primary" data-action="new-project">New Project</button></div>'
       + '</div>'
-      + '<section class="doc-section">'
-      + '<div class="sec-head"><h2>Repositories</h2><span class="sec-meta">' + reposMeta() + '</span></div>'
-      + '<div class="pr-stack">' + repoEntries().map(prCardHtml).join('') + '</div>'
-      + '</section>'
       + '<section class="doc-section">'
       + '<div class="sec-head"><h2>Project Note</h2><span class="sec-meta">Editable · replaces the old Notes tab</span></div>'
       + '<textarea id="project-note" class="note-area" rows="5" placeholder="Add a note for this Project…">' + esc(state.note) + '</textarea>'
+      + '</section>'
+      + '<section class="doc-section">'
+      + '<div class="sec-head"><h2>Repositories</h2><span class="sec-meta">' + reposMeta() + '</span></div>'
+      + '<div class="pr-stack">' + repoEntries().map(prCardHtml).join('') + '</div>'
       + '</section>'
       + '</div>';
   }
@@ -348,8 +345,8 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     var dir = DIRECTORIES[state.newDirIdx];
     return '<div class="create-page">'
       + '<div class="create-top">'
-      + '<button type="button" class="back-btn" data-action="cancel-create" title="Back to Project">← Back</button>'
       + '<div><h2>New Project</h2><p class="create-sub">Create a Project from a local directory.</p></div>'
+      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '</div>'
       + '<div class="create-content">'
       + '<form id="create-form" class="create-form" novalidate>'
@@ -379,7 +376,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<textarea id="new-project-note" class="input" rows="3" placeholder="Anything to remember about this Project…">' + esc(state.newNote) + '</textarea>'
       + '</label>'
       + '<div class="create-foot">'
-      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '<button type="submit" class="btn btn-primary">Create Project</button>'
       + '</div>'
       + '</form>'

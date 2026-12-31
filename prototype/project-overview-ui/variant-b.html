@@ -95,13 +95,12 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .btn-primary:hover{background:var(--accent);border-color:var(--accent);filter:brightness(1.07)}
 .btn-secondary{background:var(--surface-2)}
 .btn-small{padding:4px 8px;font-size:11.5px}
-.summary-new{width:100%;margin-top:2px}
-.summary-section{margin-top:22px}
 .sec-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:8px}
 .sec-head h2{margin:0;font-size:12.5px;font-weight:650;letter-spacing:.01em}
 .sec-meta{font-size:11px;color:var(--muted)}
-.note-area{width:100%;display:block;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;color:var(--text);font-size:12px;line-height:1.5;resize:vertical;min-height:120px;outline:none}
+.note-area{width:100%;display:block;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;color:var(--text);font-size:12px;line-height:1.5;resize:vertical;min-height:88px;outline:none}
 .note-area:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(61,174,233,.16)}
+.note-pane{margin-bottom:22px}
 .repos-pane{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:22px 26px 44px;background:var(--bg)}
 .repos-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
 .repos-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.005em}
@@ -146,9 +145,7 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 
 /* Variant B: New Project full page */
 .create-page{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
-.create-top{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
-.back-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:6px;padding:5px 9px;font-size:12px;flex:0 0 auto}
-.back-btn:hover{background:var(--hover);border-color:var(--border-strong)}
+.create-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
 .create-top h2{margin:0;font-size:15px;font-weight:650}
 .create-sub{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
 .create-content{flex:1;min-height:0;overflow-y:auto;padding:24px 28px 44px}
@@ -339,13 +336,12 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<div class="field-label">Project Branch</div>'
       + '<div class="branch-box"><span class="mono big-branch">' + PROJECT.branch + '</span><button type="button" class="copy-btn" data-action="copy-branch" title="Copy Project Branch">Copy</button></div>'
       + '</div>'
-      + '<button type="button" class="btn btn-primary summary-new" data-action="new-project">New Project</button>'
-      + '<div class="summary-section">'
-      + '<div class="sec-head"><h2>Project Note</h2><span class="sec-meta">Editable</span></div>'
-      + '<textarea id="project-note" class="note-area" rows="6" placeholder="Add a note for this Project…">' + esc(state.note) + '</textarea>'
-      + '</div>'
       + '</aside>'
-      + '<section class="repos-pane" aria-label="Repositories">'
+      + '<section class="repos-pane" aria-label="Project overview">'
+      + '<section class="note-pane" aria-label="Project Note">'
+      + '<div class="sec-head"><h2>Project Note</h2><span class="sec-meta">Editable</span></div>'
+      + '<textarea id="project-note" class="note-area" rows="4" placeholder="Add a note for this Project…">' + esc(state.note) + '</textarea>'
+      + '</section>'
       + '<div class="repos-head"><div><h2>Repositories</h2><p class="muted">' + reposMeta() + '</p></div>' + (state.conflict ? '<span class="badge badge-conflict">1 conflict</span>' : '') + '</div>'
       + '<div class="repo-group">'
       + '<div class="group-label">Open <span class="group-count">' + openPrs.length + '</span></div>'
@@ -367,8 +363,8 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     var dir = DIRECTORIES[state.newDirIdx];
     return '<div class="create-page">'
       + '<div class="create-top">'
-      + '<button type="button" class="back-btn" data-action="cancel-create" title="Back to Project">← Back</button>'
       + '<div><h2>New Project</h2><p class="create-sub">Create a Project from a local directory.</p></div>'
+      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '</div>'
       + '<div class="create-content">'
       + '<form id="create-form" class="create-form" novalidate>'
@@ -398,7 +394,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<textarea id="new-project-note" class="input" rows="3" placeholder="Anything to remember about this Project…">' + esc(state.newNote) + '</textarea>'
       + '</label>'
       + '<div class="create-foot">'
-      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '<button type="submit" class="btn btn-primary">Create Project</button>'
       + '</div>'
       + '</form>'

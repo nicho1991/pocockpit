@@ -142,9 +142,6 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 /* Variant C: inline Create Project page */
 .create-page{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .create-top{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:14px 28px;background:var(--surface);border-bottom:1px solid var(--border)}
-.create-top-left{display:flex;align-items:center;gap:12px;min-width:0}
-.back-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:6px;padding:5px 9px;font-size:12px;flex:0 0 auto}
-.back-btn:hover{background:var(--hover);border-color:var(--border-strong)}
 .create-top h2{margin:0;font-size:15px;font-weight:650}
 .create-sub{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
 .create-content{flex:1;min-height:0;overflow-y:auto;padding:24px 28px 40px}
@@ -342,18 +339,17 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
       + '</div>'
       + '<div class="hero-actions">'
       + (state.conflict ? '<span class="badge badge-conflict">1 conflict</span>' : '')
-      + '<button type="button" class="btn btn-primary" data-action="new-project">New Project</button>'
       + '</div>'
       + '</header>'
-      + '<section class="board-section">'
-      + '<div class="sec-head"><h2>Repositories</h2><span class="sec-meta">' + reposMeta() + '</span></div>'
-      + '<div class="repo-grid">' + repoEntries().map(repoCardHtml).join('') + '</div>'
-      + '</section>'
       + '<section class="board-section">'
       + '<div class="note-card">'
       + '<div class="sec-head"><h2>Project Note</h2><span class="sec-meta">Editable · replaces the old Notes tab</span></div>'
       + '<textarea id="project-note" class="note-area" rows="4" placeholder="Add a note for this Project…">' + esc(state.note) + '</textarea>'
       + '</div>'
+      + '</section>'
+      + '<section class="board-section">'
+      + '<div class="sec-head"><h2>Repositories</h2><span class="sec-meta">' + reposMeta() + '</span></div>'
+      + '<div class="repo-grid">' + repoEntries().map(repoCardHtml).join('') + '</div>'
       + '</section>'
       + '</div>';
   }
@@ -363,10 +359,8 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
     var dir = DIRECTORIES[state.newDirIdx];
     return '<div class="create-page">'
       + '<div class="create-top">'
-      + '<div class="create-top-left">'
-      + '<button type="button" class="back-btn" data-action="cancel-create" title="Back to previous view">← Back</button>'
       + '<div><h2>New Project</h2><p class="create-sub">Create a Project from a local directory.</p></div>'
-      + '</div>'
+      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '</div>'
       + '<div class="create-content">'
       + '<form id="create-form" class="create-card" novalidate>'
@@ -396,7 +390,6 @@ textarea.input{resize:vertical;min-height:78px;line-height:1.45}
       + '<textarea id="new-project-note" class="input" rows="3" placeholder="Anything to remember about this Project…">' + esc(state.newNote) + '</textarea>'
       + '</label>'
       + '<div class="create-foot">'
-      + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '<button type="submit" class="btn btn-primary">Create Project</button>'
       + '</div>'
       + '</form>'
