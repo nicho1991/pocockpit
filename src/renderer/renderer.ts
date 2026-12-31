@@ -2688,7 +2688,6 @@ function renderSessionRow(
   const focused = activeRow?.focused === true;
   const attention = activeRow?.attention;
   const queuedCount = activeRow?.queuedCount;
-  const pendingQuestionnaire = activeRow?.pendingQuestionnaire === true;
   const error = activeRow?.error;
   const container = document.createElement('div');
   const classes = ['session-row'];
@@ -2730,13 +2729,6 @@ function renderSessionRow(
   }
   body.append(rowTitle, meta);
   main.append(glyph, body);
-  if (pendingQuestionnaire) {
-    const marker = createElement('span', 'row-pending-questionnaire');
-    marker.setAttribute('role', 'img');
-    marker.setAttribute('aria-label', 'Pending Questionnaire');
-    marker.title = 'Pending Questionnaire';
-    main.append(marker);
-  }
 
   const sandboxAffordance = archived
     ? { kind: 'none' as const }
