@@ -20,7 +20,7 @@ export interface SidebarProject {
   readonly attention?: SidebarAttention;
 }
 
-export type SidebarAttention = 'generating' | 'unread';
+export type SidebarAttention = 'waiting' | 'generating' | 'unread';
 
 export interface SidebarSessionRow {
   readonly id: string;
@@ -30,7 +30,6 @@ export interface SidebarSessionRow {
   readonly modifiedAt: string;
   readonly attention?: SidebarAttention;
   readonly queuedCount?: number;
-  readonly pendingQuestionnaire?: boolean;
   readonly error?: string;
 }
 
@@ -93,6 +92,9 @@ interface ProjectGroup {
 }
 
 export function attentionLabel(attention: SidebarAttention | undefined): string {
+  if (attention === 'waiting') {
+    return 'Waiting for your answer';
+  }
   if (attention === 'generating') {
     return 'Generating reply';
   }
@@ -104,7 +106,10 @@ export function attentionLabel(attention: SidebarAttention | undefined): string 
 
 export function sessionAttentionDotClass(
   attention: SidebarAttention | undefined,
-): 'generating-dot' | 'attention-dot' | 'plain-dot' {
+): 'generating-dot' | 'waiting-dot' | 'attention-dot' | 'plain-dot' {
+  if (attention === 'waiting') {
+    return 'waiting-dot';
+  }
   if (attention === 'generating') {
     return 'generating-dot';
   }
@@ -113,7 +118,10 @@ export function sessionAttentionDotClass(
 
 export function projectAttentionDotClass(
   attention: SidebarAttention | undefined,
-): 'rail-generating' | 'rail-attention' | null {
+): 'rail-generating' | 'rail-waiting' | 'rail-attention' | null {
+  if (attention === 'waiting') {
+    return 'rail-waiting';
+  }
   if (attention === 'generating') {
     return 'rail-generating';
   }
@@ -280,6 +288,9 @@ function findSelectedGroup(
 }
 
 function sessionAttention(session: SessionSummary, focused: boolean): SidebarAttention | undefined {
+  if (session.pendingQuestionnaire !== undefined) {
+    return 'waiting';
+  }
   if (session.generating === true) {
     return 'generating';
   }
@@ -296,6 +307,9 @@ function projectAttention(
   const attentions = sessions.map((session) =>
     sessionAttention(session, session.id === focusedSessionId),
   );
+  if (attentions.includes('waiting')) {
+    return 'waiting';
+  }
   if (attentions.includes('generating')) {
     return 'generating';
   }
@@ -318,7 +332,6 @@ function activeRows(
       modifiedAt: session.modifiedAt,
       ...(attention !== undefined ? { attention } : {}),
       ...(queuedCount > 0 ? { queuedCount } : {}),
-      ...(session.pendingQuestionnaire !== undefined ? { pendingQuestionnaire: true } : {}),
       ...(session.error !== undefined ? { error: session.error } : {}),
     };
   });
