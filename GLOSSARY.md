@@ -49,8 +49,20 @@ A message submitted to a **Running Session** while it is generating a reply; it 
 _Avoid_: interrupt, steer prompt
 
 **Archived Session**:
-A **Session** hidden from the **Sidebar**'s active list by archiving; keeps its **Project** membership. Its transcript stays on disk and it can be unarchived.
+A **Session** hidden from the **Sidebar**'s active list because it was archived directly or because its **Project** is an **Archived Project**; keeps its **Project** membership. Its transcript stays on disk. Direct archival is remembered independently of its **Project**'s archive state, so unarchiving the **Project** restores the previous mix of active and archived **Sessions**.
 _Avoid_: deleted session, closed session
+
+**Archived Project**:
+A **Project** that has been archived; hidden from the active **Projects** in the project rail and reachable through the **Archived Projects Page**. Its **Sessions** are treated as **Archived Sessions** and any **Running Session** among them is stopped. Unarchiving restores the **Project** to its rail position and restores its previous active/archived **Session** mix.
+_Avoid_: deleted project, closed project
+
+**Archived Projects Page**:
+The main-pane page opened from the project rail's icon-only Archived Projects button; lists every **Archived Project** with its **Session** count, opens each **Archived Project Page**, and shows an empty state when nothing is archived.
+_Avoid_: archive view, archived projects dialog
+
+**Archived Project Page**:
+The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Artifacts` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
+_Avoid_: archive view, archived project modal
 
 **Sidebar**:
 The left rail that groups **Sessions** under their **Projects** plus a virtual **Ungrouped** section and is the primary place to start, focus, or archive them.

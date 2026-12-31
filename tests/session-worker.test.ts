@@ -701,11 +701,11 @@ describe('Session Worker wrapper', () => {
     }
     expect(readContext()).toBeNull();
 
-    const acme: ProjectSummary = { id: 'p_acme', name: 'Acme' };
+    const acme: ProjectSummary = { id: 'p_acme', name: 'Acme', archived: false };
     port.emit({ type: 'project-context', project: acme });
     expect(readContext()).toEqual(acme);
 
-    const renamed: ProjectSummary = { id: 'p_acme', name: 'Acme Labs' };
+    const renamed: ProjectSummary = { id: 'p_acme', name: 'Acme Labs', archived: false };
     port.emit({ type: 'project-context', project: renamed });
     expect(readContext()).toEqual(renamed);
 

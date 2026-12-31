@@ -45,6 +45,8 @@ export const IPC_CHANNELS = {
   catalogSelectProject: 'catalog:select-project',
   catalogCreateProject: 'catalog:create-project',
   catalogRenameProject: 'catalog:rename-project',
+  catalogArchiveProject: 'catalog:archive-project',
+  catalogUnarchiveProject: 'catalog:unarchive-project',
   catalogDeleteProject: 'catalog:delete-project',
   catalogSaveProjectNote: 'catalog:save-project-note',
   catalogMoveSession: 'catalog:move-session',
@@ -134,6 +136,14 @@ export interface RenameProjectRequest {
   readonly name: string;
 }
 
+export interface ArchiveProjectRequest {
+  readonly projectId: string;
+}
+
+export interface UnarchiveProjectRequest {
+  readonly projectId: string;
+}
+
 export interface SaveProjectNoteRequest {
   readonly projectId: string;
   readonly notes: string;
@@ -209,6 +219,8 @@ export interface PocockpitBridge {
   selectProject(projectId: string | null): void;
   createProject(name: string): Promise<ProjectRecord | null>;
   renameProject(projectId: string, name: string): Promise<boolean>;
+  archiveProject(projectId: string): Promise<boolean>;
+  unarchiveProject(projectId: string): Promise<boolean>;
   deleteProject(projectId: string): Promise<boolean>;
   saveProjectNote(projectId: string, notes: string): Promise<boolean>;
   moveSession(sessionId: string, projectId: string | null): Promise<boolean>;
@@ -881,12 +893,16 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   }
   const id = value['id'];
   const rawName = value['name'];
+  const rawArchived = value['archived'];
   const notes = value['notes'];
   if (!isNonEmptyString(id) || typeof rawName !== 'string' || typeof notes !== 'string') {
     return null;
   }
+  if (rawArchived !== undefined && typeof rawArchived !== 'boolean') {
+    return null;
+  }
   const name = normalizeProjectName(rawName);
-  return name === null ? null : { id, name, notes };
+  return name === null ? null : { id, name, notes, archived: rawArchived === true };
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {
@@ -968,6 +984,22 @@ export function parseRenameProjectRequest(value: unknown): RenameProjectRequest 
 }
 
 export function parseDeleteProjectRequest(value: unknown): DeleteProjectRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  return isNonEmptyString(projectId) ? { projectId } : null;
+}
+
+export function parseArchiveProjectRequest(value: unknown): ArchiveProjectRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const projectId = value['projectId'];
+  return isNonEmptyString(projectId) ? { projectId } : null;
+}
+
+export function parseUnarchiveProjectRequest(value: unknown): UnarchiveProjectRequest | null {
   if (!isRecord(value)) {
     return null;
   }

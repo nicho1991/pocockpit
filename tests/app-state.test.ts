@@ -68,7 +68,14 @@ const rememberedSession: RememberedSession = {
 
 const catalog: CatalogState = {
   version: CATALOG_VERSION,
-  projects: [{ id: 'p_acme', name: 'Acme', notes: 'Q3 release focus\n- Ship Project Notes' }],
+  projects: [
+    {
+      id: 'p_acme',
+      name: 'Acme',
+      notes: 'Q3 release focus\n- Ship Project Notes',
+      archived: false,
+    },
+  ],
   sessions: [rememberedSession],
   selectedProjectId: 'p_acme',
   lastWorkingDirectory: '/work/acme',
@@ -190,8 +197,8 @@ describe('parseAppState catalog v3', () => {
       catalog: {
         version: 3,
         projects: [
-          { id: 'p_one', name: 'Acme Labs', notes: 'First' },
-          { id: 'p_two', name: 'Acme Labs', notes: '' },
+          { id: 'p_one', name: 'Acme Labs', notes: 'First', archived: false },
+          { id: 'p_two', name: 'Acme Labs', notes: '', archived: false },
         ],
         sessions: [],
       },
@@ -221,7 +228,7 @@ describe('parseAppState catalog v3', () => {
     ).toEqual({
       catalog: {
         version: 3,
-        projects: [{ id: 'p_acme', name: 'Acme', notes: '' }],
+        projects: [{ id: 'p_acme', name: 'Acme', notes: '', archived: false }],
         sessions: [
           rememberedSession,
           { id: 'dangling', path: '/x.jsonl', archived: true },
@@ -245,7 +252,7 @@ describe('parseAppState catalog v3', () => {
     expect(parsed).toEqual({
       catalog: {
         version: 3,
-        projects: [{ id: 'p_acme', name: 'Acme', notes: '' }],
+        projects: [{ id: 'p_acme', name: 'Acme', notes: '', archived: false }],
         sessions: [{ id: 'explicit-null', path: '/pi/null.jsonl', archived: false }],
       },
     });
@@ -288,6 +295,26 @@ describe('parseAppState catalog v3', () => {
     });
   });
 
+  it('migrates a v2 catalog to v3 with active Projects and empty notes by default', () => {
+    expect(
+      parseAppState({
+        catalog: {
+          version: 2,
+          projects: [{ id: 'p_one', name: 'Alpha' }],
+          sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_one' }],
+          selectedProjectId: 'p_one',
+        },
+      }),
+    ).toEqual({
+      catalog: {
+        version: 3,
+        projects: [{ id: 'p_one', name: 'Alpha', notes: '', archived: false }],
+        sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_one' }],
+        selectedProjectId: 'p_one',
+      },
+    });
+  });
+
   it('migrates unknown notes on v3 Projects safely by dropping only that Project record', () => {
     expect(
       parseAppState({
@@ -307,12 +334,35 @@ describe('parseAppState catalog v3', () => {
       catalog: {
         version: 3,
         projects: [
-          { id: 'p_ok', name: 'Acme', notes: '' },
-          { id: 'p_long', name: 'Valid', notes: 'Line one\nLine two' },
+          { id: 'p_ok', name: 'Acme', notes: '', archived: false },
+          { id: 'p_long', name: 'Valid', notes: 'Line one\nLine two', archived: false },
         ],
         sessions: [],
       },
     });
+  });
+
+  it('parses and preserves a Project archived flag in v3 catalogs', () => {
+    const catalogWithArchived: CatalogState = {
+      version: CATALOG_VERSION,
+      projects: [
+        { id: 'p_one', name: 'Alpha', notes: '', archived: true },
+        { id: 'p_two', name: 'Beta', notes: 'Beta note', archived: false },
+      ],
+      sessions: [],
+    };
+    expect(parseAppState({ catalog: catalogWithArchived })).toEqual({
+      catalog: catalogWithArchived,
+    });
+    expect(
+      parseAppState({
+        catalog: {
+          version: 3,
+          projects: [{ id: 'p_bad', name: 'Bad', notes: '', archived: 'yes' }],
+          sessions: [],
+        },
+      }),
+    ).toEqual({ catalog: { version: 3, projects: [], sessions: [] } });
   });
 
   it('migrates a v2 catalog to v3 with empty notes while preserving Projects, membership and selection', () => {
@@ -337,8 +387,8 @@ describe('parseAppState catalog v3', () => {
       catalog: {
         version: 3,
         projects: [
-          { id: 'p_acme', name: 'Acme Labs', notes: '' },
-          { id: 'p_empty', name: 'Empty', notes: '' },
+          { id: 'p_acme', name: 'Acme Labs', notes: '', archived: false },
+          { id: 'p_empty', name: 'Empty', notes: '', archived: false },
         ],
         sessions: [
           { id: 'sess-1', path: '/pi/sess-1.jsonl', archived: false, projectId: 'p_acme' },

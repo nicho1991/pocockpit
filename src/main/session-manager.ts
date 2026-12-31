@@ -55,6 +55,16 @@ export interface ArchiveConfirmationRequest {
 
 export type ConfirmArchive = (request: ArchiveConfirmationRequest) => Promise<boolean>;
 
+export interface ProjectArchiveConfirmationRequest {
+  readonly projectId: string;
+  readonly name: string;
+  readonly generatingCount: number;
+}
+
+export type ConfirmProjectArchive = (
+  request: ProjectArchiveConfirmationRequest,
+) => Promise<boolean>;
+
 export interface SessionManagerOptions {
   readonly store: SessionStore;
   readonly attachments: AttachmentStore;
@@ -66,6 +76,7 @@ export interface SessionManagerOptions {
   readonly createSessionId?: () => string;
   readonly now?: () => Date;
   readonly confirmArchive?: ConfirmArchive;
+  readonly confirmArchiveProject?: ConfirmProjectArchive;
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
 }
@@ -78,6 +89,8 @@ export interface SessionManager {
   selectProject(projectId: string | null): void;
   createProject(name: string): ProjectRecord | null;
   renameProject(projectId: string, name: string): boolean;
+  archiveProject(projectId: string): Promise<boolean>;
+  unarchiveProject(projectId: string): boolean;
   deleteProject(projectId: string): boolean;
   saveProjectNote(projectId: string, notes: string): boolean;
   moveSession(sessionId: string, projectId: string | null): boolean;
@@ -157,6 +170,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const createSessionId = options.createSessionId ?? (() => randomUUID());
   const now = options.now ?? (() => new Date());
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
+  const confirmArchiveProject = options.confirmArchiveProject ?? (() => Promise.resolve(true));
   const promoteDraftSandbox =
     options.promoteDraftSandbox ??
     ((): boolean => {
@@ -164,6 +178,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     });
   const sandboxSnapshotFor = options.sandboxSnapshotFor ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
   const pendingArchives = new Set<string>();
+  const pendingProjectArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
   let nextRenameRequestId = 1;
   const sizes = new Map<string, TerminalSize>();
@@ -191,7 +206,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return null;
     }
     const project = catalog.projects.find((entry) => entry.id === session.projectId);
-    return project === undefined ? null : { id: project.id, name: project.name };
+    return project === undefined
+      ? null
+      : { id: project.id, name: project.name, archived: project.archived };
   };
 
   const syncProjectContexts = (): void => {
@@ -672,6 +689,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (session === undefined || session.archived) {
       return false;
     }
+    if (
+      session.projectId !== null &&
+      store
+        .snapshot()
+        .projects.some((project) => project.id === session.projectId && project.archived)
+    ) {
+      return false;
+    }
     let changed = next !== before;
     if (unread.delete(sessionId)) {
       changed = true;
@@ -728,6 +753,66 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     errors.delete(sessionId);
     attachments.detachSandbox(sessionId);
     store.setArchived(sessionId, true);
+    notifyCatalog();
+    return true;
+  };
+
+  const archiveProject = async (projectId: string): Promise<boolean> => {
+    if (pendingProjectArchives.has(projectId)) {
+      return false;
+    }
+    const catalog = store.snapshot();
+    const project = catalog.projects.find((entry) => entry.id === projectId);
+    if (project === undefined || project.archived) {
+      return false;
+    }
+    let projectSessions = catalog.sessions.filter((session) => session.projectId === projectId);
+    const generatingCount = projectSessions.filter(
+      (session) => runtimes.get(session.id)?.generating === true,
+    ).length;
+    if (generatingCount > 0) {
+      pendingProjectArchives.add(projectId);
+      let confirmed: boolean;
+      try {
+        confirmed = await confirmArchiveProject({
+          projectId,
+          name: project.name,
+          generatingCount,
+        });
+      } finally {
+        pendingProjectArchives.delete(projectId);
+      }
+      if (!confirmed) {
+        return false;
+      }
+      const current = store.snapshot().projects.find((entry) => entry.id === projectId);
+      if (current === undefined || current.archived) {
+        return false;
+      }
+      projectSessions = store
+        .snapshot()
+        .sessions.filter((session) => session.projectId === projectId);
+    }
+    for (const session of projectSessions) {
+      const runtime = runtimes.get(session.id);
+      if (runtime !== undefined) {
+        void stopRuntime(runtime);
+      }
+      unread.delete(session.id);
+      errors.delete(session.id);
+      attachments.detachSandbox(session.id);
+    }
+    store.archiveProject(projectId);
+    notifyCatalog();
+    return true;
+  };
+
+  const unarchiveProject = (projectId: string): boolean => {
+    const before = store.snapshot();
+    const next = store.unarchiveProject(projectId);
+    if (next === before) {
+      return false;
+    }
     notifyCatalog();
     return true;
   };
@@ -876,7 +961,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         const requestedProjectId = request.targetProjectId ?? null;
         const projectId =
           requestedProjectId !== null &&
-          store.snapshot().projects.some((project) => project.id === requestedProjectId)
+          store
+            .snapshot()
+            .projects.some((project) => project.id === requestedProjectId && !project.archived)
             ? requestedProjectId
             : null;
         store.setLastWorkingDirectory(workingDirectory);
@@ -941,6 +1028,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       notifyCatalog();
       return true;
     },
+    archiveProject,
+    unarchiveProject,
     deleteProject(projectId: string): boolean {
       const before = store.snapshot();
       if (!before.projects.some((project) => project.id === projectId)) {
@@ -969,7 +1058,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (target === undefined) {
         return false;
       }
-      if (projectId !== null && !before.projects.some((project) => project.id === projectId)) {
+      if (
+        projectId !== null &&
+        !before.projects.some((project) => project.id === projectId && !project.archived)
+      ) {
         return false;
       }
       const next = store.moveSession(sessionId, projectId);

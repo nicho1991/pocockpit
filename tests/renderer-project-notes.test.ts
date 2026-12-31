@@ -154,7 +154,7 @@ describe('Project Note autosave and flush wiring', () => {
   it('flushes pending edits on tab switch, Project switch and window unload', () => {
     expect(rendererSource).toContain('function switchMainTab(tab: MainTab): void {');
     expect(rendererSource).toContain(
-      'void projectNotesPaneView.flushPending();\n  activeMainTab = tab;',
+      'void projectNotesPaneView.flushPending();\n  archiveView = null;\n  activeMainTab = tab;',
     );
     const select = rendererSource.slice(
       rendererSource.indexOf('function selectRailGroup'),

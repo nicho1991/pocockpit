@@ -91,9 +91,12 @@ describe('parseMainToWorkerMessage', () => {
     expect(
       parseMainToWorkerMessage({
         type: 'project-context',
-        project: { id: 'p_acme', name: 'Acme' },
+        project: { id: 'p_acme', name: 'Acme', archived: false },
       }),
-    ).toEqual({ type: 'project-context', project: { id: 'p_acme', name: 'Acme' } });
+    ).toEqual({
+      type: 'project-context',
+      project: { id: 'p_acme', name: 'Acme', archived: false },
+    });
     expect(parseMainToWorkerMessage({ type: 'project-context', project: null })).toEqual({
       type: 'project-context',
       project: null,

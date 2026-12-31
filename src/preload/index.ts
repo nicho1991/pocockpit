@@ -6,6 +6,7 @@ import {
   isClipboardText,
   isProjectSelection,
   isSessionIdentifier,
+  parseArchiveProjectRequest,
   parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
@@ -36,6 +37,7 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
+  parseUnarchiveProjectRequest,
   parseWindowState,
   parseWorkingDirectoryPick,
 } from '../shared/bridge';
@@ -181,6 +183,22 @@ const bridge: PocockpitBridge = {
       throw new Error('Refused to send an invalid Project rename payload');
     }
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogRenameProject, parsed);
+    return payload === true;
+  },
+  async archiveProject(projectId: string): Promise<boolean> {
+    const parsed = parseArchiveProjectRequest({ projectId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project identifier');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogArchiveProject, parsed);
+    return payload === true;
+  },
+  async unarchiveProject(projectId: string): Promise<boolean> {
+    const parsed = parseUnarchiveProjectRequest({ projectId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project identifier');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogUnarchiveProject, parsed);
     return payload === true;
   },
   async deleteProject(projectId: string): Promise<boolean> {

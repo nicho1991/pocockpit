@@ -343,8 +343,9 @@ describe('Projects Variant B exact copy and actions', () => {
   });
 
   it('clears Draft targets pointing at a deleted Project on catalog updates and delete confirmation', () => {
+    expect(rendererSource).toContain('!snapshot.projects.some(');
     expect(rendererSource).toContain(
-      '!snapshot.projects.some((project) => project.id === draftUi.draft?.targetProjectId)',
+      'project.id === draftUi.draft?.targetProjectId && !project.archived',
     );
     expect(rendererSource).toContain('setDraftTargetProject(draft, null)');
     expect(rendererSource).toContain('setDraftTargetProject(draftUi.draft, null)');
@@ -391,5 +392,110 @@ describe('Projects Variant B exact copy and actions', () => {
     ]) {
       expect(styleSource).toContain(selector);
     }
+  });
+});
+
+describe('Project archiving UI source', () => {
+  it('renders the always-visible icon-only Archived Projects rail button', () => {
+    expect(rendererSource).toContain("archivedButton.id = 'rail-archived-projects';");
+    expect(rendererSource).toContain(
+      "archivedButton.className = `rail-btn rail-archived-btn${archiveView !== null ? ' active' : ''}`;",
+    );
+    expect(rendererSource).toContain("archivedButton.title = 'Archived Projects';");
+    expect(rendererSource).toContain(
+      "archivedButton.setAttribute('aria-label', 'Archived Projects');",
+    );
+    expect(rendererSource).toContain('bottom.append(archivedButton, divider, foot);');
+    expect(rendererSource).not.toContain('archivedButton.textContent');
+  });
+
+  it('renders the Archived Projects overview populated and empty states with exact copy', () => {
+    expect(rendererSource).toContain("createElement('h1', 'ap-title', 'Archived Projects')");
+    expect(rendererSource).toContain("'Read-only · Sessions stay on disk'");
+    expect(rendererSource).toContain("'There are none yet.'");
+    expect(rendererSource).toContain(
+      "'Projects you archive will appear here, read-only, with their Sessions kept on disk.'",
+    );
+    expect(rendererSource).toContain('row.title = `Open archived project ${entry.name}`;');
+  });
+
+  it('renders the read-only Archived Project Page without session actions or transcript opening', () => {
+    const page = rendererSource.slice(
+      rendererSource.indexOf('function renderArchivedProjectPage'),
+      rendererSource.indexOf('function renderArchivePane'),
+    );
+    expect(page).toContain("'← Archived Projects'");
+    expect(page).toContain("createButton('Unarchive Project', 'btn btn-primary')");
+    expect(page).toContain("createElement('span', 'pill-earlier', 'Archived earlier')");
+    expect(page).toContain('archivePill()');
+    expect(page).not.toContain('contextMenu.open');
+    expect(page).not.toContain('openNewSessionDraft');
+    expect(page).not.toContain("'×'");
+    expect(page).not.toContain('renameEditor');
+    expect(page).not.toContain('focusSession');
+  });
+
+  it('keeps the fixed tab bar visible above archive pages with no active tab', () => {
+    expect(rendererSource).toContain('const archiveOpen = archiveView !== null;');
+    expect(rendererSource).toContain('draftOpen: !archiveOpen && draftUi.draft !== null,');
+    expect(rendererSource).toContain("terminalTab.setAttribute('aria-selected', 'false');");
+    expect(rendererSource).toContain("artifactsTab.setAttribute('aria-selected', 'false');");
+    expect(rendererSource).toContain("sandboxesTab.setAttribute('aria-selected', 'false');");
+    expect(rendererSource).toContain('renderArchivePane();');
+  });
+
+  it('offers Archive Project on active menus and only Unarchive/Delete on archived menus', () => {
+    expect(rendererSource).toContain("buildMenuButton('Archive Project', 'menu-item'");
+    expect(rendererSource).toContain("buildMenuButton('Unarchive Project', 'menu-item'");
+    expect(rendererSource).toContain('if (project.archived) {');
+    expect(rendererSource).toContain('archiveProjectFlow(project.id)');
+    expect(rendererSource).toContain('unarchiveProjectFlow(project.id)');
+    const activeMenu = rendererSource.indexOf("buildMenuButton('Rename', 'menu-item'");
+    const archiveItem = rendererSource.indexOf("buildMenuButton('Archive Project', 'menu-item'");
+    const deleteItem = rendererSource.indexOf(
+      "buildMenuButton('Delete Project', 'menu-item danger-item'",
+      archiveItem,
+    );
+    expect(activeMenu).toBeGreaterThan(-1);
+    expect(archiveItem).toBeGreaterThan(activeMenu);
+    expect(deleteItem).toBeGreaterThan(archiveItem);
+  });
+
+  it('closes the archive overview or page when a Project is unarchived', () => {
+    const flow = rendererSource.slice(
+      rendererSource.indexOf('async function unarchiveProjectFlow'),
+      rendererSource.indexOf('function archiveBoxIcon'),
+    );
+    expect(flow).toContain('archiveView = null;');
+    expect(flow).not.toContain('archiveView?.kind');
+  });
+
+  it('wires archive and unarchive Project IPC calls and Draft retargeting', () => {
+    expect(rendererSource).toContain('window.pocockpit.archiveProject(projectId)');
+    expect(rendererSource).toContain('window.pocockpit.unarchiveProject(projectId)');
+    expect(rendererSource).toContain(
+      'project.id === draftUi.draft?.targetProjectId && !project.archived',
+    );
+    expect(rendererSource).toContain('archivedExpandedByGroup.delete(groupKeyFor(projectId));');
+  });
+
+  it('defines archive page and icon rail styles and the archive pane container', () => {
+    for (const selector of [
+      '.rail-archived-btn',
+      '.rail-archived-btn.active',
+      '.archive-pane',
+      '.archive-page',
+      '.archive-page-header',
+      '.archive-count-badge',
+      '.archive-back',
+      '.pill-archived',
+      '.pill-earlier',
+      '.archive-empty',
+      '.archive-project-row',
+      '.archive-row',
+    ]) {
+      expect(styleSource).toContain(selector);
+    }
+    expect(htmlSource).toContain('id="archive-pane"');
   });
 });
