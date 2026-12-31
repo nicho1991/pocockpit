@@ -34,13 +34,13 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   in-Project and Ungrouped wording lives in `src/shared/project-context.ts`.
 - Main pushes live membership to workers: `project-context { project }` follows
   `start` and `sandbox-snapshot` on spawn, and `notifyCatalog` sends another update
-  whenever a Session's Project id or name changes (move/create, rename, delete
-  becomes `project: null`). New and resumed Sessions use the same live lookup
-  before any `submit`. The worker keeps only the latest context and
-  `before_agent_start` reads it each run, so a move, rename or delete mid-run
-  appears from the next run; no value captured at spawn is reused. Compaction
-  needs no special hook because the handler re-asserts the section on the
-  post-compaction run.
+  whenever a Session's Project id, name, Project Directory or Project Branch
+  changes (move/create, rename, set-directory, delete becomes `project: null`).
+  New and resumed Sessions use the same live lookup before any `submit`. The
+  worker keeps only the latest context and `before_agent_start` reads it each
+  run, so a move, rename, set-directory or delete mid-run appears from the next
+  run; no value captured at spawn is reused. Compaction needs no special hook
+  because the handler re-asserts the section on the post-compaction run.
 - `current_project` and `all_projects` are registered by the same inline
   extension with labels `Read Current Project` and `Read All Projects`,
   `executionMode: 'sequential'`, annotations
@@ -62,7 +62,8 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `state.json` or a per-worker copy. It includes Projects in creation order and
   discovered Sessions only (Draft Sessions and dormant missing-transcript records
   are absent), ordered by Project creation then `modifiedAt` descending with an id
-  tie-break and Ungrouped last, with no paths or Working Directory. With a
+  tie-break and Ungrouped last, with each Project's `directory` and `branch` and
+  no Session paths or Working Directory. With a
   `projectId`, both Projects and Sessions are filtered to that Project (archived
   Sessions included), an unknown id returns empty lists, and
   `projectsTotal`/`sessionsTotal`/truncation describe the filtered set. It caps

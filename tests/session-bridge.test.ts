@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { BrowserWindow, IpcMain } from 'electron';
@@ -16,7 +16,6 @@ import {
   parseCatalogSnapshot,
   parseCreateProjectResult,
   parseProjectDirectoryInspection,
-  parseProjectRecord,
   parseProjectReposSnapshot,
   parseSessionTerminalOutput,
   parseSuggestedProjectBranch,
@@ -201,17 +200,44 @@ function createTranscriptHarness(): Harness {
   });
 }
 
-async function createProject(harness: Harness, name: string): Promise<string> {
-  const result = parseProjectRecord(
+const FIXTURE_DIRECTORY = '/work/alpha';
+const FIXTURE_BRANCH = 'feat/teal-kyoto-otter';
+
+function expectedProject(
+  id: string,
+  name: string,
+  overrides: {
+    readonly notes?: string;
+    readonly archived?: boolean;
+    readonly directory?: string;
+  } = {},
+) {
+  return {
+    id,
+    name,
+    notes: overrides.notes ?? '',
+    archived: overrides.archived ?? false,
+    directory: overrides.directory ?? FIXTURE_DIRECTORY,
+    branch: FIXTURE_BRANCH,
+    initialRepoPaths: [],
+  };
+}
+
+async function createProject(
+  harness: Harness,
+  name: string,
+  directory = FIXTURE_DIRECTORY,
+): Promise<string> {
+  const result = parseCreateProjectResult(
     await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogCreateProject)(
       { sender: harness.sender },
-      { name },
+      { name, directory, branch: FIXTURE_BRANCH, note: '' },
     ),
   );
-  if (result === null) {
+  if (!result?.ok) {
     throw new Error('create project failed');
   }
-  return result.id;
+  return result.project.id;
 }
 
 describe('session bridge', () => {
@@ -270,9 +296,19 @@ describe('session bridge', () => {
     const renameHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogRenameProject);
     const deleteHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogDeleteProject);
 
-    const created = parseProjectRecord(
-      await createHandler({ sender: harness.sender }, { name: '  Acme   Labs ' }),
+    const createdResult = parseCreateProjectResult(
+      await createHandler(
+        { sender: harness.sender },
+        {
+          name: '  Acme   Labs ',
+          directory: FIXTURE_DIRECTORY,
+          branch: FIXTURE_BRANCH,
+          note: '',
+        },
+      ),
     );
+    expect(createdResult?.ok).toBe(true);
+    const created = createdResult?.ok === true ? createdResult.project : null;
     expect(created?.name).toBe('Acme Labs');
     expect(created?.notes).toBe('');
     expect(created?.id.startsWith('p_')).toBe(true);
@@ -283,13 +319,14 @@ describe('session bridge', () => {
           name: 'Acme Labs',
           notes: '',
           archived: false,
-          directory: null,
-          branch: null,
+          directory: FIXTURE_DIRECTORY,
+          branch: FIXTURE_BRANCH,
           initialRepoPaths: [],
         },
       ],
       selectedProjectId: created?.id,
     });
+    expect(await createHandler({ sender: harness.sender }, { name: 'Legacy' })).toBeNull();
 
     selectListener({ sender: harness.sender }, null);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.selectedProjectId).toBeNull();
@@ -316,15 +353,7 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      {
-        id: created?.id,
-        name: 'Renamed',
-        notes: '',
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
+      expectedProject(created?.id ?? '', 'Renamed'),
     ]);
     for (const payload of [
       null,
@@ -359,43 +388,17 @@ describe('session bridge', () => {
     const notes = 'Q3 release focus\n- Keep retro opt-in';
     expect(await saveHandler({ sender: harness.sender }, { projectId, notes })).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      {
-        id: projectId,
-        name: 'Acme',
-        notes,
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
+      expectedProject(projectId, 'Acme', { notes }),
     ]);
     const broadcast = harness.sender.sent.at(-1);
     expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
     expect(parseCatalogSnapshot(broadcast?.payload)?.projects).toEqual([
-      {
-        id: projectId,
-        name: 'Acme',
-        notes,
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
+      expectedProject(projectId, 'Acme', { notes }),
     ]);
     const snapshot = parseCatalogSnapshot(
       await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
     );
-    expect(snapshot?.projects).toEqual([
-      {
-        id: projectId,
-        name: 'Acme',
-        notes,
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
-    ]);
+    expect(snapshot?.projects).toEqual([expectedProject(projectId, 'Acme', { notes })]);
 
     harness.sender.sent.length = 0;
     for (const payload of [
@@ -414,15 +417,7 @@ describe('session bridge', () => {
     ).toBe(false);
     expect(harness.sender.sent).toEqual([]);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      {
-        id: projectId,
-        name: 'Acme',
-        notes,
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
+      expectedProject(projectId, 'Acme', { notes }),
     ]);
 
     expect(
@@ -432,22 +427,14 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      {
-        id: projectId,
-        name: 'Renamed',
-        notes,
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      },
+      expectedProject(projectId, 'Renamed', { notes }),
     ]);
   });
 
   it('moves Sessions between Projects and Ungrouped over IPC without changing focus or selection', async () => {
     const harness = createHarness();
     await harness.refresh();
-    const projectId = await createProject(harness, 'Acme');
+    const projectId = await createProject(harness, 'Acme', '/work/beta');
     const selectListener = requireOn(harness.fakeIpc, IPC_CHANNELS.catalogSelectProject);
     const moveHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogMoveSession);
     selectListener({ sender: harness.sender }, null);
@@ -707,8 +694,18 @@ describe('session bridge', () => {
 
   it('suggests Project Branches and inspects/sets Project Directories over IPC with origin guards', async () => {
     const harness = createHarness();
+    writeFileSync(
+      harness.statePath,
+      JSON.stringify({
+        catalog: {
+          version: 3,
+          projects: [{ id: 'p_legacy', name: 'Acme', notes: '', archived: false }],
+          sessions: [],
+        },
+      }),
+    );
     await harness.refresh();
-    const projectId = await createProject(harness, 'Acme');
+    const projectId = 'p_legacy';
 
     const suggestHandler = requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogSuggestProjectBranch);
     const suggest = parseSuggestedProjectBranch(

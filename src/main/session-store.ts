@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName } from '../shared/project';
+import { normalizeProjectName, projectAcceptsWorkingDirectory } from '../shared/project';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
@@ -51,7 +51,6 @@ export interface SessionStore {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): SessionCatalog;
   selectProject(projectId: string | null): SessionCatalog;
-  createProject(name: string): SessionCatalog;
   createProjectWithDetails(details: CreateProjectDetails): SessionCatalog;
   setProjectDirectory(
     projectId: string,
@@ -385,33 +384,6 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       }
       return apply({ ...catalog, selectedProjectId: projectId }, true);
     },
-    createProject(name: string): SessionCatalog {
-      const normalized = normalizeProjectName(name);
-      if (normalized === null) {
-        return catalog;
-      }
-      const id = nextUniqueProjectId(createProjectId, catalog.projects);
-      if (id === null) {
-        return catalog;
-      }
-      const project: ProjectRecord = {
-        id,
-        name: normalized,
-        notes: '',
-        archived: false,
-        directory: null,
-        branch: null,
-        initialRepoPaths: [],
-      };
-      return apply(
-        {
-          ...catalog,
-          projects: [...catalog.projects, project],
-          selectedProjectId: project.id,
-        },
-        true,
-      );
-    },
     createProjectWithDetails(details: CreateProjectDetails): SessionCatalog {
       const normalized = normalizeProjectName(details.name);
       const directory = normalizeOptionalWorkingDirectory(details.directory);
@@ -547,7 +519,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
         const session = catalog.sessions.find((entry) => entry.id === sessionId);
         if (
           session === undefined ||
-          (project.directory !== null && session.workingDirectory !== project.directory)
+          (session.projectId !== projectId &&
+            !projectAcceptsWorkingDirectory(project, session.workingDirectory))
         ) {
           return catalog;
         }
@@ -575,7 +548,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
             );
       const projectId =
         requestedProject !== undefined &&
-        (requestedProject.directory === null || requestedProject.directory === workingDirectory)
+        projectAcceptsWorkingDirectory(requestedProject, workingDirectory)
           ? requestedProject.id
           : null;
       const title = record.title.trim().length > 0 ? record.title : SESSION_TITLE_FALLBACK;

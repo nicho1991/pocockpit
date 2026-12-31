@@ -190,6 +190,106 @@ describe('catalog v4 migration and persistence', () => {
     expect(unchanged).toBe(updated);
   });
 
+  it('refuses a legacy null-directory/branch Project as a target for new or moved Sessions', async () => {
+    const directory = tempDirectory();
+    const statePath = join(directory, 'state.json');
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 3,
+          projects: [
+            { id: 'p_legacy', name: 'Legacy', notes: '', archived: false },
+            { id: 'p_half', name: 'Half', notes: '', archived: false },
+          ],
+          sessions: [{ id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_legacy' }],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath),
+      discover: () =>
+        Promise.resolve([
+          {
+            id: 'a1',
+            path: '/pi/a1.jsonl',
+            workingDirectory: '/work/alpha',
+            modifiedAt: '2025-01-02T00:00:00.000Z',
+          },
+          {
+            id: 'b1',
+            path: '/pi/b1.jsonl',
+            workingDirectory: '/work/alpha',
+            modifiedAt: '2025-01-02T00:00:00.000Z',
+          },
+        ]),
+    });
+    const migrated = await store.refresh();
+    expect(migrated.sessions.find((session) => session.id === 'a1')?.projectId).toBe('p_legacy');
+
+    const refusedMove = store.moveSession('b1', 'p_legacy');
+    expect(refusedMove).toBe(migrated);
+    expect(refusedMove.sessions.find((session) => session.id === 'b1')?.projectId).toBeNull();
+    expect(refusedMove.sessions.find((session) => session.id === 'a1')?.projectId).toBe('p_legacy');
+
+    const added = store.addSession({
+      id: 'c1',
+      path: '/pi/c1.jsonl',
+      workingDirectory: '/work/alpha',
+      projectId: 'p_legacy',
+      title: 'C1',
+      modifiedAt: '2025-01-03T00:00:00.000Z',
+    });
+    expect(added.sessions.find((session) => session.id === 'c1')?.projectId).toBeNull();
+    expect(added.sessions.find((session) => session.id === 'a1')?.projectId).toBe('p_legacy');
+  });
+
+  it('refuses a Project with a directory but no branch as a Session target', async () => {
+    const directory = tempDirectory();
+    const statePath = join(directory, 'state.json');
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_half',
+              name: 'Half',
+              notes: '',
+              archived: false,
+              directory: '/work/alpha',
+              branch: null,
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath),
+      discover: () =>
+        Promise.resolve([
+          {
+            id: 'a1',
+            path: '/pi/a1.jsonl',
+            workingDirectory: '/work/alpha',
+            modifiedAt: '2025-01-02T00:00:00.000Z',
+          },
+        ]),
+    });
+    await store.refresh();
+    const added = store.addSession({
+      id: 'new1',
+      path: '/pi/new1.jsonl',
+      workingDirectory: '/work/alpha',
+      projectId: 'p_half',
+      title: 'New',
+      modifiedAt: '2025-01-03T00:00:00.000Z',
+    });
+    expect(added.sessions.find((session) => session.id === 'new1')?.projectId).toBeNull();
+  });
+
   it('enforces Project Directory equality on adding and moving Sessions', async () => {
     const directory = tempDirectory();
     const statePath = join(directory, 'state.json');

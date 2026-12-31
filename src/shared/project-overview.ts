@@ -1,4 +1,5 @@
 import { projectNoteAriaLabel } from './project-note';
+import { normalizeProjectDirectory } from './project';
 import type { ProjectRecord } from './project';
 import { pullRequestStatus } from './project-repos';
 import type { ProjectPullRequest, ProjectRepoState, ProjectReposSnapshot } from './project-repos';
@@ -14,6 +15,7 @@ export const PROJECT_OVERVIEW_BRANCH_COPY_TITLE = 'Copy Project Branch';
 export const PROJECT_OVERVIEW_BRANCH_ARROW = '→';
 export const PROJECT_OVERVIEW_REPOSITORIES_EMPTY =
   'No git repositories found in this Project Directory.';
+export const PROJECT_OVERVIEW_REPOSITORIES_LOADING = 'Loading repositories…';
 export const PROJECT_OVERVIEW_NO_PULL_REQUEST = 'No Pull Request yet';
 export const PROJECT_OVERVIEW_PULL_REQUESTS_UNAVAILABLE =
   'Pull Requests unavailable. Check that gh is installed and signed in.';
@@ -61,14 +63,6 @@ export function projectOverviewUpdatedLabel(updatedAt: string, now: Date): strin
     return `Updated ${String(elapsedHours)}h ago`;
   }
   return `Updated ${String(Math.floor(elapsedHours / 24))}d ago`;
-}
-
-function normalizeDirectory(value: string | null): string | null {
-  if (value === null) {
-    return null;
-  }
-  const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
 }
 
 function conflictBadgeLabel(count: number): string {
@@ -152,6 +146,7 @@ export type ProjectOverviewCard =
 export interface ProjectOverviewRepositories {
   readonly heading: string;
   readonly meta: string;
+  readonly loading: boolean;
   readonly cards: readonly ProjectOverviewCard[];
   readonly emptyMessage: string | null;
   readonly unavailableMessage: string | null;
@@ -256,10 +251,12 @@ function buildRepositories(
     }
   }
   ordered.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : a.order - b.order));
-  const emptyMessage = repos.length === 0 ? PROJECT_OVERVIEW_REPOSITORIES_EMPTY : null;
+  const loading = snapshot === null;
+  const emptyMessage = !loading && repos.length === 0 ? PROJECT_OVERVIEW_REPOSITORIES_EMPTY : null;
   return {
     heading: PROJECT_OVERVIEW_REPOSITORIES_HEADING,
-    meta: repositoriesMeta(repos.length, openCount, conflictCount, mergedCount),
+    meta: loading ? '' : repositoriesMeta(repos.length, openCount, conflictCount, mergedCount),
+    loading,
     cards: ordered.map((entry) => entry.card),
     emptyMessage,
     unavailableMessage: unavailable ? PROJECT_OVERVIEW_PULL_REQUESTS_UNAVAILABLE : null,
@@ -272,7 +269,7 @@ export function projectOverviewView(
   options: ProjectOverviewOptions = {},
 ): ProjectOverviewView {
   const now = options.now ?? new Date();
-  const directory = normalizeDirectory(project.directory);
+  const directory = normalizeProjectDirectory(project.directory);
   const branch =
     typeof project.branch === 'string' && project.branch.trim().length > 0
       ? project.branch.trim()

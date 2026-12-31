@@ -4431,6 +4431,7 @@ button.sbx-session-prefix {
 }
 
 .repos-empty,
+.repos-loading,
 .repos-unavailable {
   padding: 12px 14px;
   border: 1px dashed var(--border);

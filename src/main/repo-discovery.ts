@@ -12,7 +12,7 @@ export interface RepoDiscoveryDeps {
   readonly hasGitEntry?: (path: string) => boolean;
 }
 
-const SKIPPED_DIRECTORIES = new Set(['node_modules', '.worktrees']);
+const SKIPPED_DIRECTORIES = new Set(['node_modules']);
 
 function defaultReadDirectory(directory: string): readonly string[] {
   try {

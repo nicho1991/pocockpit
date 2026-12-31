@@ -28,6 +28,16 @@ import type {
   ProjectRepoState,
   ProjectReposSnapshot,
 } from '../src/shared/project-repos';
+import { projectPullRequestFixture } from './helpers/project-repos';
+
+function pr(overrides: Partial<ProjectPullRequest> = {}): ProjectPullRequest {
+  return projectPullRequestFixture({
+    title: 'Payout reconciliation',
+    draft: true,
+    updatedAt: '2025-01-02T10:00:00.000Z',
+    ...overrides,
+  });
+}
 
 const NOW = new Date('2025-01-02T12:00:00.000Z');
 
@@ -40,20 +50,6 @@ const project: ProjectRecord = {
   branch: 'feat/teal-kyoto-otter',
   initialRepoPaths: ['admin_console', 'billing_api', 'stripe_tax'],
 };
-
-function pr(overrides: Partial<ProjectPullRequest> = {}): ProjectPullRequest {
-  return {
-    number: 142,
-    title: 'Payout reconciliation',
-    draft: true,
-    state: 'open',
-    url: 'https://github.com/acme/stripe_tax/pull/142',
-    headRefName: 'feat/teal-kyoto-otter',
-    baseRefName: 'main',
-    updatedAt: '2025-01-02T10:00:00.000Z',
-    ...overrides,
-  };
-}
 
 function repo(overrides: Partial<ProjectRepoState> & { readonly name: string }): ProjectRepoState {
   return {
@@ -310,11 +306,24 @@ describe('Project Overview conflict state', () => {
 });
 
 describe('Project Overview empty and unavailable states', () => {
+  it('shows a neutral loading state instead of the empty message before the repo snapshot resolves', () => {
+    const view = projectOverviewView(project, null, { now: NOW });
+    expect(view.repositories).toMatchObject({
+      heading: 'Repositories',
+      meta: '',
+      loading: true,
+      cards: [],
+      emptyMessage: null,
+      unavailableMessage: null,
+    });
+  });
+
   it('shows the empty repositories message when no repos are discovered', () => {
     const view = projectOverviewView(project, snapshot([]), { now: NOW });
     expect(view.repositories).toMatchObject({
       heading: 'Repositories',
       meta: '0 repositories · 0 open · 0 merged',
+      loading: false,
       cards: [],
       emptyMessage: 'No git repositories found in this Project Directory.',
       unavailableMessage: null,

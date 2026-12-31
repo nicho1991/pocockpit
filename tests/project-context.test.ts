@@ -45,6 +45,26 @@ describe('Project prompt context wording', () => {
     );
   });
 
+  it('includes the Project Directory, Project Branch and workflow rule when set', () => {
+    expect(
+      projectPromptContext({
+        id: 'p_teal',
+        name: 'Acme',
+        archived: false,
+        directory: '/work/acme',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_teal).',
+        'Project Directory: /work/acme',
+        'Project Branch: feat/teal-kyoto-otter',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+  });
+
   it('renders the exact Ungrouped wording for null, missing or blank Projects', () => {
     const expected = [
       'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
@@ -155,6 +175,32 @@ describe('project state payload builder', () => {
     expect('truncated' in payload).toBe(false);
     expect('projectsTotal' in payload).toBe(false);
     expect('sessionsTotal' in payload).toBe(false);
+  });
+
+  it('includes each Project directory and branch in the state payload', () => {
+    const text = buildProjectStatePayload({
+      projects: [
+        {
+          id: 'p_teal',
+          name: 'Teal',
+          archived: false,
+          directory: '/work/teal',
+          branch: 'feat/teal-kyoto-otter',
+        },
+        { id: 'p_legacy', name: 'Legacy', archived: false },
+      ],
+      sessions: [],
+      focusedSessionId: null,
+    });
+    expect(parsePayload(text).projects).toEqual([
+      {
+        id: 'p_teal',
+        name: 'Teal',
+        directory: '/work/teal',
+        branch: 'feat/teal-kyoto-otter',
+      },
+      { id: 'p_legacy', name: 'Legacy', directory: null, branch: null },
+    ]);
   });
 
   it('uses the same recency comparator and tie-break as the Sidebar projection', () => {

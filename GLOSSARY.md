@@ -5,11 +5,11 @@ A desktop cockpit for running pi coding sessions in local Working Directories.
 ## Language
 
 **Project**:
-A named, user-created grouping of **Sessions**, identified by a stable id, that owns one **Project Directory** and one **Project Branch**. Its **Sessions** have the **Project Directory** as their **Working Directory**. Within a **Project**, work happens on the **Project Branch** in every repo the **Project** touches, unless the user explicitly asks otherwise.
+A named, user-created grouping of **Sessions**, identified by a stable id, that owns one **Project Directory** and one **Project Branch**. Its **Sessions** have the **Project Directory** as their **Working Directory**; legacy **Sessions** that predate the **Project Directory** stay grandfathered with their existing **Working Directory**. Within a **Project**, work happens on the **Project Branch** in every repo the **Project** touches, unless the user explicitly asks otherwise.
 _Avoid_: workspace, repo, folder
 
 **Project Directory**:
-The single filesystem directory a **Project** owns, chosen when the **Project** is created and fixed for its lifetime. Every **Session** of the **Project** has it as its **Working Directory**.
+The single filesystem directory a **Project** owns, chosen when the **Project** is created and fixed for its lifetime. Every **Session** of the **Project** has it as its **Working Directory**, except grandfathered legacy **Sessions** that keep their earlier **Working Directory**.
 _Avoid_: project root, workspace, folder
 
 **Project Branch**:
@@ -41,7 +41,7 @@ The full main-pane page that creates a **Project**, opened from the project rail
 _Avoid_: project creation dialog, new project modal, project wizard, inline project creation
 
 **Working Directory**:
-The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**; an Ungrouped **Session** chooses its **Working Directory** freely.
+The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**, except grandfathered legacy **Sessions** that keep their earlier **Working Directory**; an Ungrouped **Session** chooses its **Working Directory** freely.
 _Avoid_: project, project root, folder
 
 **Ungrouped**:

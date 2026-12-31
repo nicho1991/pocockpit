@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { functionBody } from './helpers/source';
+
 import {
   DRAFT_WORKING_DIRECTORY_LOCKED_LABEL,
   projectDraft,
@@ -30,26 +32,6 @@ const project: ProjectRecord = {
   branch: PROJECT_BRANCH,
   initialRepoPaths: ['stripe_tax'],
 };
-
-function functionBody(source: string, name: string): string {
-  const start = source.indexOf(`function ${name}(`);
-  expect(start).toBeGreaterThanOrEqual(0);
-  let depth = 0;
-  let started = false;
-  for (let index = start; index < source.length; index += 1) {
-    const character = source[index];
-    if (character === '{') {
-      depth += 1;
-      started = true;
-    } else if (character === '}') {
-      depth -= 1;
-      if (started && depth === 0) {
-        return source.slice(start, index + 1);
-      }
-    }
-  }
-  throw new Error(`unbalanced function ${name}`);
-}
 
 describe('Project Overview view model consumption', () => {
   it('renders the Project tab and Overview pane from the shared view model', () => {
@@ -269,10 +251,28 @@ describe('Draft Working Directory lock UI', () => {
     expect(rendererSource).toContain('moveToProjectCompatibility(catalog.projects, session)');
     const compatibility = moveToProjectCompatibility(
       [
-        { id: 'p_payout', name: 'Payout', archived: false, directory: PROJECT_DIRECTORY },
-        { id: 'p_legacy', name: 'Legacy', archived: false, directory: null },
-        { id: 'p_archived', name: 'Archived', archived: true, directory: PROJECT_DIRECTORY },
-        { id: 'p_other', name: 'Other', archived: false, directory: '/work/other' },
+        {
+          id: 'p_payout',
+          name: 'Payout',
+          archived: false,
+          directory: PROJECT_DIRECTORY,
+          branch: PROJECT_BRANCH,
+        },
+        { id: 'p_legacy', name: 'Legacy', archived: false, directory: null, branch: null },
+        {
+          id: 'p_archived',
+          name: 'Archived',
+          archived: true,
+          directory: PROJECT_DIRECTORY,
+          branch: PROJECT_BRANCH,
+        },
+        {
+          id: 'p_other',
+          name: 'Other',
+          archived: false,
+          directory: '/work/other',
+          branch: 'feat/amber-lisbon-otter',
+        },
       ],
       { workingDirectory: PROJECT_DIRECTORY, projectId: null },
     );

@@ -1,3 +1,4 @@
+import { PROJECT_OVERVIEW_REPOSITORIES_LOADING } from '../shared/project-overview';
 import type {
   ProjectOverviewCard,
   ProjectOverviewPullRequestCard,
@@ -236,6 +237,11 @@ export function createProjectOverviewPane(
     elements.reposHeading.textContent = repositories.heading;
     elements.reposMeta.textContent = repositories.meta;
     const nodes: HTMLElement[] = [];
+    if (repositories.loading) {
+      const loading = createElement('div', 'repos-loading', PROJECT_OVERVIEW_REPOSITORIES_LOADING);
+      loading.setAttribute('role', 'status');
+      nodes.push(loading);
+    }
     if (repositories.unavailableMessage !== null) {
       const unavailable = createElement(
         'div',

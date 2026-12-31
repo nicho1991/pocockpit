@@ -182,7 +182,7 @@ describe('mainTabVisibility', () => {
       mainTabVisibility({
         draftOpen: false,
         focusedSessionId: null,
-        selectedProjectId: 'p_alpha',
+        projectOverviewOpen: true,
       }),
     ).toEqual({
       visible: false,
@@ -199,7 +199,6 @@ describe('mainTabVisibility', () => {
       mainTabVisibility({
         draftOpen: false,
         focusedSessionId: null,
-        projectSelected: false,
       }),
     ).toEqual({
       visible: true,

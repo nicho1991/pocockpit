@@ -7,7 +7,6 @@ import {
   parseArchiveProjectRequest,
   parseChooseWorkingDirectoryRequest,
   parseCreateProjectDetailsRequest,
-  parseCreateProjectRequest,
   parseDeleteProjectRequest,
   parseInspectProjectDirectoryRequest,
   parseMoveSessionRequest,
@@ -23,6 +22,7 @@ import {
   parseUnarchiveProjectRequest,
 } from '../shared/bridge';
 import type { OpenArtifactResult } from '../shared/bridge';
+import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SessionManager } from './session-manager';
 import type { SessionCatalog } from './session-store';
@@ -87,14 +87,10 @@ export function registerSessionBridge(
       return null;
     }
     const details = parseCreateProjectDetailsRequest(payload);
-    if (details !== null) {
-      return manager.createProjectWithDetails(details);
-    }
-    const parsed = parseCreateProjectRequest(payload);
-    if (parsed === null) {
+    if (details === null) {
       return null;
     }
-    return manager.createProject(parsed.name);
+    return manager.createProjectWithDetails(details);
   });
 
   ipc.handle(IPC_CHANNELS.catalogSuggestProjectBranch, async (event, payload: unknown) => {
@@ -110,11 +106,11 @@ export function registerSessionBridge(
 
   ipc.handle(IPC_CHANNELS.catalogInspectProjectDirectory, (event, payload: unknown) => {
     if (!isFromWindow(event.sender, getWindow())) {
-      return { ok: false, error: 'Choose an existing directory.' };
+      return { ok: false, error: PROJECT_DIRECTORY_INVALID_ERROR };
     }
     const parsed = parseInspectProjectDirectoryRequest(payload);
     if (parsed === null) {
-      return { ok: false, error: 'Choose an existing directory.' };
+      return { ok: false, error: PROJECT_DIRECTORY_INVALID_ERROR };
     }
     return manager.inspectProjectDirectory(parsed.directory ?? null);
   });

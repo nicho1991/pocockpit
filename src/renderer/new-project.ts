@@ -1,4 +1,8 @@
-import type { CreateProjectDetailsRequest, ProjectDirectoryInspection } from '../shared/bridge';
+import type {
+  CreateProjectDetailsRequest,
+  CreateProjectFailureReason,
+  ProjectDirectoryInspection,
+} from '../shared/bridge';
 import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { validateProjectNameDraft } from './project-editor';
 
@@ -93,30 +97,25 @@ export interface NewProjectValidation {
 
 export function validateNewProjectSubmission(draft: NewProjectDraft): NewProjectValidation {
   const nameValidation = validateProjectNameDraft(draft.name);
-  const directoryError = draft.directory === null ? NEW_PROJECT_DIRECTORY_ERROR : null;
+  const directory = draft.directory;
+  const directoryError = directory === null ? NEW_PROJECT_DIRECTORY_ERROR : null;
   const nameError = nameValidation.error;
-  if (nameError !== null || directoryError !== null || nameValidation.normalized === null) {
+  if (nameError !== null || directory === null || nameValidation.normalized === null) {
     return {
       draft: { ...draft, nameError, directoryError },
       request: null,
     };
   }
-  if (draft.directory === null) {
-    return { draft: { ...draft, nameError, directoryError }, request: null };
-  }
   return {
     draft: { ...draft, nameError: null, directoryError: null, error: null },
     request: {
       name: nameValidation.normalized,
-      directory: draft.directory,
+      directory,
       branch: draft.branch,
       note: draft.note,
     },
   };
 }
-
-export type NewProjectCreateFailureReason =
-  'invalid-name' | 'invalid-directory' | 'invalid-branch' | 'branch-collision';
 
 export interface NewProjectFailureOutcome {
   readonly draft: NewProjectDraft;
@@ -125,7 +124,7 @@ export interface NewProjectFailureOutcome {
 
 export function applyNewProjectCreateFailure(
   draft: NewProjectDraft,
-  failure: { readonly reason: NewProjectCreateFailureReason; readonly error: string },
+  failure: { readonly reason: CreateProjectFailureReason; readonly error: string },
 ): NewProjectFailureOutcome {
   switch (failure.reason) {
     case 'invalid-name':
@@ -138,5 +137,7 @@ export function applyNewProjectCreateFailure(
     case 'invalid-branch':
     case 'branch-collision':
       return { draft: { ...draft, error: failure.error }, rerollBranch: true };
+    case 'not-found':
+      return { draft: { ...draft, error: failure.error }, rerollBranch: false };
   }
 }

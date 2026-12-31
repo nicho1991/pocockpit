@@ -243,10 +243,30 @@ describe('parseCatalogSnapshot', () => {
 
 describe('Project and Session move request validators', () => {
   it('validates and normalizes Project create requests', () => {
-    expect(parseCreateProjectRequest({ name: '  Acme   Labs ' })).toEqual({
+    expect(
+      parseCreateProjectRequest({
+        name: '  Acme   Labs ',
+        directory: '/proj/',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toEqual({
       name: 'Acme Labs',
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
     });
-    expect(parseCreateProjectRequest({ name: 'Ungrouped' })).toEqual({ name: 'Ungrouped' });
+    expect(
+      parseCreateProjectRequest({
+        name: 'Ungrouped',
+        directory: '/proj',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toEqual({
+      name: 'Ungrouped',
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+    });
     for (const value of [
       null,
       undefined,
@@ -255,6 +275,9 @@ describe('Project and Session move request validators', () => {
       { name: '   ' },
       { name: 7 },
       { name: 'a'.repeat(61) },
+      { name: 'Acme' },
+      { name: 'Acme', directory: '/proj' },
+      { name: 'Acme', branch: 'feat/teal-kyoto-otter' },
     ]) {
       expect(parseCreateProjectRequest(value)).toBeNull();
     }
