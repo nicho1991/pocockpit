@@ -19,6 +19,7 @@ import type {
 import {
   effectiveFocusedSessionId,
   mainPaneMode,
+  mainTabForFocusChange,
   mainTabState,
   mainTabVisibility,
   resolveMainTab,
@@ -247,6 +248,7 @@ interface RenderedArtifacts {
 let renderedArtifacts: RenderedArtifacts | null = null;
 let currentTheme: ThemeMode = 'dark';
 let catalog: CatalogSnapshot = EMPTY_CATALOG;
+let catalogLoaded = false;
 let view: SidebarViewState = {
   selectedProjectId: null,
   archivedExpanded: false,
@@ -4441,11 +4443,18 @@ function initialMainTabForFocused(snapshot: CatalogSnapshot): MainTab {
 
 function applyCatalog(snapshot: CatalogSnapshot): void {
   const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
+  activeMainTab = mainTabForFocusChange({
+    activeTab: activeMainTab,
+    focusChanged,
+    firstCatalog: !catalogLoaded,
+    pendingTab: pendingMainTab,
+    initialTab: initialMainTabForFocused(snapshot),
+  });
   if (focusChanged) {
-    activeMainTab = pendingMainTab ?? initialMainTabForFocused(snapshot);
     artifactOpenError = null;
     overviewProjectOverride = null;
   }
+  catalogLoaded = true;
   pendingMainTab = null;
   const remainingProjectIds = new Set(snapshot.projects.map((project) => project.id));
   for (const project of catalog.projects) {
