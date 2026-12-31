@@ -16,7 +16,13 @@ import type {
   SessionTerminalOutput,
   WindowState,
 } from '../shared/bridge';
-import { mainPaneMode, mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
+import {
+  effectiveFocusedSessionId,
+  mainPaneMode,
+  mainTabState,
+  mainTabVisibility,
+  resolveMainTab,
+} from '../shared/main-tabs';
 import { PROJECT_OVERVIEW_COPY_FLASH_MS, projectOverviewView } from '../shared/project-overview';
 import { generateProjectBranchName } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
@@ -1037,7 +1043,7 @@ function currentPaneMode(): MainPaneMode {
     draftOpen: draftUi.draft !== null,
     archiveOpen: archiveView !== null,
     selectedProjectId: overviewProjectOverride ?? catalog.selectedProjectId,
-    focusedSessionId: overviewProjectOverride === null ? catalog.focusedSessionId : null,
+    focusedSessionId: effectiveFocusedSessionId(catalog.focusedSessionId, overviewProjectOverride),
   });
 }
 
@@ -1061,7 +1067,10 @@ function syncMainPane(focusTerminal = true): void {
   const archiveOpen = archiveView !== null;
   const paneMode = currentPaneMode();
   const paneSelectedProjectId = overviewProjectOverride ?? catalog.selectedProjectId;
-  const paneFocusedSessionId = overviewProjectOverride === null ? catalog.focusedSessionId : null;
+  const paneFocusedSessionId = effectiveFocusedSessionId(
+    catalog.focusedSessionId,
+    overviewProjectOverride,
+  );
   const selectedProject =
     catalog.projects.find((project) => project.id === paneSelectedProjectId) ?? null;
   const focusedSessionForVisibility =
@@ -1083,7 +1092,6 @@ function syncMainPane(focusTerminal = true): void {
     focusedProjectId: focusedProjectIdForVisibility,
   });
   if (paneMode === 'new-project') {
-    activeMainTab = 'terminal';
     mainTabs.hidden = true;
     hideFocusedContentPanes();
     hideProjectPane();
@@ -1093,7 +1101,6 @@ function syncMainPane(focusTerminal = true): void {
     return;
   }
   if (paneMode === 'draft') {
-    activeMainTab = 'terminal';
     mainTabs.hidden = true;
     hideFocusedContentPanes();
     hideProjectPane();
@@ -1103,7 +1110,6 @@ function syncMainPane(focusTerminal = true): void {
     return;
   }
   if (paneMode === 'project-overview') {
-    activeMainTab = 'terminal';
     mainTabs.hidden = true;
     hideFocusedContentPanes();
     archivePane.hidden = true;
@@ -1698,7 +1704,6 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
   }
   archiveView = null;
   newProjectPage = null;
-  overviewProjectOverride = null;
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
   const previousEffectiveDirectory =
@@ -2600,7 +2605,7 @@ const contextMenu = createContextMenu({
       catalog.projects,
       catalog.sessions,
       view,
-      catalog.focusedSessionId,
+      effectiveFocusedSessionId(catalog.focusedSessionId, overviewProjectOverride),
     ).projects.flatMap((project) =>
       project.ungrouped || project.id === null || !compatible.has(project.id)
         ? []
@@ -2651,18 +2656,22 @@ function archivedExpandedFor(projectId: string | null): boolean {
 }
 
 function computeProjection(): SidebarProjection {
+  const focusedSessionId = effectiveFocusedSessionId(
+    catalog.focusedSessionId,
+    overviewProjectOverride,
+  );
   const base = projectSidebar(
     catalog.projects,
     catalog.sessions,
     { ...view, archivedExpanded: false },
-    catalog.focusedSessionId,
+    focusedSessionId,
   );
   const resolvedProjectId = base.sessionList.project.id;
   return projectSidebar(
     catalog.projects,
     catalog.sessions,
     { ...view, archivedExpanded: archivedExpandedFor(resolvedProjectId) },
-    catalog.focusedSessionId,
+    focusedSessionId,
   );
 }
 
@@ -2966,7 +2975,7 @@ function selectRailGroup(projectId: string | null): void {
   renameEditor.close();
   archiveView = null;
   newProjectPage = null;
-  overviewProjectOverride = null;
+  overviewProjectOverride = projectId;
   void projectOverviewPane.flushPending();
   view = selectProjectInSidebar(view, projectId);
   window.pocockpit.selectProject(projectId);

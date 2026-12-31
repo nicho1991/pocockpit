@@ -46,6 +46,13 @@ export interface MainTabVisibility {
   readonly questionsEnabled: boolean;
 }
 
+export function effectiveFocusedSessionId(
+  focusedSessionId: string | null,
+  projectOverviewId: string | null,
+): string | null {
+  return projectOverviewId === null ? focusedSessionId : null;
+}
+
 export function mainPaneMode(input: MainPaneStateInput): MainPaneMode {
   if (input.newProjectOpen) {
     return 'new-project';

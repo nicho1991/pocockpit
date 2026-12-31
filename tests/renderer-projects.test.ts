@@ -141,12 +141,13 @@ describe('Projects Variant B shell source', () => {
     expect(styleSource).not.toContain('.rail-toggle');
   });
 
-  it('selects a rail Project without focusing or replacing the main pane', () => {
+  it('selects a rail Project into its Overview without focusing a Session', () => {
     const select = rendererSource.slice(
       rendererSource.indexOf('function selectRailGroup'),
       rendererSource.indexOf('function selectedGroupProjectId'),
     );
     expect(select).toContain('window.pocockpit.selectProject(projectId);');
+    expect(select).toContain('overviewProjectOverride = projectId;');
     expect(select).not.toContain('focusSession');
     expect(select).not.toContain('openNewSessionDraft');
   });
