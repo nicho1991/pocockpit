@@ -436,6 +436,21 @@ describe('parseWorkerToMainMessage', () => {
       type: 'project-tldr-request',
       requestId: 12,
     });
+    expect(parseWorkerToMainMessage({ type: 'turn-complete', materialChange: false })).toEqual({
+      type: 'turn-complete',
+      materialChange: false,
+    });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'turn-complete',
+        materialChange: true,
+        brief: 'Ledger diff is blocking review',
+      }),
+    ).toEqual({
+      type: 'turn-complete',
+      materialChange: true,
+      brief: 'Ledger diff is blocking review',
+    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -512,6 +527,11 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'project-tldr-request', requestId: -1 },
       { type: 'project-tldr-request', requestId: 1.5 },
       { type: 'project-tldr-request', requestId: '12' },
+      { type: 'turn-complete' },
+      { type: 'turn-complete', materialChange: 'yes' },
+      { type: 'turn-complete', materialChange: true, brief: '' },
+      { type: 'turn-complete', materialChange: true, brief: '   ' },
+      { type: 'turn-complete', materialChange: true, brief: 7 },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

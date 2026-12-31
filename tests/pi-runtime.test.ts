@@ -6,6 +6,7 @@ import type { Terminal } from '@earendil-works/pi-tui';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ARTIFACT_HARNESS_NOTE, PRESENT_ARTIFACT_TOOL_NAME } from '../src/main/artifact-extension';
+import { PROJECT_TLDR_HARNESS_NOTE } from '../src/main/project-extension';
 import { SUBMIT_PROMPT_INIT_TIMEOUT_MS, startPiSession } from '../src/main/pi-runtime';
 import {
   QUESTIONNAIRE_HARNESS_NOTE,
@@ -467,6 +468,7 @@ describe('startPiSession', () => {
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const artifactFactory = artifactExtensionFactory();
     const fakePi = createFakeExtensionApi();
@@ -501,6 +503,7 @@ describe('startPiSession', () => {
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const fake = createFakeExtensionApi();
     await (questionnaireExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
@@ -560,7 +563,7 @@ describe('startPiSession', () => {
     expect(note).toContain('terminal tui');
   });
 
-  it('registers the Project extension with live prompt context, current_project, all_projects, project_notes and project_tldr tools', async () => {
+  it('registers the Project extension with live prompt context, current_project, all_projects, project_notes, refresh_project_tldr and project_tldr tools', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
     let notesPayload =
@@ -576,6 +579,7 @@ describe('startPiSession', () => {
     const filters: ({ readonly projectId?: string } | undefined)[] = [];
     let notesRequests = 0;
     let tldrRequests = 0;
+    const marks: (string | undefined)[] = [];
     const session = await startPiSession({
       cwd: projectDirectory,
       terminal: terminalStub,
@@ -593,6 +597,9 @@ describe('startPiSession', () => {
         tldrRequests += 1;
         return Promise.resolve(tldrPayload);
       },
+      markProjectTldrRefresh: (brief) => {
+        marks.push(brief);
+      },
     });
     activeSessions.push(session);
     const fake = createFakeExtensionApi();
@@ -602,11 +609,13 @@ describe('startPiSession', () => {
       'current_project',
       'all_projects',
       'project_notes',
+      'refresh_project_tldr',
       'project_tldr',
     ]);
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const event = {
       type: 'before_agent_start',
@@ -689,6 +698,27 @@ describe('startPiSession', () => {
     );
     expect(ungrouped.content).toEqual([{ type: 'text', text: PROJECT_NOTES_UNGROUPED_TEXT }]);
     expect(notesRequests).toBe(2);
+
+    const refreshTool = fake.registered.find(
+      (candidate) => candidate.name === 'refresh_project_tldr',
+    );
+    if (refreshTool === undefined) {
+      throw new Error('refresh_project_tldr was not registered');
+    }
+    const refreshed = await refreshTool.execute(
+      'call-5',
+      { brief: 'Ledger diff is blocking review' },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(marks).toEqual(['Ledger diff is blocking review']);
+    expect(refreshed.content).toEqual([
+      {
+        type: 'text',
+        text: 'Project TLDR refresh noted for the end of this turn; the writer runs in the background.',
+      },
+    ]);
 
     const tldrTool = fake.registered.find((candidate) => candidate.name === 'project_tldr');
     if (tldrTool === undefined) {
@@ -1103,7 +1133,10 @@ describe('startPiSession', () => {
 
     fakeSession.streaming = false;
     fakeSession.emit({ type: 'agent_settled' });
-    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+    expect(events.slice(-2)).toEqual([
+      { type: 'generating', generating: false },
+      { type: 'turn-complete' },
+    ]);
 
     fakeSession.emit({ type: 'queue_update', steering: ['s'], followUp: ['f'] });
     expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
@@ -1130,7 +1163,10 @@ describe('startPiSession', () => {
     expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
 
     fakeSession.emit({ type: 'agent_settled' });
-    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+    expect(events.slice(-2)).toEqual([
+      { type: 'generating', generating: false },
+      { type: 'turn-complete' },
+    ]);
 
     await session.stop();
   });

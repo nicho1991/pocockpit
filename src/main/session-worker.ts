@@ -95,6 +95,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let nextProjectTldrRequestId = 1;
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
+  let pendingTldrRefresh: { readonly brief: string | null } | null = null;
   const pendingProjectStates = new Map<
     number,
     {
@@ -381,6 +382,15 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     });
   };
 
+  const markProjectTldrRefresh = (brief?: string): void => {
+    if (finished || stopRequested) {
+      return;
+    }
+    const trimmed = typeof brief === 'string' ? brief.trim() : '';
+    const previousBrief = pendingTldrRefresh?.brief ?? null;
+    pendingTldrRefresh = { brief: trimmed.length > 0 ? trimmed : previousBrief };
+  };
+
   const finish = (code: number): void => {
     if (finished) {
       return;
@@ -417,6 +427,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
     if (event.type === 'artifact') {
       post({ type: 'artifact', artifact: event.artifact });
+      return;
+    }
+    if (event.type === 'turn-complete') {
+      const mark = pendingTldrRefresh;
+      pendingTldrRefresh = null;
+      post({
+        type: 'turn-complete',
+        materialChange: mark !== null,
+        ...(mark?.brief !== null && mark?.brief !== undefined ? { brief: mark.brief } : {}),
+      });
       return;
     }
     if (event.type === 'generating') {
@@ -499,6 +519,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
 
   const stopHandle = async (): Promise<void> => {
     stopRequested = true;
+    pendingTldrRefresh = null;
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
@@ -540,6 +561,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestQuestionnaire,
           requestProjectNotes,
           requestProjectTldr,
+          markProjectTldrRefresh,
         });
         handle = sessionHandle;
         void sessionHandle.done.then(

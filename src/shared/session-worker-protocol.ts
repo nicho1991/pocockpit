@@ -80,6 +80,11 @@ export type WorkerToMainMessage =
   | { readonly type: 'project-notes-request'; readonly requestId: number }
   | { readonly type: 'project-tldr-request'; readonly requestId: number }
   | {
+      readonly type: 'turn-complete';
+      readonly materialChange: boolean;
+      readonly brief?: string;
+    }
+  | {
       readonly type: 'rename-result';
       readonly requestId: number;
       readonly ok: false;
@@ -393,6 +398,21 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'project-tldr-request') {
     const requestId = value['requestId'];
     return isPositiveInteger(requestId) ? { type: 'project-tldr-request', requestId } : null;
+  }
+  if (type === 'turn-complete') {
+    const materialChange = value['materialChange'];
+    const brief = value['brief'];
+    if (typeof materialChange !== 'boolean') {
+      return null;
+    }
+    if (brief !== undefined && (!isNonEmptyString(brief) || brief.trim().length === 0)) {
+      return null;
+    }
+    return {
+      type: 'turn-complete',
+      materialChange,
+      ...(brief !== undefined ? { brief } : {}),
+    };
   }
   if (type === 'exited') {
     const code = value['code'];
