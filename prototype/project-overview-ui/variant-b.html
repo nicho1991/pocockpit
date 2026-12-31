@@ -43,25 +43,6 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .rail-archive{width:34px;height:34px;border-radius:9px;border:0;background:transparent;color:var(--muted);display:flex;align-items:center;justify-content:center;padding:0}
 .rail-archive:hover{background:var(--hover);color:var(--text)}
 
-/* Session list */
-.sessions{width:240px;flex:0 0 240px;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
-.sessions-head{display:flex;align-items:center;justify-content:space-between;padding:10px 10px 8px 14px;border-bottom:1px solid var(--border);min-height:40px;gap:6px}
-.project-title{font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.head-actions{display:flex;gap:2px;flex:0 0 auto}
-.icon-btn{width:24px;height:24px;border:0;background:transparent;color:var(--muted);border-radius:5px;display:inline-flex;align-items:center;justify-content:center;padding:0}
-.icon-btn:hover{background:var(--hover);color:var(--text)}
-.sessions-scroll{flex:1;overflow-y:auto;padding:8px 6px 14px}
-.section-label{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);padding:8px 8px 4px;font-weight:600}
-.session-row{display:block;width:100%;text-align:left;border:0;background:transparent;border-radius:7px;padding:8px;margin-bottom:2px;color:var(--text)}
-.session-row:hover{background:var(--hover)}
-.session-row.active{background:var(--selected);box-shadow:inset 2px 0 0 var(--accent)}
-.session-title-line{display:flex;align-items:center;gap:7px;min-width:0}
-.session-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}
-.session-meta{font-size:11px;color:var(--muted);margin-top:2px}
-.session-meta.path{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:10.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.run-dot{width:7px;height:7px;border-radius:50%;background:var(--green);flex:0 0 7px;box-shadow:0 0 0 2px rgba(152,195,121,.18)}
-.ungrouped-label{margin-top:12px;border-top:1px solid var(--border);padding-top:12px}
-
 /* Main pane */
 .main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg);overflow:hidden}
 .session-head{padding:10px 20px 8px;border-bottom:1px solid var(--border);background:var(--surface);flex:0 0 auto;min-width:0}
@@ -243,31 +224,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '</nav>';
   }
 
-  function sessionListHtml(){
-    var rows = SESSIONS.map(function(s){
-      var active = state.focused === 'project' && state.activeSession === s.id;
-      return '<button type="button" class="session-row' + (active ? ' active' : '') + '" data-action="select-session" data-session="' + s.id + '">'
-        + '<div class="session-title-line">' + (s.running ? '<span class="run-dot" title="Running"></span>' : '') + '<span class="session-name">' + esc(s.title) + '</span></div>'
-        + '<div class="session-meta">' + s.time + '</div>'
-        + '</button>';
-    }).join('');
-    return '<aside class="sessions" aria-label="Sessions">'
-      + '<div class="sessions-head">'
-      + '<span class="project-title" title="' + esc(state.projectName) + '">' + esc(state.projectName) + '</span>'
-      + '<div class="head-actions">'
-      + '<button type="button" class="icon-btn" title="Rename Project" aria-label="Rename Project"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5l2 2L5 13H3v-2z"/></svg></button>'
-      + '<button type="button" class="icon-btn" title="Project actions" aria-label="Project actions"><svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="13" cy="8" r="1.3"/></svg></button>'
-      + '</div></div>'
-      + '<div class="sessions-scroll">'
-      + '<div class="section-label">Sessions</div>' + rows
-      + '<div class="section-label ungrouped-label">Ungrouped</div>'
-      + '<button type="button" class="session-row' + (state.focused === 'ungrouped' ? ' active' : '') + '" data-action="select-ungrouped">'
-      + '<div class="session-title-line"><span class="session-name">' + esc(UNGROUPED.title) + '</span></div>'
-      + '<div class="session-meta path" title="' + esc(UNGROUPED.path) + '">' + esc(UNGROUPED.path) + '</div>'
-      + '</button>'
-      + '</div></aside>';
-  }
-
   function titlebarHtml(){
     return '<div class="titlebar">'
       + '<div class="tb-left"><div class="app-icon" aria-hidden="true">P</div></div>'
@@ -281,7 +237,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
 
   function shellHtml(mainHtml){
     return '<div class="app">' + titlebarHtml()
-      + '<div class="workspace">' + railHtml() + sessionListHtml() + '<main class="main">' + mainHtml + '</main></div>'
+      + '<div class="workspace">' + railHtml() + '<main class="main">' + mainHtml + '</main></div>'
       + '</div>';
   }
 
@@ -329,7 +285,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     var mergedPrs = PRS.filter(function(p){ return p.status === 'Merged'; });
     return '<div class="split">'
       + '<aside class="summary" aria-label="Project summary">'
-      + '<div class="eyebrow">Project</div>'
       + '<h1>' + esc(state.projectName) + '</h1>'
       + '<div class="summary-dir">Project Directory<span class="mono">' + PROJECT.directory + '</span></div>'
       + '<div class="summary-block">'
@@ -369,7 +324,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<div class="create-content">'
       + '<form id="create-form" class="create-form" novalidate>'
       + '<div class="hero-branch">'
-      + '<div class="field-label">Project Branch <span class="gen-tag">generated</span></div>'
+      + '<div class="field-label">Branch <span class="gen-tag">generated</span></div>'
       + '<div class="hero-branch-row">'
       + '<div class="branch-hero mono">' + branch + '</div>'
       + '<button type="button" class="btn btn-secondary btn-small" data-action="reroll-branch" title="Generate another Project Branch name">↻ Reroll</button>'
@@ -377,20 +332,20 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<span class="field-hint">Same name in every repo this Project touches; created in each repo when work first starts.</span>'
       + '</div>'
       + '<label class="field" for="new-project-name">'
-      + '<span class="field-label">Project name</span>'
+      + '<span class="field-label">Name</span>'
       + '<input id="new-project-name" class="input' + (state.validationError ? ' invalid' : '') + '" type="text" placeholder="e.g. Payout reconciliation" value="' + esc(state.newName) + '" autocomplete="off">'
       + (state.validationError ? '<span class="field-error">Enter a Project name.</span>' : '')
       + '</label>'
       + '<div class="field">'
-      + '<span class="field-label">Project Directory</span>'
+      + '<span class="field-label">Directory</span>'
       + '<div class="path-row">'
-      + '<input type="text" class="input path-field mono" value="' + esc(dir.path) + '" title="' + esc(dir.path) + '" aria-label="Project Directory" readonly>'
+      + '<input type="text" class="input path-field mono" value="' + esc(dir.path) + '" title="' + esc(dir.path) + '" aria-label="Directory" readonly>'
       + '<button type="button" class="btn btn-secondary" data-action="choose-directory" title="Cycle demo directories">Choose Directory…</button>'
       + '</div>'
       + '<span class="field-hint">Repos found: ' + esc(dir.repos.join(', ')) + '</span>'
       + '</div>'
       + '<label class="field" for="new-project-note">'
-      + '<span class="field-label">Project Note (optional)</span>'
+      + '<span class="field-label">Note (optional)</span>'
       + '<textarea id="new-project-note" class="input" rows="3" placeholder="Anything to remember about this Project…">' + esc(state.newNote) + '</textarea>'
       + '</label>'
       + '<div class="create-foot">'
@@ -548,17 +503,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       render();
     } else if(action === 'choose-directory'){
       state.newDirIdx = (state.newDirIdx + 1) % DIRECTORIES.length;
-      render();
-    } else if(action === 'select-session'){
-      state.focused = 'project';
-      state.activeSession = el.getAttribute('data-session') || 'reconcile';
-      state.activeTab = 'terminal';
-      state.creating = false;
-      render();
-    } else if(action === 'select-ungrouped'){
-      state.focused = 'ungrouped';
-      state.activeTab = 'terminal';
-      state.creating = false;
       render();
     } else if(action === 'select-tab'){
       state.activeTab = el.getAttribute('data-tab');

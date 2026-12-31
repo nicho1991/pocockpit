@@ -21,7 +21,7 @@ Host URLs: `?variant=a|b|c&screen=overview|create|conflict|mainpane|ungrouped` (
 - `variant-b.html` — **B — Split summary + repo list**: narrow left summary column (name, large mono branch + copy, directory) and wide right workspace with editable Project Note above repo PR rows grouped Open first, merged/closed muted at the bottom. Creation is a full main-pane New Project page with the generated branch as a hero row with Reroll, title left / Cancel right in the header, and a Create Project footer.
 - `variant-c.html` — **C — Branch hero + repo board**: full-width hero strip (name, directory, branch), Project Note card, then a responsive repo card grid. Creation is a full main-pane New Project page with title left / Cancel right in the header and a Create Project footer.
 
-Sessions are not shown in any Project Overview variant; the left session list rail is the only Sessions surface.
+The prototype shell omits the app Sidebar (the session list); it keeps the titlebar, the 56px project rail (Project avatar, + New Project, archived projects), and the main pane. Sessions are not shown inside any Project Overview variant.
 
 ## Scenarios (`?screen=`)
 
@@ -33,8 +33,8 @@ Sessions are not shown in any Project Overview variant; the left session list ra
 
 ## In-page interactions
 
-- Rail project avatar → Project selected, no focused Session; rail `+` is the only entry point to the full-page New Project view.
-- Session rows in the sidebar focus that Session; Ungrouped row opens the ungrouped state.
+- Rail project avatar → Project selected, no focused Session (`mainpane`); rail `+` is the only entry point to the full-page New Project view.
+- Focused-Session, conflict, and ungrouped states are demo scenarios reached through the host scenario switcher (`?screen=`).
 - Tabs are clickable: Project shows Project Overview; Terminal / Questions / Artifacts / Sandboxes show minimal placeholders.
 - Creation: name validation ("Enter a Project name."), Choose Directory cycles 2 demo presets, Reroll cycles 4 generated branch names, header Cancel returns to the overview, Create Project creates in memory and returns to the overview.
 - Project Note is editable in memory; branch Copy shows a "Copied" flash.
