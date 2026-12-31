@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 
 import {
   MAIN_TABS,
+  PROJECT_SESSION_TABS,
+  UNGROUPED_SESSION_TABS,
+  mainPaneMode,
   mainTabState,
   mainTabVisibility,
   resolveMainTab,
@@ -15,8 +18,11 @@ const ARTIFACT: Artifact = {
 };
 
 describe('MAIN_TABS', () => {
-  it('orders Questions between Artifacts and Sandboxes and Notes last', () => {
-    expect(MAIN_TABS).toEqual(['terminal', 'artifacts', 'questions', 'sandboxes', 'notes']);
+  it('orders Project first and Questions before Artifacts, with no Notes tab', () => {
+    expect(MAIN_TABS).toEqual(['project', 'terminal', 'questions', 'artifacts', 'sandboxes']);
+    expect(PROJECT_SESSION_TABS).toEqual(MAIN_TABS);
+    expect(UNGROUPED_SESSION_TABS).toEqual(['terminal', 'questions', 'artifacts', 'sandboxes']);
+    expect(MAIN_TABS).not.toContain('notes');
   });
 });
 
@@ -31,7 +37,8 @@ describe('mainTabState', () => {
     });
   });
 
-  it('keeps a selected Artifacts tab active when the Session has zero Artifacts', () => {
+  it('keeps a selected Project or Artifacts tab active when empty', () => {
+    expect(mainTabState('project', [])).toMatchObject({ activeTab: 'project', artifactCount: 0 });
     expect(mainTabState('artifacts', [])).toEqual({
       activeTab: 'artifacts',
       artifactCount: 0,
@@ -70,96 +77,208 @@ describe('mainTabState', () => {
       questionnairePending: true,
     });
   });
-
-  it('keeps the Notes tab active for a selected Project', () => {
-    expect(mainTabState('notes', [ARTIFACT], 2)).toEqual({
-      activeTab: 'notes',
-      artifactCount: 1,
-      sandboxCount: 2,
-      questionnaireCount: 0,
-      questionnairePending: false,
-    });
-  });
 });
 
 describe('mainTabVisibility', () => {
-  it('hides the tab bar including Questions and Notes during a Draft Session', () => {
+  it('hides the tab bar during a Draft Session and defaults back to Terminal', () => {
     expect(
-      mainTabVisibility({ draftOpen: true, focusedSessionId: 's1', projectSelected: true }),
+      mainTabVisibility({
+        draftOpen: true,
+        focusedSessionId: 's1',
+        focusedSessionInProject: true,
+      }),
     ).toEqual({
       visible: false,
+      tabs: [],
+      defaultTab: 'terminal',
+      projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
-      notesEnabled: false,
     });
   });
 
-  it('keeps the tab bar visible with no Focused Session, disabling Artifacts and Questions', () => {
+  it('hides the tab bar while New Project is open everywhere', () => {
     expect(
-      mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: false }),
+      mainTabVisibility({
+        draftOpen: false,
+        newProjectOpen: true,
+        focusedSessionId: 's1',
+        focusedSessionInProject: true,
+      }),
     ).toEqual({
-      visible: true,
+      visible: false,
+      tabs: [],
+      defaultTab: 'terminal',
+      projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
-      notesEnabled: false,
     });
   });
 
-  it('enables all tabs for a Focused Session in a selected Project outside a Draft', () => {
+  it('shows Project | Terminal | Questions | Artifacts | Sandboxes and defaults to Project for a Project Session', () => {
     expect(
-      mainTabVisibility({ draftOpen: false, focusedSessionId: 's1', projectSelected: true }),
+      mainTabVisibility({
+        draftOpen: false,
+        focusedSessionId: 's1',
+        focusedSessionInProject: true,
+      }),
     ).toEqual({
       visible: true,
+      tabs: PROJECT_SESSION_TABS,
+      defaultTab: 'project',
+      projectEnabled: true,
       artifactsEnabled: true,
       questionsEnabled: true,
-      notesEnabled: true,
     });
   });
 
-  it('hides Notes for Ungrouped while keeping Terminal, Artifacts, Questions and Sandboxes', () => {
+  it('accepts a focused Project id as project membership', () => {
     expect(
-      mainTabVisibility({ draftOpen: false, focusedSessionId: 's1', projectSelected: false }),
+      mainTabVisibility({
+        draftOpen: false,
+        focusedSessionId: 's1',
+        focusedProjectId: 'p_alpha',
+      }),
+    ).toMatchObject({ projectEnabled: true, defaultTab: 'project', tabs: PROJECT_SESSION_TABS });
+  });
+
+  it('shows no Project tab for an Ungrouped Session and defaults to Terminal', () => {
+    expect(
+      mainTabVisibility({
+        draftOpen: false,
+        focusedSessionId: 's1',
+        focusedSessionInProject: false,
+      }),
     ).toEqual({
       visible: true,
+      tabs: UNGROUPED_SESSION_TABS,
+      defaultTab: 'terminal',
+      projectEnabled: false,
       artifactsEnabled: true,
       questionsEnabled: true,
-      notesEnabled: false,
     });
   });
 
-  it('enables Notes for a selected Project even with no Focused Session', () => {
+  it('keeps the fixed disabled tab bar while Archived Projects is open (no Project tab)', () => {
     expect(
-      mainTabVisibility({ draftOpen: false, focusedSessionId: null, projectSelected: true }),
+      mainTabVisibility({
+        draftOpen: false,
+        archiveOpen: true,
+        focusedSessionId: 's1',
+        focusedSessionInProject: true,
+      }),
     ).toEqual({
       visible: true,
+      tabs: UNGROUPED_SESSION_TABS,
+      defaultTab: 'terminal',
+      projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
-      notesEnabled: true,
+    });
+  });
+
+  it('hides session tabs for a rail-selected Project Overview with no focused Session', () => {
+    expect(
+      mainTabVisibility({
+        draftOpen: false,
+        focusedSessionId: null,
+        selectedProjectId: 'p_alpha',
+      }),
+    ).toEqual({
+      visible: false,
+      tabs: [],
+      defaultTab: 'terminal',
+      projectEnabled: false,
+      artifactsEnabled: false,
+      questionsEnabled: false,
+    });
+  });
+
+  it('keeps tabs visible with disabled Artifacts and Questions when nothing is focused or selected', () => {
+    expect(
+      mainTabVisibility({
+        draftOpen: false,
+        focusedSessionId: null,
+        projectSelected: false,
+      }),
+    ).toEqual({
+      visible: true,
+      tabs: UNGROUPED_SESSION_TABS,
+      defaultTab: 'terminal',
+      projectEnabled: false,
+      artifactsEnabled: false,
+      questionsEnabled: false,
     });
   });
 });
 
 describe('resolveMainTab', () => {
-  it('falls back to Terminal when a selected tab becomes disabled', () => {
-    expect(resolveMainTab('artifacts', false, true, true)).toBe('terminal');
-    expect(resolveMainTab('artifacts', true, true, true)).toBe('artifacts');
-    expect(resolveMainTab('questions', true, false, true)).toBe('terminal');
-    expect(resolveMainTab('questions', true, true, true)).toBe('questions');
+  it('falls back to Terminal when Project is active and leaving a Project Session', () => {
+    expect(resolveMainTab('project', true, true, false)).toBe('terminal');
+    expect(resolveMainTab('project', true, true, true)).toBe('project');
+  });
+
+  it('falls back to Terminal when Artifacts or Questions is active and disabled', () => {
+    expect(resolveMainTab('artifacts', false, true, false)).toBe('terminal');
+    expect(resolveMainTab('artifacts', true, true, false)).toBe('artifacts');
+    expect(resolveMainTab('questions', true, false, false)).toBe('terminal');
+    expect(resolveMainTab('questions', true, true, false)).toBe('questions');
     expect(resolveMainTab('questions', false, false, true)).toBe('terminal');
     expect(resolveMainTab('sandboxes', false, false, false)).toBe('sandboxes');
     expect(resolveMainTab('terminal', false, false, false)).toBe('terminal');
   });
 
-  it('defaults Questions and Notes to the Artifacts flag when omitted', () => {
+  it('defaults Questions to the Artifacts flag and Project to disabled when omitted', () => {
     expect(resolveMainTab('questions', false)).toBe('terminal');
     expect(resolveMainTab('questions', true)).toBe('questions');
-    expect(resolveMainTab('notes', false)).toBe('terminal');
-    expect(resolveMainTab('notes', true)).toBe('notes');
+    expect(resolveMainTab('project', true)).toBe('terminal');
   });
 
-  it('falls back to Terminal when Notes is active and Ungrouped is selected', () => {
-    expect(resolveMainTab('notes', true, true, false)).toBe('terminal');
-    expect(resolveMainTab('notes', true, true, true)).toBe('notes');
-    expect(resolveMainTab('notes', false, true, true)).toBe('notes');
+  it('always retires the Notes tab back to Terminal', () => {
+    expect(resolveMainTab('notes', true, true, true)).toBe('terminal');
+    expect(resolveMainTab('notes', false, false, false)).toBe('terminal');
+  });
+});
+
+describe('mainPaneMode precedence', () => {
+  const base = {
+    newProjectOpen: false,
+    draftOpen: false,
+    archiveOpen: false,
+    selectedProjectId: null,
+    focusedSessionId: null,
+  };
+
+  it('ranks New Project above Draft, archive, Overview and focused Sessions', () => {
+    expect(
+      mainPaneMode({
+        newProjectOpen: true,
+        draftOpen: true,
+        archiveOpen: true,
+        selectedProjectId: 'p_alpha',
+        focusedSessionId: 's1',
+      }),
+    ).toBe('new-project');
+  });
+
+  it('ranks Draft and archive open pages above the rail-selected Overview', () => {
+    expect(mainPaneMode({ ...base, draftOpen: true, selectedProjectId: 'p_alpha' })).toBe('draft');
+    expect(mainPaneMode({ ...base, archiveOpen: true, selectedProjectId: 'p_alpha' })).toBe(
+      'archive',
+    );
+  });
+
+  it('shows the Project Overview for a rail-selected Project with no focused Session', () => {
+    expect(mainPaneMode({ ...base, selectedProjectId: 'p_alpha' })).toBe('project-overview');
+  });
+
+  it('uses the focused Session page when a Session is focused, even with a selected Project', () => {
+    expect(mainPaneMode({ ...base, selectedProjectId: 'p_alpha', focusedSessionId: 's1' })).toBe(
+      'session',
+    );
+  });
+
+  it('falls back to idle with nothing open, selected or focused', () => {
+    expect(mainPaneMode(base)).toBe('idle');
   });
 });
