@@ -567,6 +567,22 @@ describe('Footprint main scanner: Repos rules', () => {
       statusLabel: 'Kept',
     });
     expect(mergedFailed.items.filter((item) => item.status !== 'info')).toEqual([]);
+
+    const emptyOutputRepo = makeRepo(workspace, 'empty-output');
+    const emptyOutput = await scanRepos({
+      home,
+      projectDirectories: [workspace],
+      projects: [{ directory: workspace, branch: 'feat/teal-kyoto-otter', archived: false }],
+      configs: {
+        [emptyOutputRepo]: {
+          originHead: 'origin/main',
+          branches: [],
+          merged: [],
+          worktrees: [],
+        },
+      },
+    });
+    expect(emptyOutput.items).toEqual([]);
   });
 
   it('feeds counts, sizes, safe tags and reported totals from the Repos group', async () => {

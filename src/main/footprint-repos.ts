@@ -138,7 +138,11 @@ async function listLocalBranches(
   repoPath: string,
 ): Promise<ReadonlySet<string> | null> {
   const result = await runGit(run, ['for-each-ref', '--format=%(refname)', 'refs/heads'], repoPath);
-  return result === null ? null : refLinesToNames(result.stdout);
+  if (result === null) {
+    return null;
+  }
+  const branches = refLinesToNames(result.stdout);
+  return branches.size === 0 ? null : branches;
 }
 
 async function resolveDefaultBranch(
@@ -235,7 +239,11 @@ async function listWorktrees(
   repoPath: string,
 ): Promise<readonly WorktreeEntry[] | null> {
   const result = await runGit(run, ['worktree', 'list', '--porcelain'], repoPath);
-  return result === null ? null : parseWorktreeList(result.stdout);
+  if (result === null) {
+    return null;
+  }
+  const entries = parseWorktreeList(result.stdout);
+  return entries.length === 0 ? null : entries;
 }
 
 function readProjectCatalog(
