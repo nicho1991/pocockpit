@@ -45,6 +45,11 @@ export type MainToWorkerMessage =
       readonly requestId: number;
       readonly payload: string;
     }
+  | {
+      readonly type: 'project-tldr-response';
+      readonly requestId: number;
+      readonly payload: string;
+    }
   | { readonly type: 'sandbox-snapshot'; readonly snapshot: WorkerSandboxSnapshot }
   | {
       readonly type: 'questionnaire-resolve';
@@ -73,6 +78,12 @@ export type WorkerToMainMessage =
       readonly projectId?: string;
     }
   | { readonly type: 'project-notes-request'; readonly requestId: number }
+  | { readonly type: 'project-tldr-request'; readonly requestId: number }
+  | {
+      readonly type: 'turn-complete';
+      readonly materialChange: boolean;
+      readonly brief?: string;
+    }
   | {
       readonly type: 'rename-result';
       readonly requestId: number;
@@ -218,6 +229,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       return null;
     }
     return { type: 'project-notes-response', requestId, payload };
+  }
+  if (type === 'project-tldr-response') {
+    const requestId = value['requestId'];
+    const payload = value['payload'];
+    if (!isPositiveInteger(requestId) || !isNonEmptyString(payload)) {
+      return null;
+    }
+    return { type: 'project-tldr-response', requestId, payload };
   }
   if (type === 'sandbox-snapshot') {
     const snapshot = parseWorkerSandboxSnapshot(value['snapshot']);
@@ -375,6 +394,25 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'project-notes-request') {
     const requestId = value['requestId'];
     return isPositiveInteger(requestId) ? { type: 'project-notes-request', requestId } : null;
+  }
+  if (type === 'project-tldr-request') {
+    const requestId = value['requestId'];
+    return isPositiveInteger(requestId) ? { type: 'project-tldr-request', requestId } : null;
+  }
+  if (type === 'turn-complete') {
+    const materialChange = value['materialChange'];
+    const brief = value['brief'];
+    if (typeof materialChange !== 'boolean') {
+      return null;
+    }
+    if (brief !== undefined && (!isNonEmptyString(brief) || brief.trim().length === 0)) {
+      return null;
+    }
+    return {
+      type: 'turn-complete',
+      materialChange,
+      ...(brief !== undefined ? { brief } : {}),
+    };
   }
   if (type === 'exited') {
     const code = value['code'];

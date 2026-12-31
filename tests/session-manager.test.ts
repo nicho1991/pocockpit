@@ -1822,7 +1822,7 @@ describe('Session Manager Projects and Session moves', () => {
     const created = result.project;
     expect(created.name).toBe('Acme Labs');
     expect(created.id.startsWith('p_')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([created]);
+    expect(harness.manager.snapshot().projects).toEqual([{ ...created, tldrUpdating: false }]);
     expect(harness.manager.snapshot().selectedProjectId).toBe(created.id);
     expect(harness.notifyCount()).toBe(notifications + 1);
 
@@ -1846,6 +1846,7 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/alpha',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
+        tldrUpdating: false,
       },
     ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
@@ -1858,6 +1859,101 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.manager.snapshot().selectedProjectId).toBeNull();
     expect(harness.manager.deleteProject('p_missing')).toBe(false);
     expect(harness.notifyCount()).toBe(notifications + 3);
+  });
+
+  it('carries stored Project TLDRs and a live updating overlay in snapshots and broadcasts', async () => {
+    const paragraph =
+      'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            catalog: {
+              version: 4,
+              projects: [
+                {
+                  id: 'p_tldr',
+                  name: 'Payout',
+                  notes: '',
+                  archived: false,
+                  directory: '/work/alpha',
+                  branch: 'feat/teal-kyoto-otter',
+                  initialRepoPaths: [],
+                  tldr: { paragraph, lastAttempt: 'succeeded' },
+                },
+                {
+                  id: 'p_plain',
+                  name: 'Plain',
+                  notes: '',
+                  archived: false,
+                  directory: '/work/beta',
+                  branch: 'feat/amber-lisbon-otter',
+                  initialRepoPaths: [],
+                },
+              ],
+              sessions: [],
+            },
+          }),
+        );
+      },
+    });
+    await refreshHarness(harness);
+
+    const snapshot = harness.manager.snapshot();
+    expect(snapshot.projects).toEqual([
+      {
+        id: 'p_tldr',
+        name: 'Payout',
+        notes: '',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph, lastAttempt: 'succeeded' },
+        tldrUpdating: false,
+      },
+      {
+        id: 'p_plain',
+        name: 'Plain',
+        notes: '',
+        archived: false,
+        directory: '/work/beta',
+        branch: 'feat/amber-lisbon-otter',
+        initialRepoPaths: [],
+        tldrUpdating: false,
+      },
+    ]);
+
+    const broadcasts: ReturnType<SessionManager['snapshot']>[] = [];
+    harness.manager.onCatalogChanged((catalog) => {
+      broadcasts.push(catalog);
+    });
+    harness.manager.selectProject('p_tldr');
+    expect(broadcasts.at(-1)?.projects).toEqual(snapshot.projects);
+
+    harness.manager.renameProject('p_plain', 'Plain renamed');
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      {
+        id: 'p_tldr',
+        name: 'Payout',
+        notes: '',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph, lastAttempt: 'succeeded' },
+      },
+      {
+        id: 'p_plain',
+        name: 'Plain renamed',
+        notes: '',
+        archived: false,
+        directory: '/work/beta',
+        branch: 'feat/amber-lisbon-otter',
+        initialRepoPaths: [],
+      },
+    ]);
   });
 
   it('returns the exact created Project even when the store does not append it last', async () => {
@@ -3768,6 +3864,195 @@ describe('Session Manager project_notes requests', () => {
     expect(
       alpha?.sent.some(
         (message) => message.type === 'project-notes-response' && message.requestId === 5,
+      ),
+    ).toBe(false);
+  });
+});
+
+describe('Session Manager project_tldr requests', () => {
+  interface ProjectTldrLike {
+    readonly status: 'project' | 'ungrouped';
+    readonly project?: { readonly id: string; readonly name: string };
+    readonly paragraph?: string | null;
+  }
+
+  const PARAGRAPH =
+    'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+  const UPDATED_PARAGRAPH =
+    'Payout reconciliation now runs on live payouts and the matching PR is merged. Next is the monthly close report and a ledger diff review.';
+
+  function projectTldrRequest(worker: FakeWorker | undefined, requestId: number): ProjectTldrLike {
+    if (worker === undefined) {
+      throw new Error('expected a worker');
+    }
+    worker.emit({ type: 'project-tldr-request', requestId });
+    const response = worker.sent.find(
+      (message) => message.type === 'project-tldr-response' && message.requestId === requestId,
+    );
+    if (response?.type !== 'project-tldr-response') {
+      throw new Error('expected a project-tldr response');
+    }
+    return JSON.parse(response.payload) as ProjectTldrLike;
+  }
+
+  function seedTldrState(statePath: string): void {
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_tldr',
+              name: 'Payout',
+              notes: 'Ship small PRs.',
+              archived: false,
+              directory: '/work/alpha',
+              branch: 'feat/teal-kyoto-otter',
+              initialRepoPaths: [],
+              tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+            },
+            {
+              id: 'p_plain',
+              name: 'Plain',
+              notes: '',
+              archived: false,
+              directory: '/work/alpha',
+              branch: 'feat/amber-lisbon-otter',
+              initialRepoPaths: [],
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+  }
+
+  function overwriteProjectTldr(
+    harness: Harness,
+    projectId: string,
+    tldr: { readonly paragraph: string | null; readonly lastAttempt: 'succeeded' | 'failed' },
+  ): void {
+    const persisted = readAppState(harness.statePath, () => undefined);
+    if (persisted?.catalog === undefined) {
+      throw new Error('expected a persisted catalog');
+    }
+    writeFileSync(
+      harness.statePath,
+      JSON.stringify({
+        ...persisted,
+        catalog: {
+          ...persisted.catalog,
+          projects: persisted.catalog.projects.map((project) =>
+            project.id === projectId ? { ...project, tldr } : project,
+          ),
+        },
+      }),
+    );
+  }
+
+  it('answers project-tldr requests from the live catalog across moves, renames and TLDR updates', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    expect(projectTldrRequest(alpha, 1)).toEqual({ status: 'ungrouped' });
+
+    harness.manager.moveSession('a1', 'p_tldr');
+    expect(projectTldrRequest(alpha, 2)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout' },
+      paragraph: PARAGRAPH,
+    });
+
+    harness.manager.renameProject('p_tldr', 'Payout Labs');
+    expect(projectTldrRequest(alpha, 3)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout Labs' },
+      paragraph: PARAGRAPH,
+    });
+
+    overwriteProjectTldr(harness, 'p_tldr', {
+      paragraph: UPDATED_PARAGRAPH,
+      lastAttempt: 'succeeded',
+    });
+    // The live in-memory catalog still answers until the store refreshes.
+    expect(projectTldrRequest(alpha, 4)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout Labs' },
+      paragraph: PARAGRAPH,
+    });
+    await refreshHarness(harness);
+    expect(projectTldrRequest(alpha, 5)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout Labs' },
+      paragraph: UPDATED_PARAGRAPH,
+    });
+
+    harness.manager.moveSession('a1', 'p_plain');
+    expect(projectTldrRequest(alpha, 6)).toEqual({
+      status: 'project',
+      project: { id: 'p_plain', name: 'Plain' },
+      paragraph: null,
+    });
+
+    harness.manager.moveSession('a1', null);
+    expect(projectTldrRequest(alpha, 7)).toEqual({ status: 'ungrouped' });
+  });
+
+  it('keeps the TLDR out of project state and project notes payloads', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_tldr');
+
+    expect(projectTldrRequest(alpha, 10)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout' },
+      paragraph: PARAGRAPH,
+    });
+
+    alpha?.emit({ type: 'projects-state-request', requestId: 11 });
+    const stateResponse = alpha?.sent.find(
+      (message) => message.type === 'projects-state-response' && message.requestId === 11,
+    );
+    if (stateResponse?.type !== 'projects-state-response') {
+      throw new Error('expected a projects-state response');
+    }
+    expect(stateResponse.payload).not.toContain(PARAGRAPH);
+    expect(stateResponse.payload).not.toContain('paragraph');
+
+    alpha?.emit({ type: 'project-notes-request', requestId: 12 });
+    const notesResponse = alpha?.sent.find(
+      (message) => message.type === 'project-notes-response' && message.requestId === 12,
+    );
+    if (notesResponse?.type !== 'project-notes-response') {
+      throw new Error('expected a project-notes response');
+    }
+    expect(notesResponse.payload).not.toContain(PARAGRAPH);
+    expect(JSON.parse(notesResponse.payload)).toEqual({
+      status: 'project',
+      project: { id: 'p_tldr', name: 'Payout' },
+      notes: 'Ship small PRs.',
+    });
+  });
+
+  it('ignores non-positive request ids and does not answer after the worker exits', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_tldr');
+    alpha?.emit({ type: 'project-tldr-request', requestId: 0 });
+    expect(alpha?.sent.some((message) => message.type === 'project-tldr-response')).toBe(false);
+
+    alpha?.emitExit(1);
+    alpha?.emit({ type: 'project-tldr-request', requestId: 5 });
+    expect(
+      alpha?.sent.some(
+        (message) => message.type === 'project-tldr-response' && message.requestId === 5,
       ),
     ).toBe(false);
   });

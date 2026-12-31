@@ -43,6 +43,8 @@ interface OverviewElements {
   readonly dirLabel: HTMLElement;
   readonly dirPath: HTMLElement;
   readonly legacyAction: HTMLButtonElement;
+  readonly tldrHeading: HTMLElement;
+  readonly tldrContent: HTMLElement;
   readonly noteSection: HTMLElement;
   readonly noteHeading: HTMLElement;
   readonly noteMeta: HTMLElement;
@@ -130,6 +132,61 @@ function buildCard(card: ProjectOverviewCard, openLink: (url: string) => void): 
   return buildNoPullRequestCard(card);
 }
 
+interface TldrSectionElements {
+  readonly section: HTMLElement;
+  readonly heading: HTMLElement;
+  readonly content: HTMLElement;
+}
+
+function buildTldrSection(): TldrSectionElements {
+  const section = createElement('section', 'doc-section tldr-section');
+  section.dataset['projectTldrSection'] = 'true';
+  section.setAttribute('aria-labelledby', 'project-tldr-heading');
+  const head = createElement('div', 'sec-head');
+  const heading = createElement('h2', 'sec-title');
+  heading.id = 'project-tldr-heading';
+  head.append(heading);
+  const content = createElement('div', 'tldr-content');
+  section.append(head, content);
+  return { section, heading, content };
+}
+
+function buildTldrStatusNote(status: 'updating' | 'failed', label: string): HTMLElement {
+  const note = createElement('span', `tldr-note tldr-note-${status}`);
+  note.dataset['tldrStatus'] = status;
+  note.setAttribute('role', 'status');
+  note.setAttribute('aria-live', 'polite');
+  const dot = createElement('span', 'tldr-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  note.append(dot, document.createTextNode(label));
+  return note;
+}
+
+function syncTldr(elements: OverviewElements | null, tldr: ProjectOverviewView['tldr']): void {
+  if (elements === null) {
+    return;
+  }
+  elements.tldrHeading.textContent = tldr.heading;
+  const nodes: HTMLElement[] = [];
+  if (tldr.showBand) {
+    const band = createElement('div', 'tldr-band');
+    if (tldr.paragraph !== null) {
+      band.append(createElement('p', 'tldr-body', tldr.paragraph));
+    } else if (tldr.placeholder !== null) {
+      band.append(createElement('p', 'tldr-placeholder', tldr.placeholder));
+    }
+    if (tldr.status !== null && tldr.statusLabel !== null) {
+      const foot = createElement('div', 'tldr-band-foot');
+      foot.append(buildTldrStatusNote(tldr.status, tldr.statusLabel));
+      band.append(foot);
+    }
+    nodes.push(band);
+  } else if (tldr.status !== null && tldr.statusLabel !== null) {
+    nodes.push(buildTldrStatusNote(tldr.status, tldr.statusLabel));
+  }
+  elements.tldrContent.replaceChildren(...nodes);
+}
+
 export function createProjectOverviewPane(
   container: HTMLElement,
   options: ProjectOverviewPaneOptions,
@@ -173,6 +230,8 @@ export function createProjectOverviewPane(
     dirLine.append(dirLabel, dirPath);
     header.append(title, headerActions, branchLine, dirLine);
 
+    const tldrSection = buildTldrSection();
+
     const noteSection = createElement('section', 'doc-section note-section');
     const noteHead = createElement('div', 'sec-head');
     const noteHeading = createElement('h2', 'sec-title');
@@ -198,7 +257,7 @@ export function createProjectOverviewPane(
     const reposBody = createElement('div', 'repos-body');
     reposSection.append(reposHead, reposBody);
 
-    root.append(header, noteSection, reposSection);
+    root.append(header, tldrSection.section, noteSection, reposSection);
     container.replaceChildren(root);
     return {
       root,
@@ -211,6 +270,8 @@ export function createProjectOverviewPane(
       dirLabel,
       dirPath,
       legacyAction,
+      tldrHeading: tldrSection.heading,
+      tldrContent: tldrSection.content,
       noteSection,
       noteHeading,
       noteMeta,
@@ -321,6 +382,7 @@ export function createProjectOverviewPane(
         elements = build(model.project);
       }
       syncIdentity(model);
+      syncTldr(elements, model.view.tldr);
       syncNote(model);
       syncRepositories(model);
     },

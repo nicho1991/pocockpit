@@ -7,6 +7,7 @@ import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../src/shared/project-context';
 import type { ProjectSummary } from '../src/shared/project';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../src/shared/sandbox-agent';
@@ -55,6 +56,8 @@ interface FakeSession {
       signal?: AbortSignal,
     ) => Promise<QuestionnaireRecord>;
     readonly requestProjectNotes?: () => Promise<string>;
+    readonly requestProjectTldr?: () => Promise<string>;
+    readonly markProjectTldrRefresh?: (brief?: string) => void;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
@@ -1345,6 +1348,164 @@ describe('Session Worker wrapper', () => {
 
     await expect(requestProjectNotes()).rejects.toThrow(PROJECT_NOTES_UNAVAILABLE_TEXT);
   });
+  it('round-trips a correlated project-tldr request and response payload', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const requestProjectTldr = sessions[0]?.options.requestProjectTldr;
+    if (requestProjectTldr === undefined) {
+      throw new Error('worker did not pass a project_tldr requester to pi');
+    }
+
+    const first = requestProjectTldr();
+    const second = requestProjectTldr();
+    const requests = port.sent.flatMap((message) =>
+      message.type === 'project-tldr-request' ? [message] : [],
+    );
+    expect(requests).toHaveLength(2);
+    const [firstRequest, secondRequest] = requests;
+    if (firstRequest === undefined || secondRequest === undefined) {
+      throw new Error('expected project-tldr requests');
+    }
+    expect(firstRequest.requestId).toBeGreaterThan(0);
+    expect(secondRequest.requestId).toBeGreaterThan(firstRequest.requestId);
+
+    port.emit({
+      type: 'project-tldr-response',
+      requestId: secondRequest.requestId,
+      payload: '{"status":"ungrouped"}',
+    });
+    await expect(second).resolves.toBe('{"status":"ungrouped"}');
+
+    const projectPayload =
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"paragraph":"Ships the ledger sync."}';
+    port.emit({
+      type: 'project-tldr-response',
+      requestId: firstRequest.requestId,
+      payload: projectPayload,
+    });
+    await expect(first).resolves.toBe(projectPayload);
+  });
+
+  it('rejects a project-tldr request on a bounded timeout', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({
+      port,
+      startSession,
+      exitProcess: () => undefined,
+      projectTldrTimeoutMs: 5,
+    });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectTldr?.();
+
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_UNAVAILABLE_TEXT);
+    expect(port.sent.filter((message) => message.type === 'project-tldr-request')).toHaveLength(1);
+  });
+
+  it('rejects a pending project-tldr request on a malformed response', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestProjectTldr?.();
+    const request = port.sent.find((message) => message.type === 'project-tldr-request');
+    if (request?.type !== 'project-tldr-request') {
+      throw new Error('expected a project-tldr request');
+    }
+
+    port.emit({
+      type: 'project-tldr-response',
+      requestId: request.requestId,
+      payload: '',
+    } as unknown as MainToWorkerMessage);
+
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_UNAVAILABLE_TEXT);
+  });
+
+  it('rejects pending and later project-tldr requests after the worker stops or exits', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestProjectTldr = sessions[0]?.options.requestProjectTldr;
+    if (requestProjectTldr === undefined) {
+      throw new Error('worker did not pass a project_tldr requester to pi');
+    }
+    const pending = requestProjectTldr();
+    const request = port.sent.find((message) => message.type === 'project-tldr-request');
+    if (request?.type !== 'project-tldr-request') {
+      throw new Error('expected a project-tldr request');
+    }
+    port.emit({
+      type: 'project-tldr-response',
+      requestId: request.requestId + 1,
+      payload: '{"status":"ungrouped"}',
+    });
+
+    port.emit({ type: 'stop' });
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_UNAVAILABLE_TEXT);
+    await tick();
+    expect(exits).toEqual([0]);
+
+    await expect(requestProjectTldr()).rejects.toThrow(PROJECT_TLDR_UNAVAILABLE_TEXT);
+  });
+
+  it('rejects a project-tldr request when the worker has already exited', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    sessions[0]?.resolveDone();
+    await tick();
+    port.sent.length = 0;
+
+    await expect(sessions[0]?.options.requestProjectTldr?.()).rejects.toThrow(
+      PROJECT_TLDR_UNAVAILABLE_TEXT,
+    );
+    expect(port.sent.filter((message) => message.type === 'project-tldr-request')).toEqual([]);
+  });
+
+  it('reports one turn-complete per settled main-agent turn with any material-change mark and brief', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+    expect(session.options.markProjectTldrRefresh).toBeTypeOf('function');
+    port.sent.length = 0;
+
+    session.options.markProjectTldrRefresh?.('  First brief  ');
+    session.options.markProjectTldrRefresh?.('Second brief');
+    session.options.markProjectTldrRefresh?.();
+    session.onEvent?.({ type: 'turn-complete' });
+    session.onEvent?.({ type: 'turn-complete' });
+    expect(port.sent.filter((message) => message.type === 'turn-complete')).toEqual([
+      { type: 'turn-complete', materialChange: true, brief: 'Second brief' },
+      { type: 'turn-complete', materialChange: false },
+    ]);
+
+    port.sent.length = 0;
+    session.onEvent?.({ type: 'turn-complete' });
+    expect(port.sent.filter((message) => message.type === 'turn-complete')).toEqual([
+      { type: 'turn-complete', materialChange: false },
+    ]);
+  });
+
   it('reports start failures and pi crashes as errors with a non-zero exit', async () => {
     const failingPort = createFakePort();
     const failingExits: number[] = [];

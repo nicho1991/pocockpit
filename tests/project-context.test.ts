@@ -4,13 +4,21 @@ import {
   PROJECT_NOTES_UNGROUPED_TEXT,
   PROJECT_STATE_MAX_BYTES,
   PROJECT_STATE_MAX_SESSIONS,
+  PROJECT_TLDR_UNGROUPED_TEXT,
   buildProjectNotesPayload,
   buildProjectStatePayload,
+  buildProjectTldrPayload,
   parseProjectNotesPayload,
+  parseProjectTldrPayload,
   projectNotesText,
   projectPromptContext,
+  projectTldrText,
 } from '../src/shared/project-context';
-import type { ProjectNotesPayload, ProjectStatePayload } from '../src/shared/project-context';
+import type {
+  ProjectNotesPayload,
+  ProjectStatePayload,
+  ProjectTldrPayload,
+} from '../src/shared/project-context';
 import type { ProjectRecord, ProjectSummary } from '../src/shared/project';
 import { projectSidebar } from '../src/shared/sidebar';
 import type { SessionSummary } from '../src/shared/session';
@@ -521,6 +529,196 @@ describe('project_notes payload', () => {
       }),
     ).toBe('Project "Blank" has no notes.');
     expect(projectNotesText({ status: 'ungrouped' })).toBe(PROJECT_NOTES_UNGROUPED_TEXT);
+  });
+});
+
+describe('Project TLDR tool payload, parser and text', () => {
+  const PARAGRAPH =
+    'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+
+  it('builds a project payload from the live Project TLDR or an ungrouped payload', () => {
+    const projects: readonly ProjectRecord[] = [
+      {
+        id: 'p_acme',
+        name: 'Acme',
+        notes: 'Ship small PRs.',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+        tldr: { paragraph: `  ${PARAGRAPH}  `, lastAttempt: 'succeeded' },
+      },
+      {
+        id: 'p_empty',
+        name: 'Empty',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ];
+    const sessions: readonly SessionSummary[] = [
+      session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+      session('a2', { projectId: 'p_empty', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    ];
+    const catalog = { projects, sessions };
+
+    expect(JSON.parse(buildProjectTldrPayload(catalog, 'a1'))).toEqual({
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      paragraph: PARAGRAPH,
+    });
+    expect(JSON.parse(buildProjectTldrPayload(catalog, 'a2'))).toEqual({
+      status: 'project',
+      project: { id: 'p_empty', name: 'Empty' },
+      paragraph: null,
+    });
+    expect(JSON.parse(buildProjectTldrPayload(catalog, 'missing'))).toEqual({
+      status: 'ungrouped',
+    });
+  });
+
+  it('parses valid TLDR payloads strictly', () => {
+    expect(
+      parseProjectTldrPayload(
+        JSON.stringify({
+          status: 'project',
+          project: { id: 'p_acme', name: 'Acme' },
+          paragraph: PARAGRAPH,
+        }),
+      ),
+    ).toEqual({
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      paragraph: PARAGRAPH,
+    });
+    expect(
+      parseProjectTldrPayload(
+        JSON.stringify({
+          status: 'project',
+          project: { id: 'p_acme', name: 'Acme' },
+          paragraph: null,
+        }),
+      ),
+    ).toEqual({ status: 'project', project: { id: 'p_acme', name: 'Acme' }, paragraph: null });
+    expect(
+      parseProjectTldrPayload(
+        JSON.stringify({
+          status: 'project',
+          project: { id: 'p_acme', name: 'Acme' },
+          paragraph: '  ',
+        }),
+      ),
+    ).toEqual({ status: 'project', project: { id: 'p_acme', name: 'Acme' }, paragraph: null });
+    expect(parseProjectTldrPayload('{"status":"ungrouped"}')).toEqual({ status: 'ungrouped' });
+  });
+
+  it('rejects malformed TLDR payloads', () => {
+    for (const text of [
+      '',
+      'not json',
+      '{}',
+      '[]',
+      'null',
+      '{"status":"unknown"}',
+      '{"status":"project"}',
+      '{"status":"project","project":null,"paragraph":"x"}',
+      '{"status":"project","project":{"id":"","name":"Acme"},"paragraph":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"  "},"paragraph":"x"}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"}}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"paragraph":7}',
+      '{"status":"project","project":{"id":"p_1","name":"Acme"},"paragraph":{}}',
+    ]) {
+      expect(parseProjectTldrPayload(text)).toBeNull();
+    }
+  });
+
+  it('renders the current TLDR paragraph, a no-TLDR message and an Ungrouped message', () => {
+    const payload: ProjectTldrPayload = {
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      paragraph: PARAGRAPH,
+    };
+    expect(projectTldrText(payload)).toBe(`Project: Acme\nTL;DR:\n${PARAGRAPH}`);
+    expect(
+      projectTldrText({
+        status: 'project',
+        project: { id: 'p_1', name: 'Empty' },
+        paragraph: null,
+      }),
+    ).toBe('Project "Empty" has no TL;DR yet.');
+    expect(projectTldrText({ status: 'ungrouped' })).toBe(PROJECT_TLDR_UNGROUPED_TEXT);
+  });
+});
+
+describe('Project TLDR stays out of prompts, project state payloads and project_notes', () => {
+  const PARAGRAPH =
+    'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+  const project: ProjectRecord = {
+    id: 'p_acme',
+    name: 'Acme',
+    notes: 'Ship small PRs.',
+    archived: false,
+    directory: null,
+    branch: null,
+    initialRepoPaths: [],
+    tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+  };
+
+  it('never renders the TLDR in the prompt section', () => {
+    const text = projectPromptContext(project);
+    expect(text).toBe(projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }));
+    expect(text).not.toContain(PARAGRAPH);
+  });
+
+  it('never includes the TLDR in current_project or all_projects payloads', () => {
+    const sessions: readonly SessionSummary[] = [
+      session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
+    ];
+    const text = buildProjectStatePayload({
+      projects: [project],
+      sessions,
+      focusedSessionId: null,
+    });
+    expect(JSON.parse(text)).toEqual({
+      projects: [{ id: 'p_acme', name: 'Acme', directory: null, branch: null }],
+      sessions: [
+        {
+          id: 'a1',
+          title: 'Session a1',
+          projectId: 'p_acme',
+          archived: false,
+          running: false,
+          focused: false,
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ],
+    });
+    expect(text).not.toContain(PARAGRAPH);
+    expect(text).not.toContain('tldr');
+  });
+
+  it('never includes the TLDR in project_notes payloads or text', () => {
+    const payloadText = buildProjectNotesPayload(
+      {
+        projects: [project],
+        sessions: [session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' })],
+      },
+      'a1',
+    );
+    expect(payloadText).not.toContain(PARAGRAPH);
+    expect(JSON.parse(payloadText)).toEqual({
+      status: 'project',
+      project: { id: 'p_acme', name: 'Acme' },
+      notes: 'Ship small PRs.',
+    });
+    const parsed = parseProjectNotesPayload(payloadText);
+    if (parsed === null) {
+      throw new Error('expected a project notes payload');
+    }
+    expect(projectNotesText(parsed)).toBe('Project: Acme\nNotes:\nShip small PRs.');
+    expect(projectNotesText(parsed)).not.toContain(PARAGRAPH);
   });
 });
 
