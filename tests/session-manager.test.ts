@@ -1777,7 +1777,15 @@ describe('Session Manager Projects and Session moves', () => {
 
     expect(harness.manager.renameProject(created?.id ?? '', '  Renamed  ')).toBe(true);
     expect(harness.manager.snapshot().projects).toEqual([
-      { id: created?.id, name: 'Renamed', notes: '', archived: false },
+      {
+        id: created?.id,
+        name: 'Renamed',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
     expect(harness.manager.renameProject('p_missing', 'Nope')).toBe(false);
@@ -2705,14 +2713,20 @@ describe('Session Manager Project prompt context and project state', () => {
     harness.manager.moveSession('a1', project.id);
     expect(projectContextMessages(alpha).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme', archived: false },
+      project: { id: project.id, name: 'Acme', archived: false, directory: null, branch: null },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
 
     harness.manager.renameProject(project.id, 'Acme Labs');
     expect(projectContextMessages(alpha).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme Labs', archived: false },
+      project: {
+        id: project.id,
+        name: 'Acme Labs',
+        archived: false,
+        directory: null,
+        branch: null,
+      },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
 
@@ -2735,7 +2749,7 @@ describe('Session Manager Project prompt context and project state', () => {
     harness.manager.focusSession('a1');
     expect(projectContextMessages(harness.workers.spawned[0]?.worker).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme', archived: false },
+      project: { id: project.id, name: 'Acme', archived: false, directory: null, branch: null },
     });
 
     await harness.manager.archiveSession('a1');
@@ -2745,7 +2759,13 @@ describe('Session Manager Project prompt context and project state', () => {
     expect(harness.workers.spawned).toHaveLength(2);
     expect(projectContextMessages(harness.workers.spawned[1]?.worker).at(-1)).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme Labs', archived: false },
+      project: {
+        id: project.id,
+        name: 'Acme Labs',
+        archived: false,
+        directory: null,
+        branch: null,
+      },
     });
   });
 
@@ -2778,7 +2798,7 @@ describe('Session Manager Project prompt context and project state', () => {
     expect(submitIndex).toBeGreaterThan(lastContextIndex);
     expect(sent[lastContextIndex]).toEqual({
       type: 'project-context',
-      project: { id: project.id, name: 'Acme', archived: false },
+      project: { id: project.id, name: 'Acme', archived: false, directory: null, branch: null },
     });
   });
 
@@ -2799,8 +2819,8 @@ describe('Session Manager Project prompt context and project state', () => {
 
     const initial = projectStateRequest(alpha, 7);
     expect(initial.projects).toEqual([
-      { id: acme.id, name: 'Acme' },
-      { id: betaProject.id, name: 'Beta' },
+      { id: acme.id, name: 'Acme', directory: null, branch: null },
+      { id: betaProject.id, name: 'Beta', directory: null, branch: null },
     ]);
     expect(initial.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
     expect(initial.sessions.find((session) => session.id === 'a1')).toMatchObject({
@@ -2822,9 +2842,9 @@ describe('Session Manager Project prompt context and project state', () => {
       throw new Error('Project was not created');
     }
     expect(projectStateRequest(alpha, 8).projects).toEqual([
-      { id: acme.id, name: 'Acme' },
-      { id: betaProject.id, name: 'Beta' },
-      { id: gamma.id, name: 'Gamma' },
+      { id: acme.id, name: 'Acme', directory: null, branch: null },
+      { id: betaProject.id, name: 'Beta', directory: null, branch: null },
+      { id: gamma.id, name: 'Gamma', directory: null, branch: null },
     ]);
     harness.manager.moveSession('b1', gamma.id);
     expect(projectStateRequest(alpha, 9).sessions.map((session) => session.id)).toEqual([
@@ -2837,9 +2857,9 @@ describe('Session Manager Project prompt context and project state', () => {
 
     harness.manager.renameProject(acme.id, 'Acme Labs');
     expect(projectStateRequest(alpha, 11).projects).toEqual([
-      { id: acme.id, name: 'Acme Labs' },
-      { id: betaProject.id, name: 'Beta' },
-      { id: gamma.id, name: 'Gamma' },
+      { id: acme.id, name: 'Acme Labs', directory: null, branch: null },
+      { id: betaProject.id, name: 'Beta', directory: null, branch: null },
+      { id: gamma.id, name: 'Gamma', directory: null, branch: null },
     ]);
 
     await harness.manager.archiveSession('a1');
@@ -2855,8 +2875,8 @@ describe('Session Manager Project prompt context and project state', () => {
     harness.manager.deleteProject(acme.id);
     const afterDelete = projectStateRequest(beta, 13);
     expect(afterDelete.projects).toEqual([
-      { id: betaProject.id, name: 'Beta' },
-      { id: gamma.id, name: 'Gamma' },
+      { id: betaProject.id, name: 'Beta', directory: null, branch: null },
+      { id: gamma.id, name: 'Gamma', directory: null, branch: null },
     ]);
     expect(afterDelete.sessions.find((session) => session.id === 'a1')?.projectId).toBeNull();
     expect(afterDelete.sessions.find((session) => session.id === 'b1')).toMatchObject({
@@ -2932,13 +2952,17 @@ describe('Session Manager Project prompt context and project state', () => {
     const beta = harness.workers.spawned[1]?.worker;
 
     const filtered = projectStateRequest(beta, 20, acme.id);
-    expect(filtered.projects).toEqual([{ id: acme.id, name: 'Acme' }]);
+    expect(filtered.projects).toEqual([
+      { id: acme.id, name: 'Acme', directory: null, branch: null },
+    ]);
     expect(filtered.sessions.map((session) => session.id)).toEqual(['a1']);
     expect(filtered.sessions[0]).toMatchObject({ projectId: acme.id, archived: true });
     expect('truncated' in filtered).toBe(false);
 
     const trimmed = projectStateRequest(beta, 21, `  ${betaProject.id}  `);
-    expect(trimmed.projects).toEqual([{ id: betaProject.id, name: 'Beta' }]);
+    expect(trimmed.projects).toEqual([
+      { id: betaProject.id, name: 'Beta', directory: null, branch: null },
+    ]);
     expect(trimmed.sessions.map((session) => session.id)).toEqual(['b1']);
 
     const unknown = projectStateRequest(beta, 22, 'p_missing');

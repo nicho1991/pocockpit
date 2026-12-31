@@ -65,8 +65,24 @@ function createStore(
 }
 
 const projects: readonly ProjectRecord[] = [
-  { id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false },
-  { id: 'p_beta', name: 'Beta', notes: '', archived: false },
+  {
+    id: 'p_alpha',
+    name: 'Alpha',
+    notes: 'Alpha note',
+    archived: false,
+    directory: null,
+    branch: null,
+    initialRepoPaths: [],
+  },
+  {
+    id: 'p_beta',
+    name: 'Beta',
+    notes: '',
+    archived: false,
+    directory: null,
+    branch: null,
+    initialRepoPaths: [],
+  },
 ];
 
 describe('mergeDiscoveredSessions', () => {
@@ -281,7 +297,7 @@ describe('createSessionStore discovery and persistence', () => {
     expect(readFileSync(transcript, 'utf8')).toBe('{"type":"session"}\n');
     expect(readAppState(statePath)).toEqual({
       catalog: {
-        version: 3,
+        version: 4,
         projects: [],
         sessions: [{ id: 'a1', path: transcript, archived: false }],
         selectedProjectId: null,
@@ -305,7 +321,7 @@ describe('createSessionStore discovery and persistence', () => {
     expect(readFileSync(transcript, 'utf8')).toBe('transcript bytes');
     expect(readAppState(statePath, () => undefined)).toEqual({
       catalog: {
-        version: 3,
+        version: 4,
         projects: [],
         sessions: [{ id: 'a1', path: transcript, archived: false }],
         selectedProjectId: null,
@@ -345,7 +361,7 @@ describe('createSessionStore discovery and persistence', () => {
     expect(snapshot.selectedProjectId).toBeNull();
     expect(readAppState(statePath)).toEqual({
       catalog: {
-        version: 3,
+        version: 4,
         projects: [],
         sessions: [{ id: 'a1', path: '/pi/sessions/a1.jsonl', archived: true }],
         selectedProjectId: null,
@@ -364,8 +380,24 @@ describe('createSessionStore discovery and persistence', () => {
     const alpha = first.store.createProject('Alpha').projects.at(-1);
     first.store.createProject('Beta');
     const beta = first.store.snapshot().projects.at(-1);
-    expect(alpha).toEqual({ id: 'p_one', name: 'Alpha', notes: '', archived: false });
-    expect(beta).toEqual({ id: 'p_two', name: 'Beta', notes: '', archived: false });
+    expect(alpha).toEqual({
+      id: 'p_one',
+      name: 'Alpha',
+      notes: '',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    });
+    expect(beta).toEqual({
+      id: 'p_two',
+      name: 'Beta',
+      notes: '',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    });
 
     first.store.moveSession('b1', 'p_two');
     first.store.selectProject('p_two');
@@ -376,8 +408,24 @@ describe('createSessionStore discovery and persistence', () => {
     const snapshot = await second.store.refresh();
 
     expect(snapshot.projects).toEqual([
-      { id: 'p_one', name: 'Alpha', notes: '', archived: false },
-      { id: 'p_two', name: 'Beta', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Alpha',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(snapshot.sessions.find((session) => session.id === 'b1')?.projectId).toBe('p_two');
     expect(snapshot.selectedProjectId).toBe('p_two');
@@ -396,14 +444,38 @@ describe('Project lifecycle and membership', () => {
 
     const first = store.createProject('  Acme   Labs ');
     expect(first.projects).toEqual([
-      { id: 'p_one', name: 'Acme Labs', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme Labs',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(first.selectedProjectId).toBe('p_one');
 
     const second = store.createProject('Ungrouped');
     expect(second.projects).toEqual([
-      { id: 'p_one', name: 'Acme Labs', notes: '', archived: false },
-      { id: 'p_two', name: 'Ungrouped', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme Labs',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Ungrouped',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
 
     const duplicate = store.createProject('Acme Labs');
@@ -412,6 +484,9 @@ describe('Project lifecycle and membership', () => {
       name: 'Acme Labs',
       notes: '',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     });
 
     const before = store.snapshot();
@@ -419,9 +494,33 @@ describe('Project lifecycle and membership', () => {
     expect(store.createProject('a'.repeat(61))).toBe(before);
 
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
-      { id: 'p_one', name: 'Acme Labs', notes: '', archived: false },
-      { id: 'p_two', name: 'Ungrouped', notes: '', archived: false },
-      { id: 'p_three', name: 'Acme Labs', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme Labs',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Ungrouped',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_three',
+        name: 'Acme Labs',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
   });
 
@@ -441,8 +540,24 @@ describe('Project lifecycle and membership', () => {
 
     const renamed = store.renameProject('p_one', '  Gamma  ');
     expect(renamed.projects).toEqual([
-      { id: 'p_one', name: 'Gamma', notes: '', archived: false },
-      { id: 'p_two', name: 'Beta', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Gamma',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(renamed.sessions.find((session) => session.id === 'a1')?.projectId).toBe('p_one');
     expect(renamed.focusedSessionId).toBe('a1');
@@ -517,7 +632,7 @@ describe('Project lifecycle and membership', () => {
     ]);
     noTranscripts.store.deleteProject('p_one');
     expect(readAppState(noTranscripts.statePath)?.catalog).toEqual({
-      version: 3,
+      version: 4,
       projects: [],
       sessions: [{ id: 'a1', path: '/pi/sessions/a1.jsonl', archived: false }],
       selectedProjectId: null,
@@ -691,7 +806,17 @@ describe('Project lifecycle and membership', () => {
 
     const returning = createStore(directory, [discovered({ id: 'a1' })], { projectIds: [] });
     const snapshot = await returning.store.refresh();
-    expect(snapshot.projects).toEqual([{ id: 'p_one', name: 'Alpha', notes: '', archived: false }]);
+    expect(snapshot.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Alpha',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ]);
     expect(snapshot.sessions[0]).toMatchObject({
       id: 'a1',
       projectId: 'p_one',
@@ -706,9 +831,27 @@ describe('Project Note persistence', () => {
     const { store, statePath } = createStore(directory, [], { projectIds: ['p_one'] });
     await store.refresh();
     const created = store.createProject('Acme');
-    expect(created.projects).toEqual([{ id: 'p_one', name: 'Acme', notes: '', archived: false }]);
+    expect(created.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ]);
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
-      { id: 'p_one', name: 'Acme', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
   });
 
@@ -719,17 +862,55 @@ describe('Project Note persistence', () => {
     first.store.createProject('Acme');
     const notes = 'Line one\nLine two with unicode \u2026 and trailing spaces   ';
     const updated = first.store.setProjectNotes('p_one', notes);
-    expect(updated.projects).toEqual([{ id: 'p_one', name: 'Acme', notes, archived: false }]);
+    expect(updated.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes,
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ]);
     expect(readAppState(first.statePath)?.catalog?.projects).toEqual([
-      { id: 'p_one', name: 'Acme', notes, archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes,
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
 
     const second = createStore(directory, [], { projectIds: [] });
     const snapshot = await second.store.refresh();
-    expect(snapshot.projects).toEqual([{ id: 'p_one', name: 'Acme', notes, archived: false }]);
+    expect(snapshot.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes,
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ]);
 
     const cleared = second.store.setProjectNotes('p_one', '');
-    expect(cleared.projects).toEqual([{ id: 'p_one', name: 'Acme', notes: '', archived: false }]);
+    expect(cleared.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ]);
   });
 
   it('ignores Project Note updates for missing Projects and unchanged notes', async () => {
@@ -741,7 +922,15 @@ describe('Project Note persistence', () => {
     expect(store.setProjectNotes('p_missing', 'Nope')).toBe(before);
     expect(store.setProjectNotes('p_one', '')).toBe(before);
     expect(store.snapshot().projects).toEqual([
-      { id: 'p_one', name: 'Acme', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Acme',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
   });
 
@@ -756,21 +945,69 @@ describe('Project Note persistence', () => {
 
     const renamed = store.renameProject('p_one', 'Gamma');
     expect(renamed.projects).toEqual([
-      { id: 'p_one', name: 'Gamma', notes: 'Alpha note', archived: false },
-      { id: 'p_two', name: 'Beta', notes: 'Beta note', archived: false },
+      {
+        id: 'p_one',
+        name: 'Gamma',
+        notes: 'Alpha note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: 'Beta note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
-      { id: 'p_one', name: 'Gamma', notes: 'Alpha note', archived: false },
-      { id: 'p_two', name: 'Beta', notes: 'Beta note', archived: false },
+      {
+        id: 'p_one',
+        name: 'Gamma',
+        notes: 'Alpha note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: 'Beta note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
 
     store.selectProject('p_two');
     const deleted = store.deleteProject('p_one');
     expect(deleted.projects).toEqual([
-      { id: 'p_two', name: 'Beta', notes: 'Beta note', archived: false },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: 'Beta note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
-      { id: 'p_two', name: 'Beta', notes: 'Beta note', archived: false },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: 'Beta note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(
       readAppState(statePath)?.catalog?.projects.some((project) => project.id === 'p_one'),
@@ -785,8 +1022,24 @@ describe('Project Note persistence', () => {
       { focusedSessionId: 'a1', selectedProjectId: 'p_alpha' },
     );
     expect(catalog.projects).toEqual([
-      { id: 'p_alpha', name: 'Alpha', notes: 'Alpha note', archived: false },
-      { id: 'p_beta', name: 'Beta', notes: '', archived: false },
+      {
+        id: 'p_alpha',
+        name: 'Alpha',
+        notes: 'Alpha note',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_beta',
+        name: 'Beta',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(catalog.sessions[0]?.projectId).toBe('p_alpha');
   });
@@ -823,7 +1076,17 @@ describe('createSessionStore addSession and title', () => {
     expect(added.selectedProjectId).toBe('p_one');
     expect(added.lastWorkingDirectory).toBe('/work/new');
     expect(readAppState(statePath)?.catalog).toMatchObject({
-      projects: [{ id: 'p_one', name: 'Alpha', notes: '', archived: false }],
+      projects: [
+        {
+          id: 'p_one',
+          name: 'Alpha',
+          notes: '',
+          archived: false,
+          directory: null,
+          branch: null,
+          initialRepoPaths: [],
+        },
+      ],
       selectedProjectId: 'p_one',
       focusedSessionId: 'new1',
       lastWorkingDirectory: '/work/new',
@@ -931,16 +1194,48 @@ describe('Project archiving', () => {
     const archived = store.archiveProject('p_one');
 
     expect(archived.projects).toEqual([
-      { id: 'p_one', name: 'Alpha', notes: '', archived: true },
-      { id: 'p_two', name: 'Beta', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Alpha',
+        notes: '',
+        archived: true,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
     expect(archived.sessions.find((session) => session.id === 'a1')?.archived).toBe(false);
     expect(archived.sessions.find((session) => session.id === 'a2')?.archived).toBe(true);
     expect(archived.focusedSessionId).toBeNull();
     expect(archived.selectedProjectId).toBe('p_two');
     expect(readAppState(statePath)?.catalog?.projects).toEqual([
-      { id: 'p_one', name: 'Alpha', notes: '', archived: true },
-      { id: 'p_two', name: 'Beta', notes: '', archived: false },
+      {
+        id: 'p_one',
+        name: 'Alpha',
+        notes: '',
+        archived: true,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+      {
+        id: 'p_two',
+        name: 'Beta',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ]);
 
     const unarchived = store.unarchiveProject('p_one');
@@ -949,6 +1244,9 @@ describe('Project archiving', () => {
       name: 'Alpha',
       notes: '',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     });
     expect(unarchived.selectedProjectId).toBe('p_one');
     expect(unarchived.focusedSessionId).toBeNull();

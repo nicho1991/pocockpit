@@ -3,8 +3,11 @@ import { existsSync, statSync } from 'node:fs';
 
 import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type {
+  CreateProjectDetailsRequest,
+  CreateProjectResult,
   DraftSendRequest,
   DraftSendResult,
+  ProjectDirectoryInspection,
   QuestionnaireSnapshot,
   SessionArtifact,
   TerminalSize,
@@ -12,7 +15,12 @@ import type {
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName } from '../shared/project';
+import { normalizeProjectName, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
+import {
+  isProjectBranch,
+  suggestProjectBranch as suggestBranchName,
+} from '../shared/project-branch';
+import type { ProjectReposSnapshot } from '../shared/project-repos';
 import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
@@ -28,6 +36,9 @@ import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
 import type { AttachmentStore } from './attachment-store';
 import { createQuestionnaireStore } from './questionnaire-store';
 import type { QuestionnaireStore } from './questionnaire-store';
+import { discoverRepos } from './repo-discovery';
+import { collectTakenBranches, readProjectRepos } from './project-repos';
+import type { ProjectRepoDeps } from './project-repos';
 import type { SessionCatalog, SessionStore } from './session-store';
 
 export interface SessionWorkerStart {
@@ -84,6 +95,8 @@ export interface SessionManagerOptions {
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   readonly questionnaires?: QuestionnaireStore;
+  readonly repoDeps?: ProjectRepoDeps;
+  readonly random?: () => number;
 }
 
 export interface SessionManager {
@@ -93,6 +106,11 @@ export interface SessionManager {
   sendDraft(request: DraftSendRequest): Promise<DraftSendResult>;
   selectProject(projectId: string | null): void;
   createProject(name: string): ProjectRecord | null;
+  createProjectWithDetails(request: CreateProjectDetailsRequest): CreateProjectResult;
+  suggestProjectBranch(directory?: string | null): Promise<string | null>;
+  inspectProjectDirectory(directory?: string | null): ProjectDirectoryInspection;
+  setProjectDirectory(projectId: string, directory: string): Promise<CreateProjectResult>;
+  getProjectRepos(projectId: string): Promise<ProjectReposSnapshot | null>;
   renameProject(projectId: string, name: string): boolean;
   archiveProject(projectId: string): Promise<boolean>;
   unarchiveProject(projectId: string): boolean;
@@ -178,6 +196,8 @@ async function appendSessionName(filePath: string, name: string): Promise<boolea
 export function createSessionManager(options: SessionManagerOptions): SessionManager {
   const { store, attachments } = options;
   const directoryExists = options.directoryExists ?? defaultDirectoryExists;
+  const repoDeps = options.repoDeps ?? {};
+  const random = options.random ?? Math.random;
   const stopTimeoutMs = options.stopTimeoutMs ?? DEFAULT_STOP_TIMEOUT_MS;
   const readyTimeoutMs = options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS;
   const draftIdleTimeoutMs = options.draftIdleTimeoutMs ?? DEFAULT_DRAFT_IDLE_TIMEOUT_MS;
@@ -213,7 +233,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   let shuttingDown = false;
 
   const sameProject = (a: ProjectSummary | null, b: ProjectSummary | null): boolean =>
-    a?.id === b?.id && a?.name === b?.name;
+    a?.id === b?.id &&
+    a?.name === b?.name &&
+    (a?.directory ?? null) === (b?.directory ?? null) &&
+    (a?.branch ?? null) === (b?.branch ?? null);
 
   const projectContextFor = (sessionId: string): ProjectSummary | null => {
     const catalog = store.snapshot();
@@ -224,7 +247,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const project = catalog.projects.find((entry) => entry.id === session.projectId);
     return project === undefined
       ? null
-      : { id: project.id, name: project.name, archived: project.archived };
+      : {
+          id: project.id,
+          name: project.name,
+          archived: project.archived,
+          directory: project.directory,
+          branch: project.branch,
+        };
   };
 
   const syncProjectContexts = (): void => {
@@ -959,6 +988,28 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return applyRenamedTitle(sessionId, normalized);
   };
 
+  const collectActiveProjectBranches = (): string[] => {
+    const result: string[] = [];
+    for (const project of store.snapshot().projects) {
+      if (!project.archived && project.branch !== null) {
+        result.push(project.branch);
+      }
+    }
+    return result;
+  };
+
+  const takenBranchNames = async (directory: string | null): Promise<readonly string[]> => {
+    const active = collectActiveProjectBranches();
+    if (directory === null) {
+      return active;
+    }
+    const repoBranches = await collectTakenBranches(directory, repoDeps);
+    return [...active, ...repoBranches];
+  };
+
+  const directoryRepos = (directory: string): readonly string[] =>
+    discoverRepos(directory, repoDeps).map((repo) => repo.relativePath);
+
   return {
     snapshot,
     focusSession,
@@ -1012,7 +1063,19 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     },
     async sendDraft(request: DraftSendRequest): Promise<DraftSendResult> {
-      const workingDirectory = normalizeWorkingDirectory(request.workingDirectory);
+      const requestedProjectId = request.targetProjectId ?? null;
+      const targetProject =
+        requestedProjectId === null
+          ? undefined
+          : store
+              .snapshot()
+              .projects.find((project) => project.id === requestedProjectId && !project.archived);
+      const workingDirectory =
+        targetProject !== undefined &&
+        targetProject.directory !== null &&
+        targetProject.branch !== null
+          ? targetProject.directory
+          : normalizeWorkingDirectory(request.workingDirectory);
       const prompt = request.prompt.trim();
       if (workingDirectory.length === 0 || prompt.length === 0) {
         return { ok: false, error: 'Choose a Working Directory and write a prompt first.' };
@@ -1055,13 +1118,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           draftRuntime = null;
         }
         clearDraftIdleTimer();
-        const requestedProjectId = request.targetProjectId ?? null;
         const projectId =
-          requestedProjectId !== null &&
-          store
-            .snapshot()
-            .projects.some((project) => project.id === requestedProjectId && !project.archived)
-            ? requestedProjectId
+          targetProject !== undefined &&
+          (targetProject.directory === null || targetProject.directory === workingDirectory)
+            ? targetProject.id
             : null;
         store.setLastWorkingDirectory(workingDirectory);
         store.addSession({
@@ -1107,6 +1167,98 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       const created = next.projects.find((project) => !beforeIds.has(project.id)) ?? null;
       notifyCatalog();
       return created;
+    },
+    createProjectWithDetails(request: CreateProjectDetailsRequest): CreateProjectResult {
+      const name = normalizeProjectName(request.name);
+      if (name === null) {
+        return { ok: false, reason: 'invalid-name', error: 'Enter a Project name.' };
+      }
+      const directory = normalizeOptionalWorkingDirectory(request.directory);
+      if (directory === null || !directoryExists(directory)) {
+        return { ok: false, reason: 'invalid-directory', error: PROJECT_DIRECTORY_INVALID_ERROR };
+      }
+      if (!isProjectBranch(request.branch)) {
+        return { ok: false, reason: 'invalid-branch', error: 'Choose a valid Project Branch.' };
+      }
+      const branchDuplicates = collectActiveProjectBranches().includes(request.branch);
+      if (branchDuplicates) {
+        return {
+          ok: false,
+          reason: 'branch-collision',
+          error: `Branch ${request.branch} is already in use.`,
+        };
+      }
+      const before = store.snapshot();
+      const next = store.createProjectWithDetails({
+        name,
+        directory,
+        branch: request.branch,
+        note: request.note,
+        initialRepoPaths: directoryRepos(directory),
+      });
+      if (next === before) {
+        return { ok: false, reason: 'invalid-name', error: 'Enter a Project name.' };
+      }
+      const beforeIds = new Set(before.projects.map((project) => project.id));
+      const created = next.projects.find((project) => !beforeIds.has(project.id));
+      if (created === undefined) {
+        return { ok: false, reason: 'invalid-name', error: 'Enter a Project name.' };
+      }
+      notifyCatalog();
+      return { ok: true, project: created };
+    },
+    async suggestProjectBranch(directory?: string | null): Promise<string | null> {
+      const normalized = normalizeOptionalWorkingDirectory(directory ?? null);
+      const taken = await takenBranchNames(normalized);
+      return suggestBranchName({ random, takenBranches: taken });
+    },
+    inspectProjectDirectory(directory?: string | null): ProjectDirectoryInspection {
+      const normalized = normalizeOptionalWorkingDirectory(directory ?? null);
+      if (normalized === null || !directoryExists(normalized)) {
+        return { ok: false, error: PROJECT_DIRECTORY_INVALID_ERROR };
+      }
+      const repos = discoverRepos(normalized, repoDeps).map((repo) => repo.name);
+      return { ok: true, directory: normalized, repos };
+    },
+    async setProjectDirectory(projectId: string, directory: string): Promise<CreateProjectResult> {
+      const project = store.snapshot().projects.find((entry) => entry.id === projectId);
+      const normalized = normalizeOptionalWorkingDirectory(directory);
+      if (project === undefined) {
+        return { ok: false, reason: 'invalid-name', error: 'Project not found.' };
+      }
+      if (normalized === null || !directoryExists(normalized)) {
+        return { ok: false, reason: 'invalid-directory', error: PROJECT_DIRECTORY_INVALID_ERROR };
+      }
+      if (project.directory !== null || project.branch !== null) {
+        return {
+          ok: false,
+          reason: 'invalid-directory',
+          error: 'Project Directory is already set.',
+        };
+      }
+      const taken = await takenBranchNames(normalized);
+      const branch = suggestBranchName({ random, takenBranches: taken });
+      if (branch === null) {
+        return {
+          ok: false,
+          reason: 'branch-collision',
+          error: 'Could not generate a unique Branch.',
+        };
+      }
+      store.setProjectDirectory(projectId, normalized, branch, directoryRepos(normalized));
+      const updated = store.snapshot().projects.find((entry) => entry.id === projectId);
+      if (updated === undefined) {
+        return { ok: false, reason: 'invalid-name', error: 'Project not found.' };
+      }
+      notifyCatalog();
+      return { ok: true, project: updated };
+    },
+    async getProjectRepos(projectId: string): Promise<ProjectReposSnapshot | null> {
+      const project = store.snapshot().projects.find((entry) => entry.id === projectId);
+      if (project === undefined) {
+        return null;
+      }
+      return readProjectRepos(project, repoDeps);
     },
     renameProject(projectId: string, name: string): boolean {
       const normalized = normalizeProjectName(name);

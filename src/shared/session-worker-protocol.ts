@@ -111,7 +111,24 @@ function parseProjectSummaryField(
   if (archived !== undefined && typeof archived !== 'boolean') {
     return { ok: false };
   }
-  return { ok: true, project: { id, name, archived: archived === true } };
+  const directory = value['directory'];
+  const branch = value['branch'];
+  if (!(directory === undefined || directory === null || typeof directory === 'string')) {
+    return { ok: false };
+  }
+  if (!(branch === undefined || branch === null || typeof branch === 'string')) {
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    project: {
+      id,
+      name,
+      archived: archived === true,
+      directory: directory ?? null,
+      branch: branch ?? null,
+    },
+  };
 }
 
 function parseSizeFields(
