@@ -5,6 +5,7 @@ import { SANDBOX_NAME_PATTERN } from '../shared/attachment-store';
 import { FOOTPRINT_GROUPS, FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
 import type {
   FootprintGroup,
+  FootprintGroupId,
   FootprintItem,
   FootprintReport,
   FootprintScanResult,
@@ -14,6 +15,10 @@ import type { SandboxEnvironment } from '../shared/sandbox';
 import { errorMessage } from './error-message';
 import { scanAppTempGroups } from './footprint-app-temp';
 import type { FootprintAppTempOptions } from './footprint-app-temp';
+import { scanFootprintRepos } from './footprint-repos';
+import type { FootprintProject } from './footprint-repos';
+import { runCommand } from './project-repos';
+import type { CommandRunner } from './project-repos';
 import { runPodman } from './sandbox-observation';
 import type { PodmanRunner } from './sandbox-observation';
 
@@ -43,6 +48,8 @@ export interface FootprintScannerOptions {
   readonly paths: FootprintPaths;
   readonly fileSystem?: FootprintFileSystem;
   readonly runPodman?: PodmanRunner;
+  readonly runGit?: CommandRunner;
+  readonly projectCatalog?: () => readonly FootprintProject[];
   readonly sandboxEnvironment?: SandboxEnvironment;
   readonly liveSandboxNames?: () => readonly string[];
   readonly sandboxAttachmentNames?: () => readonly string[];
@@ -329,18 +336,18 @@ function buildReport(
   sandboxItems: readonly FootprintItem[],
   appDataItems: readonly FootprintItem[],
   tempItems: readonly FootprintItem[],
+  repoItems: readonly FootprintItem[],
 ): FootprintReport {
+  const itemsByGroup: Record<FootprintGroupId, readonly FootprintItem[]> = {
+    'app-data': appDataItems,
+    sandboxes: sandboxItems,
+    temp: tempItems,
+    repos: repoItems,
+  };
   const groups: FootprintGroup[] = FOOTPRINT_GROUPS.map((group) => ({
     id: group.id,
     title: group.title,
-    items:
-      group.id === 'app-data'
-        ? appDataItems
-        : group.id === 'sandboxes'
-          ? sandboxItems
-          : group.id === 'temp'
-            ? tempItems
-            : [],
+    items: itemsByGroup[group.id],
   }));
   return { scannedAt, groups };
 }
@@ -350,6 +357,7 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
   const environment =
     options.sandboxEnvironment ?? resolveSandboxEnvironment(process.env, options.paths.home);
   const runner = options.runPodman ?? runPodman;
+  const gitRunner = options.runGit ?? runCommand;
   const now = options.now ?? (() => new Date().toISOString());
 
   return {
@@ -367,9 +375,22 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
           options.appTemp === undefined
             ? { appData: [], temp: [] }
             : scanAppTempGroups({ paths: options.paths, appTemp: options.appTemp, fileSystem: fs });
+        const repoItems = await scanFootprintRepos({
+          projectDirectories: options.paths.projectDirectories,
+          projectCatalog: options.projectCatalog,
+          run: gitRunner,
+          fileSystem: fs,
+          home: options.paths.home,
+        });
         return {
           ok: true,
-          report: buildReport(scannedAt, sandboxItems, appTempGroups.appData, appTempGroups.temp),
+          report: buildReport(
+            scannedAt,
+            sandboxItems,
+            appTempGroups.appData,
+            appTempGroups.temp,
+            repoItems,
+          ),
         };
       } catch (error: unknown) {
         return { ok: false, error: errorMessage(error) };

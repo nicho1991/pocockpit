@@ -14,6 +14,7 @@ import { createFootprintScanner } from './footprint';
 import { resolvePiSubagentsTempRoot } from './footprint-app-temp';
 import { registerFootprintBridge } from './footprint-bridge';
 import { createWorkingDirectoryPicker } from './project-picker';
+import { runCommand } from './project-repos';
 import { registerQuestionnaireBridge } from './questionnaire-bridge';
 import { createQuestionnaireStore } from './questionnaire-store';
 import { discoverPiSessions } from './session-discovery';
@@ -255,6 +256,18 @@ if (!hasSingleInstanceLock) {
         },
       },
       runPodman,
+      runGit: runCommand,
+      projectCatalog: () => {
+        const catalog = stateStore.getCatalog();
+        if (catalog === null) {
+          return [];
+        }
+        return catalog.projects.map((project) => ({
+          directory: project.directory,
+          branch: project.branch,
+          archived: project.archived,
+        }));
+      },
       sandboxEnvironment,
       liveSandboxNames: () => {
         const snapshot = observer.getSnapshot();
