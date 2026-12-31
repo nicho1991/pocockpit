@@ -7,6 +7,7 @@ const root = path.resolve(__dirname, '..');
 const html = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
 const settingsPageSource = readFileSync(path.join(root, 'src/renderer/settings-page.ts'), 'utf8');
+const footprintPageSource = readFileSync(path.join(root, 'src/renderer/footprint-page.ts'), 'utf8');
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const settingsSource = readFileSync(path.join(root, 'src/shared/settings.ts'), 'utf8');
 
@@ -154,16 +155,24 @@ describe('Settings pane mode and navigation', () => {
     expect(pane).toContain('settingsPane.hidden = true;');
     expect(pane).toContain('settingsPane.replaceChildren();');
     expect(pane).toContain('renderSettingsPage(settingsPane, {');
-    expect(pane).toContain('activeTab: settingsActiveTab,');
+    expect(pane).toContain('activeTab: footprintState.activeTab,');
+    expect(pane).toContain('state: footprintState,');
+    expect(pane).toContain('refresh: refreshFootprint,');
+    expect(pane).toContain('selectGroup: selectFootprintGroup,');
+    expect(pane).toContain('copyCommand: copyFootprintCommand,');
     expect(pane).toContain('close: closeSettingsPage,');
-    expect(pane).toContain('settingsActiveTab = tab;');
+    expect(pane).toContain(
+      "footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });",
+    );
     expect(pane).toContain('renderSettingsPaneDom();');
+    expect(pane).toContain('maybeStartFootprintScan();');
     expect(rendererSource).toContain(
-      'let settingsActiveTab: SettingsTabId = DEFAULT_SETTINGS_TAB;',
+      'let footprintState: FootprintUiState = initialFootprintState();',
     );
     const open = functionBody(rendererSource, 'openSettingsPage');
     expect(open).toContain('settingsPageOpen = true;');
-    expect(open).not.toContain('settingsActiveTab = DEFAULT_SETTINGS_TAB');
+    expect(open).toContain('maybeStartFootprintScan();');
+    expect(open).not.toContain('footprintState = initialFootprintState()');
   });
 
   it('closes Settings from Close and Escape and restores focus to the rail gear', () => {
@@ -201,6 +210,90 @@ describe('Settings pane mode and navigation', () => {
   });
 });
 
+describe('Footprint tab renderer', () => {
+  it('renders the Footprint tab body through the shared model', () => {
+    expect(settingsPageSource).toContain("if (activeTab.id === 'footprint') {");
+    expect(settingsPageSource).toContain('renderFootprintTab(body, model.footprint);');
+    expect(settingsPageSource).toContain('renderFootprintTab');
+    expect(footprintPageSource).toContain('FOOTPRINT_GROUPS');
+    expect(footprintPageSource).toContain('footprintGroupStats');
+    expect(footprintPageSource).toContain('footprintReportTotals');
+    expect(footprintPageSource).toContain("createElement('aside', 'fp-b-index')");
+    expect(footprintPageSource).toContain("createElement('section', 'fp-b-detail')");
+    expect(footprintPageSource).toContain("createElement('div', 'fp-b-totals')");
+    expect(footprintPageSource).toContain("'fp-b-safe-tag'");
+    expect(footprintPageSource).toContain("createElement('li', 'fp-row fp-row-table')");
+    expect(footprintPageSource).toContain("createElement('span', `fp-pill fp-pill-${item.status}`");
+    expect(footprintPageSource).toContain("createElement('div', 'fp-cmd')");
+    expect(footprintPageSource).toContain('footprintCopyLabel(state, item.id)');
+  });
+
+  it('scans on first open and refreshes explicitly without polling or persistence', () => {
+    expect(rendererSource).toContain('window.pocockpit.scanFootprint()');
+    expect(rendererSource).toContain('maybeStartFootprintScan');
+    expect(rendererSource).toContain('footprintScanInFlight');
+    expect(rendererSource).toContain("type: 'scan-succeeded'");
+    expect(rendererSource).toContain("type: 'scan-failed'");
+    expect(rendererSource).toContain('FOOTPRINT_SCAN_FAILED_ERROR');
+    expect(rendererSource).not.toContain('setInterval');
+    expect(rendererSource).not.toContain('localStorage');
+    expect(rendererSource).not.toContain('sessionStorage');
+
+    const refresh = functionBody(rendererSource, 'refreshFootprint');
+    expect(refresh).toContain("type: 'refresh-requested'");
+    expect(refresh).toContain('renderSettingsPaneDom();');
+    expect(refresh).toContain('maybeStartFootprintScan();');
+    const scan = functionBody(rendererSource, 'maybeStartFootprintScan');
+    expect(scan).toContain('if (footprintScanInFlight || !footprintState.scanning) {');
+    expect(scan).toContain('window.pocockpit.scanFootprint()');
+    expect(scan).toContain("type: 'scan-succeeded'");
+    expect(scan).toContain('result.report');
+  });
+
+  it('copies report commands through the existing clipboard bridge and resets Copied', () => {
+    const copy = functionBody(rendererSource, 'copyFootprintCommand');
+    expect(copy).toContain('window.pocockpit.writeClipboardText(item.command);');
+    expect(copy).toContain("type: 'copy-command'");
+    expect(copy).toContain("type: 'clear-copied'");
+    expect(copy).toContain('FOOTPRINT_COPY_FEEDBACK_MS');
+    expect(copy).toContain('renderFootprintIfVisible();');
+    expect(rendererSource).toContain("type: 'copy-command'");
+    expect(footprintPageSource).toContain("copy.dataset['action'] = 'copy';");
+    expect(footprintPageSource).toContain("copy.addEventListener('click', () => {");
+    expect(footprintPageSource).not.toContain('writeClipboardText');
+  });
+
+  it('selects groups and clears open confirmations on tab/group switches and Escape', () => {
+    const selectGroup = functionBody(rendererSource, 'selectFootprintGroup');
+    expect(selectGroup).toContain("type: 'select-group'");
+    expect(selectGroup).toContain('renderSettingsPaneDom();');
+    expect(footprintPageSource).toContain("button.dataset['action'] = 'select-group';");
+    expect(footprintPageSource).toContain("button.dataset['action'] = 'refresh';");
+    const keydown = rendererSource.slice(
+      rendererSource.indexOf("document.addEventListener(\n  'keydown',"),
+      rendererSource.indexOf('emptyNewSessionButton.addEventListener'),
+    );
+    expect(keydown).toContain('if (footprintState.pendingConfirm !== null) {');
+    expect(keydown).toContain("type: 'cancel-confirm'");
+    expect(functionBody(rendererSource, 'closeSettingsPage')).toContain("type: 'cancel-confirm'");
+  });
+
+  it('renders scanning, refreshing and busy states from the shared state model', () => {
+    expect(footprintPageSource).toContain('buildScanningPlaceholder');
+    expect(footprintPageSource).toContain("createElement('span', 'fp-spinner fp-spinner-lg')");
+    expect(footprintPageSource).toContain("createElement('span', 'fp-spinner')");
+    expect(footprintPageSource).toContain('footprintRefreshLabel(state)');
+    expect(footprintPageSource).toContain('footprintScanStatusText(state)');
+    expect(footprintPageSource).toContain('footprintIsRefreshing(state)');
+    expect(footprintPageSource).toContain("wrapper.setAttribute('aria-busy', 'true');");
+    expect(footprintPageSource).toContain('button.disabled = true;');
+    expect(footprintPageSource).toContain('fp-busy');
+    expect(footprintPageSource).not.toContain('innerHTML');
+    expect(footprintPageSource.toLowerCase()).not.toContain('prototype');
+    expect(footprintPageSource).not.toMatch(/dialog|modal|aria-modal/iu);
+  });
+});
+
 describe('Settings page styling', () => {
   it('styles the page header, tabs, body and placeholder cards with theme tokens', () => {
     for (const selector of [
@@ -217,6 +310,22 @@ describe('Settings page styling', () => {
       '.placeholder-mark',
       '.placeholder-card h3',
       '.placeholder-card p',
+      '.fp-b',
+      '.fp-b-index',
+      '.fp-b-detail',
+      '.fp-b-detail-head',
+      '.fp-b-safe-tag',
+      '.fp-pill-safe',
+      '.fp-pill-report',
+      '.fp-pill-info',
+      '.fp-cmd',
+      '.fp-rows',
+      '.fp-row-table',
+      '.fp-spinner',
+      '.fp-scan-status',
+      '.fp-scanning-view',
+      '.fp-busy > .fp-b',
+      '.fp-result',
     ]) {
       expect(styleSource).toContain(selector);
     }
