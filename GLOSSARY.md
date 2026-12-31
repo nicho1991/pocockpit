@@ -60,6 +60,10 @@ _Avoid_: attachment, output, deliverable, asset
 A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
 
+**Pending Questionnaire**:
+An unanswered **Questionnaire** awaiting the human's answer, before it is submitted, explicitly closed (**Dismissed Questionnaire**), or closed without answers (**Stale Questionnaire**).
+_Avoid_: open questionnaire, waiting questionnaire
+
 **Question**:
 One question on a **Questionnaire**, with its own free-text answer field and optional recommendation. Single questions asked in chat are not a **Questionnaire**.
 _Avoid_: query, prompt
