@@ -50,6 +50,7 @@ export type PiSessionEvent =
       readonly type: 'session';
       readonly sessionId: string;
       readonly sessionFile: string | undefined;
+      readonly agentTempDir?: string;
     }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
@@ -192,7 +193,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       console.error('[pocockpit] failed to dispose pi runtime:', error);
     }
   };
-  const unsubscribeSessionEvents = subscribePiSessionEvents(runtime, options.onEvent);
+  const unsubscribeSessionEvents = subscribePiSessionEvents(
+    runtime,
+    options.onEvent,
+    sandboxAgentDir?.path,
+  );
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
@@ -448,6 +453,7 @@ interface SessionQueueApi extends SessionEventSource {
 function subscribePiSessionEvents(
   runtime: unknown,
   onEvent: ((event: PiSessionEvent) => void) | undefined,
+  agentTempDir: string | undefined,
 ): () => void {
   if (onEvent === undefined) {
     return () => undefined;
@@ -467,6 +473,7 @@ function subscribePiSessionEvents(
       type: 'session',
       sessionId: sessionIdOf(session),
       sessionFile,
+      ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     });
   };
   reportSession();

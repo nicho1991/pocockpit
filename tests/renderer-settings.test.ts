@@ -263,6 +263,17 @@ describe('Footprint tab renderer', () => {
     expect(footprintPageSource).not.toContain('writeClipboardText');
   });
 
+  it('renders report commands for App data and Temp groups through the shared row renderer', () => {
+    expect(footprintPageSource).toContain(
+      "if (item.status === 'report' && item.command !== undefined && item.command.length > 0) {",
+    );
+    expect(footprintPageSource).toContain('copy.id = `footprint-copy-${item.id}`;');
+    expect(footprintPageSource).not.toContain('pi-sessions');
+    expect(footprintPageSource).not.toContain('pocockpit-agent');
+    expect(footprintPageSource).not.toContain('tmp-subagents');
+    expect(rendererSource).toContain('window.pocockpit.writeClipboardText(item.command);');
+  });
+
   it('selects groups and clears open confirmations on tab/group switches and Escape', () => {
     const selectGroup = functionBody(rendererSource, 'selectFootprintGroup');
     expect(selectGroup).toContain("type: 'select-group'");

@@ -134,6 +134,127 @@ describe('Footprint contract constants', () => {
   });
 });
 
+describe('Footprint report for App data and Temp & agent scratch', () => {
+  it('parses the new groups and includes them in stats, totals and copy state', () => {
+    const report: FootprintReport = {
+      scannedAt: '2026-01-02T03:04:05.000Z',
+      groups: [
+        {
+          id: 'app-data',
+          title: 'App data',
+          items: [
+            sampleItem({
+              id: 'app-config',
+              path: '~/.config/pocockpit',
+              meta: 'App config and state directory',
+              size: 428,
+              status: 'info',
+              statusLabel: 'App-owned',
+            }),
+            sampleItem({
+              id: 'state-json',
+              path: '~/.config/pocockpit/state.json',
+              meta: '112 Sessions (81 archived) kept indefinitely',
+              size: 400,
+              status: 'info',
+              statusLabel: 'App-owned',
+            }),
+            sampleItem({
+              id: 'pi-sessions',
+              path: '~/.pi/agent/sessions',
+              meta: 'Pi terminal transcripts — never pruned',
+              size: 1000,
+              status: 'report',
+              statusLabel: 'Report only',
+              command: `rm -r '/home/tester/.pi/agent/sessions'`,
+            }),
+          ],
+        },
+        { id: 'sandboxes', title: 'Sandboxes', items: [] },
+        {
+          id: 'temp',
+          title: 'Temp & agent scratch',
+          items: [
+            sampleItem({
+              id: 'tmp-agent-live',
+              path: '/tmp/pocockpit-agent-live',
+              meta: 'Live — referenced by a Running Session',
+              size: 100,
+              status: 'info',
+              statusLabel: 'Live',
+            }),
+            sampleItem({
+              id: 'tmp-agent-stale',
+              path: '/tmp/pocockpit-agent-stale',
+              meta: 'Stale — not referenced by any Running Session',
+              size: 300,
+              status: 'safe',
+              statusLabel: 'Stale',
+            }),
+            sampleItem({
+              id: 'tmp-subagents',
+              path: '/tmp/pi-subagents-uid-1000',
+              meta: 'Subagent runs',
+              size: 200,
+              status: 'report',
+              statusLabel: 'Report only',
+              command: `rm -rf '/tmp/pi-subagents-uid-1000'`,
+            }),
+          ],
+        },
+        { id: 'repos', title: 'Repos', items: [] },
+      ],
+    };
+
+    expect(parseFootprintReport(report)).toEqual(report);
+    expect(footprintGroupStats(report, 'app-data')).toEqual({
+      count: 3,
+      bytes: 1828,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 1000,
+    });
+    expect(footprintGroupStats(report, 'temp')).toEqual({
+      count: 3,
+      bytes: 600,
+      safeCount: 1,
+      safeBytes: 300,
+      reportBytes: 200,
+    });
+    expect(footprintReportTotals(report)).toEqual({
+      count: 6,
+      bytes: 2428,
+      safeCount: 1,
+      safeBytes: 300,
+      reportBytes: 1200,
+    });
+
+    const scanned = footprintReduce(
+      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      { type: 'scan-succeeded', report },
+    );
+    expect(
+      footprintReduce(scanned, { type: 'copy-command', itemId: 'pi-sessions' }).copiedItemId,
+    ).toBe('pi-sessions');
+    expect(
+      footprintReduce(scanned, { type: 'copy-command', itemId: 'tmp-subagents' }).copiedItemId,
+    ).toBe('tmp-subagents');
+    expect(footprintCopyLabel(scanned, 'pi-sessions')).toBe('Copy');
+    expect(
+      footprintCopyLabel(
+        footprintReduce(scanned, { type: 'copy-command', itemId: 'pi-sessions' }),
+        'pi-sessions',
+      ),
+    ).toBe('Copied');
+    expect(
+      footprintReduce(scanned, { type: 'request-group-confirm', group: 'temp' }).pendingCleanup,
+    ).toEqual({ ids: ['tmp-agent-stale'] });
+    expect(
+      footprintReduce(scanned, { type: 'request-group-confirm', group: 'app-data' }).pendingConfirm,
+    ).toBeNull();
+  });
+});
+
 describe('Footprint report validators', () => {
   it('parses a valid report and scan results', () => {
     const report = sampleReport();

@@ -11,6 +11,7 @@ import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
 import { createFootprintScanner } from './footprint';
+import { resolvePiSubagentsTempRoot } from './footprint-app-temp';
 import { registerFootprintBridge } from './footprint-bridge';
 import { createWorkingDirectoryPicker } from './project-picker';
 import { registerQuestionnaireBridge } from './questionnaire-bridge';
@@ -230,12 +231,16 @@ if (!hasSingleInstanceLock) {
       runtimeDir.length > 0
         ? join(runtimeDir, 'pocockpit-sandbox-snapshots')
         : join(home, '.cache', 'pocockpit', 'pocockpit-sandbox-snapshots');
+    const systemTemp = tmpdir();
+    const configuredPiAgentDir = process.env['PI_CODING_AGENT_DIR']?.trim() ?? '';
+    const piAgentDir =
+      configuredPiAgentDir.length > 0 ? configuredPiAgentDir : join(home, '.pi', 'agent');
     const footprintScanner = createFootprintScanner({
       paths: {
         appConfigDir: userDataDir,
         stateFile: statePath,
         home,
-        systemTemp: tmpdir(),
+        systemTemp,
         sandboxCacheDir: join(sandboxEnvironment.HOME, '.cache', 'kde-sandbox'),
         runtimeSnapshotDir,
         projectDirectories: () => {
@@ -271,6 +276,27 @@ if (!hasSingleInstanceLock) {
           .snapshot()
           .sessions.filter((session) => session.running === true)
           .map((session) => ({ id: session.id, workingDirectory: session.workingDirectory })),
+      appTemp: {
+        piAgentDir,
+        piBashLogDir: systemTemp,
+        jitiCacheDir: join(systemTemp, 'jiti'),
+        nodeCompileCacheDir: join(systemTemp, 'node-compile-cache'),
+        subagentsTempRoot: resolvePiSubagentsTempRoot(systemTemp),
+        proofDir: join(home, 'workspace', 'proof'),
+        sessionCounts: () => {
+          const catalog = manager.snapshot();
+          const archivedProjectIds = new Set(
+            catalog.projects.filter((project) => project.archived).map((project) => project.id),
+          );
+          const archived = catalog.sessions.filter(
+            (session) =>
+              session.archived ||
+              (session.projectId !== null && archivedProjectIds.has(session.projectId)),
+          ).length;
+          return { total: catalog.sessions.length, archived };
+        },
+        runningAgentTempDirs: () => manager.runningAgentTempDirs(),
+      },
     });
     const footprintBridge = registerFootprintBridge(ipcMain, () => mainWindow, footprintScanner);
     void sandboxCoordinator.reconcileStaleSandboxes().catch((error: unknown) => {
