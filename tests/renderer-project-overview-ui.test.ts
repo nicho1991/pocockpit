@@ -80,6 +80,25 @@ describe('Project Overview view model consumption', () => {
     );
   });
 
+  it('preserves the active Project tab while Draft, New Project and rail Overview hide the tab bar', () => {
+    const sync = functionBody(rendererSource, 'syncMainPane');
+    const newProjectBranch = sync.slice(
+      sync.indexOf("if (paneMode === 'new-project') {"),
+      sync.indexOf("if (paneMode === 'draft') {"),
+    );
+    const draftBranch = sync.slice(
+      sync.indexOf("if (paneMode === 'draft') {"),
+      sync.indexOf("if (paneMode === 'project-overview') {"),
+    );
+    const overviewBranch = sync.slice(
+      sync.indexOf("if (paneMode === 'project-overview') {"),
+      sync.indexOf('if (archiveOpen) {'),
+    );
+    for (const branch of [newProjectBranch, draftBranch, overviewBranch]) {
+      expect(branch).not.toContain('activeMainTab =');
+    }
+  });
+
   it('shows the Project tab only for a Project Session and hides it for Ungrouped Sessions', () => {
     const sync = functionBody(rendererSource, 'syncMainPane');
     expect(sync).toContain('projectTab.hidden = !visibility.projectEnabled;');
@@ -95,6 +114,15 @@ describe('Project Overview view model consumption', () => {
     const archiveBranch = sync.slice(sync.indexOf('if (archiveOpen) {'));
     expect(archiveBranch).toContain('projectTab.hidden = true;');
     expect(archiveBranch).toContain('projectTab.disabled = true;');
+  });
+
+  it('keeps a rail-selected Project Overview through a Draft so Cancel returns to it', () => {
+    const openDraft = functionBody(rendererSource, 'openNewSessionDraft');
+    expect(openDraft).not.toContain('overviewProjectOverride = null');
+    const currentPane = functionBody(rendererSource, 'currentPaneMode');
+    expect(currentPane).toContain('effectiveFocusedSessionId(');
+    const projection = functionBody(rendererSource, 'computeProjection');
+    expect(projection).toContain('effectiveFocusedSessionId(');
   });
 
   it('keeps the Project Overview to identity, Project Note and Repositories only', () => {

@@ -4,6 +4,7 @@ import {
   MAIN_TABS,
   PROJECT_SESSION_TABS,
   UNGROUPED_SESSION_TABS,
+  effectiveFocusedSessionId,
   mainPaneMode,
   mainTabState,
   mainTabVisibility,
@@ -231,6 +232,18 @@ describe('resolveMainTab', () => {
     expect(resolveMainTab('questions', false)).toBe('terminal');
     expect(resolveMainTab('questions', true)).toBe('questions');
     expect(resolveMainTab('project', true)).toBe('terminal');
+  });
+});
+
+describe('effectiveFocusedSessionId', () => {
+  it('treats a rail-selected Project Overview as having no focused Session', () => {
+    expect(effectiveFocusedSessionId('s1', 'p_beta')).toBeNull();
+    expect(effectiveFocusedSessionId(null, 'p_beta')).toBeNull();
+  });
+
+  it('keeps the focused Session when no Project Overview override is active', () => {
+    expect(effectiveFocusedSessionId('s1', null)).toBe('s1');
+    expect(effectiveFocusedSessionId(null, null)).toBeNull();
   });
 });
 
