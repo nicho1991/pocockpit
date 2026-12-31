@@ -21,6 +21,8 @@ import {
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseFootprintCleanupRequest,
+  parseFootprintCleanupResult,
   parseFootprintScanResult,
   parseInspectProjectDirectoryRequest,
   parseMoveSessionRequest,
@@ -67,6 +69,8 @@ import type {
   DraftSandboxStartRequest,
   DraftSendRequest,
   DraftSendResult,
+  FootprintCleanupRequest,
+  FootprintCleanupResult,
   FootprintScanResult,
   OpenArtifactResult,
   PocockpitBridge,
@@ -79,7 +83,7 @@ import type {
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
-import { FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
+import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -593,6 +597,23 @@ const bridge: PocockpitBridge = {
       return parseFootprintScanResult(payload) ?? { ok: false, error: FOOTPRINT_SCAN_FAILED_ERROR };
     } catch {
       return { ok: false, error: FOOTPRINT_SCAN_FAILED_ERROR };
+    }
+  },
+  async cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult> {
+    const parsed = parseFootprintCleanupRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Footprint cleanup request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.footprintCleanup, parsed);
+      return (
+        parseFootprintCleanupResult(payload) ?? {
+          ok: false,
+          error: FOOTPRINT_CLEANUP_FAILED_ERROR,
+        }
+      );
+    } catch {
+      return { ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR };
     }
   },
 };

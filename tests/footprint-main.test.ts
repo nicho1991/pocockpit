@@ -505,6 +505,9 @@ describe('Footprint main scanner: App data rules', () => {
         }
         return 0;
       },
+      removeTree: () => {
+        throw new Error('remove should not be called');
+      },
     };
     const report = await scanReport({ paths, fileSystem: failingFs });
     expect(appData(report)).toEqual([]);
@@ -697,6 +700,9 @@ describe('Footprint main scanner: Temp & agent scratch rules', () => {
           throw new Error('stat failed');
         }
         return 0;
+      },
+      removeTree: () => {
+        throw new Error('remove should not be called');
       },
     };
     const report = await scanReport({ paths, fileSystem: failingFs });

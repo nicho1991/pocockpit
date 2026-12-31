@@ -84,6 +84,10 @@ export const FOOTPRINT_COPY_FEEDBACK_MS = 1400;
 
 export const FOOTPRINT_SCAN_FAILED_ERROR = 'Couldn’t scan the Footprint.';
 
+export const FOOTPRINT_CLEANUP_FAILED_ERROR = 'Couldn’t remove the item.';
+
+export const FOOTPRINT_CLEANUP_REFUSED_ERROR = 'Removal refused — the item no longer qualifies.';
+
 export function isFootprintGroupId(value: unknown): value is FootprintGroupId {
   return FOOTPRINT_GROUP_IDS.some((id) => id === value);
 }
@@ -398,6 +402,17 @@ export interface FootprintPendingGroupConfirm {
 
 export type FootprintPendingConfirm = FootprintPendingItemConfirm | FootprintPendingGroupConfirm;
 
+export interface FootprintResultLine {
+  readonly text: string;
+  readonly error: boolean;
+}
+
+export interface FootprintCleanupInFlight {
+  readonly request: FootprintCleanupRequest;
+  readonly group: FootprintGroupId;
+  readonly itemId: string | null;
+}
+
 export interface FootprintUiState {
   readonly activeTab: SettingsTabId;
   readonly selectedGroup: FootprintGroupId;
@@ -407,9 +422,10 @@ export interface FootprintUiState {
   readonly scanStatus: string | null;
   readonly scanError: string | null;
   readonly copiedItemId: string | null;
-  readonly results: Readonly<Partial<Record<FootprintGroupId, string>>>;
+  readonly results: Readonly<Partial<Record<FootprintGroupId, FootprintResultLine>>>;
   readonly pendingConfirm: FootprintPendingConfirm | null;
   readonly pendingCleanup: FootprintCleanupRequest | null;
+  readonly cleanup: FootprintCleanupInFlight | null;
 }
 
 export function initialFootprintState(): FootprintUiState {
@@ -425,6 +441,7 @@ export function initialFootprintState(): FootprintUiState {
     results: {},
     pendingConfirm: null,
     pendingCleanup: null,
+    cleanup: null,
   };
 }
 
@@ -450,6 +467,10 @@ interface FootprintActionRequestGroupConfirm {
 
 interface FootprintActionCancelConfirm {
   readonly type: 'cancel-confirm';
+}
+
+interface FootprintActionCleanupStarted {
+  readonly type: 'cleanup-started';
 }
 
 interface FootprintActionRefreshRequested {
@@ -487,6 +508,7 @@ type FootprintAction =
   | FootprintActionRequestItemConfirm
   | FootprintActionRequestGroupConfirm
   | FootprintActionCancelConfirm
+  | FootprintActionCleanupStarted
   | FootprintActionRefreshRequested
   | FootprintActionScanSucceeded
   | FootprintActionScanFailed
@@ -561,8 +583,9 @@ function withFootprintResult(
   state: FootprintUiState,
   group: FootprintGroupId,
   text: string,
+  error: boolean,
 ): FootprintUiState['results'] {
-  return { ...state.results, [group]: text };
+  return { ...state.results, [group]: { text, error } };
 }
 
 function clearConfirm(state: FootprintUiState): FootprintUiState {
@@ -603,6 +626,9 @@ export function footprintReduce(
       };
     }
     case 'request-item-confirm': {
+      if (state.cleanup !== null) {
+        return state;
+      }
       const found = reportItem(state.report, action.id);
       if (found === null) {
         return state;
@@ -621,6 +647,9 @@ export function footprintReduce(
       };
     }
     case 'request-group-confirm': {
+      if (state.cleanup !== null) {
+        return state;
+      }
       const safeIds = footprintItemsForGroup(state.report, action.group)
         .filter((item) => item.status === 'safe')
         .map((item) => item.id);
@@ -639,6 +668,22 @@ export function footprintReduce(
     }
     case 'cancel-confirm':
       return clearConfirm(state);
+    case 'cleanup-started': {
+      if (state.pendingCleanup === null || state.pendingConfirm === null) {
+        return state;
+      }
+      const itemId = state.pendingConfirm.kind === 'item' ? state.pendingConfirm.id : null;
+      const group =
+        state.pendingConfirm.kind === 'item'
+          ? (reportItem(state.report, state.pendingConfirm.id)?.group ?? state.selectedGroup)
+          : state.pendingConfirm.group;
+      return {
+        ...state,
+        pendingConfirm: null,
+        pendingCleanup: null,
+        cleanup: { request: state.pendingCleanup, group, itemId },
+      };
+    }
     case 'refresh-requested': {
       if (state.scanning) {
         return state;
@@ -699,25 +744,30 @@ export function footprintReduce(
       if (parsed === null) {
         return state;
       }
+      const group = state.cleanup?.group ?? action.group;
+      const pendingItemId =
+        state.cleanup?.itemId ??
+        (state.pendingConfirm?.kind === 'item' ? state.pendingConfirm.id : null);
+      const cleared: FootprintUiState = {
+        ...clearConfirm(state),
+        cleanup: null,
+      };
       if (!parsed.ok) {
         return {
-          ...clearConfirm(state),
-          results: withFootprintResult(state, action.group, parsed.error),
+          ...cleared,
+          results: withFootprintResult(cleared, group, parsed.error, true),
         };
       }
       const removedIds = new Set(parsed.removed);
-      const itemResult =
-        state.pendingConfirm?.kind === 'item'
-          ? reportItem(state.report, state.pendingConfirm.id)
-          : null;
+      const itemResult = pendingItemId !== null ? reportItem(state.report, pendingItemId) : null;
       const message =
         itemResult !== null
           ? `Removed ${itemResult.item.path} — freed ${formatFootprintSize(parsed.freedBytes)}`
           : `Removed ${String(parsed.removed.length)} safe ${parsed.removed.length === 1 ? 'item' : 'items'} — freed ${formatFootprintSize(parsed.freedBytes)}`;
       return {
-        ...clearConfirm(state),
+        ...cleared,
         report: pruneReport(state.report, removedIds),
-        results: withFootprintResult(state, action.group, message),
+        results: withFootprintResult(cleared, group, message, false),
         copiedItemId:
           state.copiedItemId !== null && removedIds.has(state.copiedItemId)
             ? null

@@ -373,6 +373,7 @@ describe('Footprint page-state transitions', () => {
       results: {},
       pendingConfirm: null,
       pendingCleanup: null,
+      cleanup: null,
     });
     expect(footprintScanStatusText(state)).toBe('Scanning…');
     expect(footprintRefreshLabel(state)).toBe('Refresh');
@@ -496,6 +497,9 @@ describe('Footprint page-state transitions', () => {
       footprintReduce(scanned, { type: 'request-item-confirm', id: 'report-one' }).pendingConfirm,
     ).toBeNull();
     expect(
+      footprintReduce(scanned, { type: 'request-item-confirm', id: 'info-one' }).pendingConfirm,
+    ).toBeNull();
+    expect(
       footprintReduce(scanned, { type: 'request-item-confirm', id: 'missing' }).pendingConfirm,
     ).toBeNull();
     const groupConfirm = footprintReduce(scanned, {
@@ -549,7 +553,10 @@ describe('Footprint page-state transitions', () => {
       'report-one',
       'info-one',
     ]);
-    expect(removed.results.sandboxes).toBe('Removed /tmp/pocockpit-agent-one — freed 1 KB');
+    expect(removed.results.sandboxes).toEqual({
+      text: 'Removed /tmp/pocockpit-agent-one — freed 1 KB',
+      error: false,
+    });
     expect(removed.pendingConfirm).toBeNull();
     expect(removed.pendingCleanup).toBeNull();
     expect(removed.copiedItemId).toBe('report-one');
@@ -586,7 +593,10 @@ describe('Footprint page-state transitions', () => {
       group: 'sandboxes',
       result: { ok: true, removed: ['safe-one', 'safe-two'], freedBytes: 2048 },
     });
-    expect(cleaned.results.sandboxes).toBe('Removed 2 safe items — freed 2 KB');
+    expect(cleaned.results.sandboxes).toEqual({
+      text: 'Removed 2 safe items — freed 2 KB',
+      error: false,
+    });
     expect(footprintItemsForGroup(cleaned.report, 'sandboxes')).toHaveLength(2);
 
     const failed = footprintReduce(confirming, {
@@ -594,7 +604,10 @@ describe('Footprint page-state transitions', () => {
       group: 'sandboxes',
       result: { ok: false, error: 'Item no longer qualifies.' },
     });
-    expect(failed.results.sandboxes).toBe('Item no longer qualifies.');
+    expect(failed.results.sandboxes).toEqual({
+      text: 'Item no longer qualifies.',
+      error: true,
+    });
     expect(failed.report).toEqual(twoSafe);
     expect(failed.pendingConfirm).toBeNull();
     expect(
@@ -604,6 +617,87 @@ describe('Footprint page-state transitions', () => {
         result: { ok: true, removed: [], freedBytes: -1 } as never,
       }),
     ).toBe(confirming);
+  });
+
+  it('keeps item result copy and pruning when the group switches during cleanup', () => {
+    const report = sampleReport();
+    const scanned = footprintReduce(
+      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      { type: 'scan-succeeded', report },
+    );
+    const confirming = footprintReduce(scanned, { type: 'request-item-confirm', id: 'safe-one' });
+    const started = footprintReduce(confirming, { type: 'cleanup-started' });
+    expect(started.pendingConfirm).toBeNull();
+    expect(started.pendingCleanup).toBeNull();
+    expect(started.cleanup).toEqual({
+      request: { ids: ['safe-one'] },
+      group: 'sandboxes',
+      itemId: 'safe-one',
+    });
+    expect(
+      footprintReduce(started, { type: 'request-item-confirm', id: 'report-one' }).pendingConfirm,
+    ).toBeNull();
+    expect(footprintReduce(started, { type: 'cleanup-started' })).toBe(started);
+
+    const away = footprintReduce(started, { type: 'select-group', group: 'repos' });
+    expect(away.cleanup).toEqual(started.cleanup);
+    const completed = footprintReduce(away, {
+      type: 'cleanup-completed',
+      group: 'repos',
+      result: { ok: true, removed: ['safe-one'], freedBytes: 1024 },
+    });
+    expect(completed.cleanup).toBeNull();
+    expect(completed.results.sandboxes).toEqual({
+      text: 'Removed /tmp/pocockpit-agent-one — freed 1 KB',
+      error: false,
+    });
+    expect(completed.results.repos).toBeUndefined();
+    expect(footprintItemsForGroup(completed.report, 'sandboxes').map((item) => item.id)).toEqual([
+      'report-one',
+      'info-one',
+    ]);
+    expect(completed.pendingConfirm).toBeNull();
+
+    const failed = footprintReduce(started, {
+      type: 'cleanup-completed',
+      group: 'sandboxes',
+      result: { ok: false, error: 'Couldn’t remove /tmp/pocockpit-agent-one.' },
+    });
+    expect(failed.cleanup).toBeNull();
+    expect(failed.report).toEqual(report);
+    expect(failed.results.sandboxes).toEqual({
+      text: 'Couldn’t remove /tmp/pocockpit-agent-one.',
+      error: true,
+    });
+  });
+
+  it('retains group and overall totals after pruning a removed safe item', () => {
+    const report = sampleReport();
+    const scanned = footprintReduce(
+      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      { type: 'scan-succeeded', report },
+    );
+    const before = footprintReportTotals(scanned.report);
+    const confirming = footprintReduce(scanned, { type: 'request-item-confirm', id: 'safe-one' });
+    const removed = footprintReduce(confirming, {
+      type: 'cleanup-completed',
+      group: 'sandboxes',
+      result: { ok: true, removed: ['safe-one'], freedBytes: 1024 },
+    });
+    expect(footprintGroupStats(removed.report, 'sandboxes')).toEqual({
+      count: 2,
+      bytes: 2_000_004_096,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 2_000_000_000,
+    });
+    expect(footprintReportTotals(removed.report)).toEqual({
+      ...before,
+      count: before.count - 1,
+      bytes: before.bytes - 1024,
+      safeCount: before.safeCount - 1,
+      safeBytes: before.safeBytes - 1024,
+    });
   });
 
   it('computes group and overall stats over empty and populated reports', () => {

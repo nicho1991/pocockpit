@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { registerFootprintBridge } from '../src/main/footprint-bridge';
 import type { FootprintScanner } from '../src/main/footprint';
 import { IPC_CHANNELS } from '../src/shared/bridge';
-import type { FootprintScanResult } from '../src/shared/footprint';
+import type { FootprintCleanupResult, FootprintScanResult } from '../src/shared/footprint';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -23,14 +23,20 @@ function createFakeWebContents(): FakeWebContents {
 interface Harness {
   readonly sender: FakeWebContents;
   readonly foreignSender: FakeWebContents;
-  readonly handler: EventListener;
+  readonly scanHandler: EventListener;
+  readonly cleanupHandler: EventListener;
   readonly removed: string[];
-  readonly calls: { count: number };
-  readonly result: FootprintScanResult;
+  readonly scanCalls: { count: number };
+  readonly removeCalls: readonly (readonly string[])[];
   dispose(): void;
 }
 
-function createHarness(result: FootprintScanResult): Harness {
+interface HarnessOptions {
+  readonly scanResult?: FootprintScanResult;
+  readonly cleanupResult?: FootprintCleanupResult;
+}
+
+function createHarness(options: HarnessOptions = {}): Harness {
   const sender = createFakeWebContents();
   const foreignSender = createFakeWebContents();
   const handlers = new Map<string, EventListener>();
@@ -44,11 +50,31 @@ function createHarness(result: FootprintScanResult): Harness {
       handlers.delete(channel);
     },
   };
-  const calls = { count: 0 };
+  const scanCalls = { count: 0 };
+  const removeCalls: (readonly string[])[] = [];
   const scanner: FootprintScanner = {
     scan() {
-      calls.count += 1;
-      return Promise.resolve(result);
+      scanCalls.count += 1;
+      return Promise.resolve(
+        options.scanResult ?? {
+          ok: true,
+          report: {
+            scannedAt: '2026-01-02T03:04:05.000Z',
+            groups: [
+              { id: 'app-data', title: 'App data', items: [] },
+              { id: 'sandboxes', title: 'Sandboxes', items: [] },
+              { id: 'temp', title: 'Temp & agent scratch', items: [] },
+              { id: 'repos', title: 'Repos', items: [] },
+            ],
+          },
+        },
+      );
+    },
+    remove(ids) {
+      removeCalls.push([...ids]);
+      return Promise.resolve(
+        options.cleanupResult ?? { ok: true, removed: [...ids], freedBytes: 1024 },
+      );
     },
   };
   const window = {
@@ -56,46 +82,46 @@ function createHarness(result: FootprintScanResult): Harness {
     isDestroyed: () => false,
   } as unknown as BrowserWindow;
   const bridge = registerFootprintBridge(fakeIpc as unknown as IpcMain, () => window, scanner);
-  const handler = handlers.get(IPC_CHANNELS.footprintScan);
-  if (handler === undefined) {
-    throw new Error('no IPC handler registered for Footprint scan');
+  const scanHandler = handlers.get(IPC_CHANNELS.footprintScan);
+  const cleanupHandler = handlers.get(IPC_CHANNELS.footprintCleanup);
+  if (scanHandler === undefined || cleanupHandler === undefined) {
+    throw new Error('Footprint IPC handlers were not registered');
   }
   return {
     sender,
     foreignSender,
-    handler,
+    scanHandler,
+    cleanupHandler,
     removed,
-    calls,
-    result,
+    scanCalls,
+    removeCalls,
     dispose: () => {
       bridge.dispose();
     },
   };
 }
 
-const emptyResult: FootprintScanResult = {
-  ok: true,
-  report: {
-    scannedAt: '2026-01-02T03:04:05.000Z',
-    groups: [
-      { id: 'app-data', title: 'App data', items: [] },
-      { id: 'sandboxes', title: 'Sandboxes', items: [] },
-      { id: 'temp', title: 'Temp & agent scratch', items: [] },
-      { id: 'repos', title: 'Repos', items: [] },
-    ],
-  },
-};
-
 describe('Footprint scan bridge', () => {
   it('registers the scan channel and returns scanner results only to the app window', async () => {
     expect(IPC_CHANNELS.footprintScan).toBe('footprint:scan');
-    expect(Object.values(IPC_CHANNELS)).not.toContain('footprint:cleanup');
-    const harness = createHarness(emptyResult);
+    const harness = createHarness();
+    const expected: FootprintScanResult = {
+      ok: true,
+      report: {
+        scannedAt: '2026-01-02T03:04:05.000Z',
+        groups: [
+          { id: 'app-data', title: 'App data', items: [] },
+          { id: 'sandboxes', title: 'Sandboxes', items: [] },
+          { id: 'temp', title: 'Temp & agent scratch', items: [] },
+          { id: 'repos', title: 'Repos', items: [] },
+        ],
+      },
+    };
 
-    await expect(harness.handler({ sender: harness.sender })).resolves.toEqual(emptyResult);
-    expect(harness.calls.count).toBe(1);
+    await expect(harness.scanHandler({ sender: harness.sender })).resolves.toEqual(expected);
+    expect(harness.scanCalls.count).toBe(1);
 
-    const rejected = (await harness.handler({
+    const rejected = (await harness.scanHandler({
       sender: harness.foreignSender,
     })) as FootprintScanResult;
     expect(rejected).toMatchObject({ ok: false });
@@ -103,15 +129,71 @@ describe('Footprint scan bridge', () => {
       throw new Error('expected a rejected result');
     }
     expect(rejected.error.length).toBeGreaterThan(0);
-    expect(harness.calls.count).toBe(1);
+    expect(harness.scanCalls.count).toBe(1);
   });
 
-  it('passes through scan failures and disposes its handler', async () => {
+  it('passes through scan failures and disposes its handlers', async () => {
     const failure: FootprintScanResult = { ok: false, error: 'scan failed' };
-    const harness = createHarness(failure);
+    const harness = createHarness({ scanResult: failure });
 
-    await expect(harness.handler({ sender: harness.sender })).resolves.toEqual(failure);
+    await expect(harness.scanHandler({ sender: harness.sender })).resolves.toEqual(failure);
     harness.dispose();
-    expect(harness.removed).toEqual([IPC_CHANNELS.footprintScan]);
+    expect(harness.removed).toEqual([IPC_CHANNELS.footprintScan, IPC_CHANNELS.footprintCleanup]);
+  });
+});
+
+describe('Footprint cleanup bridge', () => {
+  it('registers the cleanup channel and passes explicit item ids to the scanner', async () => {
+    expect(IPC_CHANNELS.footprintCleanup).toBe('footprint:cleanup');
+    const harness = createHarness({
+      cleanupResult: { ok: true, removed: ['safe-one'], freedBytes: 2048 },
+    });
+
+    await expect(
+      harness.cleanupHandler({ sender: harness.sender }, { ids: ['safe-one'] }),
+    ).resolves.toEqual({ ok: true, removed: ['safe-one'], freedBytes: 2048 });
+    expect(harness.removeCalls).toEqual([['safe-one']]);
+  });
+
+  it('rejects cleanup requests from other windows without calling the scanner', async () => {
+    const harness = createHarness();
+    const rejected = (await harness.cleanupHandler(
+      { sender: harness.foreignSender },
+      { ids: ['safe-one'] },
+    )) as FootprintCleanupResult;
+    expect(rejected).toMatchObject({ ok: false });
+    if (rejected.ok) {
+      throw new Error('expected a rejected result');
+    }
+    expect(rejected.error.length).toBeGreaterThan(0);
+    expect(harness.removeCalls).toEqual([]);
+  });
+
+  it('rejects malformed cleanup payloads without calling the scanner', async () => {
+    const harness = createHarness();
+    for (const payload of [
+      undefined,
+      null,
+      {},
+      { ids: [] },
+      { ids: [''] },
+      { ids: [7] },
+      { ids: 'safe-one' },
+    ]) {
+      const result = (await harness.cleanupHandler(
+        { sender: harness.sender },
+        payload,
+      )) as FootprintCleanupResult;
+      expect(result).toMatchObject({ ok: false });
+    }
+    expect(harness.removeCalls).toEqual([]);
+  });
+
+  it('passes through cleanup failures', async () => {
+    const failure: FootprintCleanupResult = { ok: false, error: 'Removal refused.' };
+    const harness = createHarness({ cleanupResult: failure });
+    await expect(
+      harness.cleanupHandler({ sender: harness.sender }, { ids: ['safe-one'] }),
+    ).resolves.toEqual(failure);
   });
 });
