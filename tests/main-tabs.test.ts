@@ -6,6 +6,7 @@ import {
   UNGROUPED_SESSION_TABS,
   effectiveFocusedSessionId,
   mainPaneMode,
+  mainTabForFocusChange,
   mainTabState,
   mainTabVisibility,
   resolveMainTab,
@@ -232,6 +233,38 @@ describe('resolveMainTab', () => {
     expect(resolveMainTab('questions', false)).toBe('terminal');
     expect(resolveMainTab('questions', true)).toBe('questions');
     expect(resolveMainTab('project', true)).toBe('terminal');
+  });
+});
+
+describe('mainTabForFocusChange', () => {
+  const base = {
+    activeTab: 'project' as const,
+    focusChanged: true,
+    firstCatalog: false,
+    pendingTab: null,
+    initialTab: 'project' as const,
+  };
+
+  it('selects the Terminal tab when switching between Sessions in the same Project', () => {
+    expect(mainTabForFocusChange(base)).toBe('terminal');
+  });
+
+  it('uses the initial tab only on the first Catalog', () => {
+    expect(mainTabForFocusChange({ ...base, firstCatalog: true })).toBe('project');
+    expect(mainTabForFocusChange({ ...base, firstCatalog: true, initialTab: 'terminal' })).toBe(
+      'terminal',
+    );
+  });
+
+  it('keeps a deliberate tab choice when the focused Session did not change', () => {
+    expect(mainTabForFocusChange({ ...base, focusChanged: false })).toBe('project');
+    expect(mainTabForFocusChange({ ...base, focusChanged: false, activeTab: 'artifacts' })).toBe(
+      'artifacts',
+    );
+  });
+
+  it('prefers a pending tab across a Session switch', () => {
+    expect(mainTabForFocusChange({ ...base, pendingTab: 'sandboxes' })).toBe('sandboxes');
   });
 });
 

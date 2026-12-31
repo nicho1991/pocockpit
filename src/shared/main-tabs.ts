@@ -53,6 +53,24 @@ export function effectiveFocusedSessionId(
   return projectOverviewId === null ? focusedSessionId : null;
 }
 
+interface MainTabFocusChangeInput {
+  readonly activeTab: MainTab;
+  readonly focusChanged: boolean;
+  readonly firstCatalog: boolean;
+  readonly pendingTab: MainTab | null;
+  readonly initialTab: MainTab;
+}
+
+export function mainTabForFocusChange(input: MainTabFocusChangeInput): MainTab {
+  if (!input.focusChanged) {
+    return input.activeTab;
+  }
+  if (input.pendingTab !== null) {
+    return input.pendingTab;
+  }
+  return input.firstCatalog ? input.initialTab : 'terminal';
+}
+
 export function mainPaneMode(input: MainPaneStateInput): MainPaneMode {
   if (input.newProjectOpen) {
     return 'new-project';

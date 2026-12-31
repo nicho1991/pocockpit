@@ -68,16 +68,24 @@ describe('Project Overview view model consumption', () => {
     );
   });
 
-  it('defaults to the Project tab for a Project Session and falls back to Terminal for Ungrouped', () => {
+  it('defaults to the Project tab only on the first Catalog for a Project Session', () => {
     expect(rendererSource).toContain(
       'function initialMainTabForFocused(snapshot: CatalogSnapshot): MainTab',
     );
     const initial = functionBody(rendererSource, 'initialMainTabForFocused');
     expect(initial).toContain("return 'project';");
     expect(initial).toContain("return 'terminal';");
-    expect(rendererSource).toContain(
-      'activeMainTab = pendingMainTab ?? initialMainTabForFocused(snapshot);',
-    );
+    expect(rendererSource).toContain('let catalogLoaded = false;');
+    expect(rendererSource).toContain('activeMainTab = mainTabForFocusChange({');
+    const applyCatalog = functionBody(rendererSource, 'applyCatalog');
+    expect(applyCatalog).toContain('firstCatalog: !catalogLoaded,');
+    expect(applyCatalog).toContain('initialTab: initialMainTabForFocused(snapshot),');
+    expect(applyCatalog).toContain('catalogLoaded = true;');
+  });
+
+  it('selects Terminal when focusing another Session in the same Project', () => {
+    const applyCatalog = functionBody(rendererSource, 'applyCatalog');
+    expect(applyCatalog).not.toContain('activeMainTab = pendingMainTab ??');
   });
 
   it('preserves the active Project tab while Draft, New Project and rail Overview hide the tab bar', () => {
