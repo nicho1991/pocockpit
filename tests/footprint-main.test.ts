@@ -4,8 +4,14 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { createFootprintScanner } from '../src/main/footprint';
-import type { FootprintPaths } from '../src/main/footprint';
+import type { FootprintFileSystem, FootprintPaths } from '../src/main/footprint';
+import { resolvePiSubagentsTempRoot } from '../src/main/footprint-app-temp';
+import type {
+  FootprintAppTempOptions,
+  FootprintSessionCounts,
+} from '../src/main/footprint-app-temp';
 import type { PodmanCommandResult, PodmanRunner } from '../src/main/sandbox-observation';
+import { footprintGroupStats, footprintReportTotals } from '../src/shared/footprint';
 import type { FootprintItem, FootprintReport } from '../src/shared/footprint';
 import type { SandboxEnvironment } from '../src/shared/sandbox';
 
@@ -31,18 +37,27 @@ function writeFile(filePath: string, bytes: number): void {
   writeFileSync(filePath, Buffer.alloc(bytes, 1));
 }
 
-function setupHome(): { home: string; paths: FootprintPaths } {
+function setupHome(): { home: string; paths: FootprintPaths; appTemp: FootprintAppTempOptions } {
   const home = tempDir('pocockpit-footprint-home-');
+  const systemTemp = tempDir('pocockpit-footprint-tmp-');
   const paths: FootprintPaths = {
     appConfigDir: path.join(home, '.config', 'pocockpit'),
     stateFile: path.join(home, '.config', 'pocockpit', 'state.json'),
     home,
-    systemTemp: path.join(home, 'tmp'),
+    systemTemp,
     sandboxCacheDir: path.join(home, '.cache', 'kde-sandbox'),
     runtimeSnapshotDir: path.join(home, 'runtime-snapshots'),
     projectDirectories: () => [],
   };
-  return { home, paths };
+  const appTemp: FootprintAppTempOptions = {
+    piAgentDir: path.join(home, '.pi', 'agent'),
+    piBashLogDir: systemTemp,
+    jitiCacheDir: path.join(systemTemp, 'jiti'),
+    nodeCompileCacheDir: path.join(systemTemp, 'node-compile-cache'),
+    subagentsTempRoot: resolvePiSubagentsTempRoot(systemTemp, {}, 1000),
+    proofDir: path.join(home, 'workspace', 'proof'),
+  };
+  return { home, paths, appTemp };
 }
 
 interface FakePodmanOptions {
@@ -105,23 +120,57 @@ function sandboxes(report: FootprintReport): readonly FootprintItem[] {
   return report.groups.find((group) => group.id === 'sandboxes')?.items ?? [];
 }
 
-function itemById(report: FootprintReport, id: string): FootprintItem | undefined {
-  return sandboxes(report).find((item) => item.id === id);
+function appData(report: FootprintReport): readonly FootprintItem[] {
+  return report.groups.find((group) => group.id === 'app-data')?.items ?? [];
 }
 
-async function scanReport(options: {
+function tempItems(report: FootprintReport): readonly FootprintItem[] {
+  return report.groups.find((group) => group.id === 'temp')?.items ?? [];
+}
+
+function itemById(report: FootprintReport, id: string): FootprintItem | undefined {
+  return [...sandboxes(report), ...appData(report), ...tempItems(report)].find(
+    (item) => item.id === id,
+  );
+}
+
+interface ScanReportOptions {
   readonly paths: FootprintPaths;
   readonly live?: readonly string[];
   readonly attached?: readonly string[];
   readonly podman?: FakePodmanOptions;
-}): Promise<FootprintReport> {
+  readonly appTemp?: Partial<FootprintAppTempOptions>;
+  readonly sessionCounts?: () => FootprintSessionCounts;
+  readonly runningAgentTempDirs?: () => readonly string[];
+  readonly fileSystem?: FootprintFileSystem;
+}
+
+function defaultAppTemp(paths: FootprintPaths): FootprintAppTempOptions {
+  return {
+    piAgentDir: path.join(paths.home, '.pi', 'agent'),
+    piBashLogDir: paths.systemTemp,
+    jitiCacheDir: path.join(paths.systemTemp, 'jiti'),
+    nodeCompileCacheDir: path.join(paths.systemTemp, 'node-compile-cache'),
+    subagentsTempRoot: resolvePiSubagentsTempRoot(paths.systemTemp, {}, 1000),
+    proofDir: path.join(paths.home, 'workspace', 'proof'),
+  };
+}
+
+async function scanReport(options: ScanReportOptions): Promise<FootprintReport> {
   const podman = fakePodman(options.podman ?? {});
   const scanner = createFootprintScanner({
     paths: options.paths,
+    ...(options.fileSystem !== undefined ? { fileSystem: options.fileSystem } : {}),
     runPodman: podman.runner,
     sandboxEnvironment: ENVIRONMENT,
     liveSandboxNames: () => options.live ?? [],
     sandboxAttachmentNames: () => options.attached ?? [],
+    appTemp: {
+      ...defaultAppTemp(options.paths),
+      sessionCounts: options.sessionCounts ?? (() => ({ total: 0, archived: 0 })),
+      runningAgentTempDirs: options.runningAgentTempDirs ?? (() => []),
+      ...options.appTemp,
+    },
     now: () => '2026-01-02T03:04:05.000Z',
   });
   const result = await scanner.scan();
@@ -337,5 +386,373 @@ describe('Footprint main scanner: Sandboxes rules', () => {
       podman: { image: '123', ps: 'kde-sandbox-live-one\trunning\n', inspect: null },
     });
     expect(sandboxes(report).map((item) => item.id)).toEqual(['sandbox-podman-image']);
+  });
+});
+
+describe('Footprint main scanner: App data rules', () => {
+  it('lists the app config dir and state.json as App-owned info with Session counts', async () => {
+    const { paths } = setupHome();
+    writeFile(path.join(paths.appConfigDir, 'state.json'), 400);
+    writeFile(path.join(paths.appConfigDir, 'other.bin'), 28);
+
+    const report = await scanReport({
+      paths,
+      sessionCounts: () => ({ total: 112, archived: 81 }),
+    });
+
+    expect(appData(report)).toEqual([
+      {
+        id: 'app-config',
+        path: '~/.config/pocockpit',
+        meta: 'App config and state directory',
+        size: 428,
+        status: 'info',
+        statusLabel: 'App-owned',
+      },
+      {
+        id: 'state-json',
+        path: '~/.config/pocockpit/state.json',
+        meta: '112 Sessions (81 archived) kept indefinitely',
+        size: 400,
+        status: 'info',
+        statusLabel: 'App-owned',
+      },
+    ]);
+    expect(footprintGroupStats(report, 'app-data')).toEqual({
+      count: 2,
+      bytes: 828,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 0,
+    });
+  });
+
+  it('uses singular Session copy and falls back to zero counts when the lookup fails', async () => {
+    const { paths } = setupHome();
+    writeFile(paths.stateFile, 64);
+
+    const one = await scanReport({ paths, sessionCounts: () => ({ total: 1, archived: 1 }) });
+    expect(itemById(one, 'state-json')).toMatchObject({
+      meta: '1 Session (1 archived) kept indefinitely',
+    });
+
+    const failed = await scanReport({
+      paths,
+      sessionCounts: () => {
+        throw new Error('catalog unavailable');
+      },
+    });
+    expect(itemById(failed, 'state-json')).toMatchObject({
+      path: '~/.config/pocockpit/state.json',
+      meta: '0 Sessions (0 archived) kept indefinitely',
+      size: 64,
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
+  });
+
+  it('lists pi session transcripts as Report only with a copyable removal command', async () => {
+    const { home, paths } = setupHome();
+    const sessionsDir = path.join(home, '.pi', 'agent', 'sessions');
+    writeFile(path.join(sessionsDir, '--home-tester-work--', 's1.jsonl'), 700);
+    writeFile(path.join(sessionsDir, '--home-tester-other--', 's2.jsonl'), 300);
+
+    const report = await scanReport({ paths });
+
+    expect(itemById(report, 'pi-sessions')).toEqual({
+      id: 'pi-sessions',
+      path: '~/.pi/agent/sessions',
+      meta: 'Pi terminal transcripts — never pruned',
+      size: 1000,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -r '${sessionsDir}'`,
+    });
+  });
+
+  it('omits absent App data paths and tolerates failing directory reads', async () => {
+    const { home, paths } = setupHome();
+    const absent = await scanReport({ paths });
+    expect(appData(absent)).toEqual([]);
+
+    const failingPrefixes = [
+      paths.appConfigDir,
+      path.join(home, '.pi'),
+      path.join(home, 'workspace'),
+    ];
+    const failingFs: FootprintFileSystem = {
+      listDirectory: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('readdir failed');
+        }
+        return [];
+      },
+      isDirectory: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return false;
+      },
+      isFile: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return false;
+      },
+      sizeOf: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return 0;
+      },
+    };
+    const report = await scanReport({ paths, fileSystem: failingFs });
+    expect(appData(report)).toEqual([]);
+    expect(tempItems(report)).toEqual([]);
+  });
+});
+
+describe('Footprint main scanner: Temp & agent scratch rules', () => {
+  it('marks unreferenced agent temp dirs safe Stale and referenced dirs info Live', async () => {
+    const { paths } = setupHome();
+    const liveDir = path.join(paths.systemTemp, 'pocockpit-agent-live456');
+    const staleDir = path.join(paths.systemTemp, 'pocockpit-agent-abc123');
+    writeFile(path.join(liveDir, 'settings.json'), 120);
+    writeFile(path.join(staleDir, 'settings.json'), 300);
+    writeFile(path.join(paths.systemTemp, 'pocockpit-agent-plain-file'), 5);
+    writeFile(path.join(paths.systemTemp, 'unrelated', 'file.bin'), 5);
+
+    const report = await scanReport({ paths, runningAgentTempDirs: () => [liveDir] });
+
+    expect(tempItems(report)).toEqual([
+      {
+        id: 'tmp-agent-live456',
+        path: liveDir,
+        meta: 'Live — referenced by a Running Session',
+        size: 120,
+        status: 'info',
+        statusLabel: 'Live',
+      },
+      {
+        id: 'tmp-agent-abc123',
+        path: staleDir,
+        meta: 'Stale — not referenced by any Running Session',
+        size: 300,
+        status: 'safe',
+        statusLabel: 'Stale',
+      },
+    ]);
+    expect(footprintGroupStats(report, 'temp')).toEqual({
+      count: 2,
+      bytes: 420,
+      safeCount: 1,
+      safeBytes: 300,
+      reportBytes: 0,
+    });
+  });
+
+  it('matches references canonically and fails closed when the lookup throws', async () => {
+    const { paths } = setupHome();
+    const liveDir = path.join(paths.systemTemp, 'pocockpit-agent-ref999');
+    writeFile(path.join(liveDir, 'settings.json'), 10);
+
+    const canonical = await scanReport({
+      paths,
+      runningAgentTempDirs: () => [`${liveDir}/`],
+    });
+    expect(itemById(canonical, 'tmp-agent-ref999')).toMatchObject({
+      status: 'info',
+      statusLabel: 'Live',
+    });
+    expect(tempItems(canonical).filter((item) => item.status === 'safe')).toEqual([]);
+
+    const failed = await scanReport({
+      paths,
+      runningAgentTempDirs: () => {
+        throw new Error('session lookup failed');
+      },
+    });
+    expect(itemById(failed, 'tmp-agent-ref999')).toEqual({
+      id: 'tmp-agent-ref999',
+      path: liveDir,
+      meta: 'Agent temp dir — reference state unknown',
+      size: 10,
+      status: 'info',
+      statusLabel: 'Kept',
+    });
+    expect(tempItems(failed).filter((item) => item.status === 'safe')).toEqual([]);
+  });
+
+  it('lists subagent runs, caches, pi bash logs and loose proof files as Report only', async () => {
+    const { home, paths, appTemp } = setupHome();
+    writeFile(path.join(appTemp.subagentsTempRoot, 'async-subagent-runs', 'run.json'), 250);
+    writeFile(path.join(appTemp.jitiCacheDir, 'chunk.cjs'), 80);
+    writeFile(path.join(appTemp.nodeCompileCacheDir, 'cache.bin'), 90);
+    writeFile(path.join(paths.systemTemp, 'pi-bash-0123456789abcdef.log'), 40);
+    writeFile(path.join(paths.systemTemp, 'pi-bash-fedcba9876543210.log'), 60);
+    writeFile(path.join(paths.systemTemp, 'pi-bash-notes.txt'), 7);
+    writeFile(path.join(paths.systemTemp, 'pi-bash-zzz.log'), 7);
+    writeFile(path.join(appTemp.proofDir, 'pr-137', 'capture.webm'), 25);
+    writeFile(path.join(appTemp.proofDir, 'loose.bin'), 5);
+
+    const report = await scanReport({ paths });
+    const temp = tempItems(report);
+
+    expect(temp.map((item) => item.id)).toEqual([
+      'tmp-subagents',
+      'tmp-jiti',
+      'tmp-node-cache',
+      'pi-bash-logs',
+      'loose-proof-loose.bin',
+      'loose-proof-pr-137',
+    ]);
+    expect(temp.every((item) => item.status === 'report')).toBe(true);
+    expect(temp.every((item) => item.statusLabel === 'Report only')).toBe(true);
+    expect(itemById(report, 'tmp-subagents')).toEqual({
+      id: 'tmp-subagents',
+      path: appTemp.subagentsTempRoot,
+      meta: 'Subagent runs',
+      size: 250,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -rf '${appTemp.subagentsTempRoot}'`,
+    });
+    expect(itemById(report, 'tmp-jiti')).toEqual({
+      id: 'tmp-jiti',
+      path: appTemp.jitiCacheDir,
+      meta: 'Transient module cache',
+      size: 80,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -rf '${appTemp.jitiCacheDir}'`,
+    });
+    expect(itemById(report, 'tmp-node-cache')).toEqual({
+      id: 'tmp-node-cache',
+      path: appTemp.nodeCompileCacheDir,
+      meta: 'Node compile cache',
+      size: 90,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -rf '${appTemp.nodeCompileCacheDir}'`,
+    });
+    expect(itemById(report, 'pi-bash-logs')).toEqual({
+      id: 'pi-bash-logs',
+      path: `${paths.systemTemp}/pi-bash-*.log`,
+      meta: 'Pi bash logs',
+      size: 100,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -f '${path.join(paths.systemTemp, 'pi-bash-')}'*.log`,
+    });
+    expect(itemById(report, 'loose-proof-loose.bin')).toEqual({
+      id: 'loose-proof-loose.bin',
+      path: `~${path.join(appTemp.proofDir, 'loose.bin').slice(home.length)}`,
+      meta: 'Loose proof file',
+      size: 5,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -r '${path.join(appTemp.proofDir, 'loose.bin')}'`,
+    });
+    expect(itemById(report, 'loose-proof-pr-137')).toEqual({
+      id: 'loose-proof-pr-137',
+      path: `~${path.join(appTemp.proofDir, 'pr-137').slice(home.length)}`,
+      meta: 'Loose proof files',
+      size: 25,
+      status: 'report',
+      statusLabel: 'Report only',
+      command: `rm -r '${path.join(appTemp.proofDir, 'pr-137')}'`,
+    });
+    expect(itemById(report, 'pi-bash-notes.txt')).toBeUndefined();
+    expect(itemById(report, 'pi-bash-zzz.log')).toBeUndefined();
+  });
+
+  it('omits absent temp paths and tolerates failing reads for them', async () => {
+    const { home, paths } = setupHome();
+    const absent = await scanReport({ paths });
+    expect(tempItems(absent)).toEqual([]);
+    expect(absent.groups).toHaveLength(4);
+
+    const failingPrefixes = [paths.systemTemp, path.join(home, 'workspace')];
+    const failingFs: FootprintFileSystem = {
+      listDirectory: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('readdir failed');
+        }
+        return [];
+      },
+      isDirectory: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return false;
+      },
+      isFile: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return false;
+      },
+      sizeOf: (target) => {
+        if (failingPrefixes.some((prefix) => target.startsWith(prefix))) {
+          throw new Error('stat failed');
+        }
+        return 0;
+      },
+    };
+    const report = await scanReport({ paths, fileSystem: failingFs });
+    expect(tempItems(report)).toEqual([]);
+  });
+});
+
+describe('Footprint main scanner: App data and Temp totals', () => {
+  it('includes both new groups in the reported total and safe count', async () => {
+    const { home, paths, appTemp } = setupHome();
+    writeFile(path.join(paths.appConfigDir, 'state.json'), 400);
+    writeFile(path.join(home, '.pi', 'agent', 'sessions', '--work--', 's.jsonl'), 1000);
+    writeFile(path.join(paths.systemTemp, 'pocockpit-agent-stale1', 'settings.json'), 300);
+    writeFile(path.join(paths.systemTemp, 'pocockpit-agent-live1', 'settings.json'), 120);
+    writeFile(path.join(appTemp.proofDir, 'pr-1', 'capture.webm'), 25);
+
+    const report = await scanReport({
+      paths,
+      podman: { image: null, ps: null },
+      sessionCounts: () => ({ total: 4, archived: 2 }),
+      runningAgentTempDirs: () => [path.join(paths.systemTemp, 'pocockpit-agent-live1')],
+    });
+
+    expect(footprintGroupStats(report, 'app-data')).toEqual({
+      count: 3,
+      bytes: 1800,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 1000,
+    });
+    expect(footprintGroupStats(report, 'temp')).toEqual({
+      count: 3,
+      bytes: 445,
+      safeCount: 1,
+      safeBytes: 300,
+      reportBytes: 25,
+    });
+    expect(footprintReportTotals(report)).toEqual({
+      count: 6,
+      bytes: 2245,
+      safeCount: 1,
+      safeBytes: 300,
+      reportBytes: 1025,
+    });
+  });
+});
+
+describe('resolvePiSubagentsTempRoot', () => {
+  it('matches the pi-subagents temp root scope and honours its override', () => {
+    expect(resolvePiSubagentsTempRoot('/tmp', {}, 1000)).toBe('/tmp/pi-subagents-uid-1000');
+    expect(
+      resolvePiSubagentsTempRoot('/tmp', { PI_SUBAGENTS_TEMP_ROOT: ' /custom/runs ' }, 1000),
+    ).toBe('/custom/runs');
+    expect(resolvePiSubagentsTempRoot('/tmp', { USER: 'My User' }, null)).toBe(
+      '/tmp/pi-subagents-user-My-User',
+    );
+    expect(resolvePiSubagentsTempRoot('/tmp', {}, null)).toBe('/tmp/pi-subagents-shared');
   });
 });

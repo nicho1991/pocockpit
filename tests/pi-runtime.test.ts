@@ -981,11 +981,18 @@ describe('startPiSession', () => {
     });
     activeSessions.push(session);
 
-    expect(events).toContainEqual({
+    const sessionEvent = events.find((event) => event.type === 'session');
+    expect(sessionEvent).toMatchObject({
       type: 'session',
       sessionId: 'sdk-1',
       sessionFile: '/pi/sdk-session.jsonl',
     });
+    expect(sessionEvent?.type === 'session' ? sessionEvent.agentTempDir : undefined).toMatch(
+      /\/pocockpit-agent-[A-Za-z0-9]+$/u,
+    );
+    expect(sessionEvent?.type === 'session' && existsSync(sessionEvent.agentTempDir ?? '')).toBe(
+      true,
+    );
     await session.stop();
   });
 
@@ -1013,11 +1020,13 @@ describe('startPiSession', () => {
     });
     activeSessions.push(session);
 
-    expect(events).toContainEqual({
-      type: 'session',
-      sessionId: 'a1',
-      sessionFile: '/pi/a1.jsonl',
-    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'session',
+        sessionId: 'a1',
+        sessionFile: '/pi/a1.jsonl',
+      }),
+    );
     expect(events).toContainEqual({ type: 'generating', generating: false });
     expect(events).toContainEqual({
       type: 'queue',

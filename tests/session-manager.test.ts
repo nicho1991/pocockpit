@@ -415,6 +415,37 @@ describe('Session Manager lifecycle', () => {
     expect(harness.workers.spawned).toHaveLength(1);
   });
 
+  it('tracks the agent temp dirs of live workers for the Footprint', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    expect(harness.manager.runningAgentTempDirs()).toEqual([]);
+
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'ready',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-aaa111',
+    });
+    expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-aaa111']);
+
+    harness.manager.focusSession('b1');
+    harness.workers.spawned[1]?.worker.emit({
+      type: 'ready',
+      sessionId: 'b1',
+      sessionFile: '/pi/b1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-bbb222',
+    });
+    expect([...harness.manager.runningAgentTempDirs()].sort()).toEqual([
+      '/tmp/pocockpit-agent-aaa111',
+      '/tmp/pocockpit-agent-bbb222',
+    ]);
+
+    await harness.manager.archiveSession('a1');
+    expect(harness.manager.runningAgentTempDirs()).toEqual(['/tmp/pocockpit-agent-bbb222']);
+  });
+
   it('routes terminal input, resize and output by Session identity', async () => {
     const harness = createHarness();
     await refreshHarness(harness);

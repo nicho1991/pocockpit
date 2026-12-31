@@ -251,6 +251,31 @@ describe('Session Worker wrapper', () => {
     expect(sessions[0]?.submitted).toEqual([]);
   });
 
+  it('forwards the agent temp dir reported with the session ready event', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({
+      type: 'session',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-abc123',
+    });
+    expect(port.sent).toContainEqual({
+      type: 'ready',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-abc123',
+    });
+  });
+
   it('forwards session identity, generating and queue events', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();

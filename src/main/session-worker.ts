@@ -343,6 +343,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         type: 'ready',
         ...(event.sessionId.length > 0 ? { sessionId: event.sessionId } : {}),
         ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
+        ...(event.agentTempDir !== undefined ? { agentTempDir: event.agentTempDir } : {}),
       });
       return;
     }
