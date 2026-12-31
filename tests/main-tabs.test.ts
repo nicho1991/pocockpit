@@ -161,6 +161,25 @@ describe('mainTabVisibility', () => {
     });
   });
 
+  it('hides the tab bar while Settings is open, above every other mode', () => {
+    expect(
+      mainTabVisibility({
+        settingsOpen: true,
+        draftOpen: false,
+        archiveOpen: true,
+        focusedSessionId: 's1',
+        focusedSessionInProject: true,
+      }),
+    ).toEqual({
+      visible: false,
+      tabs: [],
+      defaultTab: 'terminal',
+      projectEnabled: false,
+      artifactsEnabled: false,
+      questionsEnabled: false,
+    });
+  });
+
   it('keeps the fixed disabled tab bar while Archived Projects is open (no Project tab)', () => {
     expect(
       mainTabVisibility({
@@ -282,6 +301,7 @@ describe('effectiveFocusedSessionId', () => {
 
 describe('mainPaneMode precedence', () => {
   const base = {
+    settingsOpen: false,
     newProjectOpen: false,
     draftOpen: false,
     archiveOpen: false,
@@ -289,9 +309,23 @@ describe('mainPaneMode precedence', () => {
     focusedSessionId: null,
   };
 
+  it('ranks Settings above New Project, Draft, archive, Overview and focused Sessions', () => {
+    expect(
+      mainPaneMode({
+        settingsOpen: true,
+        newProjectOpen: true,
+        draftOpen: true,
+        archiveOpen: true,
+        selectedProjectId: 'p_alpha',
+        focusedSessionId: 's1',
+      }),
+    ).toBe('settings');
+  });
+
   it('ranks New Project above Draft, archive, Overview and focused Sessions', () => {
     expect(
       mainPaneMode({
+        settingsOpen: false,
         newProjectOpen: true,
         draftOpen: true,
         archiveOpen: true,

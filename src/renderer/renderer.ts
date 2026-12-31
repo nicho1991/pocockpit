@@ -30,6 +30,8 @@ import type { ProjectReposSnapshot } from '../shared/project-repos';
 import { moveToProjectCompatibility } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import type { MainPaneMode, MainTab } from '../shared/main-tabs';
+import { DEFAULT_SETTINGS_TAB } from '../shared/settings';
+import type { SettingsTabId } from '../shared/settings';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -115,8 +117,8 @@ import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questio
 import {
   SETTINGS_RAIL_BUTTON_ID,
   applySettingsTriggerState,
-  createSettingsDialog,
-} from './settings-dialog';
+  renderSettingsPage,
+} from './settings-page';
 import {
   SVG_NS,
   createButton,
@@ -179,8 +181,7 @@ const archivePane = getElement('archive-pane');
 const confirmRoot = getElement('confirm-root');
 const overlayRoot = getElement('overlay-root');
 const toastRoot = getElement('toast-root');
-const settingsRoot = getElement('settings-root');
-const settingsDialog = createSettingsDialog(settingsRoot);
+const settingsPane = getElement('settings-pane');
 const errorBanner = getElement('session-error');
 const errorMessage = getElement('session-error-message');
 const terminalViewsElement = getElement('terminal-views');
@@ -234,6 +235,8 @@ let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
 let sandboxStartError: { readonly sessionId: string; readonly error: string } | null = null;
 let pendingMainTab: MainTab | null = null;
 let newProjectPage: NewProjectDraft | null = null;
+let settingsPageOpen = false;
+let settingsActiveTab: SettingsTabId = DEFAULT_SETTINGS_TAB;
 let overviewProjectOverride: string | null = null;
 let overviewVisibleProjectId: string | null = null;
 let copiedBranchProjectId: string | null = null;
@@ -541,6 +544,7 @@ window.pocockpit.onArtifactPublished(receiveArtifact);
 function switchMainTab(tab: MainTab): void {
   void projectOverviewPane.flushPending();
   archiveView = null;
+  settingsPageOpen = false;
   activeMainTab = tab;
 }
 
@@ -597,7 +601,7 @@ sandboxesPane.addEventListener('keydown', (event) => {
 window.addEventListener(
   'keydown',
   (event) => {
-    if (settingsDialog.isOpen()) {
+    if (settingsPageOpen) {
       return;
     }
     const terminalView = activeTerminalView();
@@ -1041,6 +1045,7 @@ function sessionRunning(sessionId: string): boolean {
 
 function currentPaneMode(): MainPaneMode {
   return mainPaneMode({
+    settingsOpen: settingsPageOpen,
     newProjectOpen: newProjectPage !== null,
     draftOpen: draftUi.draft !== null,
     archiveOpen: archiveView !== null,
@@ -1085,6 +1090,7 @@ function syncMainPane(focusTerminal = true): void {
       ? undefined
       : catalog.projects.find((project) => project.id === focusedProjectIdForVisibility);
   const visibility = mainTabVisibility({
+    settingsOpen: paneMode === 'settings',
     draftOpen: paneMode === 'draft',
     newProjectOpen: paneMode === 'new-project',
     archiveOpen: paneMode === 'archive',
@@ -1093,6 +1099,16 @@ function syncMainPane(focusTerminal = true): void {
     focusedSessionInProject: focusedProjectForVisibility !== undefined,
     focusedProjectId: focusedProjectIdForVisibility,
   });
+  if (paneMode === 'settings') {
+    mainTabs.hidden = true;
+    hideFocusedContentPanes();
+    hideProjectPane();
+    archivePane.hidden = true;
+    archivePane.replaceChildren();
+    draftPane.hidden = true;
+    newProjectPane.hidden = true;
+    return;
+  }
   if (paneMode === 'new-project') {
     mainTabs.hidden = true;
     hideFocusedContentPanes();
@@ -1298,7 +1314,7 @@ function syncMainPane(focusTerminal = true): void {
     }
     if (
       focusTerminal &&
-      !settingsDialog.isOpen() &&
+      !settingsPageOpen &&
       shouldAutoFocusTerminal({
         renameEditorOpen: renameEditor.isOpen(),
         projectEditorOpen: projectEditor !== null,
@@ -1706,6 +1722,7 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
   }
   archiveView = null;
   newProjectPage = null;
+  settingsPageOpen = false;
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
   const previousEffectiveDirectory =
@@ -2797,6 +2814,7 @@ function renderSessionRow(
     rowFocusRestoredSessionId = null;
     archiveView = null;
     newProjectPage = null;
+    settingsPageOpen = false;
     overviewProjectOverride = null;
     leaveDraftThen(() => {
       view = { ...view, selectedProjectId: projectId };
@@ -2867,7 +2885,8 @@ function renderQueuePanel(): void {
     archiveView !== null ||
     draftUi.draft !== null ||
     newProjectPage !== null ||
-    overviewProjectOverride !== null
+    overviewProjectOverride !== null ||
+    settingsPageOpen
   ) {
     queuePanel.hidden = true;
     queuedTray.hidden = true;
@@ -2969,6 +2988,7 @@ function selectRailGroup(projectId: string | null): void {
   renameEditor.close();
   archiveView = null;
   newProjectPage = null;
+  settingsPageOpen = false;
   overviewProjectOverride = projectId;
   void projectOverviewPane.flushPending();
   view = selectProjectInSidebar(view, projectId);
@@ -3021,6 +3041,7 @@ async function openNewProjectPage(): Promise<void> {
   renameEditor.close();
   const branch = await suggestedNewProjectBranch();
   newProjectPage = createNewProjectDraft(branch);
+  settingsPageOpen = false;
   focusAfterRender('#new-project-name');
   render(false);
 }
@@ -3031,6 +3052,24 @@ function closeNewProjectPage(): void {
   }
   newProjectPage = null;
   focusAfterRender('#rail-add-project');
+  render(false);
+}
+
+function openSettingsPage(): void {
+  closeTransientMenus();
+  projectEditor = null;
+  renameEditor.close();
+  settingsPageOpen = true;
+  focusAfterRender(`#settings-tab-${settingsActiveTab}`);
+  render(false);
+}
+
+function closeSettingsPage(): void {
+  if (!settingsPageOpen) {
+    return;
+  }
+  settingsPageOpen = false;
+  focusAfterRender(`#${SETTINGS_RAIL_BUTTON_ID}`);
   render(false);
 }
 
@@ -3124,6 +3163,25 @@ async function submitNewProject(): Promise<void> {
   activeMainTab = 'project';
   focusAfterRender(`#${railProjectButtonId(created.id)}`);
   render(false);
+}
+
+function renderSettingsPaneDom(): void {
+  if (!settingsPageOpen) {
+    settingsPane.hidden = true;
+    settingsPane.replaceChildren();
+    return;
+  }
+  settingsPane.hidden = false;
+  renderSettingsPage(settingsPane, {
+    activeTab: settingsActiveTab,
+    actions: {
+      close: closeSettingsPage,
+      selectTab: (tab: SettingsTabId): void => {
+        settingsActiveTab = tab;
+        renderSettingsPaneDom();
+      },
+    },
+  });
 }
 
 function renderNewProjectPaneDom(): void {
@@ -3678,6 +3736,7 @@ function renderRail(projection: SidebarProjection): void {
     projectEditor = null;
     renameEditor.close();
     newProjectPage = null;
+    settingsPageOpen = false;
     overviewProjectOverride = null;
     leaveDraftThen(() => {
       archiveView = { kind: 'overview' };
@@ -3701,7 +3760,7 @@ function renderRail(projection: SidebarProjection): void {
   settings.type = 'button';
   settings.className = 'rail-btn rail-settings';
   settings.id = SETTINGS_RAIL_BUTTON_ID;
-  applySettingsTriggerState(settings, settingsDialog.isOpen());
+  applySettingsTriggerState(settings, settingsPageOpen);
   const gear = document.createElementNS(SVG_NS, 'svg');
   gear.setAttribute('viewBox', '0 0 16 16');
   gear.setAttribute('width', '16');
@@ -3720,7 +3779,11 @@ function renderRail(projection: SidebarProjection): void {
   gear.append(gearBody, gearHole);
   settings.append(gear);
   settings.addEventListener('click', () => {
-    settingsDialog.toggle();
+    if (settingsPageOpen) {
+      closeSettingsPage();
+    } else {
+      openSettingsPage();
+    }
   });
   foot.append(add, settings);
   bottom.append(archivedButton, divider, foot);
@@ -3953,6 +4016,7 @@ function renderSessionHeader(): void {
     draftUi.draft !== null ||
     newProjectPage !== null ||
     overviewProjectOverride !== null ||
+    settingsPageOpen ||
     session === undefined
   ) {
     sessionHeader.hidden = true;
@@ -4408,6 +4472,7 @@ function render(focusTerminal = true): void {
   renderSessionList(projection);
   renderSessionHeader();
   renderNewProjectPaneDom();
+  renderSettingsPaneDom();
   renderDraftPane();
   renderQueuePanel();
   renderDiscardDialog();
@@ -4536,7 +4601,12 @@ document.addEventListener(
 document.addEventListener(
   'keydown',
   (event) => {
-    if (settingsDialog.isOpen()) {
+    if (settingsPageOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSettingsPage();
+      }
       return;
     }
     if (deleteConfirm !== null) {

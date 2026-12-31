@@ -9,9 +9,10 @@ export const UNGROUPED_SESSION_TABS = ['terminal', 'questions', 'artifacts', 'sa
 export type MainTab = (typeof MAIN_TABS)[number];
 
 export type MainPaneMode =
-  'new-project' | 'project-overview' | 'draft' | 'archive' | 'session' | 'idle';
+  'settings' | 'new-project' | 'project-overview' | 'draft' | 'archive' | 'session' | 'idle';
 
 export interface MainPaneStateInput {
+  readonly settingsOpen: boolean;
   readonly newProjectOpen: boolean;
   readonly draftOpen: boolean;
   readonly archiveOpen: boolean;
@@ -28,6 +29,7 @@ export interface MainTabState {
 }
 
 export interface MainTabVisibilityInput {
+  readonly settingsOpen?: boolean;
   readonly draftOpen: boolean;
   readonly focusedSessionId: string | null;
   readonly focusedSessionInProject?: boolean;
@@ -72,6 +74,9 @@ export function mainTabForFocusChange(input: MainTabFocusChangeInput): MainTab {
 }
 
 export function mainPaneMode(input: MainPaneStateInput): MainPaneMode {
+  if (input.settingsOpen) {
+    return 'settings';
+  }
   if (input.newProjectOpen) {
     return 'new-project';
   }
@@ -115,7 +120,7 @@ function hiddenTabs(): MainTabVisibility {
 }
 
 export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibility {
-  if (input.newProjectOpen === true || input.draftOpen) {
+  if (input.settingsOpen === true || input.newProjectOpen === true || input.draftOpen) {
     return hiddenTabs();
   }
   if (input.projectOverviewOpen === true) {
