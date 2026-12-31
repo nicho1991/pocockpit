@@ -2,13 +2,8 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { countProjectSessions, projectDestinationName } from '../src/renderer/project-actions';
 import {
-  countProjectSessions,
-  projectDestinationName,
-  restoredProjectSelection,
-} from '../src/renderer/project-actions';
-import {
-  NEW_PROJECT_PROVISIONAL_NAME,
   PROJECT_NAME_EMPTY_ERROR,
   PROJECT_NAME_TOO_LONG_ERROR,
   PROJECT_RENAME_FAILED_ERROR,
@@ -30,8 +25,7 @@ const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf
 const htmlSource = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
 describe('Project inline editor validation', () => {
-  it('uses the provisional New Project name and prototype error copy', () => {
-    expect(NEW_PROJECT_PROVISIONAL_NAME).toBe('New Project');
+  it('uses the prototype Project rename error copy', () => {
     expect(PROJECT_NAME_EMPTY_ERROR).toBe('Enter a Project name.');
     expect(PROJECT_NAME_TOO_LONG_ERROR).toBe('Project name must be 60 characters or fewer.');
     expect(PROJECT_RENAME_FAILED_ERROR).toBe('Couldn’t rename Project.');
@@ -113,13 +107,6 @@ describe('Projects Variant B actions helpers', () => {
     ).toBe(2);
   });
 
-  it('restores the remembered previous selection only while that Project still exists', () => {
-    const remaining = [{ id: 'p_one' }, { id: 'p_two' }];
-    expect(restoredProjectSelection('p_one', remaining)).toBe('p_one');
-    expect(restoredProjectSelection('p_gone', remaining)).toBeNull();
-    expect(restoredProjectSelection(null, remaining)).toBeNull();
-  });
-
   it('uses the shared Ungrouped constant in renderer action helpers and menus', () => {
     expect(projectActionsSource).toContain('UNGROUPED_PROJECT_NAME');
     expect(projectActionsSource).not.toContain("'Ungrouped'");
@@ -170,7 +157,8 @@ describe('Projects Variant B shell source', () => {
     expect(rendererSource).toContain("buildMenuButton('Delete Project'");
     expect(rendererSource).toContain("kebab.dataset['action'] = 'toggle-project-menu';");
     expect(rendererSource).toContain("kebab.setAttribute('aria-label', 'Project actions');");
-    expect(rendererSource).toContain('includeNewProject: true');
+    expect(rendererSource).toContain("origin: 'header'");
+    expect(rendererSource).not.toContain('includeNewProject');
     expect(rendererSource).not.toContain('eyebrow');
   });
 
@@ -252,52 +240,32 @@ describe('Projects Variant B exact copy and actions', () => {
     expect(rendererSource).toContain('flatMap(');
   });
 
-  it('creates a provisional New Project through the bridge and supports cancel discard', () => {
-    expect(rendererSource).toContain(
-      'window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME)',
-    );
-    expect(rendererSource).toContain('window.pocockpit.selectProject(created.id);');
-    expect(rendererSource).toContain("focusAfterRender('#project-editor-input', true);");
-    expect(rendererSource).toContain('if (editor.provisional) {');
-    expect(rendererSource).toContain('window.pocockpit.deleteProject(editor.projectId)');
+  it('renames Projects inline through the bridge without provisional creation', () => {
     expect(rendererSource).toContain('window.pocockpit.renameProject(project.id, submission.name)');
     expect(rendererSource).toContain("'project-editor-title',");
-    expect(rendererSource).toContain("editor.provisional ? 'New Project' : 'Rename Project'");
+    expect(rendererSource).toContain(
+      "createElement('div', 'project-editor-title', 'Rename Project')",
+    );
     expect(rendererSource).toContain("createElement('span', 'editor-counter')");
     expect(rendererSource).toContain(
       "counter.classList.toggle('over', projectNameCounterOver(editor.value));",
     );
+    expect(rendererSource).not.toContain('provisional');
+    expect(rendererSource).not.toContain('previousSelectedProjectId');
   });
 
-  it('remembers the previous selection before create and restores it when a provisional Project is cancelled', () => {
-    const createFlow = rendererSource.slice(
-      rendererSource.indexOf('async function createProjectFlow'),
-      rendererSource.indexOf('function updateProjectEditorDom'),
-    );
-    expect(createFlow).toContain('const previousSelectedProjectId = view.selectedProjectId;');
-    expect(createFlow).toContain('previousSelectedProjectId,');
-    expect(createFlow).toContain('window.pocockpit.selectProject(created.id);');
-
+  it('cancels the inline rename editor without deleting the Project', () => {
     const cancel = rendererSource.slice(
       rendererSource.indexOf('function cancelProjectEditor'),
       rendererSource.indexOf('async function moveSessionToProject'),
     );
-    expect(cancel).toContain('restoredProjectSelection(');
-    expect(cancel).toContain('editor.previousSelectedProjectId');
-    expect(cancel).toContain('const deletion = window.pocockpit.deleteProject(editor.projectId);');
-    expect(cancel).toContain('window.pocockpit.selectProject(restoredSelection);');
-    expect(cancel).toContain('setDraftTargetProject(draft, null)');
-    expect(cancel).not.toContain('selectedProjectId: null');
+    expect(cancel).toContain('projectEditor = null;');
+    expect(cancel).toContain('projectEditorReturnFocus(editor.origin, editor.projectId)');
+    expect(cancel).not.toContain('window.pocockpit.deleteProject');
+    expect(cancel).not.toContain('setDraftTargetProject');
   });
 
-  it('targets the newly created inline Draft Project and retargets an existing Draft from New Session actions', () => {
-    const createFlow = rendererSource.slice(
-      rendererSource.indexOf('async function createProjectFlow'),
-      rendererSource.indexOf('function updateProjectEditorDom'),
-    );
-    expect(createFlow).toContain("if (origin === 'draft' && draftUi.draft !== null)");
-    expect(createFlow).toContain('setDraftTargetProject(draftUi.draft, created.id)');
-
+  it('retargets an existing Draft from New Session actions', () => {
     const openDraft = rendererSource.slice(
       rendererSource.indexOf('function openNewSessionDraft'),
       rendererSource.indexOf('function focusDraftPrompt'),
@@ -323,21 +291,21 @@ describe('Projects Variant B exact copy and actions', () => {
     expect(rendererSource).toContain("createElement('h2', 'draft-title', 'Draft Session')");
     expect(rendererSource).toContain("'Describe what pi should do…'");
     expect(rendererSource).toContain("'Choose a Working Directory and write a prompt to send.'");
-    expect(rendererSource).toContain(
-      "buildMenuButton('+ New Project…', 'menu-item menu-item-accent'",
-    );
     expect(rendererSource).toContain("createElement('span', 'field-label', 'Project')");
     expect(rendererSource).toContain("createElement('span', 'field-label', 'Working Directory')");
     expect(rendererSource).toContain("chip.title = 'Choose a Working Directory';");
     expect(rendererSource).toContain('window.pocockpit.chooseWorkingDirectory(');
-    expect(rendererSource).toContain('setDraftTargetProject(draftUi.draft, option.id)');
     expect(rendererSource).toContain('setDraftWorkingDirectory(draftUi.draft, path)');
-    expect(rendererSource).toContain('targetProjectId: latest.targetProjectId');
-    expect(rendererSource).toContain("workingDirectory: latest.workingDirectory ?? ''");
+    expect(rendererSource).toContain('targetProjectId: latestProjection.targetProjectId');
+    expect(rendererSource).toContain('workingDirectory: effectiveWorkingDirectory');
     expect(rendererSource).toContain('prepareDraft(');
     expect(rendererSource).toContain('canSendDraft(');
-    expect(rendererSource).not.toContain('chooseProject');
-    expect(rendererSource).not.toContain('Project directory');
+    const draftPane = rendererSource.slice(
+      rendererSource.indexOf('function renderDraftPane'),
+      rendererSource.indexOf('let rowFocusRestoredSessionId'),
+    );
+    expect(draftPane).not.toContain('chooseProjectDirectory');
+    expect(draftPane).not.toContain('Project directory');
     expect(rendererSource).not.toContain('Existing projects');
     expect(rendererSource).not.toContain('Quick pick');
   });
@@ -437,7 +405,7 @@ describe('Project archiving UI source', () => {
 
   it('keeps the fixed tab bar visible above archive pages with no active tab', () => {
     expect(rendererSource).toContain('const archiveOpen = archiveView !== null;');
-    expect(rendererSource).toContain('draftOpen: !archiveOpen && draftUi.draft !== null,');
+    expect(rendererSource).toContain("draftOpen: paneMode === 'draft',");
     expect(rendererSource).toContain("terminalTab.setAttribute('aria-selected', 'false');");
     expect(rendererSource).toContain("artifactsTab.setAttribute('aria-selected', 'false');");
     expect(rendererSource).toContain("sandboxesTab.setAttribute('aria-selected', 'false');");

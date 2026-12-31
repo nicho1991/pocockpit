@@ -6,9 +6,7 @@ export const PROJECT_SESSION_TABS = MAIN_TABS;
 
 export const UNGROUPED_SESSION_TABS = ['terminal', 'questions', 'artifacts', 'sandboxes'] as const;
 
-// `notes` stays in the union only so the not-yet-rewritten renderer (#135) compiles.
-// The Notes tab is retired: it is absent from MAIN_TABS and always falls back to Terminal.
-export type MainTab = (typeof MAIN_TABS)[number] | 'notes';
+export type MainTab = (typeof MAIN_TABS)[number];
 
 export type MainPaneMode =
   'new-project' | 'project-overview' | 'draft' | 'archive' | 'session' | 'idle';
@@ -48,8 +46,6 @@ export interface MainTabVisibility {
   readonly projectEnabled: boolean;
   readonly artifactsEnabled: boolean;
   readonly questionsEnabled: boolean;
-  /** Retired Notes tab; present only so the pre-#135 renderer compiles. */
-  readonly notesEnabled?: boolean;
 }
 
 export function mainPaneMode(input: MainPaneStateInput): MainPaneMode {
@@ -144,9 +140,6 @@ export function resolveMainTab(
   questionsEnabled: boolean = artifactsEnabled,
   projectEnabled = false,
 ): MainTab {
-  if (activeTab === 'notes') {
-    return 'terminal';
-  }
   if (activeTab === 'project' && !projectEnabled) {
     return 'terminal';
   }

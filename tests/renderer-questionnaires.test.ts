@@ -193,14 +193,14 @@ describe('Questionnaire entry helpers', () => {
 });
 
 describe('Questions tab shell', () => {
-  it('places the Questions tab and pane between Artifacts and Sandboxes', () => {
+  it('places the Questions tab and pane between Terminal and Artifacts', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
+      'tab-project',
       'tab-terminal',
-      'tab-artifacts',
       'tab-questions',
+      'tab-artifacts',
       'tab-sandboxes',
-      'tab-notes',
     ]);
     expect(html).toMatch(
       /<button\s+id="tab-questions"[\s\S]*?role="tab"[\s\S]*?aria-controls="questions-pane"[\s\S]*?>\s*Questions\s+<span\s+id="questionnaire-count"\s+class="tab-count">0<\/span>/u,
@@ -208,11 +208,11 @@ describe('Questions tab shell', () => {
     expect(html).toMatch(
       /<section\s+id="questions-pane"\s+class="questions-pane"\s+role="tabpanel"\s+aria-label="Questions"\s+hidden\s*>/u,
     );
-    const artifactsPane = html.indexOf('id="artifacts-pane"');
     const questionsPane = html.indexOf('id="questions-pane"');
+    const artifactsPane = html.indexOf('id="artifacts-pane"');
     const sandboxesPane = html.indexOf('id="sandboxes-pane"');
-    expect(artifactsPane).toBeLessThan(questionsPane);
-    expect(questionsPane).toBeLessThan(sandboxesPane);
+    expect(questionsPane).toBeLessThan(artifactsPane);
+    expect(artifactsPane).toBeLessThan(sandboxesPane);
   });
 
   it('wires a Questions tab click, count pill, disabled state and active attributes', () => {
@@ -222,7 +222,7 @@ describe('Questions tab shell', () => {
     );
     const sync = functionBody(rendererSource, 'syncMainPane');
     expect(sync).toContain(
-      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.questionsEnabled,\n    visibility.notesEnabled,\n  )',
+      'resolveMainTab(\n    activeMainTab,\n    visibility.artifactsEnabled,\n    visibility.questionsEnabled,\n    visibility.projectEnabled,\n  )',
     );
     expect(sync).toContain('questionsTab.disabled = !visibility.questionsEnabled;');
     expect(sync).toContain('questionnaireCount.textContent = String(totalQuestionnaires);');
@@ -234,8 +234,8 @@ describe('Questions tab shell', () => {
     expect(sync).toContain('hideQuestionsPane();');
     expect(sync).toContain('renderQuestionsPaneForFocused(');
     const questionsBranch = sync.slice(sync.indexOf("if (activeTab === 'questions') {"));
-    expect(questionsBranch).toContain('hideNotesPane();');
     expect(questionsBranch).toContain('hideArtifactsPane();');
+    expect(questionsBranch).not.toContain('renderProjectOverview');
     expect(functionBody(rendererSource, 'hideQuestionsPane')).toContain(
       'questionsPane.hidden = true;',
     );

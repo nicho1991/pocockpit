@@ -9,10 +9,6 @@ const SRC_DIR = join(ROOT, 'src');
 // Exports with no `src/` consumer on purpose: the allowlist reason states the test or dynamic entry.
 const ALLOWLIST = new Map([
   [
-    'src/shared/project-overview.ts:projectOverviewView',
-    'Project Overview view model is consumed by the renderer in #135; tests assert the settled view model and exact copy now',
-  ],
-  [
     'src/main/sandbox-child-extension.ts:default',
     'loaded by path as a pi-subagents required child extension in sandbox-child-registration.ts',
   ],
