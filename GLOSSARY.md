@@ -5,15 +5,31 @@ A desktop cockpit for running pi coding sessions in local Working Directories.
 ## Language
 
 **Project**:
-A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**. Within a **Project**, work happens on one feature branch per repo for the whole **Project** and opens one PR per repo, unless the user explicitly asks otherwise.
+A named, user-created grouping of **Sessions**, identified by a stable id, that owns one **Project Directory** and one **Project Branch**. Its **Sessions** have the **Project Directory** as their **Working Directory**. Within a **Project**, work happens on the **Project Branch** in every repo the **Project** touches, unless the user explicitly asks otherwise.
 _Avoid_: workspace, repo, folder
+
+**Project Directory**:
+The single filesystem directory a **Project** owns, chosen when the **Project** is created and fixed for its lifetime. Every **Session** of the **Project** has it as its **Working Directory**.
+_Avoid_: project root, workspace, folder
+
+**Project Branch**:
+The dedicated branch a **Project** owns, named with a generated random-word name of the form `feat/<color>-<city>-<animal>` (for example `feat/teal-kyoto-otter`). Every repo the **Project** touches uses the same **Project Branch** name; the branch is created only when work first starts in that repo.
+_Avoid_: integration branch, feature branch, project slug
+
+**Project Pull Request**:
+The pull request that merges one repo's **Project Branch** into that repo's default branch. Opened early as a Draft as soon as the **Project Branch** is first pushed, and marked ready when the **Project**'s work is done.
+_Avoid_: feature PR, integration PR, project PR
+
+**Slice PR**:
+A pull request for one slice of a **Project**'s work that targets the **Project Branch** instead of the repo's default branch.
+_Avoid_: child PR, sub-PR, feature PR
 
 **Project Note**:
 Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it.
 _Avoid_: scratchpad, memo, project description
 
 **Working Directory**:
-The filesystem directory a **Session**'s pi runtime runs in (`cwd`), chosen when its **Draft Session** is sent and fixed for the **Session**'s lifetime. Independent of **Projects**; relative **Artifact** paths resolve against it.
+The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**.
 _Avoid_: project, project root, folder
 
 **Ungrouped**:
