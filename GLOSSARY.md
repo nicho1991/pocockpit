@@ -24,12 +24,24 @@ _Avoid_: feature PR, integration PR, project PR
 A pull request for one slice of a **Project**'s work that targets the **Project Branch** instead of the repo's default branch.
 _Avoid_: child PR, sub-PR, feature PR
 
+**Project Overview**:
+The main-pane view of a **Project**: its **Project Directory**, **Project Branch**, the **Project**'s pull requests grouped by repo, **Project Note**, and **Sessions**. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and shown in the main pane when a **Project** is selected in the rail with no focused **Session**.
+_Avoid_: project dashboard, project home
+
+**Project Tab**:
+The first main-pane tab of a **Session** in a **Project**, ahead of the Terminal tab and the Questions Tab; renders the **Project Overview**. A **Session** with no **Project** (Ungrouped) has no **Project Tab**.
+_Avoid_: notes tab, overview tab
+
 **Project Note**:
-Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it.
+Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it. Written on the **Project Overview** or while creating the **Project** in the **Project Creation Dialog**.
 _Avoid_: scratchpad, memo, project description
 
+**Project Creation Dialog**:
+The form that creates a **Project**: its name, **Project Directory**, generated **Project Branch** with a reroll action, and an optional **Project Note**.
+_Avoid_: new project modal, project wizard
+
 **Working Directory**:
-The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**.
+The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**; an Ungrouped **Session** chooses its **Working Directory** freely.
 _Avoid_: project, project root, folder
 
 **Ungrouped**:
