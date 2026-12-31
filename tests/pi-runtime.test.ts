@@ -559,19 +559,21 @@ describe('startPiSession', () => {
     expect(note).toContain('terminal tui');
   });
 
-  it('registers the Project extension with live prompt context, project_state and project_notes tools', async () => {
+  it('registers the Project extension with live prompt context, current_project, all_projects and project_notes tools', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
     let notesPayload =
       '{"status":"project","project":{"id":"p_acme","name":"Acme"},"notes":"Ship small PRs."}';
     let requests = 0;
+    const filters: ({ readonly projectId?: string } | undefined)[] = [];
     let notesRequests = 0;
     const session = await startPiSession({
       cwd: projectDirectory,
       terminal: terminalStub,
       projectContext: () => project,
-      requestProjectState: () => {
+      requestProjectState: (filter) => {
         requests += 1;
+        filters.push(filter);
         return Promise.resolve(payload);
       },
       requestProjectNotes: () => {
@@ -583,7 +585,11 @@ describe('startPiSession', () => {
     const fake = createFakeExtensionApi();
     await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
 
-    expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state', 'project_notes']);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([
+      'current_project',
+      'all_projects',
+      'project_notes',
+    ]);
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
@@ -612,11 +618,11 @@ describe('startPiSession', () => {
     );
     expect(Object.keys(renamed.systemPromptOptions)).not.toContain('forceSystemPrompt');
 
-    const tool = fake.registered.find((candidate) => candidate.name === 'project_state');
-    if (tool === undefined) {
-      throw new Error('project_state was not registered');
+    const currentTool = fake.registered.find((candidate) => candidate.name === 'current_project');
+    if (currentTool === undefined) {
+      throw new Error('current_project was not registered');
     }
-    const toolResult = await tool.execute(
+    const toolResult = await currentTool.execute(
       'call-1',
       {},
       undefined,
@@ -624,9 +630,14 @@ describe('startPiSession', () => {
       {} as unknown as ExtensionToolContext,
     );
     expect(requests).toBe(1);
+    expect(filters).toEqual([{ projectId: 'p_acme' }]);
     expect(toolResult.content).toEqual([{ type: 'text', text: payload }]);
     payload = '{"projects":[],"sessions":[]}';
-    const nextResult = await tool.execute(
+    const allTool = fake.registered.find((candidate) => candidate.name === 'all_projects');
+    if (allTool === undefined) {
+      throw new Error('all_projects was not registered');
+    }
+    const nextResult = await allTool.execute(
       'call-2',
       {},
       undefined,
@@ -635,6 +646,7 @@ describe('startPiSession', () => {
     );
     expect(nextResult.content).toEqual([{ type: 'text', text: payload }]);
     expect(requests).toBe(2);
+    expect(filters).toEqual([{ projectId: 'p_acme' }, undefined]);
 
     const notesTool = fake.registered.find((candidate) => candidate.name === 'project_notes');
     if (notesTool === undefined) {

@@ -735,7 +735,7 @@ describe('Session Worker wrapper', () => {
     port.sent.length = 0;
     const requestProjectState = sessions[0]?.options.requestProjectState;
     if (requestProjectState === undefined) {
-      throw new Error('worker did not pass a project_state requester to pi');
+      throw new Error('worker did not pass a project state requester to pi');
     }
 
     const first = requestProjectState();
@@ -775,7 +775,7 @@ describe('Session Worker wrapper', () => {
     port.sent.length = 0;
     const requestProjectState = sessions[0]?.options.requestProjectState;
     if (requestProjectState === undefined) {
-      throw new Error('worker did not pass a project_state requester to pi');
+      throw new Error('worker did not pass a project state requester to pi');
     }
 
     const all = requestProjectState();
@@ -862,7 +862,7 @@ describe('Session Worker wrapper', () => {
     await tick();
     const requestProjectState = sessions[0]?.options.requestProjectState;
     if (requestProjectState === undefined) {
-      throw new Error('worker did not pass a project_state requester to pi');
+      throw new Error('worker did not pass a project state requester to pi');
     }
     const pending = requestProjectState();
 
