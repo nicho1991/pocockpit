@@ -18,6 +18,7 @@ import type {
 } from '../shared/bridge';
 import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
 import { PROJECT_NOTE_TAB_LABEL } from '../shared/project-note';
+import { moveToProjectCompatibility } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import type { MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
@@ -2307,19 +2308,28 @@ const contextMenu = createContextMenu({
     if (session === undefined) {
       return undefined;
     }
-    return { id: session.id, archived: session.archived, projectId: session.projectId };
+    return {
+      id: session.id,
+      archived: session.archived,
+      projectId: session.projectId,
+      workingDirectory: session.workingDirectory,
+    };
   },
-  projects: () =>
-    projectSidebar(
+  projects: (session) => {
+    const compatible = new Set(
+      moveToProjectCompatibility(catalog.projects, session).projects.map((project) => project.id),
+    );
+    return projectSidebar(
       catalog.projects,
       catalog.sessions,
       view,
       catalog.focusedSessionId,
     ).projects.flatMap((project) =>
-      project.ungrouped || project.id === null
+      project.ungrouped || project.id === null || !compatible.has(project.id)
         ? []
         : [{ id: project.id, name: project.name, initial: project.initial }],
-    ),
+    );
+  },
   sandboxStart: (sessionId) => {
     const session = catalog.sessions.find((entry) => entry.id === sessionId);
     if (session === undefined) {
