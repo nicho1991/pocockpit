@@ -10,6 +10,7 @@ import {
   parseOptionalProjectField,
 } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
+import { parseProjectTldrRecord } from '../shared/project-tldr';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
 import { parseWindowGeometry } from './window-geometry';
@@ -97,7 +98,13 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
-  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
+  const tldr = parseProjectTldrRecord(value['tldr']);
+  if (
+    directory === undefined ||
+    branch === undefined ||
+    initialRepoPaths === undefined ||
+    tldr === undefined
+  ) {
     return null;
   }
   const notes = typeof rawNotes === 'string' ? rawNotes : '';
@@ -109,6 +116,7 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
     directory,
     branch,
     initialRepoPaths,
+    ...(tldr === null ? {} : { tldr }),
   };
 }
 

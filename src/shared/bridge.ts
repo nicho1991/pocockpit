@@ -19,6 +19,7 @@ import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
 import { normalizeProjectName, parseInitialRepoPaths, parseOptionalProjectField } from './project';
+import { parseProjectTldrRecord } from './project-tldr';
 import { isProjectBranch } from './project-branch';
 import type { ProjectPullRequest, ProjectRepoState, ProjectReposSnapshot } from './project-repos';
 export type { ProjectReposSnapshot } from './project-repos';
@@ -1009,13 +1010,31 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
-  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
+  const tldr = parseProjectTldrRecord(value['tldr']);
+  const rawTldrUpdating = value['tldrUpdating'];
+  if (
+    directory === undefined ||
+    branch === undefined ||
+    initialRepoPaths === undefined ||
+    tldr === undefined ||
+    (rawTldrUpdating !== undefined && typeof rawTldrUpdating !== 'boolean')
+  ) {
     return null;
   }
   const name = normalizeProjectName(rawName);
   return name === null
     ? null
-    : { id, name, notes, archived: rawArchived === true, directory, branch, initialRepoPaths };
+    : {
+        id,
+        name,
+        notes,
+        archived: rawArchived === true,
+        directory,
+        branch,
+        initialRepoPaths,
+        ...(tldr === null ? {} : { tldr }),
+        ...(rawTldrUpdating === undefined ? {} : { tldrUpdating: rawTldrUpdating }),
+      };
 }
 
 export function parseCatalogSnapshot(value: unknown): CatalogSnapshot | null {

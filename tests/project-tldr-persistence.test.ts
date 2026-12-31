@@ -1,0 +1,241 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { createStateStore, parseAppState, readAppState } from '../src/main/app-state';
+import { createSessionStore } from '../src/main/session-store';
+
+const PARAGRAPH =
+  'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+
+const directories: string[] = [];
+
+function tempStatePath(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'pocockpit-tldr-'));
+  directories.push(directory);
+  return join(directory, 'state.json');
+}
+
+afterEach(() => {
+  while (directories.length > 0) {
+    const directory = directories.pop();
+    if (directory !== undefined) {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+const discover = () => Promise.resolve([]);
+
+describe('Project TLDR persistence', () => {
+  it('parses old Projects without a TLDR record as never written', () => {
+    const state = parseAppState({
+      catalog: {
+        version: 4,
+        projects: [
+          {
+            id: 'p_old',
+            name: 'Legacy',
+            notes: 'Keep',
+            archived: false,
+            directory: '/work/legacy',
+            branch: 'feat/teal-kyoto-otter',
+            initialRepoPaths: [],
+          },
+        ],
+        sessions: [],
+      },
+    });
+    expect(state?.catalog?.projects).toEqual([
+      {
+        id: 'p_old',
+        name: 'Legacy',
+        notes: 'Keep',
+        archived: false,
+        directory: '/work/legacy',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+      },
+    ]);
+    expect(state?.catalog?.projects[0]).not.toHaveProperty('tldr');
+  });
+
+  it('round-trips a succeeded TLDR record through state.json and the Session store', async () => {
+    const statePath = tempStatePath();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_one',
+              name: 'Payout reconciliation',
+              notes: 'Remember the freeze.',
+              archived: false,
+              directory: '/work/payout',
+              branch: 'feat/teal-kyoto-otter',
+              initialRepoPaths: [],
+              tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath, () => undefined),
+      discover,
+    });
+    const catalog = await store.refresh();
+    expect(catalog.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Payout reconciliation',
+        notes: 'Remember the freeze.',
+        archived: false,
+        directory: '/work/payout',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+      },
+    ]);
+    expect(readAppState(statePath, () => undefined)?.catalog?.projects).toEqual(catalog.projects);
+
+    store.renameProject('p_one', 'Renamed');
+    expect(readAppState(statePath, () => undefined)?.catalog?.projects).toEqual([
+      {
+        id: 'p_one',
+        name: 'Renamed',
+        notes: 'Remember the freeze.',
+        archived: false,
+        directory: '/work/payout',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+      },
+    ]);
+  });
+
+  it('round-trips a failed attempt with prior text and a failed first attempt', async () => {
+    const statePath = tempStatePath();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_prior',
+              name: 'Prior',
+              notes: '',
+              archived: false,
+              directory: '/work/prior',
+              branch: 'feat/teal-kyoto-otter',
+              initialRepoPaths: [],
+              tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+            },
+            {
+              id: 'p_first',
+              name: 'First',
+              notes: '',
+              archived: false,
+              directory: '/work/first',
+              branch: 'feat/amber-lisbon-otter',
+              initialRepoPaths: [],
+              tldr: { paragraph: null, lastAttempt: 'failed' },
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath, () => undefined),
+      discover,
+    });
+    const catalog = await store.refresh();
+    expect(catalog.projects.map((project) => project.tldr)).toEqual([
+      { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+      { paragraph: null, lastAttempt: 'failed' },
+    ]);
+  });
+
+  it('never persists live updating state and ignores a stray updating field on load', async () => {
+    const statePath = tempStatePath();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_one',
+              name: 'Acme',
+              notes: '',
+              archived: false,
+              directory: '/work/acme',
+              branch: 'feat/teal-kyoto-otter',
+              initialRepoPaths: [],
+              tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+              tldrUpdating: true,
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath, () => undefined),
+      discover,
+    });
+    const catalog = await store.refresh();
+    expect(catalog.projects[0]).not.toHaveProperty('tldrUpdating');
+    const persistedRaw = readFileSync(statePath, 'utf8');
+    expect(persistedRaw).not.toContain('tldrUpdating');
+    expect(readAppState(statePath, () => undefined)?.catalog?.projects[0]?.tldr).toEqual({
+      paragraph: PARAGRAPH,
+      lastAttempt: 'succeeded',
+    });
+  });
+
+  it('rejects malformed TLDR records while accepting absent, null and blank paragraphs', () => {
+    const project = {
+      id: 'p_one',
+      name: 'Acme',
+      notes: '',
+      archived: false,
+      directory: '/work/acme',
+      branch: 'feat/teal-kyoto-otter',
+      initialRepoPaths: [],
+    };
+    for (const tldr of [
+      'text',
+      7,
+      [],
+      { paragraph: PARAGRAPH },
+      { paragraph: 7, lastAttempt: 'succeeded' },
+      { paragraph: null, lastAttempt: 'cancelled' },
+    ]) {
+      const parsed = parseAppState({
+        catalog: { version: 4, projects: [{ ...project, tldr }], sessions: [] },
+      });
+      expect(parsed?.catalog?.projects).toEqual([]);
+    }
+    expect(
+      parseAppState({
+        catalog: { version: 4, projects: [{ ...project, tldr: null }], sessions: [] },
+      })?.catalog?.projects,
+    ).toEqual([project]);
+    expect(
+      parseAppState({
+        catalog: {
+          version: 4,
+          projects: [{ ...project, tldr: { paragraph: '  ', lastAttempt: 'failed' } }],
+          sessions: [],
+        },
+      })?.catalog?.projects,
+    ).toEqual([{ ...project, tldr: { paragraph: null, lastAttempt: 'failed' } }]);
+  });
+});

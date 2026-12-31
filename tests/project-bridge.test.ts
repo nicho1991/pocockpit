@@ -111,6 +111,34 @@ describe('Project Bridge v4 parsers', () => {
     ).toEqual({ ok: false, reason: 'failed', error: 'Couldn’t create Project.' });
   });
 
+  it('parses optional stored TLDR records and live updating flags and rejects malformed ones', () => {
+    const base = {
+      id: 'p_1',
+      name: 'Acme',
+      notes: '',
+      archived: false,
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      initialRepoPaths: [],
+    };
+    const tldr = { paragraph: 'Ships the ledger sync.', lastAttempt: 'failed' };
+    expect(parseProjectRecord(base)).toEqual(base);
+    expect(parseProjectRecord({ ...base, tldr })).toEqual({ ...base, tldr });
+    expect(parseProjectRecord({ ...base, tldr, tldrUpdating: true })).toEqual({
+      ...base,
+      tldr,
+      tldrUpdating: true,
+    });
+    for (const value of [
+      { ...base, tldr: 'text' },
+      { ...base, tldr: { paragraph: 7, lastAttempt: 'succeeded' } },
+      { ...base, tldr: { paragraph: null, lastAttempt: 'cancelled' } },
+      { ...base, tldrUpdating: 'yes' },
+    ]) {
+      expect(parseProjectRecord(value)).toBeNull();
+    }
+  });
+
   it('validates suggested branch, directory inspection and set-directory payloads', () => {
     expect(parseSuggestedProjectBranchRequest({})).toEqual({});
     expect(parseSuggestedProjectBranchRequest({ directory: '/proj/' })).toEqual({

@@ -28,7 +28,7 @@ import {
   suggestProjectBranch as suggestBranchName,
 } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
-import type { ProjectSummary } from '../shared/project';
+import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
@@ -296,9 +296,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     };
   };
 
+  const tldrUpdatingProjectIds = new Set<string>();
+
+  const overlayProject = (project: ProjectRecord): ProjectRecord => ({
+    ...project,
+    tldrUpdating: tldrUpdatingProjectIds.has(project.id),
+  });
+
   const snapshot = (): SessionCatalog => {
     const catalog = store.snapshot();
-    return { ...catalog, sessions: catalog.sessions.map(overlay) };
+    return {
+      ...catalog,
+      projects: catalog.projects.map(overlayProject),
+      sessions: catalog.sessions.map(overlay),
+    };
   };
 
   const notifyCatalog = (): void => {
