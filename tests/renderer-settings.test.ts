@@ -402,6 +402,10 @@ describe('Footprint tab renderer', () => {
     expect(keydown).toContain('if (footprintState.pendingConfirm !== null) {');
     expect(keydown).toContain("type: 'cancel-confirm'");
     expect(keydown).toContain('closeSettingsPage();');
+    const settingsEscape = keydown.slice(keydown.indexOf('if (settingsPageOpen) {'));
+    expect(settingsEscape.indexOf("type: 'cancel-confirm'")).toBeLessThan(
+      settingsEscape.indexOf('closeSettingsPage();'),
+    );
   });
 
   it('renders inline results below the detail header and reports failures inline', () => {
