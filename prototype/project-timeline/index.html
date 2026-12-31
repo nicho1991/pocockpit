@@ -1,0 +1,134 @@
+<!doctype html>
+<!-- PROTOTYPE host — throwaway. Question: What should the Project Timeline (Workflow Stages, Rounds, Stage Evidence, Stage Work Items, and stage launchers) look like on the Pocockpit Project Overview, with the Sidebar grouping Sessions by Workflow Stage? Switches between variants A (Timeline strip + document), B (Vertical stage ledger) and C (Now-first + round history), and drives scenario state via ?screen=. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocockpit — Project Timeline UI prototype</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:#12141a;color:#e6e9ef;font:13px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:block;background:#12141a}
+.switcher{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:8px;background:#1b1f27;color:#e6e9ef;border:1px solid #4a5263;border-radius:999px;padding:7px 10px 7px 12px;box-shadow:0 12px 36px rgba(0,0,0,.65),0 0 0 1px rgba(61,174,233,.28);white-space:nowrap;user-select:none}
+.proto-tag{background:#3daee9;color:#07131b;font-size:9.5px;font-weight:800;letter-spacing:.09em;padding:3px 7px;border-radius:999px;line-height:1.2}
+.pill-btn{width:28px;height:28px;border-radius:50%;border:1px solid #3a4150;background:#12141a;color:#e6e9ef;font-size:14px;line-height:1;display:inline-flex;align-items:center;justify-content:center;padding:0;flex:0 0 auto;cursor:pointer}
+.pill-btn:hover{background:rgba(255,255,255,.1);border-color:#3daee9}
+.pill-btn:focus-visible,.switcher select:focus-visible{outline:2px solid #3daee9;outline-offset:1px}
+.variant-label{min-width:220px;text-align:center;font-size:12.5px;font-weight:650;letter-spacing:.01em;color:#e6e9ef}
+.divider{width:1px;height:20px;background:#3a4150;flex:0 0 auto}
+.switcher select{background:#12141a;color:#e6e9ef;border:1px solid #3a4150;border-radius:6px;padding:5px 8px;font:inherit;font-size:12px;max-width:200px;cursor:pointer}
+.switcher select:hover{border-color:#3daee9}
+@media (max-width:720px){
+  .variant-label{min-width:120px}
+  .switcher{gap:5px;padding:6px 8px}
+}
+</style>
+</head>
+<body>
+<iframe id="frame" title="Pocockpit prototype"></iframe>
+<div class="switcher" role="group" aria-label="Prototype variant and scenario switcher">
+  <span class="proto-tag" title="Throwaway UI prototype — not the real app">PROTOTYPE</span>
+  <button type="button" id="prev" class="pill-btn" title="Previous variant (←)" aria-label="Previous variant">←</button>
+  <span id="variant-label" class="variant-label" aria-live="polite">A — Timeline strip + document</span>
+  <button type="button" id="next" class="pill-btn" title="Next variant (→)" aria-label="Next variant">→</button>
+  <span class="divider" aria-hidden="true"></span>
+  <select id="scenario" aria-label="Scenario">
+    <option value="active">Active — Prototype with evidence</option>
+    <option value="explore">Explore — Explore &amp; decide active</option>
+    <option value="done">Done prompt — Prototype looks done</option>
+    <option value="reentry">Re-entry — Round 1 history + Round 2</option>
+    <option value="launcher">Launcher — Draft Session composer</option>
+    <option value="mainpane">Main pane — Project selected, no Session</option>
+  </select>
+</div>
+<script>
+(function(){
+  'use strict';
+
+  var VARIANTS = [
+    { key: 'a', file: 'variant-a.html', name: 'Timeline strip + document' },
+    { key: 'b', file: 'variant-b.html', name: 'Vertical stage ledger' },
+    { key: 'c', file: 'variant-c.html', name: 'Now-first + round history' }
+  ];
+  var SCREENS = ['active', 'explore', 'done', 'reentry', 'launcher', 'mainpane'];
+
+  var frame = document.getElementById('frame');
+  var label = document.getElementById('variant-label');
+  var select = document.getElementById('scenario');
+  var prevBtn = document.getElementById('prev');
+  var nextBtn = document.getElementById('next');
+
+  function readUrl(){
+    var params = new URLSearchParams(location.search);
+    var variant = (params.get('variant') || 'a').toLowerCase();
+    if(!VARIANTS.some(function(v){ return v.key === variant; })) variant = 'a';
+    var screen = params.get('screen') || 'active';
+    if(SCREENS.indexOf(screen) === -1) screen = 'active';
+    return { variant: variant, screen: screen };
+  }
+
+  var state = readUrl();
+
+  function variantByKey(key){
+    return VARIANTS.filter(function(v){ return v.key === key; })[0] || VARIANTS[0];
+  }
+
+  function writeUrl(){
+    var params = new URLSearchParams(location.search);
+    params.set('variant', state.variant);
+    params.set('screen', state.screen);
+    history.replaceState(null, '', '?' + params.toString());
+  }
+
+  function render(){
+    var variant = variantByKey(state.variant);
+    label.textContent = variant.key.toUpperCase() + ' — ' + variant.name;
+    select.value = state.screen;
+    var src = variant.file + '?screen=' + encodeURIComponent(state.screen);
+    if(frame.getAttribute('src') !== src) frame.setAttribute('src', src);
+    writeUrl();
+    document.title = 'Pocockpit — ' + variant.key.toUpperCase() + ' ' + variant.name + ' / ' + state.screen;
+  }
+
+  function cycle(direction){
+    var index = VARIANTS.map(function(v){ return v.key; }).indexOf(state.variant);
+    if(index < 0) index = 0;
+    var nextIndex = (index + direction + VARIANTS.length) % VARIANTS.length;
+    state.variant = VARIANTS[nextIndex].key;
+    render();
+  }
+
+  function isTyping(target){
+    if(!target || !target.tagName) return false;
+    var tag = target.tagName.toLowerCase();
+    return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable === true;
+  }
+
+  function onKeydown(e){
+    if(e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if(isTyping(e.target)) return;
+    e.preventDefault();
+    cycle(e.key === 'ArrowRight' ? 1 : -1);
+  }
+
+  prevBtn.addEventListener('click', function(){ cycle(-1); });
+  nextBtn.addEventListener('click', function(){ cycle(1); });
+  select.addEventListener('change', function(){
+    state.screen = SCREENS.indexOf(select.value) !== -1 ? select.value : 'active';
+    render();
+  });
+
+  document.addEventListener('keydown', onKeydown);
+  frame.addEventListener('load', function(){
+    try {
+      if(frame.contentDocument) frame.contentDocument.addEventListener('keydown', onKeydown);
+    } catch(err){ /* cross-origin (e.g. file://) — host keys still work when host has focus */ }
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>
