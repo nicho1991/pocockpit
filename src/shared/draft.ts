@@ -1,5 +1,10 @@
-import { UNGROUPED_PROJECT_NAME } from './project';
+import { UNGROUPED_PROJECT_NAME, hasProjectTarget, normalizeProjectDirectory } from './project';
 import type { ProjectSummary } from './project';
+
+export const DRAFT_WORKING_DIRECTORY_LOCKED_LABEL = 'Locked';
+export const DRAFT_WORKING_DIRECTORY_LOCK_TITLE =
+  'Working Directory is locked to the Project Directory';
+export const DRAFT_NO_WORKING_DIRECTORY_LABEL = 'No Working Directory';
 
 export interface DraftState {
   readonly workingDirectory: string | null;
@@ -22,8 +27,13 @@ export interface DraftProjectOption {
 
 export interface DraftProjection {
   readonly workingDirectory: string | null;
+  readonly effectiveWorkingDirectory: string | null;
+  readonly storedWorkingDirectory: string | null;
   readonly workingDirectoryLabel: string;
   readonly chosen: boolean;
+  readonly locked: boolean;
+  readonly lockedLabel: string | null;
+  readonly lockTitle: string | null;
   readonly prompt: string;
   readonly canSend: boolean;
   readonly confirmOnDiscard: boolean;
@@ -56,6 +66,22 @@ function normalizeTargetProjectId(value: string | null): string | null {
   return normalized.length === 0 ? null : normalized;
 }
 
+function isDraftTargetProject(project: ProjectSummary): boolean {
+  return hasProjectTarget(project);
+}
+
+function findDraftTargetProject(
+  targetProjectId: string | null,
+  projects: readonly ProjectSummary[],
+): ProjectSummary | undefined {
+  if (targetProjectId === null) {
+    return undefined;
+  }
+  return projects.find(
+    (project) => project.id === targetProjectId && isDraftTargetProject(project),
+  );
+}
+
 export function openDraft(current: DraftState | null): DraftState {
   return current ?? EMPTY_DRAFT;
 }
@@ -71,7 +97,9 @@ export function defaultDraftTargetProjectId(
   if (selectedProjectId === null) {
     return null;
   }
-  return projects.some((project) => project.id === selectedProjectId && !project.archived)
+  return projects.some(
+    (project) => project.id === selectedProjectId && isDraftTargetProject(project),
+  )
     ? selectedProjectId
     : null;
 }
@@ -88,11 +116,17 @@ export function setDraftPrompt(draft: DraftState, prompt: string): DraftState {
   return { ...draft, prompt };
 }
 
-export function canSendDraft(draft: DraftState): boolean {
-  return (
-    normalizeOptionalWorkingDirectory(draft.workingDirectory) !== null &&
-    draft.prompt.trim().length > 0
+export function canSendDraft(draft: DraftState, projects: readonly ProjectSummary[] = []): boolean {
+  const storedWorkingDirectory = normalizeOptionalWorkingDirectory(draft.workingDirectory);
+  const targetProject = findDraftTargetProject(
+    normalizeTargetProjectId(draft.targetProjectId),
+    projects,
   );
+  const effectiveWorkingDirectory =
+    targetProject !== undefined
+      ? normalizeProjectDirectory(targetProject.directory)
+      : storedWorkingDirectory;
+  return effectiveWorkingDirectory !== null && draft.prompt.trim().length > 0;
 }
 
 export function isDraftEmpty(draft: DraftState): boolean {
@@ -131,26 +165,32 @@ export function projectDraft(
   draft: DraftState,
   projects: readonly ProjectSummary[],
 ): DraftProjection {
-  const workingDirectory = normalizeOptionalWorkingDirectory(draft.workingDirectory);
+  const storedWorkingDirectory = normalizeOptionalWorkingDirectory(draft.workingDirectory);
   const requestedTarget = normalizeTargetProjectId(draft.targetProjectId);
-  const targetProject =
-    requestedTarget === null
-      ? undefined
-      : projects.find((project) => project.id === requestedTarget && !project.archived);
+  const targetProject = findDraftTargetProject(requestedTarget, projects);
   const targetProjectId = targetProject?.id ?? null;
   const targetLabel = targetProject?.name ?? UNGROUPED_PROJECT_NAME;
+  const targetDirectory =
+    targetProject === undefined ? null : normalizeProjectDirectory(targetProject.directory);
+  const locked = targetDirectory !== null;
+  const effectiveWorkingDirectory = targetDirectory ?? storedWorkingDirectory;
   return {
-    workingDirectory,
-    workingDirectoryLabel: workingDirectory ?? 'No Working Directory',
-    chosen: workingDirectory !== null,
+    workingDirectory: effectiveWorkingDirectory,
+    effectiveWorkingDirectory,
+    storedWorkingDirectory,
+    workingDirectoryLabel: effectiveWorkingDirectory ?? DRAFT_NO_WORKING_DIRECTORY_LABEL,
+    chosen: effectiveWorkingDirectory !== null,
+    locked,
+    lockedLabel: locked ? DRAFT_WORKING_DIRECTORY_LOCKED_LABEL : null,
+    lockTitle: locked ? DRAFT_WORKING_DIRECTORY_LOCK_TITLE : null,
     prompt: draft.prompt,
-    canSend: canSendDraft(draft),
+    canSend: effectiveWorkingDirectory !== null && draft.prompt.trim().length > 0,
     confirmOnDiscard: shouldConfirmDiscard(draft),
     targetProjectId,
     targetLabel,
     projectOptions: [
       ...projects
-        .filter((project) => !project.archived)
+        .filter((project) => isDraftTargetProject(project))
         .map((project) => ({
           id: project.id,
           name: project.name,

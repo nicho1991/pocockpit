@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  DRAFT_WORKING_DIRECTORY_LOCKED_LABEL,
+  DRAFT_WORKING_DIRECTORY_LOCK_TITLE,
   EMPTY_DRAFT,
   canSendDraft,
   defaultDraftTargetProjectId,
@@ -19,8 +21,20 @@ import type { ProjectSummary } from '../src/shared/project';
 import type { SessionSummary } from '../src/shared/session';
 
 const projects: readonly ProjectSummary[] = [
-  { id: 'p_alpha', name: 'Alpha', archived: false },
-  { id: 'p_beta', name: 'Beta', archived: false },
+  {
+    id: 'p_alpha',
+    name: 'Alpha',
+    archived: false,
+    directory: '/work/alpha',
+    branch: 'feat/teal-kyoto-otter',
+  },
+  {
+    id: 'p_beta',
+    name: 'Beta',
+    archived: false,
+    directory: '/work/beta',
+    branch: 'feat/amber-lisbon-otter',
+  },
 ];
 
 describe('Draft Session state', () => {
@@ -101,57 +115,127 @@ describe('Draft Session state', () => {
     expect(shouldConfirmDiscard(setDraftPrompt(EMPTY_DRAFT, 'work'))).toBe(true);
   });
 
-  it('projects the Working Directory chooser, target Project picker and Send gating', () => {
-    const draft = setDraftPrompt(
-      setDraftTargetProject(setDraftWorkingDirectory(EMPTY_DRAFT, '/work/beta'), 'p_beta'),
-      'Add a toggle',
-    );
+  it('locks the effective Working Directory to the target Project Directory', () => {
+    const draft = setDraftPrompt(setDraftTargetProject(EMPTY_DRAFT, 'p_beta'), 'Add a toggle');
     const projection = projectDraft(draft, projects);
 
-    expect(projection).toEqual({
+    expect(projection).toMatchObject({
       workingDirectory: '/work/beta',
+      effectiveWorkingDirectory: '/work/beta',
+      storedWorkingDirectory: null,
       workingDirectoryLabel: '/work/beta',
       chosen: true,
+      locked: true,
+      lockedLabel: 'Locked',
+      lockTitle: DRAFT_WORKING_DIRECTORY_LOCK_TITLE,
       prompt: 'Add a toggle',
       canSend: true,
       confirmOnDiscard: true,
       targetProjectId: 'p_beta',
       targetLabel: 'Beta',
-      projectOptions: [
-        { id: 'p_alpha', name: 'Alpha', ungrouped: false, selected: false },
-        { id: 'p_beta', name: 'Beta', ungrouped: false, selected: true },
-        { id: null, name: 'Ungrouped', ungrouped: true, selected: false },
-      ],
     });
+    expect(projection.projectOptions).toEqual([
+      { id: 'p_alpha', name: 'Alpha', ungrouped: false, selected: false },
+      { id: 'p_beta', name: 'Beta', ungrouped: false, selected: true },
+      { id: null, name: 'Ungrouped', ungrouped: true, selected: false },
+    ]);
+    expect(DRAFT_WORKING_DIRECTORY_LOCKED_LABEL).toBe('Locked');
   });
 
-  it('projects a deleted target Project as Ungrouped', () => {
-    const draft = setDraftTargetProject(
+  it('projects a deleted or legacy target Project as Ungrouped', () => {
+    const mixed: readonly ProjectSummary[] = [
+      ...projects,
+      { id: 'p_legacy', name: 'Legacy', archived: false, directory: null, branch: null },
+    ];
+    const deleted = setDraftTargetProject(
       setDraftWorkingDirectory(EMPTY_DRAFT, '/work/new'),
       'p_gone',
     );
-    const projection = projectDraft(draft, projects);
+    const deletedProjection = projectDraft(deleted, mixed);
+    expect(deletedProjection.targetProjectId).toBeNull();
+    expect(deletedProjection.targetLabel).toBe('Ungrouped');
+    expect(deletedProjection.locked).toBe(false);
+    expect(deletedProjection.effectiveWorkingDirectory).toBe('/work/new');
+    expect(deletedProjection.projectOptions.map((option) => option.id)).toEqual([
+      'p_alpha',
+      'p_beta',
+      null,
+    ]);
 
-    expect(projection.targetProjectId).toBeNull();
-    expect(projection.targetLabel).toBe('Ungrouped');
-    expect(projection.canSend).toBe(false);
-    expect(projection.projectOptions.at(-1)).toEqual({
-      id: null,
-      name: 'Ungrouped',
-      ungrouped: true,
-      selected: true,
-    });
-    expect(projection.projectOptions.slice(0, 2).every((option) => !option.selected)).toBe(true);
+    const legacy = setDraftTargetProject(
+      setDraftWorkingDirectory(EMPTY_DRAFT, '/work/mine'),
+      'p_legacy',
+    );
+    const legacyProjection = projectDraft(legacy, mixed);
+    expect(legacyProjection.targetProjectId).toBeNull();
+    expect(legacyProjection.targetLabel).toBe('Ungrouped');
+    expect(legacyProjection.locked).toBe(false);
+    expect(legacyProjection.effectiveWorkingDirectory).toBe('/work/mine');
+    expect(legacyProjection.projectOptions.some((option) => option.id === 'p_legacy')).toBe(false);
   });
 
-  it('labels an unchosen Working Directory chooser', () => {
+  it('labels an unchosen Working Directory chooser as unlocked', () => {
     const projection = projectDraft(EMPTY_DRAFT, projects);
     expect(projection.workingDirectory).toBeNull();
+    expect(projection.effectiveWorkingDirectory).toBeNull();
     expect(projection.workingDirectoryLabel).toBe('No Working Directory');
     expect(projection.chosen).toBe(false);
+    expect(projection.locked).toBe(false);
+    expect(projection.lockedLabel).toBeNull();
+    expect(projection.lockTitle).toBeNull();
     expect(projection.confirmOnDiscard).toBe(false);
     expect(projection.targetProjectId).toBeNull();
     expect(projection.targetLabel).toBe('Ungrouped');
+  });
+});
+
+describe('Draft Session lock switching', () => {
+  it('restores the stored Working Directory when switching a Project target back to Ungrouped', () => {
+    const stored = setDraftWorkingDirectory(EMPTY_DRAFT, '/work/mine');
+    const targeted = setDraftTargetProject(stored, 'p_alpha');
+    const lockedProjection = projectDraft(targeted, projects);
+    expect(lockedProjection.locked).toBe(true);
+    expect(lockedProjection.effectiveWorkingDirectory).toBe('/work/alpha');
+    expect(lockedProjection.storedWorkingDirectory).toBe('/work/mine');
+
+    const ungrouped = setDraftTargetProject(targeted, null);
+    const unlockedProjection = projectDraft(ungrouped, projects);
+    expect(unlockedProjection.locked).toBe(false);
+    expect(unlockedProjection.effectiveWorkingDirectory).toBe('/work/mine');
+    expect(unlockedProjection.workingDirectory).toBe('/work/mine');
+    expect(unlockedProjection.workingDirectoryLabel).toBe('/work/mine');
+    expect(unlockedProjection.lockedLabel).toBeNull();
+
+    const relocked = projectDraft(setDraftTargetProject(ungrouped, 'p_beta'), projects);
+    expect(relocked.locked).toBe(true);
+    expect(relocked.effectiveWorkingDirectory).toBe('/work/beta');
+    expect(relocked.storedWorkingDirectory).toBe('/work/mine');
+  });
+
+  it('allows Send for a locked Project Draft without a stored Working Directory', () => {
+    const draft = setDraftPrompt(setDraftTargetProject(EMPTY_DRAFT, 'p_beta'), 'Add a toggle');
+    expect(canSendDraft(draft, projects)).toBe(true);
+    expect(projectDraft(draft, projects).canSend).toBe(true);
+    expect(canSendDraft(setDraftTargetProject(EMPTY_DRAFT, 'p_beta'), projects)).toBe(false);
+    expect(canSendDraft(setDraftPrompt(EMPTY_DRAFT, 'No directory'))).toBe(false);
+  });
+
+  it('restores the last used Working Directory when opening Ungrouped from a locked Project Draft', () => {
+    const draft = draftForNewSession(null, 'p_beta', '/work/last', projects);
+    expect(draft).toEqual({
+      workingDirectory: '/work/last',
+      targetProjectId: 'p_beta',
+      prompt: '',
+    });
+    expect(projectDraft(draft, projects).effectiveWorkingDirectory).toBe('/work/beta');
+
+    const ungrouped = draftForNewSession(
+      setDraftPrompt(draft, 'Keep'),
+      null,
+      '/work/last',
+      projects,
+    );
+    expect(projectDraft(ungrouped, projects).effectiveWorkingDirectory).toBe('/work/last');
   });
 });
 
@@ -161,6 +245,15 @@ describe('Draft Session defaults', () => {
     expect(defaultDraftTargetProjectId(null, projects)).toBeNull();
     expect(defaultDraftTargetProjectId('p_gone', projects)).toBeNull();
     expect(defaultDraftTargetProjectId('p_alpha', [])).toBeNull();
+  });
+
+  it('rejects legacy Projects without a Project Directory as targets', () => {
+    const mixed: readonly ProjectSummary[] = [
+      ...projects,
+      { id: 'p_legacy', name: 'Legacy', archived: false, directory: null, branch: null },
+    ];
+    expect(defaultDraftTargetProjectId('p_legacy', mixed)).toBeNull();
+    expect(defaultDraftTargetProjectId('p_alpha', mixed)).toBe('p_alpha');
   });
 
   it('defaults the Working Directory to the last used directory when present', () => {
@@ -199,7 +292,7 @@ describe('Draft Session defaults', () => {
       ),
       'Add a toggle',
     );
-    expect(canSendDraft(draft)).toBe(true);
+    expect(canSendDraft(draft, projects)).toBe(true);
     expect(projectDraft(draft, projects).targetProjectId).toBe('p_beta');
     expect(projectDraft(draft, projects).projectOptions[1]?.selected).toBe(true);
   });
@@ -256,8 +349,20 @@ describe('New Session affordance targeting an open Draft', () => {
 
 describe('Draft Session targets with Archived Projects', () => {
   const mixedProjects: readonly ProjectSummary[] = [
-    { id: 'p_active', name: 'Active', archived: false },
-    { id: 'p_archived', name: 'Archived', archived: true },
+    {
+      id: 'p_active',
+      name: 'Active',
+      archived: false,
+      directory: '/work/active',
+      branch: 'feat/teal-kyoto-otter',
+    },
+    {
+      id: 'p_archived',
+      name: 'Archived',
+      archived: true,
+      directory: '/work/archived',
+      branch: 'feat/amber-lisbon-otter',
+    },
   ];
 
   it('excludes archived Projects from options and falls back to Ungrouped', () => {

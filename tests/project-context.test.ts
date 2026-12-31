@@ -39,9 +39,28 @@ describe('Project prompt context wording', () => {
     expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false })).toBe(
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
-        'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
         'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
-        'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+  });
+
+  it('includes the Project Directory, Project Branch and workflow rule when set', () => {
+    expect(
+      projectPromptContext({
+        id: 'p_teal',
+        name: 'Acme',
+        archived: false,
+        directory: '/work/acme',
+        branch: 'feat/teal-kyoto-otter',
+      }),
+    ).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_teal).',
+        'Project Directory: /work/acme',
+        'Project Branch: feat/teal-kyoto-otter',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
     );
   });
@@ -49,7 +68,7 @@ describe('Project prompt context wording', () => {
   it('renders the exact Ungrouped wording for null, missing or blank Projects', () => {
     const expected = [
       'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
-      'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+      'No Project applies to this Session: it is not a member of any Project, and none of the Project Directory, Project Branch, or Project workflow rules apply.',
       'Call all_projects to read the current Projects and Sessions.',
     ].join('\n');
     expect(projectPromptContext(null)).toBe(expected);
@@ -110,9 +129,9 @@ describe('project state payload builder', () => {
     expect(text).toBe(JSON.stringify(payload));
     expect(Object.keys(payload)).toEqual(['projects', 'sessions']);
     expect(payload.projects).toEqual([
-      { id: 'p_acme', name: 'Acme' },
-      { id: 'p_empty', name: 'Empty' },
-      { id: 'p_beta', name: 'Beta' },
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+      { id: 'p_empty', name: 'Empty', directory: null, branch: null },
+      { id: 'p_beta', name: 'Beta', directory: null, branch: null },
     ]);
     expect(payload.sessions.map((entry) => entry.id)).toEqual([
       'a-new',
@@ -156,6 +175,32 @@ describe('project state payload builder', () => {
     expect('truncated' in payload).toBe(false);
     expect('projectsTotal' in payload).toBe(false);
     expect('sessionsTotal' in payload).toBe(false);
+  });
+
+  it('includes each Project directory and branch in the state payload', () => {
+    const text = buildProjectStatePayload({
+      projects: [
+        {
+          id: 'p_teal',
+          name: 'Teal',
+          archived: false,
+          directory: '/work/teal',
+          branch: 'feat/teal-kyoto-otter',
+        },
+        { id: 'p_legacy', name: 'Legacy', archived: false },
+      ],
+      sessions: [],
+      focusedSessionId: null,
+    });
+    expect(parsePayload(text).projects).toEqual([
+      {
+        id: 'p_teal',
+        name: 'Teal',
+        directory: '/work/teal',
+        branch: 'feat/teal-kyoto-otter',
+      },
+      { id: 'p_legacy', name: 'Legacy', directory: null, branch: null },
+    ]);
   });
 
   it('uses the same recency comparator and tie-break as the Sidebar projection', () => {
@@ -218,7 +263,7 @@ describe('project state payload builder', () => {
     expect(over.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
     expect(over.sessions[0]?.id).toBe('s000');
     expect(over.sessions.at(-1)?.id).toBe('s199');
-    expect(over.projects).toEqual([{ id: 'p_one', name: 'One' }]);
+    expect(over.projects).toEqual([{ id: 'p_one', name: 'One', directory: null, branch: null }]);
     expect(over.truncated).toBe(true);
     expect(over.projectsTotal).toBe(1);
     expect(over.sessionsTotal).toBe(201);
@@ -255,7 +300,9 @@ describe('project state payload builder', () => {
     const payload = parsePayload(text);
 
     expect(text).toBe(JSON.stringify(payload));
-    expect(payload.projects).toEqual([{ id: 'p_acme', name: 'Acme' }]);
+    expect(payload.projects).toEqual([
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+    ]);
     expect(payload.sessions.map((entry) => entry.id)).toEqual(['a-active', 'a-archived']);
     expect(payload.sessions[1]).toMatchObject({ archived: true, focused: false });
     expect('truncated' in payload).toBe(false);
@@ -313,7 +360,9 @@ describe('project state payload builder', () => {
         { projectId: 'p_acme' },
       ),
     );
-    expect(payload.projects).toEqual([{ id: 'p_acme', name: 'Acme' }]);
+    expect(payload.projects).toEqual([
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+    ]);
     expect(payload.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
     expect(payload.sessions.some((entry) => entry.id === 'b-1')).toBe(false);
     expect(payload.truncated).toBe(true);
@@ -342,8 +391,8 @@ describe('project state payload builder', () => {
 
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(PROJECT_STATE_MAX_BYTES);
     expect(payload.projects).toEqual([
-      { id: 'p_one', name: 'One' },
-      { id: 'p_two', name: 'Two' },
+      { id: 'p_one', name: 'One', directory: null, branch: null },
+      { id: 'p_two', name: 'Two', directory: null, branch: null },
     ]);
     expect(payload.truncated).toBe(true);
     expect(payload.projectsTotal).toBe(2);
@@ -361,9 +410,28 @@ describe('project_notes payload', () => {
       name: 'Acme',
       notes: 'Ship small PRs.\nAsk before reading notes.',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     },
-    { id: 'p_empty', name: 'Empty', notes: '', archived: false },
-    { id: 'p_blank', name: 'Blank', notes: '   \n\t ', archived: false },
+    {
+      id: 'p_empty',
+      name: 'Empty',
+      notes: '',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    },
+    {
+      id: 'p_blank',
+      name: 'Blank',
+      notes: '   \n\t ',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    },
   ];
   const notesSessions: readonly SessionSummary[] = [
     session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
@@ -463,6 +531,9 @@ describe('Project notes stay out of prompts and project state payloads', () => {
       name: 'Acme',
       notes: 'Ship small PRs.\nAsk before reading notes.',
       archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
     };
     const text = projectPromptContext(project);
     expect(text).toBe(projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }));
@@ -476,8 +547,19 @@ describe('Project notes stay out of prompts and project state payloads', () => {
         name: 'Acme',
         notes: 'Ship small PRs.\nAsk before reading notes.',
         archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
       },
-      { id: 'p_empty', name: 'Empty', notes: '', archived: false },
+      {
+        id: 'p_empty',
+        name: 'Empty',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
     ];
     const sessions: readonly SessionSummary[] = [
       session('a1', { projectId: 'p_acme', modifiedAt: '2025-01-02T00:00:00.000Z' }),
@@ -485,8 +567,8 @@ describe('Project notes stay out of prompts and project state payloads', () => {
     const text = buildProjectStatePayload({ projects, sessions, focusedSessionId: null });
     expect(JSON.parse(text)).toEqual({
       projects: [
-        { id: 'p_acme', name: 'Acme' },
-        { id: 'p_empty', name: 'Empty' },
+        { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+        { id: 'p_empty', name: 'Empty', directory: null, branch: null },
       ],
       sessions: [
         {

@@ -23,25 +23,27 @@ function tabButtonId(label: string): string | null {
 }
 
 describe('Sandboxes main tab shell', () => {
-  it('declares Terminal, Artifacts, Questions, Sandboxes and Notes tabs in order with counts', () => {
+  it('declares Project, Terminal, Questions, Artifacts and Sandboxes tabs in order with counts', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
+      'tab-project',
       'tab-terminal',
-      'tab-artifacts',
       'tab-questions',
+      'tab-artifacts',
       'tab-sandboxes',
-      'tab-notes',
     ]);
-    expect(tabButtonId('Artifacts')).toBe('tab-artifacts');
+    expect(tabButtonId('Project')).toBe('tab-project');
+    expect(tabButtonId('Terminal')).toBe('tab-terminal');
     expect(tabButtonId('Questions')).toBe('tab-questions');
+    expect(tabButtonId('Artifacts')).toBe('tab-artifacts');
     expect(tabButtonId('Sandboxes')).toBe('tab-sandboxes');
-    expect(tabButtonId('Notes')).toBe('tab-notes');
     expect(html).toContain('id="artifact-count"');
     expect(html).toContain('id="questionnaire-count"');
     expect(html).toContain('id="sandbox-count"');
     expect(html).toContain('id="questions-pane"');
     expect(html).toContain('id="sandboxes-pane"');
-    expect(html).toContain('id="notes-pane"');
+    expect(html).toContain('id="project-pane"');
+    expect(html).not.toContain('id="notes-pane"');
   });
 
   it('wires the pane through the validated snapshot bridge and tab visibility rules', () => {

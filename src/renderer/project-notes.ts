@@ -1,28 +1,27 @@
 import {
-  PROJECT_NOTE_FOOTER,
-  PROJECT_NOTE_HEADING,
   PROJECT_NOTE_SAVE_DEBOUNCE_MS,
   PROJECT_NOTE_STATUS_SAVING,
-  projectNoteAriaLabel,
-  projectNotePlaceholder,
   projectNoteStatus,
-  projectNoteSubtitle,
 } from '../shared/project-note';
-import type { ProjectRecord } from '../shared/project';
 
-export interface ProjectNotesModel {
-  readonly project: ProjectRecord | null;
-}
-
-export interface ProjectNotesPaneOptions {
+export interface ProjectNoteAutosaveOptions {
   readonly save: (projectId: string, notes: string) => Promise<boolean>;
 }
 
-export interface ProjectNotesPane {
-  render(model: ProjectNotesModel): void;
+export interface ProjectNoteBinding {
+  readonly projectId: string;
+  readonly notes: string;
+  readonly placeholder: string;
+  readonly ariaLabel: string;
+  readonly editor: HTMLTextAreaElement;
+  readonly status: HTMLElement;
+}
+
+export interface ProjectNoteAutosave {
+  sync(binding: ProjectNoteBinding): void;
   flushPending(): Promise<void>;
   forgetProject(projectId: string): void;
-  clear(): void;
+  detach(): void;
 }
 
 interface PendingNote {
@@ -31,34 +30,18 @@ interface PendingNote {
 }
 
 interface NoteElements {
-  readonly pillLabel: HTMLElement;
-  readonly subtitle: HTMLElement;
-  readonly status: HTMLElement;
   readonly editor: HTMLTextAreaElement;
+  readonly status: HTMLElement;
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  className = '',
-  text?: string,
-): HTMLElementTagNameMap[K] {
-  const element = document.createElement(tag);
-  if (className.length > 0) {
-    element.className = className;
-  }
-  if (text !== undefined) {
-    element.textContent = text;
-  }
-  return element;
-}
-
-export function createProjectNotesPane(
-  pane: HTMLElement,
-  options: ProjectNotesPaneOptions,
-): ProjectNotesPane {
+export function createProjectNoteAutosave(
+  options: ProjectNoteAutosaveOptions,
+): ProjectNoteAutosave {
   let renderedProjectId: string | null = null;
-  let currentProject: ProjectRecord | null = null;
+  let currentProjectId: string | null = null;
+  let currentNotes = '';
   let elements: NoteElements | null = null;
+  let wiredEditor: HTMLTextAreaElement | null = null;
   let pending: PendingNote | null = null;
   let timer: number | null = null;
   const savingProjects = new Map<string, number>();
@@ -74,20 +57,19 @@ export function createProjectNotesPane(
     return pending?.projectId === projectId ? pending : null;
   }
 
-  function statusText(project: ProjectRecord): string {
-    const currentPending = pendingFor(project.id);
-    if (currentPending !== null || (savingProjects.get(project.id) ?? 0) > 0) {
+  function statusText(projectId: string, notes: string): string {
+    if (pendingFor(projectId) !== null || (savingProjects.get(projectId) ?? 0) > 0) {
       return PROJECT_NOTE_STATUS_SAVING;
     }
-    const notes = elements?.editor.value ?? project.notes;
-    return projectNoteStatus(notes, false);
+    const value = renderedProjectId === projectId ? (elements?.editor.value ?? notes) : notes;
+    return projectNoteStatus(value, false);
   }
 
   function updateStatusDom(): void {
-    if (elements === null || currentProject === null) {
+    if (elements === null || currentProjectId === null) {
       return;
     }
-    elements.status.textContent = statusText(currentProject);
+    elements.status.textContent = statusText(currentProjectId, currentNotes);
   }
 
   async function flush(): Promise<void> {
@@ -128,46 +110,14 @@ export function createProjectNotesPane(
     }, PROJECT_NOTE_SAVE_DEBOUNCE_MS);
   }
 
-  function buildElements(project: ProjectRecord): NoteElements {
-    const page = el('div', 'project-note-page');
-    page.setAttribute('role', 'tabpanel');
-    page.setAttribute('aria-label', PROJECT_NOTE_HEADING);
-    const inner = el('div', 'project-note-inner');
-    const head = el('header', 'project-note-head');
-    const headText = el('div', 'project-note-head-text');
-    const titleRow = el('div', 'project-note-title-row');
-    const title = el('h2', 'project-note-title', PROJECT_NOTE_HEADING);
-    const pill = el('span', 'project-pill');
-    pill.title = 'Project';
-    const pillDot = el('span', 'pill-dot');
-    pillDot.setAttribute('aria-hidden', 'true');
-    const pillLabel = el('span', 'pill-label', project.name);
-    pill.append(pillDot, pillLabel);
-    titleRow.append(title, pill);
-    const subtitle = el('p', 'project-note-sub', projectNoteSubtitle(project.name));
-    headText.append(titleRow, subtitle);
-    const status = el('span', 'project-note-status');
-    status.dataset['projectNoteStatus'] = 'true';
-    status.setAttribute('role', 'status');
-    status.setAttribute('aria-live', 'polite');
-    head.append(headText, status);
-    const card = el('div', 'project-note-card');
-    const editor = el('textarea', 'project-note-editor');
-    editor.id = 'project-note-editor';
-    editor.dataset['projectNoteEditor'] = 'true';
-    editor.spellcheck = true;
-    editor.value = pending?.projectId === project.id ? pending.notes : project.notes;
-    const footer = el('p', 'project-note-foot', PROJECT_NOTE_FOOTER);
-    card.append(editor);
-    inner.append(head, card, footer);
-    page.append(inner);
-    pane.replaceChildren(page);
-    return { pillLabel, subtitle, status, editor };
-  }
-
-  function wireEditor(editor: HTMLTextAreaElement, projectId: string): void {
+  function wireEditor(editor: HTMLTextAreaElement): void {
+    if (wiredEditor === editor) {
+      return;
+    }
+    wiredEditor = editor;
     editor.addEventListener('input', () => {
-      if (renderedProjectId === null || renderedProjectId !== projectId) {
+      const projectId = renderedProjectId;
+      if (projectId === null) {
         return;
       }
       pending = { projectId, notes: editor.value };
@@ -177,61 +127,39 @@ export function createProjectNotesPane(
       scheduleSave();
     });
     editor.addEventListener('blur', () => {
-      if (pendingFor(projectId) !== null) {
+      const projectId = renderedProjectId;
+      if (projectId !== null && pendingFor(projectId) !== null) {
         void flush();
       }
     });
   }
 
-  function syncCopy(project: ProjectRecord): void {
-    if (elements === null) {
-      return;
-    }
-    if (elements.pillLabel.textContent !== project.name) {
-      elements.pillLabel.textContent = project.name;
-    }
-    const subtitle = projectNoteSubtitle(project.name);
-    if (elements.subtitle.textContent !== subtitle) {
-      elements.subtitle.textContent = subtitle;
-    }
-    const placeholder = projectNotePlaceholder(project.name);
-    if (elements.editor.placeholder !== placeholder) {
-      elements.editor.placeholder = placeholder;
-    }
-    const ariaLabel = projectNoteAriaLabel(project.name);
-    if (elements.editor.getAttribute('aria-label') !== ariaLabel) {
-      elements.editor.setAttribute('aria-label', ariaLabel);
-    }
-  }
-
   return {
-    render(model: ProjectNotesModel): void {
-      const project = model.project;
-      currentProject = project;
-      if (project === null) {
-        pane.hidden = true;
-        pane.replaceChildren();
-        elements = null;
-        renderedProjectId = null;
-        return;
-      }
-      pane.hidden = false;
-      if (renderedProjectId !== project.id) {
-        if (pending !== null && pending.projectId !== project.id) {
+    sync(binding: ProjectNoteBinding): void {
+      if (renderedProjectId !== binding.projectId) {
+        if (pending !== null && pending.projectId !== binding.projectId) {
           void flush();
+          clearTimer();
         }
-        clearTimer();
-        elements = buildElements(project);
-        wireEditor(elements.editor, project.id);
-        renderedProjectId = project.id;
+        renderedProjectId = binding.projectId;
       }
-      syncCopy(project);
-      if (elements !== null) {
-        const focused = document.activeElement === elements.editor;
-        const localPending = pendingFor(project.id) !== null;
-        if (!focused && !localPending && elements.editor.value !== project.notes) {
-          elements.editor.value = project.notes;
-        }
+      currentProjectId = binding.projectId;
+      currentNotes = binding.notes;
+      elements = { editor: binding.editor, status: binding.status };
+      const freshEditor = wiredEditor !== binding.editor;
+      wireEditor(binding.editor);
+      if (elements.editor.placeholder !== binding.placeholder) {
+        elements.editor.placeholder = binding.placeholder;
+      }
+      if (elements.editor.getAttribute('aria-label') !== binding.ariaLabel) {
+        elements.editor.setAttribute('aria-label', binding.ariaLabel);
+      }
+      const focused = document.activeElement === elements.editor;
+      const localPending = pendingFor(binding.projectId) !== null;
+      if (freshEditor) {
+        elements.editor.value = localPending && pending !== null ? pending.notes : binding.notes;
+      } else if (!focused && !localPending && elements.editor.value !== binding.notes) {
+        elements.editor.value = binding.notes;
       }
       updateStatusDom();
     },
@@ -245,15 +173,14 @@ export function createProjectNotesPane(
       }
       if (renderedProjectId === projectId) {
         clearTimer();
-        pending = null;
-        elements = null;
         renderedProjectId = null;
-        pane.replaceChildren();
+        currentProjectId = null;
+        elements = null;
       }
     },
-    clear(): void {
-      pane.replaceChildren();
+    detach(): void {
       elements = null;
+      currentProjectId = null;
       renderedProjectId = null;
     },
   };

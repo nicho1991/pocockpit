@@ -61,6 +61,17 @@
         </div>
         <div id="main-tabs" class="main-tab-bar" role="tablist" aria-label="Main pane view" hidden>
           <button
+            id="tab-project"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="project-pane"
+            hidden
+          >
+            Project
+          </button>
+          <button
             id="tab-terminal"
             class="main-tab active"
             type="button"
@@ -69,16 +80,6 @@
             aria-controls="terminal-views"
           >
             Terminal
-          </button>
-          <button
-            id="tab-artifacts"
-            class="main-tab"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="artifacts-pane"
-          >
-            Artifacts <span id="artifact-count" class="tab-count">0</span>
           </button>
           <button
             id="tab-questions"
@@ -91,6 +92,16 @@
             Questions <span id="questionnaire-count" class="tab-count">0</span>
           </button>
           <button
+            id="tab-artifacts"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="artifacts-pane"
+          >
+            Artifacts <span id="artifact-count" class="tab-count">0</span>
+          </button>
+          <button
             id="tab-sandboxes"
             class="main-tab"
             type="button"
@@ -100,18 +111,20 @@
           >
             Sandboxes <span id="sandbox-count" class="tab-count">0</span>
           </button>
-          <button
-            id="tab-notes"
-            class="main-tab"
-            type="button"
-            role="tab"
-            aria-selected="false"
-            aria-controls="notes-pane"
-            hidden
-          >
-            Notes
-          </button>
         </div>
+        <section
+          id="project-pane"
+          class="project-pane"
+          role="tabpanel"
+          aria-label="Project"
+          hidden
+        ></section>
+        <section
+          id="new-project-pane"
+          class="new-project-pane"
+          aria-label="New Project"
+          hidden
+        ></section>
         <section
           id="archive-pane"
           class="archive-pane"
@@ -172,13 +185,6 @@
           </p>
         </div>
         <section
-          id="artifacts-pane"
-          class="artifacts-pane"
-          role="tabpanel"
-          aria-label="Artifacts"
-          hidden
-        ></section>
-        <section
           id="questions-pane"
           class="questions-pane"
           role="tabpanel"
@@ -186,17 +192,17 @@
           hidden
         ></section>
         <section
+          id="artifacts-pane"
+          class="artifacts-pane"
+          role="tabpanel"
+          aria-label="Artifacts"
+          hidden
+        ></section>
+        <section
           id="sandboxes-pane"
           class="sandboxes-pane"
           role="tabpanel"
           aria-label="Sandboxes"
-          hidden
-        ></section>
-        <section
-          id="notes-pane"
-          class="notes-pane"
-          role="tabpanel"
-          aria-label="Notes"
           hidden
         ></section>
         <section id="draft-pane" class="draft-pane" aria-label="Draft Session" hidden></section>

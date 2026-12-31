@@ -5,15 +5,43 @@ A desktop cockpit for running pi coding sessions in local Working Directories.
 ## Language
 
 **Project**:
-A named, user-created grouping of **Sessions**, identified by a stable id. Not tied to a filesystem directory; may contain **Sessions** with different **Working Directories** and may exist with zero **Sessions**. Within a **Project**, work happens on one feature branch per repo for the whole **Project** and opens one PR per repo, unless the user explicitly asks otherwise.
+A named, user-created grouping of **Sessions**, identified by a stable id, that owns one **Project Directory** and one **Project Branch**. Its **Sessions** have the **Project Directory** as their **Working Directory**; legacy **Sessions** that predate the **Project Directory** stay grandfathered with their existing **Working Directory**. Within a **Project**, work happens on the **Project Branch** in every repo the **Project** touches, unless the user explicitly asks otherwise.
 _Avoid_: workspace, repo, folder
 
+**Project Directory**:
+The single filesystem directory a **Project** owns, chosen when the **Project** is created and fixed for its lifetime. Every **Session** of the **Project** has it as its **Working Directory**, except grandfathered legacy **Sessions** that keep their earlier **Working Directory**.
+_Avoid_: project root, workspace, folder
+
+**Project Branch**:
+The dedicated branch a **Project** owns, named with a generated random-word name of the form `feat/<color>-<city>-<animal>` (for example `feat/teal-kyoto-otter`). Every repo the **Project** touches uses the same **Project Branch** name; the branch is created only when work first starts in that repo. A generated name never collides with an existing local or remote branch in a repo of the **Project Directory** or with another active **Project**'s **Project Branch**; a later-discovered repo that already has the name is flagged as a conflict on the **Project Overview**.
+_Avoid_: integration branch, feature branch, project slug
+
+**Project Pull Request**:
+The pull request that merges one repo's **Project Branch** into that repo's default branch. Opened early as a Draft as soon as the **Project Branch** is first pushed, and marked ready when the **Project**'s work is done.
+_Avoid_: feature PR, integration PR, project PR
+
+**Slice PR**:
+A pull request for one slice of a **Project**'s work that targets the **Project Branch** instead of the repo's default branch.
+_Avoid_: child PR, sub-PR, feature PR
+
+**Project Overview**:
+The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
+_Avoid_: project dashboard, project home
+
+**Project Tab**:
+The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Questions | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Questions | Artifacts | Sandboxes`.
+_Avoid_: notes tab, overview tab
+
 **Project Note**:
-Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it.
+Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it. Written on the **Project Overview** or while creating the **Project** on the **New Project** page.
 _Avoid_: scratchpad, memo, project description
 
+**New Project**:
+The full main-pane page that creates a **Project**, opened from the project rail `+`: its name, **Project Directory** with a directory picker and repos-found hint, generated **Project Branch** with a reroll action, and an optional **Project Note**. It follows the **Draft Session** full-page design language, with `New Project` as the heading on the left and Cancel on the right.
+_Avoid_: project creation dialog, new project modal, project wizard, inline project creation
+
 **Working Directory**:
-The filesystem directory a **Session**'s pi runtime runs in (`cwd`), chosen when its **Draft Session** is sent and fixed for the **Session**'s lifetime. Independent of **Projects**; relative **Artifact** paths resolve against it.
+The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**, except grandfathered legacy **Sessions** that keep their earlier **Working Directory**; an Ungrouped **Session** chooses its **Working Directory** freely.
 _Avoid_: project, project root, folder
 
 **Ungrouped**:

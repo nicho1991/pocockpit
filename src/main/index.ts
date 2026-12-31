@@ -164,7 +164,14 @@ if (!hasSingleInstanceLock) {
         sandboxCoordinator.promoteDraftSandbox(draftId, sessionId),
     });
     sessionManager = manager;
-    const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager);
+    const workingDirectoryPicker = createWorkingDirectoryPicker((window, options) =>
+      showOpenDialogForWindow(window, options),
+    );
+    const catalogBridge = registerSessionBridge(ipcMain, () => mainWindow, manager, {
+      pickProjectDirectory: (window, defaultPath) =>
+        workingDirectoryPicker(window, defaultPath ?? null),
+      openExternal: (url) => shell.openExternal(url),
+    });
     const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
@@ -220,9 +227,6 @@ if (!hasSingleInstanceLock) {
     manager.onCatalogChanged(() => {
       observer.notify();
     });
-    const workingDirectoryPicker = createWorkingDirectoryPicker((window, options) =>
-      showOpenDialogForWindow(window, options),
-    );
     registerDraftBridge(ipcMain, () => mainWindow, manager, {
       pickWorkingDirectory: workingDirectoryPicker,
       draftSandboxes: {

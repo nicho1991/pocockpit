@@ -2,38 +2,20 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
+import { functionBody } from './helpers/source';
+
 const root = path.resolve(__dirname, '..');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
 const preloadSource = readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const htmlSource = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
-function functionBody(source: string, name: string): string {
-  const start = source.indexOf(`function ${name}(`);
-  expect(start).toBeGreaterThanOrEqual(0);
-  let depth = 0;
-  let started = false;
-  for (let index = start; index < source.length; index += 1) {
-    const character = source[index];
-    if (character === '{') {
-      depth += 1;
-      started = true;
-    } else if (character === '}') {
-      depth -= 1;
-      if (started && depth === 0) {
-        return source.slice(start, index + 1);
-      }
-    }
-  }
-  throw new Error(`unbalanced function ${name}`);
-}
-
 describe('Draft composer Sandbox opt-in', () => {
   it('keeps the tab bar hidden during a Draft and shows no Sandboxes page or return route', () => {
     const sync = functionBody(rendererSource, 'syncMainPane');
     const draftBranch = sync.slice(0, sync.indexOf('draftPane.hidden = true;'));
     expect(draftBranch).toContain('mainTabs.hidden = true;');
-    expect(draftBranch).toContain('hideSandboxesPane();');
+    expect(draftBranch).toContain('hideFocusedContentPanes();');
     expect(rendererSource).not.toContain('Return to Draft');
     expect(rendererSource).not.toContain('Draft Session open');
     expect(htmlSource).not.toContain('Return to Draft');
@@ -72,7 +54,7 @@ describe('Draft composer Sandbox opt-in', () => {
   it('wires validated start, retry and drop calls with an explicit Draft identity', () => {
     const renderer = functionBody(rendererSource, 'renderDraftPane');
     expect(renderer).toContain(
-      'startDraftSandbox({ draftId, workingDirectory: draftUi.draft?.workingDirectory ?? null })',
+      'startDraftSandbox({ draftId, workingDirectory: currentDraftWorkingDirectory() })',
     );
     expect(renderer).toContain('dropDraftSandboxFor(draftId)');
     expect(rendererSource).toContain('window.pocockpit.dropDraftSandbox(draftId)');

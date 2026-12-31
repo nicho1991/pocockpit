@@ -16,10 +16,19 @@ import type {
   SessionTerminalOutput,
   WindowState,
 } from '../shared/bridge';
-import { mainTabState, mainTabVisibility, resolveMainTab } from '../shared/main-tabs';
-import { PROJECT_NOTE_TAB_LABEL } from '../shared/project-note';
+import {
+  effectiveFocusedSessionId,
+  mainPaneMode,
+  mainTabState,
+  mainTabVisibility,
+  resolveMainTab,
+} from '../shared/main-tabs';
+import { PROJECT_OVERVIEW_COPY_FLASH_MS, projectOverviewView } from '../shared/project-overview';
+import { generateProjectBranchName } from '../shared/project-branch';
+import type { ProjectReposSnapshot } from '../shared/project-repos';
+import { moveToProjectCompatibility } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
-import type { MainTab } from '../shared/main-tabs';
+import type { MainPaneMode, MainTab } from '../shared/main-tabs';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -75,20 +84,28 @@ import { cssVariablesFor, paletteFor } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 import { createContextMenu } from './context-menu';
 import { resolveRowFocusRestoreClaim, shouldAutoFocusTerminal } from './focus';
+import { countProjectSessions, projectDestinationName } from './project-actions';
 import {
-  countProjectSessions,
-  projectDestinationName,
-  restoredProjectSelection,
-} from './project-actions';
-import {
-  NEW_PROJECT_PROVISIONAL_NAME,
   PROJECT_RENAME_FAILED_ERROR,
   projectNameCounterLabel,
   projectNameCounterOver,
   resolveProjectRenameSubmission,
   validateProjectNameDraft,
 } from './project-editor';
-import { createProjectNotesPane } from './project-notes';
+import { createProjectOverviewPane } from './project-overview';
+import {
+  NEW_PROJECT_CREATE_FAILED_ERROR,
+  applyNewProjectCreateFailure,
+  applyProjectDirectoryInspection,
+  newProjectDraft as createNewProjectDraft,
+  setNewProjectBranch,
+  setNewProjectName,
+  setNewProjectNote,
+  setNewProjectSaving,
+  validateNewProjectSubmission,
+} from './new-project';
+import { renderNewProjectPane } from './new-project-dom';
+import type { NewProjectDraft } from './new-project';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
@@ -182,10 +199,10 @@ const terminalWaiting = getElement('terminal-waiting');
 const terminalWaitingText = getElement('terminal-waiting-text');
 const terminalPausedPrompt = getElement('terminal-paused-prompt');
 const openQuestionsButton = getButton('open-questions');
-const notesTab = getButton('tab-notes');
-notesTab.textContent = PROJECT_NOTE_TAB_LABEL;
-const notesPane = getElement('notes-pane');
-const projectNotesPaneView = createProjectNotesPane(notesPane, {
+const projectTab = getButton('tab-project');
+const projectPane = getElement('project-pane');
+const newProjectPane = getElement('new-project-pane');
+const projectOverviewPane = createProjectOverviewPane(projectPane, {
   save: (projectId, notes) => window.pocockpit.saveProjectNote(projectId, notes),
 });
 const queuePanel = getElement('queue-panel');
@@ -215,6 +232,14 @@ let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
 let sandboxStartError: { readonly sessionId: string; readonly error: string } | null = null;
 let pendingMainTab: MainTab | null = null;
+let newProjectPage: NewProjectDraft | null = null;
+let overviewProjectOverride: string | null = null;
+let overviewVisibleProjectId: string | null = null;
+let copiedBranchProjectId: string | null = null;
+let copiedBranchTimer: number | null = null;
+let overviewCatalogSignature = '';
+const projectRepos = new Map<string, ProjectReposSnapshot>();
+const projectReposRequested = new Set<string>();
 interface RenderedArtifacts {
   readonly error: string | null;
   readonly artifacts: readonly Artifact[];
@@ -235,8 +260,6 @@ let archiveView: ArchiveView | null = null;
 interface ProjectEditorState {
   readonly projectId: string;
   readonly origin: 'rail' | 'header' | 'draft';
-  readonly provisional: boolean;
-  readonly previousSelectedProjectId: string | null;
   readonly x?: number;
   readonly y?: number;
   value: string;
@@ -249,7 +272,7 @@ let projectEditor: ProjectEditorState | null = null;
 
 interface ProjectMenuState {
   readonly projectId: string;
-  readonly includeNewProject: boolean;
+  readonly origin: 'rail' | 'header';
   readonly x: number;
   readonly y: number;
 }
@@ -311,6 +334,7 @@ interface DraftRenderSnapshot {
   readonly workingDirectory: string | null;
   readonly targetProjectId: string | null;
   readonly targetLabel: string;
+  readonly locked: boolean;
   readonly error: string | null;
   readonly sending: boolean;
   readonly sandboxChecked: boolean;
@@ -331,6 +355,7 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
     previous.workingDirectory === next.workingDirectory &&
     previous.targetProjectId === next.targetProjectId &&
     previous.targetLabel === next.targetLabel &&
+    previous.locked === next.locked &&
     previous.error === next.error &&
     previous.sending === next.sending &&
     previous.sandboxChecked === next.sandboxChecked &&
@@ -512,10 +537,15 @@ window.pocockpit.onTerminalOutput(receiveTerminalOutput);
 window.pocockpit.onArtifactPublished(receiveArtifact);
 
 function switchMainTab(tab: MainTab): void {
-  void projectNotesPaneView.flushPending();
+  void projectOverviewPane.flushPending();
   archiveView = null;
   activeMainTab = tab;
 }
+
+projectTab.addEventListener('click', () => {
+  switchMainTab('project');
+  render();
+});
 
 terminalTab.addEventListener('click', () => {
   switchMainTab('terminal');
@@ -535,11 +565,6 @@ questionsTab.addEventListener('click', () => {
 
 sandboxesTab.addEventListener('click', () => {
   switchMainTab('sandboxes');
-  render(false);
-});
-
-notesTab.addEventListener('click', () => {
-  switchMainTab('notes');
   render(false);
 });
 
@@ -816,14 +841,146 @@ function renderQuestionsPaneForFocused(
   renderQuestionsPane(questionsPane, model);
 }
 
-function hideNotesPane(): void {
-  notesPane.hidden = true;
-  projectNotesPaneView.clear();
+function hideProjectPane(): void {
+  void projectOverviewPane.flushPending();
+  projectPane.hidden = true;
+  projectOverviewPane.clear();
+  projectPane.replaceChildren();
+  overviewVisibleProjectId = null;
 }
 
-function renderNotesPane(project: CatalogSnapshot['projects'][number] | null): void {
-  notesPane.hidden = false;
-  projectNotesPaneView.render({ project });
+function projectOverviewCatalogSignature(projects: readonly ProjectRecord[]): string {
+  return projects
+    .map((project) =>
+      [
+        project.id,
+        project.directory ?? '',
+        project.branch ?? '',
+        project.initialRepoPaths.join(','),
+      ].join('|'),
+    )
+    .join('\n');
+}
+
+function ensureProjectRepos(project: ProjectRecord): void {
+  if (project.directory === null || project.branch === null) {
+    return;
+  }
+  if (projectReposRequested.has(project.id)) {
+    return;
+  }
+  projectReposRequested.add(project.id);
+  void window.pocockpit
+    .getProjectRepos(project.id)
+    .then((snapshot) => {
+      if (snapshot === null) {
+        projectReposRequested.delete(project.id);
+        return;
+      }
+      if (!catalog.projects.some((entry) => entry.id === project.id)) {
+        return;
+      }
+      projectRepos.set(project.id, snapshot);
+      render(false);
+    })
+    .catch((error: unknown) => {
+      projectReposRequested.delete(project.id);
+      console.error('[pocockpit] failed to load Project repositories:', error);
+    });
+}
+
+function copyProjectBranch(projectId: string, branch: string): void {
+  window.pocockpit.writeClipboardText(branch);
+  copiedBranchProjectId = projectId;
+  if (copiedBranchTimer !== null) {
+    window.clearTimeout(copiedBranchTimer);
+  }
+  copiedBranchTimer = window.setTimeout(() => {
+    copiedBranchTimer = null;
+    copiedBranchProjectId = null;
+    render(false);
+  }, PROJECT_OVERVIEW_COPY_FLASH_MS);
+  render(false);
+}
+
+async function openProjectLink(url: string): Promise<void> {
+  try {
+    const result = await window.pocockpit.openProjectLink(url);
+    if (!result.ok) {
+      showToast(result.error);
+    }
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to open the Pull Request link:', error);
+  }
+}
+
+async function setLegacyProjectDirectory(projectId: string): Promise<void> {
+  const project = catalog.projects.find((entry) => entry.id === projectId);
+  if (project === undefined) {
+    return;
+  }
+  if (project.directory !== null || project.branch !== null) {
+    return;
+  }
+  let inspection;
+  try {
+    inspection = await window.pocockpit.chooseProjectDirectory(null);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to open the Project Directory picker:', error);
+    return;
+  }
+  if (inspection === null) {
+    return;
+  }
+  if (!inspection.ok) {
+    showToast(inspection.error);
+    return;
+  }
+  let result;
+  try {
+    result = await window.pocockpit.setProjectDirectory(projectId, inspection.directory);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to set the Project Directory:', error);
+    return;
+  }
+  if (!result.ok) {
+    showToast(result.error);
+    return;
+  }
+  const updated = result.project;
+  catalog = {
+    ...catalog,
+    projects: catalog.projects.map((entry) => (entry.id === projectId ? updated : entry)),
+  };
+  overviewCatalogSignature = projectOverviewCatalogSignature(catalog.projects);
+  projectRepos.delete(projectId);
+  projectReposRequested.delete(projectId);
+  render(false);
+}
+
+function renderProjectOverview(project: ProjectRecord): void {
+  if (overviewVisibleProjectId !== project.id) {
+    projectReposRequested.delete(project.id);
+    overviewVisibleProjectId = project.id;
+  }
+  projectPane.hidden = false;
+  ensureProjectRepos(project);
+  projectOverviewPane.render({
+    project,
+    view: projectOverviewView(project, projectRepos.get(project.id) ?? null),
+    copied: copiedBranchProjectId === project.id,
+    actions: {
+      copyBranch: (branch: string): void => {
+        copyProjectBranch(project.id, branch);
+      },
+      openLink: (url: string): void => {
+        void openProjectLink(url);
+      },
+      setDirectory: (): void => {
+        void setLegacyProjectDirectory(project.id);
+      },
+    },
+  });
 }
 
 function renderSandboxesPane(): void {
@@ -880,66 +1037,110 @@ function sessionRunning(sessionId: string): boolean {
   return catalog.sessions.find((session) => session.id === sessionId)?.running === true;
 }
 
+function currentPaneMode(): MainPaneMode {
+  return mainPaneMode({
+    newProjectOpen: newProjectPage !== null,
+    draftOpen: draftUi.draft !== null,
+    archiveOpen: archiveView !== null,
+    selectedProjectId: overviewProjectOverride ?? catalog.selectedProjectId,
+    focusedSessionId: effectiveFocusedSessionId(catalog.focusedSessionId, overviewProjectOverride),
+  });
+}
+
+function hideFocusedContentPanes(): void {
+  hideArtifactsPane();
+  hideQuestionsPane();
+  hideSandboxesPane();
+  hideTerminalWaiting();
+  terminalViewsElement.hidden = true;
+  for (const terminalView of terminalViews.values()) {
+    terminalView.visible = false;
+    terminalView.container.hidden = true;
+  }
+  idlePane.hidden = true;
+  errorBanner.hidden = true;
+  sessionHeader.hidden = true;
+  queuePanel.hidden = true;
+}
+
 function syncMainPane(focusTerminal = true): void {
   const archiveOpen = archiveView !== null;
+  const paneMode = currentPaneMode();
+  const paneSelectedProjectId = overviewProjectOverride ?? catalog.selectedProjectId;
+  const paneFocusedSessionId = effectiveFocusedSessionId(
+    catalog.focusedSessionId,
+    overviewProjectOverride,
+  );
   const selectedProject =
-    catalog.projects.find((project) => project.id === catalog.selectedProjectId) ?? null;
+    catalog.projects.find((project) => project.id === paneSelectedProjectId) ?? null;
+  const focusedSessionForVisibility =
+    paneFocusedSessionId === null
+      ? undefined
+      : catalog.sessions.find((session) => session.id === paneFocusedSessionId);
+  const focusedProjectIdForVisibility = focusedSessionForVisibility?.projectId ?? null;
+  const focusedProjectForVisibility =
+    focusedProjectIdForVisibility === null
+      ? undefined
+      : catalog.projects.find((project) => project.id === focusedProjectIdForVisibility);
   const visibility = mainTabVisibility({
-    draftOpen: !archiveOpen && draftUi.draft !== null,
-    focusedSessionId: archiveOpen ? null : catalog.focusedSessionId,
-    projectSelected: selectedProject !== null,
+    draftOpen: paneMode === 'draft',
+    newProjectOpen: paneMode === 'new-project',
+    archiveOpen: paneMode === 'archive',
+    projectOverviewOpen: paneMode === 'project-overview',
+    focusedSessionId: paneFocusedSessionId,
+    focusedSessionInProject: focusedProjectForVisibility !== undefined,
+    focusedProjectId: focusedProjectIdForVisibility,
   });
-  if (!visibility.visible) {
-    activeMainTab = 'terminal';
+  if (paneMode === 'new-project') {
     mainTabs.hidden = true;
-    hideArtifactsPane();
-    hideQuestionsPane();
-    hideSandboxesPane();
-    hideTerminalWaiting();
-    hideNotesPane();
-    terminalViewsElement.hidden = true;
-    for (const terminalView of terminalViews.values()) {
-      terminalView.visible = false;
-      terminalView.container.hidden = true;
-    }
-    idlePane.hidden = true;
-    errorBanner.hidden = true;
-    sessionHeader.hidden = true;
+    hideFocusedContentPanes();
+    hideProjectPane();
+    archivePane.hidden = true;
+    archivePane.replaceChildren();
+    draftPane.hidden = true;
+    return;
+  }
+  if (paneMode === 'draft') {
+    mainTabs.hidden = true;
+    hideFocusedContentPanes();
+    hideProjectPane();
     archivePane.hidden = true;
     archivePane.replaceChildren();
     draftPane.hidden = false;
     return;
   }
+  if (paneMode === 'project-overview') {
+    mainTabs.hidden = true;
+    hideFocusedContentPanes();
+    archivePane.hidden = true;
+    archivePane.replaceChildren();
+    draftPane.hidden = true;
+    if (selectedProject === null) {
+      hideProjectPane();
+      return;
+    }
+    renderProjectOverview(selectedProject);
+    return;
+  }
   if (archiveOpen) {
     draftPane.hidden = true;
-    hideArtifactsPane();
-    hideQuestionsPane();
-    hideSandboxesPane();
-    hideNotesPane();
-    hideTerminalWaiting();
-    terminalViewsElement.hidden = true;
-    for (const terminalView of terminalViews.values()) {
-      terminalView.visible = false;
-      terminalView.container.hidden = true;
-    }
-    idlePane.hidden = true;
-    errorBanner.hidden = true;
-    sessionHeader.hidden = true;
-    queuePanel.hidden = true;
+    hideFocusedContentPanes();
+    hideProjectPane();
     mainTabs.hidden = false;
     artifactsTab.disabled = true;
     questionsTab.disabled = true;
-    notesTab.hidden = true;
+    projectTab.hidden = true;
+    projectTab.disabled = true;
     terminalTab.classList.remove('active');
     artifactsTab.classList.remove('active');
     questionsTab.classList.remove('active');
     sandboxesTab.classList.remove('active');
-    notesTab.classList.remove('active');
+    projectTab.classList.remove('active');
     terminalTab.setAttribute('aria-selected', 'false');
     artifactsTab.setAttribute('aria-selected', 'false');
     questionsTab.setAttribute('aria-selected', 'false');
     sandboxesTab.setAttribute('aria-selected', 'false');
-    notesTab.setAttribute('aria-selected', 'false');
+    projectTab.setAttribute('aria-selected', 'false');
     archivePane.hidden = false;
     renderArchivePane();
     return;
@@ -947,13 +1148,17 @@ function syncMainPane(focusTerminal = true): void {
   archivePane.hidden = true;
   archivePane.replaceChildren();
   draftPane.hidden = true;
-  const focusedId = catalog.focusedSessionId;
+  const focusedId = paneFocusedSessionId;
   for (const terminalView of terminalViews.values()) {
     terminalView.visible = false;
     terminalView.container.hidden = true;
   }
   const artifacts = focusedId === null ? [] : (sessionArtifacts.get(focusedId) ?? []);
   const focusedSession = catalog.sessions.find((session) => session.id === focusedId);
+  const focusedProject =
+    focusedProjectIdForVisibility === null
+      ? undefined
+      : catalog.projects.find((project) => project.id === focusedProjectIdForVisibility);
   const pendingQuestionnaire = focusedSession?.pendingQuestionnaire ?? null;
   const questionnaireRecords =
     focusedId === null ? [] : (sessionQuestionnaires.get(focusedId) ?? []);
@@ -965,7 +1170,7 @@ function syncMainPane(focusTerminal = true): void {
     activeMainTab,
     visibility.artifactsEnabled,
     visibility.questionsEnabled,
-    visibility.notesEnabled,
+    visibility.projectEnabled,
   );
   if (resolvedTab !== activeMainTab) {
     activeMainTab = resolvedTab;
@@ -985,7 +1190,8 @@ function syncMainPane(focusTerminal = true): void {
   );
   mainTabs.hidden = false;
   artifactsTab.disabled = !visibility.artifactsEnabled;
-  notesTab.hidden = !visibility.notesEnabled;
+  projectTab.hidden = !visibility.projectEnabled;
+  projectTab.disabled = !visibility.projectEnabled;
   artifactCount.textContent = String(count);
   sandboxCount.textContent = String(totalSandboxes);
   questionsTab.disabled = !visibility.questionsEnabled;
@@ -995,12 +1201,12 @@ function syncMainPane(focusTerminal = true): void {
   artifactsTab.classList.toggle('active', activeTab === 'artifacts');
   questionsTab.classList.toggle('active', activeTab === 'questions');
   sandboxesTab.classList.toggle('active', activeTab === 'sandboxes');
-  notesTab.classList.toggle('active', activeTab === 'notes');
+  projectTab.classList.toggle('active', activeTab === 'project');
   terminalTab.setAttribute('aria-selected', String(activeTab === 'terminal'));
   artifactsTab.setAttribute('aria-selected', String(activeTab === 'artifacts'));
   questionsTab.setAttribute('aria-selected', String(activeTab === 'questions'));
   sandboxesTab.setAttribute('aria-selected', String(activeTab === 'sandboxes'));
-  notesTab.setAttribute('aria-selected', String(activeTab === 'notes'));
+  projectTab.setAttribute('aria-selected', String(activeTab === 'project'));
 
   const sessionError = focusedSession?.error;
   if (sessionError !== undefined && sessionError.length > 0) {
@@ -1011,6 +1217,27 @@ function syncMainPane(focusTerminal = true): void {
     errorMessage.textContent = '';
   }
 
+  if (activeTab === 'project') {
+    hideSandboxesPane();
+    hideArtifactsPane();
+    hideQuestionsPane();
+    hideTerminalWaiting();
+    terminalViewsElement.hidden = true;
+    for (const terminalView of terminalViews.values()) {
+      terminalView.visible = false;
+      terminalView.container.hidden = true;
+    }
+    idlePane.hidden = true;
+    queuePanel.hidden = true;
+    mainTabs.hidden = false;
+    if (focusedProject !== undefined) {
+      renderProjectOverview(focusedProject);
+    } else {
+      hideProjectPane();
+    }
+    return;
+  }
+  hideProjectPane();
   if (activeTab === 'sandboxes') {
     terminalViewsElement.hidden = true;
     queuePanel.hidden = true;
@@ -1018,19 +1245,7 @@ function syncMainPane(focusTerminal = true): void {
     hideArtifactsPane();
     hideQuestionsPane();
     hideTerminalWaiting();
-    hideNotesPane();
     renderSandboxesPane();
-    return;
-  }
-  if (activeTab === 'notes') {
-    terminalViewsElement.hidden = true;
-    queuePanel.hidden = true;
-    idlePane.hidden = true;
-    hideArtifactsPane();
-    hideQuestionsPane();
-    hideSandboxesPane();
-    hideTerminalWaiting();
-    renderNotesPane(selectedProject);
     return;
   }
   hideSandboxesPane();
@@ -1039,7 +1254,6 @@ function syncMainPane(focusTerminal = true): void {
     queuePanel.hidden = true;
     idlePane.hidden = true;
     hideArtifactsPane();
-    hideNotesPane();
     hideTerminalWaiting();
     if (focusedId !== null) {
       renderQuestionsPaneForFocused(focusedId, pendingQuestionnaire, questionnaireRecords);
@@ -1049,7 +1263,6 @@ function syncMainPane(focusTerminal = true): void {
     return;
   }
   hideQuestionsPane();
-  hideNotesPane();
   if (focusedId === null) {
     hideArtifactsPane();
     hideTerminalWaiting();
@@ -1375,11 +1588,23 @@ function resetDraftCommands(cancelRuntime: boolean): void {
   updateSlashMenu();
 }
 
+function currentDraftWorkingDirectory(): string | null {
+  const draft = draftUi.draft;
+  if (draft === null) {
+    return null;
+  }
+  return projectDraft(draft, catalog.projects).effectiveWorkingDirectory;
+}
+
+function draftIsLocked(): boolean {
+  return draftUi.draft !== null && projectDraft(draftUi.draft, catalog.projects).locked;
+}
+
 function isCurrentCommandRequest(requestId: number, workingDirectory: string): boolean {
   if (draftUi.commandRequestId !== requestId || draftUi.draft === null) {
     return false;
   }
-  return draftUi.draft.workingDirectory === workingDirectory;
+  return currentDraftWorkingDirectory() === workingDirectory;
 }
 
 function requestDraftCommands(workingDirectory: string): Promise<void> {
@@ -1427,17 +1652,18 @@ function syncDraftCommandsOnInput(): void {
   if (draft === null) {
     return;
   }
+  const directory = currentDraftWorkingDirectory();
   const action = resolveDraftPreparation(
     {
-      directory: draft.workingDirectory,
+      directory,
       prompt: draft.prompt,
       preparedDirectory: draftUi.commandsDirectory,
       preparedStatus: draftUi.commandsStatus,
     },
     'input',
   );
-  if (action === 'prepare' && draft.workingDirectory !== null) {
-    void requestDraftCommands(draft.workingDirectory);
+  if (action === 'prepare' && directory !== null) {
+    void requestDraftCommands(directory);
   }
 }
 
@@ -1446,30 +1672,28 @@ function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): v
   if (draft === null) {
     return;
   }
+  const directory = currentDraftWorkingDirectory();
   const action = resolveDraftPreparation(
     {
-      directory: draft.workingDirectory,
+      directory,
       prompt: draft.prompt,
       preparedDirectory: draftUi.commandsDirectory,
       preparedStatus: draftUi.commandsStatus,
     },
     'directory',
   );
-  if (action === 'prepare' && draft.workingDirectory !== null) {
-    if (
-      draftUi.commandsDirectory !== null &&
-      draftUi.commandsDirectory !== draft.workingDirectory
-    ) {
+  if (action === 'prepare' && directory !== null) {
+    if (draftUi.commandsDirectory !== null && draftUi.commandsDirectory !== directory) {
       pruneTerminalViews();
     }
-    void requestDraftCommands(draft.workingDirectory);
+    void requestDraftCommands(directory);
     return;
   }
   if (action === 'cancel') {
     resetDraftCommands(true);
     return;
   }
-  if (previousDirectory !== draft.workingDirectory) {
+  if (previousDirectory !== directory) {
     resetDraftCommands(false);
   }
 }
@@ -1479,8 +1703,13 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
     return;
   }
   archiveView = null;
+  newProjectPage = null;
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
+  const previousEffectiveDirectory =
+    previousDraft === null
+      ? null
+      : projectDraft(previousDraft, catalog.projects).effectiveWorkingDirectory;
   if (previousDraft === null) {
     draftUi.draftId = createDraftId();
     draftUi.sandboxOptIn = false;
@@ -1492,7 +1721,11 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
     catalog.lastWorkingDirectory,
     catalog.projects,
   );
-  if (previousDraft !== null && previousDraft.workingDirectory !== draftUi.draft.workingDirectory) {
+  const nextEffectiveDirectory = projectDraft(
+    draftUi.draft,
+    catalog.projects,
+  ).effectiveWorkingDirectory;
+  if (previousDraft !== null && previousEffectiveDirectory !== nextEffectiveDirectory) {
     resetDraftSandboxForWorkingDirectoryChange();
   }
   draftUi.error = null;
@@ -1585,10 +1818,10 @@ function currentDraft(): DraftState | null {
 }
 
 function chooseDraftWorkingDirectory(path: string | null): void {
-  if (draftUi.draft === null) {
+  if (draftUi.draft === null || draftIsLocked()) {
     return;
   }
-  const previousDirectory = draftUi.draft.workingDirectory;
+  const previousDirectory = currentDraftWorkingDirectory();
   if (path !== previousDirectory) {
     resetDraftSandboxForWorkingDirectoryChange();
   }
@@ -1600,8 +1833,26 @@ function chooseDraftWorkingDirectory(path: string | null): void {
   syncDraftCommandsOnDirectoryChange(previousDirectory);
 }
 
-async function browseForDraftWorkingDirectory(): Promise<void> {
+function setDraftTarget(projectId: string | null): void {
   if (draftUi.draft === null) {
+    return;
+  }
+  const previousDirectory = currentDraftWorkingDirectory();
+  draftUi.draft = setDraftTargetProject(draftUi.draft, projectId);
+  draftUi.error = null;
+  draftProjectMenuOpen = false;
+  const nextDirectory = currentDraftWorkingDirectory();
+  if (nextDirectory !== previousDirectory) {
+    resetDraftSandboxForWorkingDirectoryChange();
+    dirChooserOpen = false;
+    syncDraftCommandsOnDirectoryChange(previousDirectory);
+  }
+  focusAfterRender('#draft-project-trigger');
+  render();
+}
+
+async function browseForDraftWorkingDirectory(): Promise<void> {
+  if (draftUi.draft === null || draftIsLocked()) {
     return;
   }
   dirChooserOpen = false;
@@ -1828,7 +2079,7 @@ function resolveDraftPromptForSend(): string | null {
 }
 
 async function sendDraftFromUi(): Promise<void> {
-  if (draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft)) {
+  if (draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft, catalog.projects)) {
     return;
   }
   draftUi.sending = true;
@@ -1843,15 +2094,24 @@ async function sendDraftFromUi(): Promise<void> {
       return;
     }
     const latest = currentDraft();
-    if (latest === null || !canSendDraft(latest)) {
+    if (latest === null || !canSendDraft(latest, catalog.projects)) {
+      draftUi.sending = false;
+      updateDraftSendState();
+      return;
+    }
+    const latestProjection = projectDraft(latest, catalog.projects);
+    const effectiveWorkingDirectory = latestProjection.effectiveWorkingDirectory;
+    if (effectiveWorkingDirectory === null) {
       draftUi.sending = false;
       updateDraftSendState();
       return;
     }
     const request = {
-      workingDirectory: latest.workingDirectory ?? '',
+      workingDirectory: effectiveWorkingDirectory,
       prompt: resolvedPrompt,
-      ...(latest.targetProjectId !== null ? { targetProjectId: latest.targetProjectId } : {}),
+      ...(latestProjection.targetProjectId !== null
+        ? { targetProjectId: latestProjection.targetProjectId }
+        : {}),
       draftId: draftUi.draftId,
     };
     const result = await window.pocockpit.sendDraft(request);
@@ -1891,9 +2151,9 @@ function renderDraftError(): void {
 }
 
 function updateDraftSendState(): void {
+  const sendable = draftUi.draft !== null && canSendDraft(draftUi.draft, catalog.projects);
   if (draftUi.sendButton !== null) {
-    draftUi.sendButton.disabled =
-      draftUi.draft === null || draftUi.sending || !canSendDraft(draftUi.draft);
+    draftUi.sendButton.disabled = draftUi.draft === null || draftUi.sending || !sendable;
   }
   if (draftUi.hint !== null) {
     draftUi.hint.textContent = draftComposerHint({
@@ -1950,6 +2210,7 @@ function renderDraftPane(): void {
     workingDirectory: draftProjection.workingDirectory,
     targetProjectId: draftProjection.targetProjectId,
     targetLabel: draftProjection.targetLabel,
+    locked: draftProjection.locked,
     error: draftUi.error,
     sending: draftUi.sending,
     sandboxChecked,
@@ -1968,9 +2229,11 @@ function renderDraftPane(): void {
     document
       .getElementById('draft-project-trigger')
       ?.setAttribute('aria-expanded', String(draftProjectMenuOpen));
-    document
-      .getElementById('working-dir-chip')
-      ?.setAttribute('aria-expanded', String(dirChooserOpen));
+    if (!draftProjection.locked) {
+      document
+        .getElementById('working-dir-chip')
+        ?.setAttribute('aria-expanded', String(dirChooserOpen));
+    }
     updateDraftSendState();
     return;
   }
@@ -2031,11 +2294,7 @@ function renderDraftPane(): void {
     if (draftUi.draft === null) {
       return;
     }
-    draftUi.draft = setDraftTargetProject(draftUi.draft, null);
-    draftUi.error = null;
-    draftProjectMenuOpen = false;
-    focusAfterRender('#draft-project-trigger');
-    render();
+    setDraftTarget(null);
   });
   projectSelect.append(projectTrigger, clearProject);
   projectField.append(projectLabel, projectSelect);
@@ -2043,31 +2302,55 @@ function renderDraftPane(): void {
   const directoryField = createElement('div', 'draft-field');
   const directoryLabel = createElement('span', 'field-label', 'Working Directory');
   directoryLabel.id = 'draft-dir-label';
-  const chip = createElement('button', `dir-chip${draftProjection.chosen ? ' chosen' : ''}`);
-  chip.type = 'button';
-  chip.id = 'working-dir-chip';
-  chip.setAttribute('aria-haspopup', 'dialog');
-  chip.setAttribute('aria-expanded', String(dirChooserOpen));
-  chip.setAttribute('aria-labelledby', 'draft-dir-label');
-  chip.title = 'Choose a Working Directory';
-  chip.append(createFolderIcon());
-  if (draftProjection.chosen && draftProjection.workingDirectory !== null) {
-    const path = createElement('span', 'dir-path', draftProjection.workingDirectory);
-    path.title = draftProjection.workingDirectory;
-    chip.append(path);
+  if (draftProjection.locked) {
+    const lockedChip = createElement('div', 'dir-chip dir-chip-locked');
+    lockedChip.id = 'working-dir-chip';
+    lockedChip.setAttribute('aria-disabled', 'true');
+    lockedChip.setAttribute('aria-labelledby', 'draft-dir-label');
+    if (draftProjection.lockTitle !== null) {
+      lockedChip.title = draftProjection.lockTitle;
+    }
+    lockedChip.append(createFolderIcon());
+    const lockedPath = createElement(
+      'span',
+      'dir-path',
+      draftProjection.effectiveWorkingDirectory ?? '',
+    );
+    lockedPath.title = draftProjection.effectiveWorkingDirectory ?? '';
+    lockedChip.append(
+      lockedPath,
+      createElement('span', 'dir-locked', draftProjection.lockedLabel ?? 'Locked'),
+    );
+    directoryField.append(directoryLabel, lockedChip);
   } else {
-    chip.append(createElement('span', 'dir-placeholder', 'Choose a directory'));
+    const chip = createElement('button', `dir-chip${draftProjection.chosen ? ' chosen' : ''}`);
+    chip.type = 'button';
+    chip.id = 'working-dir-chip';
+    chip.setAttribute('aria-haspopup', 'dialog');
+    chip.setAttribute('aria-expanded', String(dirChooserOpen));
+    chip.setAttribute('aria-labelledby', 'draft-dir-label');
+    chip.title = 'Choose a Working Directory';
+    chip.append(createFolderIcon());
+    if (draftProjection.chosen && draftProjection.workingDirectory !== null) {
+      const path = createElement('span', 'dir-path', draftProjection.workingDirectory);
+      path.title = draftProjection.workingDirectory;
+      chip.append(path);
+    } else {
+      chip.append(createElement('span', 'dir-placeholder', 'Choose a directory'));
+    }
+    chip.append(
+      createElement('span', 'dir-change', draftProjection.chosen ? 'Change…' : 'Browse…'),
+    );
+    chip.addEventListener('click', () => {
+      const opening = !dirChooserOpen;
+      dirChooserOpen = opening;
+      draftProjectMenuOpen = false;
+      projectMenu = null;
+      focusAfterRender('#working-dir-chip');
+      render();
+    });
+    directoryField.append(directoryLabel, chip);
   }
-  chip.append(createElement('span', 'dir-change', draftProjection.chosen ? 'Change…' : 'Browse…'));
-  chip.addEventListener('click', () => {
-    const opening = !dirChooserOpen;
-    dirChooserOpen = opening;
-    draftProjectMenuOpen = false;
-    projectMenu = null;
-    focusAfterRender('#working-dir-chip');
-    render();
-  });
-  directoryField.append(directoryLabel, chip);
   fields.append(projectField, directoryField);
 
   const composer = createElement('div', 'draft-composer');
@@ -2130,7 +2413,7 @@ function renderDraftPane(): void {
     draftUi.sandboxError = null;
     render();
     void window.pocockpit
-      .startDraftSandbox({ draftId, workingDirectory: draftUi.draft?.workingDirectory ?? null })
+      .startDraftSandbox({ draftId, workingDirectory: currentDraftWorkingDirectory() })
       .then((result) => {
         if (draftUi.draftId !== draftId || !draftUi.sandboxOptIn) {
           return;
@@ -2203,7 +2486,7 @@ function renderDraftPane(): void {
           ? window.pocockpit.retryDraftSandbox(draftId)
           : window.pocockpit.startDraftSandbox({
               draftId,
-              workingDirectory: draftUi.draft?.workingDirectory ?? null,
+              workingDirectory: currentDraftWorkingDirectory(),
             })
       )
         .then((result) => {
@@ -2307,19 +2590,28 @@ const contextMenu = createContextMenu({
     if (session === undefined) {
       return undefined;
     }
-    return { id: session.id, archived: session.archived, projectId: session.projectId };
+    return {
+      id: session.id,
+      archived: session.archived,
+      projectId: session.projectId,
+      workingDirectory: session.workingDirectory,
+    };
   },
-  projects: () =>
-    projectSidebar(
+  projects: (session) => {
+    const compatible = new Set(
+      moveToProjectCompatibility(catalog.projects, session).projects.map((project) => project.id),
+    );
+    return projectSidebar(
       catalog.projects,
       catalog.sessions,
       view,
-      catalog.focusedSessionId,
+      effectiveFocusedSessionId(catalog.focusedSessionId, overviewProjectOverride),
     ).projects.flatMap((project) =>
-      project.ungrouped || project.id === null
+      project.ungrouped || project.id === null || !compatible.has(project.id)
         ? []
         : [{ id: project.id, name: project.name, initial: project.initial }],
-    ),
+    );
+  },
   sandboxStart: (sessionId) => {
     const session = catalog.sessions.find((entry) => entry.id === sessionId);
     if (session === undefined) {
@@ -2364,18 +2656,22 @@ function archivedExpandedFor(projectId: string | null): boolean {
 }
 
 function computeProjection(): SidebarProjection {
+  const focusedSessionId = effectiveFocusedSessionId(
+    catalog.focusedSessionId,
+    overviewProjectOverride,
+  );
   const base = projectSidebar(
     catalog.projects,
     catalog.sessions,
     { ...view, archivedExpanded: false },
-    catalog.focusedSessionId,
+    focusedSessionId,
   );
   const resolvedProjectId = base.sessionList.project.id;
   return projectSidebar(
     catalog.projects,
     catalog.sessions,
     { ...view, archivedExpanded: archivedExpandedFor(resolvedProjectId) },
-    catalog.focusedSessionId,
+    focusedSessionId,
   );
 }
 
@@ -2506,6 +2802,8 @@ function renderSessionRow(
   container.addEventListener('click', () => {
     rowFocusRestoredSessionId = null;
     archiveView = null;
+    newProjectPage = null;
+    overviewProjectOverride = null;
     leaveDraftThen(() => {
       view = { ...view, selectedProjectId: projectId };
       window.pocockpit.focusSession(row.id);
@@ -2571,7 +2869,12 @@ function renderArchivedSection(
 }
 
 function renderQueuePanel(): void {
-  if (archiveView !== null || draftUi.draft !== null) {
+  if (
+    archiveView !== null ||
+    draftUi.draft !== null ||
+    newProjectPage !== null ||
+    overviewProjectOverride !== null
+  ) {
     queuePanel.hidden = true;
     queuedTray.hidden = true;
     queuedTray.replaceChildren();
@@ -2671,7 +2974,9 @@ function selectRailGroup(projectId: string | null): void {
   projectEditor = null;
   renameEditor.close();
   archiveView = null;
-  void projectNotesPaneView.flushPending();
+  newProjectPage = null;
+  overviewProjectOverride = projectId;
+  void projectOverviewPane.flushPending();
   view = selectProjectInSidebar(view, projectId);
   window.pocockpit.selectProject(projectId);
   focusAfterRender(`#${railProjectButtonId(projectId)}`);
@@ -2692,8 +2997,6 @@ function openProjectRename(
   projectEditor = {
     projectId: project.id,
     origin,
-    provisional: false,
-    previousSelectedProjectId: null,
     ...(x !== undefined ? { x } : {}),
     ...(y !== undefined ? { y } : {}),
     value: project.name,
@@ -2706,43 +3009,161 @@ function openProjectRename(
   render();
 }
 
-async function createProjectFlow(origin: 'rail' | 'header' | 'draft'): Promise<void> {
+async function suggestedNewProjectBranch(directory: string | null = null): Promise<string> {
+  try {
+    const branch = await window.pocockpit.suggestProjectBranch(directory);
+    if (branch !== null) {
+      return branch;
+    }
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to suggest a Project Branch:', error);
+  }
+  return generateProjectBranchName();
+}
+
+async function openNewProjectPage(): Promise<void> {
   closeTransientMenus();
   projectEditor = null;
   renameEditor.close();
-  const previousSelectedProjectId = view.selectedProjectId;
-  let created: ProjectRecord | null;
+  const branch = await suggestedNewProjectBranch();
+  newProjectPage = createNewProjectDraft(branch);
+  focusAfterRender('#new-project-name');
+  render(false);
+}
+
+function closeNewProjectPage(): void {
+  if (newProjectPage === null) {
+    return;
+  }
+  newProjectPage = null;
+  focusAfterRender('#rail-add-project');
+  render(false);
+}
+
+async function chooseNewProjectDirectory(): Promise<void> {
+  if (newProjectPage === null || newProjectPage.saving) {
+    return;
+  }
+  let inspection;
   try {
-    created = await window.pocockpit.createProject(NEW_PROJECT_PROVISIONAL_NAME);
+    inspection = await window.pocockpit.chooseProjectDirectory(newProjectPage.directory);
   } catch (error: unknown) {
-    console.error('[pocockpit] failed to create a Project:', error);
+    console.error('[pocockpit] failed to open the Project Directory picker:', error);
     return;
   }
-  if (created === null) {
+  if (inspection === null || (newProjectPage as NewProjectDraft | null) === null) {
     return;
   }
+  newProjectPage = applyProjectDirectoryInspection(newProjectPage, inspection);
+  if (inspection.ok) {
+    const branch = await suggestedNewProjectBranch(inspection.directory);
+    if ((newProjectPage as NewProjectDraft | null) !== null) {
+      newProjectPage = setNewProjectBranch(newProjectPage, branch);
+    }
+  }
+  focusAfterRender('#new-project-choose-directory');
+  render(false);
+}
+
+async function rerollNewProjectBranch(): Promise<void> {
+  if (newProjectPage === null) {
+    return;
+  }
+  const directory = newProjectPage.directory;
+  const branch = await suggestedNewProjectBranch(directory);
+  if ((newProjectPage as NewProjectDraft | null) === null) {
+    return;
+  }
+  newProjectPage = setNewProjectBranch(newProjectPage, branch);
+  focusAfterRender('#new-project-reroll');
+  render(false);
+}
+
+async function submitNewProject(): Promise<void> {
+  if (newProjectPage === null || newProjectPage.saving) {
+    return;
+  }
+  const validation = validateNewProjectSubmission(newProjectPage);
+  newProjectPage = validation.draft;
+  if (validation.request === null) {
+    focusAfterRender(
+      newProjectPage.nameError !== null ? '#new-project-name' : '#new-project-choose-directory',
+    );
+    render(false);
+    return;
+  }
+  newProjectPage = setNewProjectSaving(newProjectPage, true);
+  render(false);
+  let result;
+  try {
+    result = await window.pocockpit.createProjectWithDetails(validation.request);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to create the Project:', error);
+    result = {
+      ok: false as const,
+      reason: 'invalid-name' as const,
+      error: NEW_PROJECT_CREATE_FAILED_ERROR,
+    };
+  }
+  if ((newProjectPage as NewProjectDraft | null) === null) {
+    return;
+  }
+  if (!result.ok) {
+    const outcome = applyNewProjectCreateFailure(newProjectPage, result);
+    newProjectPage = outcome.draft;
+    focusAfterRender('#new-project-name');
+    render(false);
+    if (outcome.rerollBranch) {
+      await rerollNewProjectBranch();
+    }
+    return;
+  }
+  const created = result.project;
   if (!catalog.projects.some((project) => project.id === created.id)) {
     catalog = { ...catalog, projects: [...catalog.projects, created] };
   }
   catalog = { ...catalog, selectedProjectId: created.id };
   view = selectProjectInSidebar(view, created.id);
   window.pocockpit.selectProject(created.id);
-  if (origin === 'draft' && draftUi.draft !== null) {
-    draftUi.draft = setDraftTargetProject(draftUi.draft, created.id);
-    draftUi.error = null;
+  overviewProjectOverride = created.id;
+  newProjectPage = null;
+  activeMainTab = 'project';
+  focusAfterRender(`#${railProjectButtonId(created.id)}`);
+  render(false);
+}
+
+function renderNewProjectPaneDom(): void {
+  if (newProjectPage === null) {
+    newProjectPane.hidden = true;
+    newProjectPane.replaceChildren();
+    return;
   }
-  projectEditor = {
-    projectId: created.id,
-    origin,
-    provisional: true,
-    previousSelectedProjectId,
-    value: created.name,
-    error: null,
-    failed: false,
-    saving: false,
-  };
-  focusAfterRender('#project-editor-input', true);
-  render();
+  newProjectPane.hidden = false;
+  renderNewProjectPane(newProjectPane, {
+    draft: newProjectPage,
+    actions: {
+      cancel: closeNewProjectPage,
+      chooseDirectory: (): void => {
+        void chooseNewProjectDirectory();
+      },
+      reroll: (): void => {
+        void rerollNewProjectBranch();
+      },
+      create: (): void => {
+        void submitNewProject();
+      },
+      onNameInput: (value: string): void => {
+        if (newProjectPage !== null) {
+          newProjectPage = setNewProjectName(newProjectPage, value);
+        }
+      },
+      onNoteInput: (value: string): void => {
+        if (newProjectPage !== null) {
+          newProjectPage = setNewProjectNote(newProjectPage, value);
+        }
+      },
+    },
+  });
 }
 
 function updateProjectEditorDom(): void {
@@ -2833,13 +3254,7 @@ function renderProjectEditorHead(): HTMLElement {
   if (editor === null) {
     return head;
   }
-  head.append(
-    createElement(
-      'div',
-      'project-editor-title',
-      editor.provisional ? 'New Project' : 'Rename Project',
-    ),
-  );
+  head.append(createElement('div', 'project-editor-title', 'Rename Project'));
   const validation = validateProjectNameDraft(editor.value);
   const error = editor.error ?? (editor.failed ? PROJECT_RENAME_FAILED_ERROR : validation.error);
   const input = createElement('input', `inline-input${error !== null ? ' invalid' : ''}`);
@@ -2928,7 +3343,7 @@ function renderRailRenameOverlay(): HTMLElement | null {
 }
 
 async function archiveProjectFlow(projectId: string): Promise<void> {
-  void projectNotesPaneView.flushPending();
+  void projectOverviewPane.flushPending();
   const project = catalog.projects.find((entry) => entry.id === projectId);
   if (project === undefined || project.archived) {
     return;
@@ -3074,7 +3489,7 @@ function renderArchiveOverview(entries: readonly ArchivedProjectEntry[]): HTMLEl
       closeTransientMenus();
       projectMenu = {
         projectId: entry.id,
-        includeNewProject: false,
+        origin: 'rail',
         x: event.clientX,
         y: event.clientY,
       };
@@ -3205,7 +3620,7 @@ function renderRail(projection: SidebarProjection): void {
       closeTransientMenus();
       projectMenu = {
         projectId,
-        includeNewProject: false,
+        origin: 'rail',
         x: event.clientX,
         y: event.clientY,
       };
@@ -3268,9 +3683,13 @@ function renderRail(projection: SidebarProjection): void {
     closeTransientMenus();
     projectEditor = null;
     renameEditor.close();
-    archiveView = { kind: 'overview' };
-    focusAfterRender('#rail-archived-projects');
-    render(false);
+    newProjectPage = null;
+    overviewProjectOverride = null;
+    leaveDraftThen(() => {
+      archiveView = { kind: 'overview' };
+      focusAfterRender('#rail-archived-projects');
+      render(false);
+    });
   });
   const divider = document.createElement('div');
   divider.className = 'rail-divider';
@@ -3282,7 +3701,7 @@ function renderRail(projection: SidebarProjection): void {
   add.title = '+ New Project';
   add.setAttribute('aria-label', '+ New Project');
   add.addEventListener('click', () => {
-    void createProjectFlow('rail');
+    void openNewProjectPage();
   });
   const settings = document.createElement('button');
   settings.type = 'button';
@@ -3350,10 +3769,7 @@ function renderSessionList(projection: SidebarProjection): void {
       kebab.type = 'button';
       kebab.dataset['action'] = 'toggle-project-menu';
       kebab.setAttribute('aria-haspopup', 'menu');
-      const menuOpen =
-        projectMenu !== null &&
-        projectMenu.includeNewProject &&
-        projectMenu.projectId === project.id;
+      const menuOpen = projectMenu?.projectId === project.id;
       kebab.setAttribute('aria-expanded', String(menuOpen));
       kebab.setAttribute('aria-label', 'Project actions');
       kebab.title = 'Project actions';
@@ -3366,7 +3782,7 @@ function renderSessionList(projection: SidebarProjection): void {
         if (opening) {
           projectMenu = {
             projectId: menuProjectId,
-            includeNewProject: true,
+            origin: 'header',
             x: Math.max(8, rect.right - 168),
             y: rect.bottom + 4,
           };
@@ -3516,43 +3932,7 @@ function cancelProjectEditor(): void {
     return;
   }
   projectEditor = null;
-  if (editor.provisional) {
-    const draft = draftUi.draft;
-    if (draft?.targetProjectId === editor.projectId) {
-      draftUi.draft = setDraftTargetProject(draft, null);
-    }
-    const remainingProjects = catalog.projects.filter((project) => project.id !== editor.projectId);
-    const restoredSelection = restoredProjectSelection(
-      editor.previousSelectedProjectId,
-      remainingProjects,
-    );
-    view = { ...view, selectedProjectId: restoredSelection };
-    archivedExpandedByGroup.delete(groupKeyFor(editor.projectId));
-    projectNotesPaneView.forgetProject(editor.projectId);
-    catalog = {
-      ...catalog,
-      projects: remainingProjects,
-      sessions: catalog.sessions.map((session) =>
-        session.projectId === editor.projectId ? { ...session, projectId: null } : session,
-      ),
-      selectedProjectId: restoredSelection,
-    };
-    const deletion = window.pocockpit.deleteProject(editor.projectId);
-    void deletion
-      .then(() => {
-        window.pocockpit.selectProject(restoredSelection);
-      })
-      .catch((error: unknown) => {
-        console.error('[pocockpit] failed to discard a new Project:', error);
-      });
-    focusAfterRender(
-      editor.origin === 'draft'
-        ? '#draft-project-trigger'
-        : `#${railProjectButtonId(restoredSelection)}`,
-    );
-  } else {
-    focusAfterRender(projectEditorReturnFocus(editor.origin, editor.projectId));
-  }
+  focusAfterRender(projectEditorReturnFocus(editor.origin, editor.projectId));
   render(false);
 }
 
@@ -3574,7 +3954,13 @@ function renderSessionHeader(): void {
   const focusedId = catalog.focusedSessionId;
   const session =
     focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
-  if (archiveView !== null || draftUi.draft !== null || session === undefined) {
+  if (
+    archiveView !== null ||
+    draftUi.draft !== null ||
+    newProjectPage !== null ||
+    overviewProjectOverride !== null ||
+    session === undefined
+  ) {
     sessionHeader.hidden = true;
     sessionHeader.replaceChildren();
     return;
@@ -3671,7 +4057,12 @@ async function confirmDeleteProject(): Promise<void> {
   if (archiveView?.kind === 'project' && archiveView.projectId === projectId) {
     archiveView = null;
   }
-  projectNotesPaneView.forgetProject(projectId);
+  projectOverviewPane.forgetProject(projectId);
+  projectRepos.delete(projectId);
+  projectReposRequested.delete(projectId);
+  if (overviewProjectOverride === projectId) {
+    overviewProjectOverride = null;
+  }
   if (view.selectedProjectId === projectId) {
     view = { ...view, selectedProjectId: null };
   }
@@ -3735,11 +4126,11 @@ function renderProjectMenu(): HTMLElement | null {
   menu.setAttribute('aria-label', `Project actions for ${project.name}`);
   menu.style.left = `${String(Math.round(left))}px`;
   menu.style.top = `${String(Math.round(top))}px`;
-  const includeNew = projectMenu.includeNewProject;
-  const returnFocusSelector = includeNew
-    ? '[data-action="toggle-project-menu"]'
-    : project.archived
-      ? '#rail-archived-projects'
+  const origin = projectMenu.origin;
+  const returnFocusSelector = project.archived
+    ? '#rail-archived-projects'
+    : origin === 'header'
+      ? '[data-action="toggle-project-menu"]'
       : `#${railProjectButtonId(project.id)}`;
   if (project.archived) {
     menu.append(
@@ -3755,17 +4146,8 @@ function renderProjectMenu(): HTMLElement | null {
     );
     return menu;
   }
-  if (includeNew) {
-    menu.append(
-      buildMenuButton('New Project…', 'menu-item', () => {
-        projectMenu = null;
-        void createProjectFlow('header');
-      }),
-    );
-  }
   menu.append(
     buildMenuButton('Rename', 'menu-item', () => {
-      const origin = includeNew ? 'header' : 'rail';
       const { x, y } = projectMenu ?? { x: 64, y: 80 };
       projectMenu = null;
       openProjectRename(project, origin, x, y);
@@ -3830,28 +4212,15 @@ function renderDraftProjectMenu(): HTMLElement | null {
       if (draftUi.draft === null) {
         return;
       }
-      draftUi.draft = setDraftTargetProject(draftUi.draft, option.id);
-      draftUi.error = null;
-      draftProjectMenuOpen = false;
-      focusAfterRender('#draft-project-trigger');
-      render();
+      setDraftTarget(option.id);
     });
     menu.append(button);
   }
-  const divider = createElement('div', 'menu-divider');
-  divider.setAttribute('role', 'separator');
-  menu.append(
-    divider,
-    buildMenuButton('+ New Project…', 'menu-item menu-item-accent', () => {
-      draftProjectMenuOpen = false;
-      void createProjectFlow('draft');
-    }),
-  );
   return menu;
 }
 
 function renderDirChooser(): HTMLElement | null {
-  if (!dirChooserOpen || draftUi.draft === null) {
+  if (!dirChooserOpen || draftUi.draft === null || draftIsLocked()) {
     return null;
   }
   const trigger = document.getElementById('working-dir-chip');
@@ -4044,6 +4413,7 @@ function render(focusTerminal = true): void {
   renderRail(projection);
   renderSessionList(projection);
   renderSessionHeader();
+  renderNewProjectPaneDom();
   renderDraftPane();
   renderQueuePanel();
   renderDiscardDialog();
@@ -4057,20 +4427,48 @@ function render(focusTerminal = true): void {
   applyPendingFocus();
 }
 
+function initialMainTabForFocused(snapshot: CatalogSnapshot): MainTab {
+  const session =
+    snapshot.focusedSessionId === null
+      ? undefined
+      : snapshot.sessions.find((entry) => entry.id === snapshot.focusedSessionId);
+  const projectId = session?.projectId ?? null;
+  if (projectId === null || !snapshot.projects.some((project) => project.id === projectId)) {
+    return 'terminal';
+  }
+  return 'project';
+}
+
 function applyCatalog(snapshot: CatalogSnapshot): void {
   const focusChanged = snapshot.focusedSessionId !== catalog.focusedSessionId;
   if (focusChanged) {
-    activeMainTab = pendingMainTab ?? 'terminal';
+    activeMainTab = pendingMainTab ?? initialMainTabForFocused(snapshot);
     artifactOpenError = null;
+    overviewProjectOverride = null;
   }
   pendingMainTab = null;
   const remainingProjectIds = new Set(snapshot.projects.map((project) => project.id));
   for (const project of catalog.projects) {
     if (!remainingProjectIds.has(project.id)) {
-      projectNotesPaneView.forgetProject(project.id);
+      projectOverviewPane.forgetProject(project.id);
+      projectRepos.delete(project.id);
+      projectReposRequested.delete(project.id);
     }
   }
+  const nextCatalogSignature = projectOverviewCatalogSignature(snapshot.projects);
+  if (nextCatalogSignature !== overviewCatalogSignature) {
+    overviewCatalogSignature = nextCatalogSignature;
+    projectReposRequested.clear();
+  }
   catalog = snapshot;
+  if (
+    overviewProjectOverride !== null &&
+    !snapshot.projects.some(
+      (project) => project.id === overviewProjectOverride && !project.archived,
+    )
+  ) {
+    overviewProjectOverride = null;
+  }
   view = { ...view, selectedProjectId: snapshot.selectedProjectId };
   if (
     draftUi.draft !== null &&
@@ -4154,6 +4552,14 @@ document.addEventListener(
       }
       return;
     }
+    if (newProjectPage !== null) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeNewProjectPage();
+      }
+      return;
+    }
     if (event.key !== 'Escape') {
       return;
     }
@@ -4172,7 +4578,7 @@ emptyNewSessionButton.addEventListener('click', () => {
 });
 
 window.addEventListener('beforeunload', () => {
-  void projectNotesPaneView.flushPending();
+  void projectOverviewPane.flushPending();
 });
 
 window.pocockpit.onCatalogChanged(applyCatalog);

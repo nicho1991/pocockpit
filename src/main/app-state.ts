@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { parseAttachmentsState } from '../shared/attachment-store';
 import type { AttachmentsState } from '../shared/attachment-store';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
-import { normalizeProjectName } from '../shared/project';
+import { normalizeProjectName, parseOptionalProjectField } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
@@ -12,7 +12,7 @@ import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
 export const APP_STATE_FILENAME = 'state.json';
-export const CATALOG_VERSION = 3;
+export const CATALOG_VERSION = 4;
 
 let tempFileCounter = 0;
 
@@ -69,6 +69,27 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function parseInitialRepoPaths(value: unknown): readonly string[] | undefined {
+  if (value === undefined || value === null) {
+    return [];
+  }
+  if (!Array.isArray(value)) {
+    return undefined;
+  }
+  const paths: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      return undefined;
+    }
+    const trimmed = entry.trim();
+    if (trimmed.length === 0) {
+      return undefined;
+    }
+    paths.push(trimmed);
+  }
+  return paths;
+}
+
 function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecord | null {
   if (!isPlainRecord(value)) {
     return null;
@@ -90,8 +111,22 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   if (requireNotes && typeof rawNotes !== 'string') {
     return null;
   }
+  const directory = parseOptionalProjectField(value['directory']);
+  const branch = parseOptionalProjectField(value['branch']);
+  const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
+  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
+    return null;
+  }
   const notes = typeof rawNotes === 'string' ? rawNotes : '';
-  return { id, name, notes, archived: rawArchived === true };
+  return {
+    id,
+    name,
+    notes,
+    archived: rawArchived === true,
+    directory,
+    branch,
+    initialRepoPaths,
+  };
 }
 
 function parseProjects(value: unknown, requireNotes: boolean): ProjectRecord[] {
@@ -226,7 +261,7 @@ export function parseCatalogState(value: unknown): CatalogState | null {
     return null;
   }
   const version = value['version'];
-  if (version === CATALOG_VERSION) {
+  if (version === CATALOG_VERSION || version === 3) {
     return parseCatalog(value, true);
   }
   if (version === 2) {

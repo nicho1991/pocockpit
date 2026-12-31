@@ -376,9 +376,8 @@ describe('Project pi extension', () => {
     expect(renamed.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
       [
         'Pocockpit Projects: This Session belongs to Project "Acme Labs" (id: p_acme).',
-        'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
         'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
-        'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
     );
 
@@ -388,7 +387,7 @@ describe('Project pi extension', () => {
     expect(moved.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
       [
         'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
-        'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+        'No Project applies to this Session: it is not a member of any Project, and none of the Project Directory, Project Branch, or Project workflow rules apply.',
         'Call all_projects to read the current Projects and Sessions.',
       ].join('\n'),
     );

@@ -5,6 +5,7 @@ export interface ContextMenuSession {
   readonly id: string;
   readonly archived: boolean;
   readonly projectId: string | null;
+  readonly workingDirectory: string;
 }
 
 export interface ContextMenuProject {
@@ -20,7 +21,7 @@ export interface ContextMenuSandboxStart {
 
 export interface ContextMenuOptions {
   readonly sessionById: (sessionId: string) => ContextMenuSession | undefined;
-  readonly projects: () => readonly ContextMenuProject[];
+  readonly projects: (session: ContextMenuSession) => readonly ContextMenuProject[];
   readonly activate: (sessionId: string, archived: boolean) => void;
   readonly rename: (sessionId: string) => void;
   readonly move: (sessionId: string, projectId: string | null) => void;
@@ -133,7 +134,7 @@ export function createContextMenu(options: ContextMenuOptions): ContextMenuContr
       options.rename(session.id);
     });
 
-    const projects = options.projects();
+    const projects = options.projects(session);
     const knownProjectIds = new Set(projects.map((project) => project.id));
     const moveWrap = document.createElement('div');
     moveWrap.className = 'menu-sub-wrap';

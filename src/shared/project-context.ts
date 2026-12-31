@@ -17,6 +17,8 @@ export const PROJECT_STATE_MAX_LINES = 2000;
 export interface ProjectStateProject {
   readonly id: string;
   readonly name: string;
+  readonly directory: string | null;
+  readonly branch: string | null;
 }
 
 export interface ProjectStateSession {
@@ -47,10 +49,15 @@ export interface ProjectStateFilter {
   readonly projectId?: string;
 }
 
+export interface ProjectNotesProject {
+  readonly id: string;
+  readonly name: string;
+}
+
 export type ProjectNotesPayload =
   | {
       readonly status: 'project';
-      readonly project: ProjectStateProject;
+      readonly project: ProjectNotesProject;
       readonly notes: string;
     }
   | { readonly status: 'ungrouped' };
@@ -124,22 +131,33 @@ export function projectNotesText(payload: ProjectNotesPayload): string {
   return `Project: ${payload.project.name}\nNotes:\n${payload.notes}`;
 }
 
+export const PROJECT_BRANCH_WORKFLOW_RULE =
+  "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.";
+
 export function projectPromptContext(project: ProjectSummary | null): string {
   const inProject =
     project !== null && project.id.trim().length > 0 && project.name.trim().length > 0;
   if (!inProject) {
     return [
       'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
-      'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+      'No Project applies to this Session: it is not a member of any Project, and none of the Project Directory, Project Branch, or Project workflow rules apply.',
       'Call all_projects to read the current Projects and Sessions.',
     ].join('\n');
   }
-  return [
+  const lines = [
     `Pocockpit Projects: This Session belongs to Project "${project.name}" (id: ${project.id}).`,
-    'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
+  ];
+  if (typeof project.directory === 'string' && project.directory.length > 0) {
+    lines.push(`Project Directory: ${project.directory}`);
+  }
+  if (typeof project.branch === 'string' && project.branch.length > 0) {
+    lines.push(`Project Branch: ${project.branch}`);
+  }
+  lines.push(
     'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
-    'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
-  ].join('\n');
+    PROJECT_BRANCH_WORKFLOW_RULE,
+  );
+  return lines.join('\n');
 }
 
 interface OrderedSession {
@@ -242,6 +260,8 @@ export function buildProjectStatePayload(
     .map((project) => ({
       id: project.id,
       name: project.name,
+      directory: project.directory ?? null,
+      branch: project.branch ?? null,
     }));
   const allOrdered = orderSessions(catalog.projects, catalog.sessions);
   const ordered =

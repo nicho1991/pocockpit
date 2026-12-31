@@ -105,7 +105,17 @@ function seedStateFile(statePath: string, state: Record<string, unknown>): void 
 
 const catalog: CatalogState = {
   version: CATALOG_VERSION,
-  projects: [{ id: 'p_acme', name: 'Acme', notes: '', archived: false }],
+  projects: [
+    {
+      id: 'p_acme',
+      name: 'Acme',
+      notes: '',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    },
+  ],
   sessions: [
     {
       id: 's1',

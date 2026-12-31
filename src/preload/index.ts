@@ -10,7 +10,8 @@ import {
   parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
-  parseCreateProjectRequest,
+  parseCreateProjectDetailsRequest,
+  parseCreateProjectResult,
   parseDeleteProjectRequest,
   parseDraftCommandsResponse,
   parseDraftPrepareRequest,
@@ -20,10 +21,13 @@ import {
   parseDraftSandboxStartRequest,
   parseDraftSendRequest,
   parseDraftSendResult,
+  parseInspectProjectDirectoryRequest,
   parseMoveSessionRequest,
   parseOpenArtifactRequest,
   parseOpenArtifactResult,
-  parseProjectRecord,
+  parseProjectDirectoryInspection,
+  parseProjectReposRequest,
+  parseProjectReposSnapshot,
   parseQuestionnaireDismissRequest,
   parseQuestionnaireSnapshot,
   parseQuestionnaireSnapshotRequest,
@@ -41,24 +45,31 @@ import {
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
+  parseSetProjectDirectoryRequest,
+  parseSuggestedProjectBranch,
+  parseSuggestedProjectBranchRequest,
   parseUnarchiveProjectRequest,
   parseWindowState,
   parseWorkingDirectoryPick,
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import type { ProjectRecord } from '../shared/project';
+import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
+  CreateProjectDetailsRequest,
+  CreateProjectResult,
   DraftCommand,
   DraftSandboxStartRequest,
   DraftSendRequest,
   DraftSendResult,
   OpenArtifactResult,
   PocockpitBridge,
+  ProjectDirectoryInspection,
+  ProjectReposSnapshot,
   QuestionnaireSnapshot,
   SandboxStartResult,
   SandboxTerminateRequest,
@@ -174,13 +185,111 @@ const bridge: PocockpitBridge = {
     }
     ipcRenderer.send(IPC_CHANNELS.catalogSelectProject, projectId);
   },
-  async createProject(name: string): Promise<ProjectRecord | null> {
-    const parsed = parseCreateProjectRequest({ name });
+  async createProjectWithDetails(
+    request: CreateProjectDetailsRequest,
+  ): Promise<CreateProjectResult> {
+    const parsed = parseCreateProjectDetailsRequest(request);
     if (parsed === null) {
-      throw new Error('Refused to send an invalid Project name');
+      throw new Error('Refused to send an invalid Project creation payload');
     }
     const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogCreateProject, parsed);
-    return parseProjectRecord(payload);
+    return (
+      parseCreateProjectResult(payload) ?? {
+        ok: false,
+        reason: 'invalid-name',
+        error: 'Enter a Project name.',
+      }
+    );
+  },
+  async suggestProjectBranch(directory?: string | null): Promise<string | null> {
+    const parsed = parseSuggestedProjectBranchRequest(
+      directory === undefined || directory === null ? {} : { directory },
+    );
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project Branch request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.catalogSuggestProjectBranch,
+      parsed,
+    );
+    return parseSuggestedProjectBranch(payload);
+  },
+  async inspectProjectDirectory(directory?: string | null): Promise<ProjectDirectoryInspection> {
+    const parsed = parseInspectProjectDirectoryRequest(
+      directory === undefined || directory === null ? {} : { directory },
+    );
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project Directory request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.catalogInspectProjectDirectory,
+      parsed,
+    );
+    return (
+      parseProjectDirectoryInspection(payload) ?? {
+        ok: false,
+        error: PROJECT_DIRECTORY_INVALID_ERROR,
+      }
+    );
+  },
+  async chooseProjectDirectory(
+    defaultPath?: string | null,
+  ): Promise<ProjectDirectoryInspection | null> {
+    const parsed = parseChooseWorkingDirectoryRequest(
+      defaultPath === undefined || defaultPath === null ? {} : { defaultPath },
+    );
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project Directory picker request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.catalogChooseProjectDirectory,
+      parsed,
+    );
+    return parseProjectDirectoryInspection(payload);
+  },
+  async setProjectDirectory(projectId: string, directory: string): Promise<CreateProjectResult> {
+    const parsed = parseSetProjectDirectoryRequest({ projectId, directory });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project Directory payload');
+    }
+    const payload: unknown = await ipcRenderer.invoke(
+      IPC_CHANNELS.catalogSetProjectDirectory,
+      parsed,
+    );
+    return (
+      parseCreateProjectResult(payload) ?? {
+        ok: false,
+        reason: 'invalid-directory',
+        error: PROJECT_DIRECTORY_INVALID_ERROR,
+      }
+    );
+  },
+  async getProjectRepos(projectId: string): Promise<ProjectReposSnapshot | null> {
+    const parsed = parseProjectReposRequest({ projectId });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Project identifier');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.catalogProjectRepos, parsed);
+    return parseProjectReposSnapshot(payload);
+  },
+  async openProjectLink(url: string): Promise<OpenArtifactResult> {
+    if (typeof url !== 'string') {
+      return { ok: false, error: 'Invalid link.' };
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.projectOpenLink, url);
+      return (
+        parseOpenArtifactResult(payload) ?? {
+          ok: false,
+          error: 'Invalid link.',
+        }
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Invalid link.',
+      };
+    }
   },
   async renameProject(projectId: string, name: string): Promise<boolean> {
     const parsed = parseRenameProjectRequest({ projectId, name });
