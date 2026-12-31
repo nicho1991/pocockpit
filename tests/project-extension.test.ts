@@ -2,13 +2,16 @@ import type { ExtensionToolContext } from '@earendil-works/pi-coding-agent';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ALL_PROJECTS_TOOL_NAME,
+  CURRENT_PROJECT_TOOL_NAME,
   PROJECT_NOTES_TOOL_NAME,
-  PROJECT_STATE_TOOL_NAME,
+  createAllProjectsTool,
+  createCurrentProjectTool,
   createProjectExtension,
   createProjectNotesTool,
-  createProjectStateTool,
 } from '../src/main/project-extension';
 import {
+  CURRENT_PROJECT_UNGROUPED_TEXT,
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_NOTES_UNGROUPED_TEXT,
   PROJECT_PROMPT_SECTION_NAME,
@@ -41,15 +44,18 @@ function promptEvent(): {
   };
 }
 
-describe('project_state tool', () => {
-  it('exposes the exact read-only metadata and an optional projectId parameter', () => {
-    const tool = createProjectStateTool({
+describe('current_project tool', () => {
+  const project = { id: 'p_1', name: 'Acme', archived: false };
+
+  it('exposes the exact read-only metadata and a zero-argument schema', () => {
+    const tool = createCurrentProjectTool({
+      readProjectContext: () => project,
       requestProjectState: () => Promise.resolve(EMPTY_PAYLOAD),
     });
 
-    expect(PROJECT_STATE_TOOL_NAME).toBe('project_state');
-    expect(tool.name).toBe('project_state');
-    expect(tool.label).toBe('Read Project State');
+    expect(CURRENT_PROJECT_TOOL_NAME).toBe('current_project');
+    expect(tool.name).toBe('current_project');
+    expect(tool.label).toBe('Read Current Project');
     expect(tool.executionMode).toBe('sequential');
     expect(tool.annotations).toEqual({
       readOnlyHint: true,
@@ -57,79 +63,137 @@ describe('project_state tool', () => {
       openWorldHint: false,
     });
     expect(tool.promptSnippet?.trim().length).toBeGreaterThan(0);
-    expect(tool.promptGuidelines?.length ?? 0).toBeGreaterThan(0);
-    expect(tool.promptGuidelines?.join(' ')).toContain('current Projects and Sessions');
-    expect(tool.promptGuidelines?.join(' ')).toContain('instead of assuming');
-    expect(tool.promptGuidelines?.join(' ')).toContain('projectId');
-    expect(tool.description).toContain('projectId');
+    expect(tool.promptGuidelines?.join(' ')).toContain('current_project');
+    expect(tool.promptGuidelines?.join(' ')).toContain('Ungrouped');
+    expect(tool.description).toContain('current Pocockpit Project');
     const schema = tool.parameters as unknown as {
       readonly type?: unknown;
-      readonly properties?: Record<
-        string,
-        {
-          readonly type?: unknown;
-          readonly description?: unknown;
-        }
-      >;
+      readonly properties?: Record<string, unknown>;
       readonly required?: readonly string[];
     };
     expect(schema.type).toBe('object');
-    expect(Object.keys(schema.properties ?? {})).toEqual(['projectId']);
-    expect(schema.properties?.['projectId']?.type).toBe('string');
+    expect(Object.keys(schema.properties ?? {})).toEqual([]);
     expect(schema.required ?? []).toEqual([]);
   });
 
-  it('forwards an optional projectId filter and omits it when absent', async () => {
+  it('requests the live current Project by id and returns the compact JSON payload', async () => {
+    let current: ProjectSummary | null = project;
     const filters: ({ readonly projectId?: string } | undefined)[] = [];
-    const tool = createProjectStateTool({
-      requestProjectState: (filter) => {
-        filters.push(filter);
-        return Promise.resolve(EMPTY_PAYLOAD);
-      },
-    });
-
-    await tool.execute('call-1', {}, undefined, undefined, toolContext);
-    await tool.execute('call-2', { projectId: 'p_1' }, undefined, undefined, toolContext);
-
-    expect(filters).toEqual([undefined, { projectId: 'p_1' }]);
-  });
-
-  it('returns exactly one text block with the main-supplied compact JSON payload', async () => {
     const payload =
       '{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[{"id":"a1","title":"Alpha","projectId":"p_1","archived":false,"running":true,"focused":true,"modifiedAt":"2025-01-01T00:00:00.000Z"}]}';
-    const tool = createProjectStateTool({ requestProjectState: () => Promise.resolve(payload) });
-
-    const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
-
-    expect(result.isError).toBeUndefined();
-    expect(result.content).toEqual([{ type: 'text', text: payload }]);
-    expect(result.details).toEqual({ ok: true });
-  });
-
-  it('returns an isError result with no cached fallback when the request fails, times out or is malformed', async () => {
-    let mode: 'ok' | 'reject' | 'invalid' = 'ok';
-    const tool = createProjectStateTool({
-      requestProjectState: () => {
-        if (mode === 'reject') {
-          return Promise.reject(new Error('timeout'));
-        }
-        if (mode === 'invalid') {
-          return Promise.resolve('{}');
-        }
-        return Promise.resolve(EMPTY_PAYLOAD);
+    const tool = createCurrentProjectTool({
+      readProjectContext: () => current,
+      requestProjectState: (filter) => {
+        filters.push(filter);
+        return Promise.resolve(payload);
       },
     });
 
     const first = await tool.execute('call-1', {}, undefined, undefined, toolContext);
     expect(first.isError).toBeUndefined();
-    expect(resultText(first)).toBe(EMPTY_PAYLOAD);
+    expect(first.content).toEqual([{ type: 'text', text: payload }]);
+    expect(first.details).toEqual({ ok: true });
+
+    current = { id: 'p_2', name: 'Beta', archived: false };
+    await tool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(filters).toEqual([{ projectId: 'p_1' }, { projectId: 'p_2' }]);
+  });
+
+  it('returns an Ungrouped message without requesting state when the Session is not in a Project', async () => {
+    for (const current of [
+      null,
+      { id: '', name: 'Acme', archived: false },
+      { id: 'p_1', name: '   ', archived: false },
+    ]) {
+      let requests = 0;
+      const tool = createCurrentProjectTool({
+        readProjectContext: () => current,
+        requestProjectState: () => {
+          requests += 1;
+          return Promise.resolve(EMPTY_PAYLOAD);
+        },
+      });
+      const result = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+      expect(requests).toBe(0);
+      expect(result.isError).toBeUndefined();
+      expect(result.content).toEqual([{ type: 'text', text: CURRENT_PROJECT_UNGROUPED_TEXT }]);
+      expect(result.details).toEqual({ ok: true });
+    }
+  });
+
+  it('fails closed with no cached fallback when the request rejects or is malformed', async () => {
+    let mode: 'reject' | 'invalid' = 'reject';
+    const tool = createCurrentProjectTool({
+      readProjectContext: () => project,
+      requestProjectState: () => {
+        if (mode === 'reject') return Promise.reject(new Error('timeout'));
+        return Promise.resolve('{}');
+      },
+    });
+
+    const rejected = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content).toEqual([{ type: 'text', text: PROJECT_STATE_UNAVAILABLE_TEXT }]);
+    expect(rejected.details).toEqual({ ok: false });
+
+    mode = 'invalid';
+    const malformed = await tool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(malformed.isError).toBe(true);
+    expect(resultText(malformed)).toBe(PROJECT_STATE_UNAVAILABLE_TEXT);
+  });
+});
+
+describe('all_projects tool', () => {
+  it('exposes the exact read-only metadata and a zero-argument schema', () => {
+    const tool = createAllProjectsTool({
+      requestProjectState: () => Promise.resolve(EMPTY_PAYLOAD),
+    });
+
+    expect(ALL_PROJECTS_TOOL_NAME).toBe('all_projects');
+    expect(tool.name).toBe('all_projects');
+    expect(tool.label).toBe('Read All Projects');
+    expect(tool.executionMode).toBe('sequential');
+    expect(tool.annotations).toEqual({
+      readOnlyHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+    });
+    expect(tool.promptGuidelines?.join(' ')).toContain('all_projects');
+    expect(tool.promptGuidelines?.join(' ')).toContain('current_project');
+    const schema = tool.parameters as unknown as {
+      readonly type?: unknown;
+      readonly properties?: Record<string, unknown>;
+      readonly required?: readonly string[];
+    };
+    expect(schema.type).toBe('object');
+    expect(Object.keys(schema.properties ?? {})).toEqual([]);
+    expect(schema.required ?? []).toEqual([]);
+  });
+
+  it('requests all Projects with no filter and fails closed on errors', async () => {
+    const filters: ({ readonly projectId?: string } | undefined)[] = [];
+    let mode: 'ok' | 'reject' | 'invalid' = 'ok';
+    const payload = '{"projects":[{"id":"p_1","name":"Acme"}],"sessions":[]}';
+    const tool = createAllProjectsTool({
+      requestProjectState: (filter) => {
+        filters.push(filter);
+        if (mode === 'reject') return Promise.reject(new Error('timeout'));
+        if (mode === 'invalid') return Promise.resolve('{}');
+        return Promise.resolve(payload);
+      },
+    });
+
+    const ok = await tool.execute('call-1', {}, undefined, undefined, toolContext);
+    expect(filters).toEqual([undefined]);
+    expect(ok.isError).toBeUndefined();
+    expect(ok.content).toEqual([{ type: 'text', text: payload }]);
+    expect(ok.details).toEqual({ ok: true });
 
     mode = 'reject';
-    const failed = await tool.execute('call-2', {}, undefined, undefined, toolContext);
-    expect(failed.isError).toBe(true);
-    expect(failed.content).toEqual([{ type: 'text', text: PROJECT_STATE_UNAVAILABLE_TEXT }]);
-    expect(resultText(failed)).not.toContain(EMPTY_PAYLOAD);
-    expect(failed.details).toEqual({ ok: false });
+    const rejected = await tool.execute('call-2', {}, undefined, undefined, toolContext);
+    expect(rejected.isError).toBe(true);
+    expect(resultText(rejected)).toBe(PROJECT_STATE_UNAVAILABLE_TEXT);
+    expect(rejected.details).toEqual({ ok: false });
 
     mode = 'invalid';
     const malformed = await tool.execute('call-3', {}, undefined, undefined, toolContext);
@@ -267,7 +331,7 @@ describe('project_notes tool', () => {
 });
 
 describe('Project pi extension', () => {
-  it('registers project_state and project_notes and injects the exact prompt section on every before_agent_start', async () => {
+  it('registers current_project, all_projects and project_notes and injects the exact prompt section on every before_agent_start', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     const fake = createFakeExtensionApi();
     await createProjectExtension({
@@ -283,7 +347,11 @@ describe('Project pi extension', () => {
         ),
     })(fake.api);
 
-    expect(fake.registered.map((tool) => tool.name)).toEqual(['project_state', 'project_notes']);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([
+      'current_project',
+      'all_projects',
+      'project_notes',
+    ]);
     expect(fake.beforeAgentStartHandler).toBeDefined();
     expect(fake.appended).toEqual([]);
     expect(fake.sentMessages).toEqual([]);
@@ -309,7 +377,7 @@ describe('Project pi extension', () => {
       [
         'Pocockpit Projects: This Session belongs to Project "Acme Labs" (id: p_acme).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-        'Call project_state with projectId "p_acme" to read this Project and its Sessions, or without arguments for all Projects.',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
         'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
       ].join('\n'),
     );
@@ -321,7 +389,7 @@ describe('Project pi extension', () => {
       [
         'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-        'Call project_state to read the current Projects and Sessions.',
+        'Call all_projects to read the current Projects and Sessions.',
       ].join('\n'),
     );
   });

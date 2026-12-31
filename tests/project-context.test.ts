@@ -40,7 +40,7 @@ describe('Project prompt context wording', () => {
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
         'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-        'Call project_state with projectId "p_3f2a" to read this Project and its Sessions, or without arguments for all Projects.',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
         'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
       ].join('\n'),
     );
@@ -50,7 +50,7 @@ describe('Project prompt context wording', () => {
     const expected = [
       'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
       'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-      'Call project_state to read the current Projects and Sessions.',
+      'Call all_projects to read the current Projects and Sessions.',
     ].join('\n');
     expect(projectPromptContext(null)).toBe(expected);
     expect(projectPromptContext({ id: '', name: 'Acme', archived: false })).toBe(expected);
@@ -58,7 +58,7 @@ describe('Project prompt context wording', () => {
   });
 });
 
-describe('project_state payload builder', () => {
+describe('project state payload builder', () => {
   const projects: readonly ProjectSummary[] = [
     { id: 'p_acme', name: 'Acme', archived: false },
     { id: 'p_empty', name: 'Empty', archived: false },
@@ -456,7 +456,7 @@ describe('project_notes payload', () => {
   });
 });
 
-describe('Project notes stay out of prompts and project_state', () => {
+describe('Project notes stay out of prompts and project state payloads', () => {
   it('never renders notes in the prompt section', () => {
     const project: ProjectRecord = {
       id: 'p_acme',
@@ -469,7 +469,7 @@ describe('Project notes stay out of prompts and project_state', () => {
     expect(text).not.toContain('Ship small PRs.');
   });
 
-  it('never includes notes in the project_state payload', () => {
+  it('never includes notes in the project state payload', () => {
     const projects: readonly ProjectRecord[] = [
       {
         id: 'p_acme',

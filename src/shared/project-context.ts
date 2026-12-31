@@ -7,6 +7,8 @@ export const PROJECT_STATE_UNAVAILABLE_TEXT = 'Current Project state is unavaila
 export const PROJECT_NOTES_UNAVAILABLE_TEXT = 'Current Project notes are unavailable.';
 export const PROJECT_NOTES_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there are no Project notes.';
+export const CURRENT_PROJECT_UNGROUPED_TEXT =
+  'This Session is not in a Project (Ungrouped); there is no current Project. Call all_projects to read all Projects and Sessions.';
 
 export const PROJECT_STATE_MAX_SESSIONS = 200;
 export const PROJECT_STATE_MAX_BYTES = 50 * 1024;
@@ -129,13 +131,13 @@ export function projectPromptContext(project: ProjectSummary | null): string {
     return [
       'Pocockpit Projects: This Session is not in a Project (Ungrouped).',
       'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-      'Call project_state to read the current Projects and Sessions.',
+      'Call all_projects to read the current Projects and Sessions.',
     ].join('\n');
   }
   return [
     `Pocockpit Projects: This Session belongs to Project "${project.name}" (id: ${project.id}).`,
     'A Project is a user-defined grouping of Sessions, independent of the Working Directory.',
-    `Call project_state with projectId "${project.id}" to read this Project and its Sessions, or without arguments for all Projects.`,
+    'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
     'Work on one feature branch per repo for the whole Project and open one PR per repo; do not commit to master or open per-ticket PRs to master unless the user explicitly asks.',
   ].join('\n');
 }

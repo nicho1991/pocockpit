@@ -766,7 +766,8 @@ describe('subagent sharing', () => {
     sandboxChildExtension(childFake.api);
     const childTools = new Map(childFake.registered.map((tool) => [tool.name, tool]));
     expect([...childTools.keys()]).toEqual([...SANDBOX_TOOL_NAMES]);
-    expect(childTools.has('project_state')).toBe(false);
+    expect(childTools.has('current_project')).toBe(false);
+    expect(childTools.has('all_projects')).toBe(false);
     expect(childTools.has('project_notes')).toBe(false);
     expect(parent.tools.size).toBe(14);
 
