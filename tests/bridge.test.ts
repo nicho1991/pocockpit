@@ -229,6 +229,23 @@ describe('parseCatalogSnapshot', () => {
     expect(parseCatalogSnapshot({ ...base, lastWorkingDirectory: '   ' })).toBeNull();
   });
 
+  it('accepts a root-repo empty baseline path and rejects blank or non-string entries', () => {
+    const rootProject = { ...projects[0], initialRepoPaths: [''] };
+    const base = {
+      projects: [rootProject],
+      sessions: [],
+      focusedSessionId: null,
+      selectedProjectId: null,
+      lastWorkingDirectory: null,
+    };
+    expect(parseCatalogSnapshot(base)).toEqual(base);
+    for (const initialRepoPaths of [[' '], [7]]) {
+      expect(
+        parseCatalogSnapshot({ ...base, projects: [{ ...rootProject, initialRepoPaths }] }),
+      ).toBeNull();
+    }
+  });
+
   it('validates Session identifiers and Project selections', () => {
     expect(isSessionIdentifier('a1')).toBe(true);
     expect(isSessionIdentifier('')).toBe(false);

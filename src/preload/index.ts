@@ -54,7 +54,7 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import { PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
+import { PROJECT_CREATE_FAILED_ERROR, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
@@ -196,8 +196,8 @@ const bridge: PocockpitBridge = {
     return (
       parseCreateProjectResult(payload) ?? {
         ok: false,
-        reason: 'invalid-name',
-        error: 'Enter a Project name.',
+        reason: 'failed',
+        error: PROJECT_CREATE_FAILED_ERROR,
       }
     );
   },

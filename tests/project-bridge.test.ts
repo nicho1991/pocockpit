@@ -75,9 +75,40 @@ describe('Project Bridge v4 parsers', () => {
       { ok: true, project: { id: 'p' } },
       { ok: false, reason: 'other', error: 'x' },
       { ok: false, reason: 'branch-collision' },
+      { ok: false, reason: 'failed' },
     ]) {
       expect(parseCreateProjectResult(value)).toBeNull();
     }
+  });
+
+  it('accepts root-repo baseline paths and generic failures in createProject payloads', () => {
+    const rootProject = {
+      id: 'p_root',
+      name: 'Root',
+      notes: '',
+      archived: false,
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      initialRepoPaths: [''],
+    };
+    expect(parseProjectRecord(rootProject)).toEqual(rootProject);
+    expect(parseCreateProjectResult({ ok: true, project: rootProject })).toEqual({
+      ok: true,
+      project: rootProject,
+    });
+    expect(parseProjectRecord({ ...rootProject, initialRepoPaths: [' alpha '] })).toMatchObject({
+      initialRepoPaths: ['alpha'],
+    });
+    for (const initialRepoPaths of [['   '], [7]]) {
+      expect(parseProjectRecord({ ...rootProject, initialRepoPaths })).toBeNull();
+    }
+    expect(
+      parseCreateProjectResult({
+        ok: false,
+        reason: 'failed',
+        error: 'Couldn’t create Project.',
+      }),
+    ).toEqual({ ok: false, reason: 'failed', error: 'Couldn’t create Project.' });
   });
 
   it('validates suggested branch, directory inspection and set-directory payloads', () => {

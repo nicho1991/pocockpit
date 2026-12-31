@@ -145,6 +145,55 @@ describe('catalog v4 migration and persistence', () => {
     expect(reloaded.projects).toEqual(created.projects);
   });
 
+  it('round-trips a root-repo baseline as v4 and keeps Session membership across a restart', async () => {
+    const directory = tempDirectory();
+    const statePath = join(directory, 'state.json');
+    const discover = () =>
+      Promise.resolve([
+        {
+          id: 'a1',
+          path: '/pi/a1.jsonl',
+          workingDirectory: '/proj',
+          modifiedAt: '2025-01-02T00:00:00.000Z',
+        },
+      ]);
+    const first = createSessionStore({
+      appState: createStateStore(statePath),
+      discover,
+      createProjectId: () => 'p_root',
+    });
+    await first.refresh();
+    first.createProjectWithDetails({
+      name: 'Root repo',
+      directory: '/proj',
+      branch: 'feat/teal-kyoto-otter',
+      note: '',
+      initialRepoPaths: [''],
+    });
+    first.moveSession('a1', 'p_root');
+
+    const persisted = readAppState(statePath, () => undefined);
+    expect(persisted?.catalog?.projects).toEqual([
+      {
+        id: 'p_root',
+        name: 'Root repo',
+        notes: '',
+        archived: false,
+        directory: '/proj',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [''],
+      },
+    ]);
+    expect(persisted?.catalog?.sessions).toEqual([
+      { id: 'a1', path: '/pi/a1.jsonl', archived: false, projectId: 'p_root' },
+    ]);
+
+    const second = createSessionStore({ appState: createStateStore(statePath), discover });
+    const reloaded = await second.refresh();
+    expect(reloaded.projects).toEqual(persisted?.catalog?.projects);
+    expect(reloaded.sessions.find((session) => session.id === 'a1')?.projectId).toBe('p_root');
+  });
+
   it('sets a legacy Project Directory and Branch once and refuses a second set', async () => {
     const directory = tempDirectory();
     const statePath = join(directory, 'state.json');

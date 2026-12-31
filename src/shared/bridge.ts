@@ -18,7 +18,7 @@ import { normalizeSessionName } from './session';
 import type { SessionSummary } from './session';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
-import { normalizeProjectName, parseOptionalProjectField } from './project';
+import { normalizeProjectName, parseInitialRepoPaths, parseOptionalProjectField } from './project';
 import { isProjectBranch } from './project-branch';
 import type { ProjectPullRequest, ProjectRepoState, ProjectReposSnapshot } from './project-repos';
 export type { ProjectReposSnapshot } from './project-repos';
@@ -154,7 +154,12 @@ export interface CreateProjectDetailsRequest {
 }
 
 export type CreateProjectFailureReason =
-  'invalid-name' | 'invalid-directory' | 'invalid-branch' | 'branch-collision' | 'not-found';
+  | 'invalid-name'
+  | 'invalid-directory'
+  | 'invalid-branch'
+  | 'branch-collision'
+  | 'not-found'
+  | 'failed';
 
 export type CreateProjectResult =
   | { readonly ok: true; readonly project: ProjectRecord }
@@ -1003,20 +1008,8 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   }
   const directory = parseOptionalProjectField(value['directory']);
   const branch = parseOptionalProjectField(value['branch']);
-  const rawInitialRepoPaths = value['initialRepoPaths'];
-  const initialRepoPaths: string[] = [];
-  if (rawInitialRepoPaths !== undefined && rawInitialRepoPaths !== null) {
-    if (!Array.isArray(rawInitialRepoPaths)) {
-      return null;
-    }
-    for (const entry of rawInitialRepoPaths) {
-      if (typeof entry !== 'string' || entry.trim().length === 0) {
-        return null;
-      }
-      initialRepoPaths.push(entry.trim());
-    }
-  }
-  if (directory === undefined || branch === undefined) {
+  const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
+  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
     return null;
   }
   const name = normalizeProjectName(rawName);
@@ -1134,7 +1127,8 @@ export function parseCreateProjectResult(value: unknown): CreateProjectResult | 
     reason !== 'invalid-directory' &&
     reason !== 'invalid-branch' &&
     reason !== 'branch-collision' &&
-    reason !== 'not-found'
+    reason !== 'not-found' &&
+    reason !== 'failed'
   ) {
     return null;
   }

@@ -26,6 +26,7 @@ import {
   setNewProjectBranch,
   setNewProjectName,
   setNewProjectNote,
+  setNewProjectSaving,
   validateNewProjectSubmission,
 } from '../src/renderer/new-project';
 import type { NewProjectDraft } from '../src/renderer/new-project';
@@ -210,6 +211,36 @@ describe('New Project draft state', () => {
 
     expect(NEW_PROJECT_CREATE_FAILED_ERROR).toBe('Couldn’t create Project.');
   });
+
+  it('clears saving and reports a generic error for unexpected create failures', () => {
+    const saving = setNewProjectSaving(
+      applyProjectDirectoryInspection(setNewProjectName(newProjectDraft('feat/a-b-c'), 'Acme'), {
+        ok: true,
+        directory: '/work/acme',
+        repos: ['alpha'],
+      }),
+      true,
+    );
+    const generic = applyNewProjectCreateFailure(saving, {
+      reason: 'failed',
+      error: 'Malformed bridge response.',
+    });
+    expect(generic.rerollBranch).toBe(false);
+    expect(generic.draft.error).toBe(NEW_PROJECT_CREATE_FAILED_ERROR);
+    expect(generic.draft.nameError).toBeNull();
+    expect(generic.draft.directoryError).toBeNull();
+    expect(generic.draft.saving).toBe(false);
+
+    for (const failure of [
+      { reason: 'invalid-name' as const, error: 'Enter a Project name.' },
+      { reason: 'invalid-directory' as const, error: NEW_PROJECT_DIRECTORY_ERROR },
+      { reason: 'invalid-branch' as const, error: 'Choose a valid Project Branch.' },
+      { reason: 'branch-collision' as const, error: 'Branch already in use.' },
+      { reason: 'not-found' as const, error: 'Project not found.' },
+    ]) {
+      expect(applyNewProjectCreateFailure(saving, failure).draft.saving).toBe(false);
+    }
+  });
 });
 
 describe('New Project renderer wiring', () => {
@@ -243,6 +274,13 @@ describe('New Project renderer wiring', () => {
     expect(rendererSource).toContain('validateNewProjectSubmission');
     expect(rendererSource).toContain('window.pocockpit.selectProject(created.id)');
     expect(rendererSource).toContain("activeMainTab = 'project'");
+  });
+
+  it('maps bridge rejections to a generic failure without blaming the Name field', () => {
+    const submit = functionBody(rendererSource, 'submitNewProject');
+    expect(submit).toContain("reason: 'failed' as const");
+    expect(submit).toContain('NEW_PROJECT_CREATE_FAILED_ERROR');
+    expect(submit).not.toContain("reason: 'invalid-name'");
   });
 
   it('re-suggests the Project Branch against a newly chosen Directory', () => {
