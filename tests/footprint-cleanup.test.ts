@@ -695,3 +695,140 @@ describe('Footprint main cleanup: Repos', () => {
     expect(existsSync(orphan)).toBe(true);
   });
 });
+
+describe('Footprint main cleanup: group batch', () => {
+  it('removes a multi-item batch across kinds and totals freed bytes', async () => {
+    const harness = createHarness();
+    const repoPath = addRepo(harness, 'app', {
+      branches: ['main', 'feat/merged', 'feat/other'],
+      merged: ['main', 'feat/merged', 'feat/other'],
+      worktrees: [],
+    });
+    const orphanOne = path.join(harness.paths.sandboxCacheDir, 'orphan-one');
+    const orphanTwo = path.join(harness.paths.sandboxCacheDir, 'orphan-two');
+    const liveDir = path.join(harness.paths.sandboxCacheDir, 'live-one');
+    writeBytes(path.join(orphanOne, 'out', 'a.bin'), 100);
+    writeBytes(path.join(orphanTwo, 'out', 'b.bin'), 200);
+    writeBytes(path.join(liveDir, 'out', 'keep.bin'), 300);
+    harness.setLive(['live-one']);
+    const staleTemp = path.join(harness.paths.systemTemp, 'pocockpit-agent-stale1');
+    writeBytes(path.join(staleTemp, 'settings.json'), 400);
+    const mergedWt = path.join(repoPath, '.worktrees', 'merged-wt');
+    writeBytes(path.join(mergedWt, 'work.bin'), 500);
+    repoState(harness, repoPath).worktrees.push(
+      { path: repoPath, branch: 'main' },
+      { path: mergedWt, branch: 'feat/merged' },
+    );
+
+    const report = await harness.scan();
+    const sandboxOneId = itemIdByPath(report, display(harness.home, orphanOne));
+    const sandboxTwoId = itemIdByPath(report, display(harness.home, orphanTwo));
+    const tempId = itemIdByPath(report, staleTemp);
+    const worktreeId = itemIdByPath(report, display(harness.home, mergedWt));
+    const repoLabel = display(harness.home, repoPath);
+    const branchId = itemIdByPath(report, `${repoLabel} — feat/other`);
+    const liveId = itemIdByPath(report, display(harness.home, liveDir));
+
+    const result = await harness.scanner.remove([
+      sandboxOneId,
+      sandboxTwoId,
+      tempId,
+      worktreeId,
+      branchId,
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      removed: [sandboxOneId, sandboxTwoId, tempId, worktreeId, branchId],
+      freedBytes: 1200,
+      failed: [],
+    });
+    expect(existsSync(orphanOne)).toBe(false);
+    expect(existsSync(orphanTwo)).toBe(false);
+    expect(existsSync(staleTemp)).toBe(false);
+    expect(existsSync(mergedWt)).toBe(false);
+    expect(repoState(harness, repoPath).branches).not.toContain('feat/other');
+    expect(existsSync(liveDir)).toBe(true);
+    expect(repoState(harness, repoPath).branches).toContain('main');
+
+    const after = await harness.scan();
+    expect(after.groups.flatMap((group) => group.items).some((item) => item.id === liveId)).toBe(
+      true,
+    );
+  });
+
+  it('reports a stale batch item as refused and keeps it while removing the rest', async () => {
+    const harness = createHarness();
+    const orphanOne = path.join(harness.paths.sandboxCacheDir, 'orphan-one');
+    const orphanTwo = path.join(harness.paths.sandboxCacheDir, 'orphan-two');
+    writeBytes(path.join(orphanOne, 'out', 'a.bin'), 100);
+    writeBytes(path.join(orphanTwo, 'out', 'b.bin'), 200);
+    const report = await harness.scan();
+    const oneId = itemIdByPath(report, display(harness.home, orphanOne));
+    const twoId = itemIdByPath(report, display(harness.home, orphanTwo));
+
+    harness.setLive(['orphan-one']);
+    const result = await harness.scanner.remove([oneId, twoId]);
+    expect(result).toEqual({
+      ok: true,
+      removed: [twoId],
+      freedBytes: 200,
+      failed: [{ id: oneId, message: FOOTPRINT_CLEANUP_REFUSED_ERROR }],
+    });
+    expect(existsSync(orphanOne)).toBe(true);
+    expect(existsSync(orphanTwo)).toBe(false);
+  });
+
+  it('keeps an item whose deletion fails in a batch and reports the failure message', async () => {
+    const harness = createHarness();
+    const repoPath = addRepo(harness, 'app', {
+      branches: ['main', 'feat/merged'],
+      merged: ['main', 'feat/merged'],
+      worktrees: [],
+      failWorktreeRemove: true,
+    });
+    const orphan = path.join(harness.paths.sandboxCacheDir, 'orphan-one');
+    writeBytes(path.join(orphan, 'out', 'a.bin'), 100);
+    const mergedWt = path.join(repoPath, '.worktrees', 'merged-wt');
+    writeBytes(path.join(mergedWt, 'work.bin'), 700);
+    repoState(harness, repoPath).worktrees.push(
+      { path: repoPath, branch: 'main' },
+      { path: mergedWt, branch: 'feat/merged' },
+    );
+    const report = await harness.scan();
+    const orphanId = itemIdByPath(report, display(harness.home, orphan));
+    const worktreeId = itemIdByPath(report, display(harness.home, mergedWt));
+
+    const result = await harness.scanner.remove([orphanId, worktreeId]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error('expected a partial failure');
+    }
+    expect(result.removed).toEqual([orphanId]);
+    expect(result.freedBytes).toBe(100);
+    expect(result.failed).toHaveLength(1);
+    expect(result.failed[0]?.id).toBe(worktreeId);
+    expect(result.failed[0]?.message).toContain('worktree remove failed');
+    expect(existsSync(orphan)).toBe(false);
+    expect(existsSync(mergedWt)).toBe(true);
+  });
+
+  it('fails the whole batch when every item is refused and keeps all items', async () => {
+    const harness = createHarness();
+    const orphanOne = path.join(harness.paths.sandboxCacheDir, 'orphan-one');
+    const orphanTwo = path.join(harness.paths.sandboxCacheDir, 'orphan-two');
+    writeBytes(path.join(orphanOne, 'out', 'a.bin'), 100);
+    writeBytes(path.join(orphanTwo, 'out', 'b.bin'), 200);
+    const report = await harness.scan();
+    const oneId = itemIdByPath(report, display(harness.home, orphanOne));
+    const twoId = itemIdByPath(report, display(harness.home, orphanTwo));
+
+    harness.setLive(['orphan-one']);
+    harness.setAttached(['orphan-two']);
+    await expect(harness.scanner.remove([oneId, twoId])).resolves.toEqual({
+      ok: false,
+      error: FOOTPRINT_CLEANUP_REFUSED_ERROR,
+    });
+    expect(existsSync(orphanOne)).toBe(true);
+    expect(existsSync(orphanTwo)).toBe(true);
+  });
+});

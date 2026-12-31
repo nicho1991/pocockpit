@@ -189,6 +189,20 @@ describe('Footprint cleanup bridge', () => {
     expect(harness.removeCalls).toEqual([]);
   });
 
+  it('passes through group batches and partial-failure results with explicit ids', async () => {
+    const partial: FootprintCleanupResult = {
+      ok: true,
+      removed: ['safe-one'],
+      freedBytes: 2048,
+      failed: [{ id: 'safe-two', message: 'Removal refused — the item no longer qualifies.' }],
+    };
+    const harness = createHarness({ cleanupResult: partial });
+    await expect(
+      harness.cleanupHandler({ sender: harness.sender }, { ids: ['safe-one', 'safe-two'] }),
+    ).resolves.toEqual(partial);
+    expect(harness.removeCalls).toEqual([['safe-one', 'safe-two']]);
+  });
+
   it('passes through cleanup failures', async () => {
     const failure: FootprintCleanupResult = { ok: false, error: 'Removal refused.' };
     const harness = createHarness({ cleanupResult: failure });

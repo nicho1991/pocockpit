@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_FOOTPRINT_GROUP,
+  FOOTPRINT_CLEANUP_REFUSED_ERROR,
   FOOTPRINT_COPY,
   FOOTPRINT_GROUPS,
   FOOTPRINT_ITEM_STATUSES,
   FOOTPRINT_SAFE_STATUS_LABELS,
   FOOTPRINT_INFO_STATUS_LABELS,
   footprintCopyLabel,
+  footprintGroupConfirmCopy,
   footprintGroupDefinition,
   footprintGroupStats,
   footprintIsRefreshing,
@@ -15,6 +17,7 @@ import {
   footprintReduce,
   footprintRefreshLabel,
   footprintReportTotals,
+  footprintSafeCountLabel,
   footprintScanStatusText,
   footprintSizeLabel,
   formatFootprintSize,
@@ -534,6 +537,78 @@ describe('Footprint page-state transitions', () => {
     expect(cancelled.pendingCleanup).toBeNull();
   });
 
+  it('builds group confirm copy, count pill labels and clears group confirms on switches', () => {
+    const twoSafe: FootprintReport = {
+      ...sampleReport(),
+      groups: sampleReport().groups.map((group) =>
+        group.id === 'sandboxes'
+          ? { ...group, items: [...group.items, sampleItem({ id: 'safe-two', path: '/tmp/two' })] }
+          : group,
+      ),
+    };
+    expect(footprintGroupConfirmCopy(sampleReport(), 'sandboxes')).toBe(
+      'Remove 1 safe item (1 KB)?',
+    );
+    expect(footprintGroupConfirmCopy(twoSafe, 'sandboxes')).toBe('Remove 2 safe items (2 KB)?');
+    expect(footprintSafeCountLabel(1)).toBe('1 safe item');
+    expect(footprintSafeCountLabel(2)).toBe('2 safe items');
+
+    const scanned = footprintReduce(
+      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      { type: 'scan-succeeded', report: twoSafe },
+    );
+    const confirming = footprintReduce(scanned, {
+      type: 'request-group-confirm',
+      group: 'sandboxes',
+    });
+    expect(confirming.pendingConfirm).toEqual({ kind: 'group', group: 'sandboxes' });
+    expect(confirming.pendingCleanup).toEqual({ ids: ['safe-one', 'safe-two'] });
+
+    const groupSwitch = footprintReduce(confirming, { type: 'select-group', group: 'temp' });
+    expect(groupSwitch.selectedGroup).toBe('temp');
+    expect(groupSwitch.pendingConfirm).toBeNull();
+    expect(groupSwitch.pendingCleanup).toBeNull();
+    expect(groupSwitch.report).toEqual(twoSafe);
+
+    const tabSwitch = footprintReduce(confirming, { type: 'select-tab', tab: 'skills' });
+    expect(tabSwitch.activeTab).toBe('skills');
+    expect(tabSwitch.pendingConfirm).toBeNull();
+    expect(tabSwitch.pendingCleanup).toBeNull();
+    expect(tabSwitch.report).toEqual(twoSafe);
+
+    const started = footprintReduce(confirming, { type: 'cleanup-started' });
+    expect(started.pendingConfirm).toBeNull();
+    expect(started.pendingCleanup).toBeNull();
+    expect(started.cleanup).toEqual({
+      request: { ids: ['safe-one', 'safe-two'] },
+      group: 'sandboxes',
+      itemId: null,
+    });
+    expect(
+      footprintReduce(started, { type: 'request-item-confirm', id: 'safe-one' }).pendingConfirm,
+    ).toBeNull();
+    expect(footprintReduce(started, { type: 'request-group-confirm', group: 'temp' })).toBe(
+      started,
+    );
+    const away = footprintReduce(started, { type: 'select-group', group: 'temp' });
+    expect(away.cleanup).toEqual(started.cleanup);
+    const completed = footprintReduce(away, {
+      type: 'cleanup-completed',
+      group: 'temp',
+      result: { ok: true, removed: ['safe-one', 'safe-two'], freedBytes: 2048, failed: [] },
+    });
+    expect(completed.results.sandboxes).toEqual({
+      text: 'Removed 2 safe items — freed 2 KB',
+      error: false,
+    });
+    expect(completed.results.temp).toBeUndefined();
+    expect(footprintGroupStats(completed.report, 'sandboxes').safeCount).toBe(0);
+    expect(footprintItemsForGroup(completed.report, 'sandboxes').map((item) => item.id)).toEqual([
+      'report-one',
+      'info-one',
+    ]);
+  });
+
   it('tracks copied command feedback and resets it', () => {
     const scanned = footprintReduce(
       footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
@@ -621,6 +696,34 @@ describe('Footprint page-state transitions', () => {
       error: false,
     });
     expect(footprintItemsForGroup(cleaned.report, 'sandboxes')).toHaveLength(2);
+
+    const partial = footprintReduce(confirming, {
+      type: 'cleanup-completed',
+      group: 'sandboxes',
+      result: {
+        ok: true,
+        removed: ['safe-one'],
+        freedBytes: 1024,
+        failed: [{ id: 'safe-two', message: FOOTPRINT_CLEANUP_REFUSED_ERROR }],
+      },
+    });
+    expect(partial.results.sandboxes).toEqual({
+      text: 'Removed 1 safe item — freed 1 KB; 1 item could not be removed: Removal refused — the item no longer qualifies.',
+      error: true,
+    });
+    expect(footprintItemsForGroup(partial.report, 'sandboxes').map((item) => item.id)).toEqual([
+      'report-one',
+      'info-one',
+      'safe-two',
+    ]);
+    expect(footprintGroupStats(partial.report, 'sandboxes')).toEqual({
+      count: 3,
+      bytes: 2_000_005_120,
+      safeCount: 1,
+      safeBytes: 1024,
+      reportBytes: 2_000_000_000,
+    });
+    expect(partial.pendingConfirm).toBeNull();
 
     const failed = footprintReduce(confirming, {
       type: 'cleanup-completed',
