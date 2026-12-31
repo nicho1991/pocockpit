@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- PROTOTYPE host — throwaway. Question: What should the Pocockpit Project Creation Dialog and Project Overview look like — in particular how per-repo Project Branch PRs are displayed? Switches between variants A (Document column), B (Split summary + sheet) and C (Branch hero + repo board), and drives scenario state via ?screen=. -->
+<!-- PROTOTYPE host — throwaway. Question: What should the Pocockpit Project Overview and New Project page look like — in particular how per-repo Project Branch PRs are displayed? Switches between variants A (Document column), B (Split summary + repo list) and C (Branch hero + repo board), and drives scenario state via ?screen=. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -36,7 +36,7 @@ iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:block;ba
   <span class="divider" aria-hidden="true"></span>
   <select id="scenario" aria-label="Scenario">
     <option value="overview">Overview</option>
-    <option value="create">Creation dialog</option>
+    <option value="create">New Project page</option>
     <option value="conflict">Conflict</option>
     <option value="mainpane">Project selected — no Session</option>
     <option value="ungrouped">Ungrouped</option>
@@ -48,7 +48,7 @@ iframe{position:fixed;inset:0;width:100vw;height:100vh;border:0;display:block;ba
 
   var VARIANTS = [
     { key: 'a', file: 'variant-a.html', name: 'Document column' },
-    { key: 'b', file: 'variant-b.html', name: 'Split summary + sheet' },
+    { key: 'b', file: 'variant-b.html', name: 'Split summary + repo list' },
     { key: 'c', file: 'variant-c.html', name: 'Branch hero + repo board' }
   ];
   var SCREENS = ['overview', 'create', 'conflict', 'mainpane', 'ungrouped'];

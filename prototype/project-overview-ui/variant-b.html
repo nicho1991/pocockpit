@@ -1,10 +1,10 @@
 <!doctype html>
-<!-- PROTOTYPE — throwaway. Question: What should the Pocockpit Project Creation Dialog and Project Overview look like — in particular how per-repo Project Branch PRs are displayed? Variant B — Split summary + sheet. -->
+<!-- PROTOTYPE — throwaway. Question: What should the Pocockpit Project Creation Dialog and Project Overview look like — in particular how per-repo Project Branch PRs are displayed? Variant B — Split summary + repo list. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pocockpit — Variant B: Split summary + sheet</title>
+<title>Pocockpit — Variant B: Split summary + repo list</title>
 <style>
 :root{
   --bg:#12141a; --surface:#171a21; --surface-2:#1b1f27; --border:#2a2f3a; --border-strong:#3a4150;
@@ -76,7 +76,7 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .main-body{flex:1;min-height:0;overflow:auto}
 .main-body.split-wrap{overflow:hidden;display:flex}
 
-/* Variant B: split summary + sheet */
+/* Variant B: split summary + repo list */
 .split{flex:1;display:flex;min-width:0;min-height:0}
 .summary{width:300px;flex:0 0 300px;background:var(--surface);border-right:1px solid var(--border);padding:22px 20px 32px;overflow-y:auto;min-height:0}
 .eyebrow{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--muted);font-weight:600;margin-bottom:4px}
@@ -102,13 +102,6 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .sec-meta{font-size:11px;color:var(--muted)}
 .note-area{width:100%;display:block;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 10px;color:var(--text);font-size:12px;line-height:1.5;resize:vertical;min-height:120px;outline:none}
 .note-area:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(61,174,233,.16)}
-.summary-sessions{border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface-2)}
-.sum-session{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;text-align:left;padding:8px 9px;border-bottom:1px solid var(--border);color:var(--text)}
-.sum-session:last-child{border-bottom:0}
-.sum-session:hover{background:var(--hover)}
-.sum-session-main{display:flex;align-items:center;gap:7px;min-width:0;flex:1;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sum-session-time{font-size:10.5px;color:var(--muted);flex:0 0 auto}
-
 .repos-pane{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:22px 26px 44px;background:var(--bg)}
 .repos-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}
 .repos-head h2{margin:0;font-size:16px;font-weight:650;letter-spacing:-.005em}
@@ -151,22 +144,21 @@ button:focus-visible{outline:1px solid var(--accent);outline-offset:1px}
 .ph-card{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:12px 14px}
 .ph-card-title{font-weight:600;font-size:12.5px;margin-bottom:4px}
 
-/* Variant B: creation sheet */
-.sheet-backdrop{position:fixed;left:0;right:0;top:36px;bottom:0;background:rgba(7,9,13,.58);z-index:55}
-.sheet{position:fixed;top:36px;right:0;bottom:0;width:460px;max-width:calc(100vw - 24px);background:var(--surface);border-left:1px solid var(--border-strong);box-shadow:-24px 0 64px rgba(0,0,0,.5);z-index:56;display:flex;flex-direction:column;animation:sheetIn .16s ease-out}
-@keyframes sheetIn{from{transform:translateX(18px);opacity:.6}to{transform:translateX(0);opacity:1}}
-.sheet-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:16px 18px 12px;border-bottom:1px solid var(--border);flex:0 0 auto}
-.sheet-head h2{margin:0;font-size:15px;font-weight:650}
-.sheet-sub{margin:3px 0 0;font-size:11.5px;color:var(--muted)}
-.sheet-form{display:flex;flex-direction:column;flex:1;min-height:0}
-.sheet-body{padding:16px 18px 4px;overflow-y:auto;flex:1;min-height:0}
-.sheet-foot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px 16px;border-top:1px solid var(--border);background:var(--surface);flex:0 0 auto}
-.hero-branch{background:var(--surface-2);border:1px solid var(--border-strong);border-radius:10px;padding:12px 12px 10px;margin-bottom:16px}
+/* Variant B: New Project full page */
+.create-page{flex:1;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
+.create-top{flex:0 0 auto;display:flex;align-items:center;gap:12px;padding:14px 24px;background:var(--surface);border-bottom:1px solid var(--border)}
+.back-btn{border:1px solid var(--border);background:var(--surface-2);color:var(--text);border-radius:6px;padding:5px 9px;font-size:12px;flex:0 0 auto}
+.back-btn:hover{background:var(--hover);border-color:var(--border-strong)}
+.create-top h2{margin:0;font-size:15px;font-weight:650}
+.create-sub{margin:2px 0 0;font-size:11.5px;color:var(--muted)}
+.create-content{flex:1;min-height:0;overflow-y:auto;padding:24px 28px 44px}
+.create-form{max-width:660px;margin:0 auto}
+.hero-branch{background:var(--surface);border:1px solid var(--border-strong);border-radius:10px;padding:12px 12px 10px;margin-bottom:16px}
 .hero-branch .field-label{display:flex;align-items:center;gap:7px;margin-bottom:8px}
 .gen-tag{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--accent);border:1px solid rgba(61,174,233,.35);background:rgba(61,174,233,.08);border-radius:999px;padding:1px 6px;font-weight:650}
 .hero-branch-row{display:flex;gap:8px;align-items:center}
 .branch-hero{flex:1;min-width:0;font-size:14px;font-weight:600;color:var(--text);word-break:break-all;line-height:1.3}
-.field{display:block;margin-bottom:13px}
+.field{display:block;margin-bottom:15px}
 .input{width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:12.5px;color:var(--text);outline:none}
 .input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(61,174,233,.16)}
 .input.invalid{border-color:var(--red)}
@@ -175,6 +167,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
 .field-hint{display:block;color:var(--muted);font-size:11px;line-height:1.4;margin-top:5px}
 .path-row{display:flex;gap:7px;align-items:stretch}
 .path-field{flex:1;width:auto;min-width:0;background:var(--surface-2);border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-size:11.5px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.create-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:14px;border-top:1px solid var(--border);margin-top:8px}
 </style>
 </head>
 <body>
@@ -210,7 +203,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     focused: 'project',
     activeTab: 'project',
     activeSession: 'reconcile',
-    dialogOpen: false,
+    creating: false,
     conflict: false,
     projectName: PROJECT.name,
     note: PROJECT.note,
@@ -334,15 +327,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '</div>';
   }
 
-  function overviewSessionsHtml(){
-    return '<div class="summary-sessions">' + SESSIONS.map(function(s){
-      return '<button type="button" class="sum-session" data-action="select-session" data-session="' + s.id + '">'
-        + '<span class="sum-session-main">' + (s.running ? '<span class="run-dot" title="Running"></span>' : '') + esc(s.title) + '</span>'
-        + '<span class="sum-session-time">' + s.time + '</span>'
-        + '</button>';
-    }).join('') + '</div>';
-  }
-
   function overviewHtml(){
     var openPrs = PRS.filter(function(p){ return p.status !== 'Merged'; });
     var mergedPrs = PRS.filter(function(p){ return p.status === 'Merged'; });
@@ -359,10 +343,6 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<div class="summary-section">'
       + '<div class="sec-head"><h2>Project Note</h2><span class="sec-meta">Editable</span></div>'
       + '<textarea id="project-note" class="note-area" rows="6" placeholder="Add a note for this Project…">' + esc(state.note) + '</textarea>'
-      + '</div>'
-      + '<div class="summary-section">'
-      + '<div class="sec-head"><h2>Sessions</h2><span class="sec-meta">' + SESSIONS.length + ' sessions</span></div>'
-      + overviewSessionsHtml()
       + '</div>'
       + '</aside>'
       + '<section class="repos-pane" aria-label="Repositories">'
@@ -382,17 +362,16 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '</div>';
   }
 
-  function createDialogHtml(){
+  function createPageHtml(){
     var branch = BRANCHES[state.newBranchIdx];
     var dir = DIRECTORIES[state.newDirIdx];
-    return '<div class="sheet-backdrop"></div>'
-      + '<aside class="sheet" role="dialog" aria-modal="true" aria-label="New Project">'
-      + '<div class="sheet-head">'
-      + '<div><h2>New Project</h2><p class="sheet-sub">Create a Project from a local directory.</p></div>'
-      + '<button type="button" class="icon-btn" data-action="cancel-create" title="Close" aria-label="Close">✕</button>'
+    return '<div class="create-page">'
+      + '<div class="create-top">'
+      + '<button type="button" class="back-btn" data-action="cancel-create" title="Back to Project">← Back</button>'
+      + '<div><h2>New Project</h2><p class="create-sub">Create a Project from a local directory.</p></div>'
       + '</div>'
-      + '<form id="create-form" class="sheet-form" novalidate>'
-      + '<div class="sheet-body">'
+      + '<div class="create-content">'
+      + '<form id="create-form" class="create-form" novalidate>'
       + '<div class="hero-branch">'
       + '<div class="field-label">Project Branch <span class="gen-tag">generated</span></div>'
       + '<div class="hero-branch-row">'
@@ -418,13 +397,13 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       + '<span class="field-label">Project Note (optional)</span>'
       + '<textarea id="new-project-note" class="input" rows="3" placeholder="Anything to remember about this Project…">' + esc(state.newNote) + '</textarea>'
       + '</label>'
-      + '</div>'
-      + '<div class="sheet-foot">'
+      + '<div class="create-foot">'
       + '<button type="button" class="btn btn-secondary" data-action="cancel-create">Cancel</button>'
       + '<button type="submit" class="btn btn-primary">Create Project</button>'
       + '</div>'
       + '</form>'
-      + '</aside>';
+      + '</div>'
+      + '</div>';
   }
 
   function placeholderHtml(tab){
@@ -456,7 +435,9 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
 
   function render(){
     var mainHtml;
-    if(state.focused === 'ungrouped'){
+    if(state.creating){
+      mainHtml = createPageHtml();
+    } else if(state.focused === 'ungrouped'){
       mainHtml = sessionHeaderHtml(UNGROUPED.title, UNGROUPED.path)
         + tabsHtml(false)
         + '<div class="main-body">' + placeholderHtml(state.activeTab) + '</div>';
@@ -469,19 +450,18 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
     } else {
       mainHtml = '<div class="main-body split-wrap">' + overviewHtml() + '</div>';
     }
-    var overlay = state.dialogOpen ? createDialogHtml() : '';
-    document.getElementById('app').innerHTML = shellHtml(mainHtml) + overlay;
+    document.getElementById('app').innerHTML = shellHtml(mainHtml);
   }
 
   function initScreen(key){
     state.focused = 'project';
     state.activeTab = 'project';
     state.activeSession = 'reconcile';
-    state.dialogOpen = false;
+    state.creating = false;
     state.conflict = false;
     state.validationError = false;
     if(key === 'create'){
-      state.dialogOpen = true;
+      state.creating = true;
     } else if(key === 'conflict'){
       state.conflict = true;
     } else if(key === 'mainpane'){
@@ -493,7 +473,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   }
 
   function openCreate(){
-    state.dialogOpen = true;
+    state.creating = true;
     state.validationError = false;
     state.newName = '';
     state.newNote = '';
@@ -505,7 +485,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   }
 
   function closeCreate(){
-    state.dialogOpen = false;
+    state.creating = false;
     state.validationError = false;
     render();
   }
@@ -513,7 +493,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   function applyCreated(){
     state.projectName = state.newName.trim();
     state.note = state.newNote;
-    state.dialogOpen = false;
+    state.creating = false;
     state.conflict = false;
     state.validationError = false;
     state.focused = 'project';
@@ -555,17 +535,13 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   }
 
   document.addEventListener('click', function(e){
-    if(e.target && e.target.classList && (e.target.classList.contains('sheet-backdrop') || e.target.classList.contains('modal-backdrop'))){
-      closeCreate();
-      return;
-    }
     var el = e.target.closest ? e.target.closest('[data-action]') : null;
     if(!el) return;
     var action = el.getAttribute('data-action');
     if(action === 'select-project'){
       state.focused = null;
       state.activeTab = 'project';
-      state.dialogOpen = false;
+      state.creating = false;
       state.validationError = false;
       render();
     } else if(action === 'new-project'){
@@ -582,12 +558,12 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
       state.focused = 'project';
       state.activeSession = el.getAttribute('data-session') || 'reconcile';
       state.activeTab = 'terminal';
-      state.dialogOpen = false;
+      state.creating = false;
       render();
     } else if(action === 'select-ungrouped'){
       state.focused = 'ungrouped';
       state.activeTab = 'terminal';
-      state.dialogOpen = false;
+      state.creating = false;
       render();
     } else if(action === 'select-tab'){
       state.activeTab = el.getAttribute('data-tab');
@@ -623,7 +599,7 @@ textarea.input{resize:vertical;min-height:72px;line-height:1.45}
   });
 
   document.addEventListener('keydown', function(e){
-    if(e.key === 'Escape' && state.dialogOpen){
+    if(e.key === 'Escape' && state.creating){
       closeCreate();
     }
   });
