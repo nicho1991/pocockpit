@@ -41,6 +41,22 @@ export interface SidebarArchivedRow {
   readonly modifiedAt: string;
 }
 
+export interface ArchivedProjectSession {
+  readonly id: string;
+  readonly title: string;
+  readonly workingDirectory: string;
+  readonly modifiedAt: string;
+  readonly archivedEarlier: boolean;
+}
+
+export interface ArchivedProjectEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly initial: string;
+  readonly sessionCount: number;
+  readonly sessions: readonly ArchivedProjectSession[];
+}
+
 export interface SidebarArchivedSection {
   readonly count: number;
   readonly expanded: boolean;
@@ -150,13 +166,20 @@ function buildGroups(
   projects: readonly ProjectSummary[],
   sessions: readonly SessionSummary[],
 ): readonly ProjectGroup[] {
-  const knownProjectIds = new Set(projects.map((project) => project.id));
+  const activeProjects = projects.filter((project) => !project.archived);
+  const knownProjectIds = new Set(activeProjects.map((project) => project.id));
+  const archivedProjectIds = new Set(
+    projects.filter((project) => project.archived).map((project) => project.id),
+  );
   const buckets = new Map<string, GroupBuckets>();
-  for (const project of projects) {
+  for (const project of activeProjects) {
     buckets.set(groupKey(project.id), { active: [], archived: [] });
   }
   buckets.set(groupKey(null), { active: [], archived: [] });
   for (const session of sessions) {
+    if (session.projectId !== null && archivedProjectIds.has(session.projectId)) {
+      continue;
+    }
     const resolvedId =
       session.projectId !== null && knownProjectIds.has(session.projectId)
         ? session.projectId
@@ -172,7 +195,7 @@ function buildGroups(
     }
   }
   const groups: ProjectGroup[] = [];
-  for (const project of projects) {
+  for (const project of activeProjects) {
     const bucket = buckets.get(groupKey(project.id)) ?? { active: [], archived: [] };
     const active = [...bucket.active].sort(compareSessionRecency);
     const archived = [...bucket.archived].sort(compareSessionRecency);
@@ -201,14 +224,45 @@ function buildGroups(
   return groups;
 }
 
+function fallbackGroupAfterArchive(
+  groups: readonly ProjectGroup[],
+  projects: readonly ProjectSummary[],
+  archivedProjectId: string | null,
+): ProjectGroup | null {
+  const archivedIndex = projects.findIndex(
+    (project) => project.id === archivedProjectId && project.archived,
+  );
+  if (archivedIndex === -1) {
+    return null;
+  }
+  for (let cursor = archivedIndex + 1; cursor < projects.length; cursor += 1) {
+    const project = projects[cursor];
+    if (project !== undefined && !project.archived) {
+      return groups.find((group) => group.id === project.id) ?? null;
+    }
+  }
+  for (let cursor = archivedIndex - 1; cursor >= 0; cursor -= 1) {
+    const project = projects[cursor];
+    if (project !== undefined && !project.archived) {
+      return groups.find((group) => group.id === project.id) ?? null;
+    }
+  }
+  return groups.find((group) => !group.ungrouped) ?? null;
+}
+
 function findSelectedGroup(
   groups: readonly ProjectGroup[],
+  projects: readonly ProjectSummary[],
   selectedProjectId: string | null,
   focusedSessionId: string | null,
 ): ProjectGroup {
   const requested = groups.find((group) => group.id === selectedProjectId);
   if (requested !== undefined) {
     return requested;
+  }
+  const archiveFallback = fallbackGroupAfterArchive(groups, projects, selectedProjectId);
+  if (archiveFallback !== null) {
+    return archiveFallback;
   }
   if (focusedSessionId !== null) {
     const focusedGroup = groups.find((group) =>
@@ -286,7 +340,12 @@ export function projectSidebar(
   focusedSessionId: string | null = null,
 ): SidebarProjection {
   const groups = buildGroups(projects, sessions);
-  const selectedGroup = findSelectedGroup(groups, view.selectedProjectId, focusedSessionId);
+  const selectedGroup = findSelectedGroup(
+    groups,
+    projects,
+    view.selectedProjectId,
+    focusedSessionId,
+  );
   const takenInitials = new Set<string>();
   const sidebarProjects: SidebarProject[] = groups.map((group) => {
     const attention = projectAttention(group.active, focusedSessionId);
@@ -326,6 +385,36 @@ export function projectSidebar(
     projects: sidebarProjects,
     sessionList,
   };
+}
+
+export function archivedProjectEntries(
+  projects: readonly ProjectSummary[],
+  sessions: readonly SessionSummary[],
+): readonly ArchivedProjectEntry[] {
+  const takenInitials = new Set<string>();
+  const entries: ArchivedProjectEntry[] = [];
+  for (const project of projects) {
+    if (!project.archived) {
+      continue;
+    }
+    const projectSessions = sessions
+      .filter((session) => session.projectId === project.id)
+      .sort(compareSessionRecency);
+    entries.push({
+      id: project.id,
+      name: project.name,
+      initial: uniqueInitial(project.name, takenInitials),
+      sessionCount: projectSessions.length,
+      sessions: projectSessions.map((session) => ({
+        id: session.id,
+        title: session.title,
+        workingDirectory: session.workingDirectory,
+        modifiedAt: session.modifiedAt,
+        archivedEarlier: session.archived,
+      })),
+    });
+  }
+  return entries;
 }
 
 export function selectProjectInSidebar(

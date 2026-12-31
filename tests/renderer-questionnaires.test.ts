@@ -241,6 +241,16 @@ describe('Questions tab shell', () => {
     );
   });
 
+  it('hides and disables the Questions tab and pane while Archived Projects is open', () => {
+    const sync = functionBody(rendererSource, 'syncMainPane');
+    const archiveBranch = sync.slice(sync.indexOf('if (archiveOpen) {'));
+    expect(archiveBranch).toContain('hideQuestionsPane();');
+    expect(archiveBranch).toContain('hideTerminalWaiting();');
+    expect(archiveBranch).toContain('questionsTab.disabled = true;');
+    expect(archiveBranch).toContain("questionsTab.classList.remove('active');");
+    expect(archiveBranch).toContain("questionsTab.setAttribute('aria-selected', 'false');");
+  });
+
   it('renders the empty state and master-detail copy from the Questions module', () => {
     const renderPane = functionBody(questionsSource, 'renderQuestionsPane');
     expect(renderPane).toContain('QUESTIONNAIRE_COPY.emptyTitle');

@@ -75,8 +75,12 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
   }
   const id = value['id'];
   const rawName = value['name'];
+  const rawArchived = value['archived'];
   const rawNotes = value['notes'];
   if (!isNonEmptyString(id) || typeof rawName !== 'string') {
+    return null;
+  }
+  if (rawArchived !== undefined && typeof rawArchived !== 'boolean') {
     return null;
   }
   const name = normalizeProjectName(rawName);
@@ -87,7 +91,7 @@ function parseProjectRecord(value: unknown, requireNotes: boolean): ProjectRecor
     return null;
   }
   const notes = typeof rawNotes === 'string' ? rawNotes : '';
-  return { id, name, notes };
+  return { id, name, notes, archived: rawArchived === true };
 }
 
 function parseProjects(value: unknown, requireNotes: boolean): ProjectRecord[] {

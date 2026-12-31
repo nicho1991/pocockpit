@@ -273,7 +273,7 @@ describe('session bridge', () => {
     expect(created?.notes).toBe('');
     expect(created?.id.startsWith('p_')).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog).toMatchObject({
-      projects: [{ id: created?.id, name: 'Acme Labs', notes: '' }],
+      projects: [{ id: created?.id, name: 'Acme Labs', notes: '', archived: false }],
       selectedProjectId: created?.id,
     });
 
@@ -302,7 +302,7 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: created?.id, name: 'Renamed', notes: '' },
+      { id: created?.id, name: 'Renamed', notes: '', archived: false },
     ]);
     for (const payload of [
       null,
@@ -337,17 +337,17 @@ describe('session bridge', () => {
     const notes = 'Q3 release focus\n- Keep retro opt-in';
     expect(await saveHandler({ sender: harness.sender }, { projectId, notes })).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: projectId, name: 'Acme', notes },
+      { id: projectId, name: 'Acme', notes, archived: false },
     ]);
     const broadcast = harness.sender.sent.at(-1);
     expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
     expect(parseCatalogSnapshot(broadcast?.payload)?.projects).toEqual([
-      { id: projectId, name: 'Acme', notes },
+      { id: projectId, name: 'Acme', notes, archived: false },
     ]);
     const snapshot = parseCatalogSnapshot(
       await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
     );
-    expect(snapshot?.projects).toEqual([{ id: projectId, name: 'Acme', notes }]);
+    expect(snapshot?.projects).toEqual([{ id: projectId, name: 'Acme', notes, archived: false }]);
 
     harness.sender.sent.length = 0;
     for (const payload of [
@@ -366,7 +366,7 @@ describe('session bridge', () => {
     ).toBe(false);
     expect(harness.sender.sent).toEqual([]);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: projectId, name: 'Acme', notes },
+      { id: projectId, name: 'Acme', notes, archived: false },
     ]);
 
     expect(
@@ -376,7 +376,7 @@ describe('session bridge', () => {
       ),
     ).toBe(true);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
-      { id: projectId, name: 'Renamed', notes },
+      { id: projectId, name: 'Renamed', notes, archived: false },
     ]);
   });
 

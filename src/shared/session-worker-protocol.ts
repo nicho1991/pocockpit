@@ -104,10 +104,14 @@ function parseProjectSummaryField(
   }
   const id = value['id'];
   const name = value['name'];
+  const archived = value['archived'];
   if (!isNonEmptyString(id) || !isNonEmptyString(name)) {
     return { ok: false };
   }
-  return { ok: true, project: { id, name } };
+  if (archived !== undefined && typeof archived !== 'boolean') {
+    return { ok: false };
+  }
+  return { ok: true, project: { id, name, archived: archived === true } };
 }
 
 function parseSizeFields(

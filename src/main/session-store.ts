@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import { normalizeProjectName } from '../shared/project';
-import type { ProjectRecord } from '../shared/project';
+import type { ProjectRecord, ProjectSummary } from '../shared/project';
 import { deriveSessionTitle, SESSION_TITLE_FALLBACK } from '../shared/session';
 import type { SessionSummary } from '../shared/session';
 import { CATALOG_VERSION } from './app-state';
@@ -45,6 +45,8 @@ export interface SessionStore {
   selectProject(projectId: string | null): SessionCatalog;
   createProject(name: string): SessionCatalog;
   renameProject(projectId: string, name: string): SessionCatalog;
+  archiveProject(projectId: string): SessionCatalog;
+  unarchiveProject(projectId: string): SessionCatalog;
   deleteProject(projectId: string): SessionCatalog;
   setProjectNotes(projectId: string, notes: string): SessionCatalog;
   moveSession(sessionId: string, projectId: string | null): SessionCatalog;
@@ -96,6 +98,7 @@ function catalogStateOf(
     projects: projects.map((project) => ({
       id: project.id,
       name: project.name,
+      archived: project.archived,
       notes: project.notes,
     })),
     sessions: remembered,
@@ -117,6 +120,9 @@ export function mergeDiscoveredSessions(
   metadata: CatalogMetadata = {},
 ): SessionCatalog {
   const projectIds = new Set(projects.map((project) => project.id));
+  const archivedProjectIds = new Set(
+    projects.filter((project) => project.archived).map((project) => project.id),
+  );
   const rememberedById = new Map(remembered.map((entry) => [entry.id, entry]));
   const seen = new Set<string>();
   const sessions: SessionSummary[] = [];
@@ -157,23 +163,37 @@ export function mergeDiscoveredSessions(
   const focusedSession =
     focusedCandidate === null
       ? undefined
-      : sessions.find((session) => session.id === focusedCandidate && !session.archived);
+      : sessions.find(
+          (session) =>
+            session.id === focusedCandidate &&
+            !session.archived &&
+            (session.projectId === null || !archivedProjectIds.has(session.projectId)),
+        );
   const focusedSessionId = focusedSession?.id ?? null;
 
   const savedSelection = metadata.selectedProjectId;
   let selectedProjectId: string | null;
-  if (typeof savedSelection === 'string' && projectIds.has(savedSelection)) {
+  if (
+    typeof savedSelection === 'string' &&
+    projectIds.has(savedSelection) &&
+    !archivedProjectIds.has(savedSelection)
+  ) {
     selectedProjectId = savedSelection;
   } else if (savedSelection === null) {
     selectedProjectId = null;
   } else {
-    selectedProjectId = focusedSession?.projectId ?? null;
+    const focusedProjectId = focusedSession?.projectId ?? null;
+    selectedProjectId =
+      focusedProjectId !== null && !archivedProjectIds.has(focusedProjectId)
+        ? focusedProjectId
+        : null;
   }
 
   return {
     projects: projects.map((project) => ({
       id: project.id,
       name: project.name,
+      archived: project.archived,
       notes: project.notes,
     })),
     sessions,
@@ -230,6 +250,26 @@ function nextUniqueProjectId(
     return null;
   }
   return candidate;
+}
+
+function fallbackSelectionAfterArchive(
+  projects: readonly ProjectSummary[],
+  archivedProjectId: string,
+): string | null {
+  const index = projects.findIndex((project) => project.id === archivedProjectId);
+  for (let cursor = index + 1; cursor < projects.length; cursor += 1) {
+    const project = projects[cursor];
+    if (project !== undefined && !project.archived) {
+      return project.id;
+    }
+  }
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    const project = projects[cursor];
+    if (project !== undefined && !project.archived) {
+      return project.id;
+    }
+  }
+  return projects.find((project) => !project.archived)?.id ?? null;
 }
 
 export function createSessionStore(options: SessionStoreOptions): SessionStore {
@@ -295,6 +335,12 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (session === undefined || session.archived) {
         return catalog;
       }
+      if (session.projectId !== null) {
+        const project = catalog.projects.find((entry) => entry.id === session.projectId);
+        if (project?.archived === true) {
+          return catalog;
+        }
+      }
       if (
         catalog.focusedSessionId === sessionId &&
         catalog.selectedProjectId === session.projectId
@@ -307,7 +353,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       );
     },
     selectProject(projectId: string | null): SessionCatalog {
-      if (projectId !== null && !catalog.projects.some((project) => project.id === projectId)) {
+      if (
+        projectId !== null &&
+        !catalog.projects.some((project) => project.id === projectId && !project.archived)
+      ) {
         return catalog;
       }
       if (catalog.selectedProjectId === projectId) {
@@ -324,7 +373,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (id === null) {
         return catalog;
       }
-      const project: ProjectRecord = { id, name: normalized, notes: '' };
+      const project: ProjectRecord = { id, name: normalized, notes: '', archived: false };
       return apply(
         {
           ...catalog,
@@ -358,6 +407,35 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       );
       return apply({ ...catalog, projects }, true);
     },
+    archiveProject(projectId: string): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target === undefined || target.archived) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { ...project, archived: true } : project,
+      );
+      const selectedProjectId =
+        catalog.selectedProjectId === projectId
+          ? fallbackSelectionAfterArchive(projects, projectId)
+          : catalog.selectedProjectId;
+      const focused = catalog.sessions.find((session) => session.id === catalog.focusedSessionId);
+      const focusedSessionId = focused?.projectId === projectId ? null : catalog.focusedSessionId;
+      return apply({ ...catalog, projects, selectedProjectId, focusedSessionId }, true);
+    },
+    unarchiveProject(projectId: string): SessionCatalog {
+      const target = catalog.projects.find((project) => project.id === projectId);
+      if (target?.archived !== true) {
+        return catalog;
+      }
+      const projects = catalog.projects.map((project) =>
+        project.id === projectId ? { ...project, archived: false } : project,
+      );
+      return apply(
+        { ...catalog, projects, selectedProjectId: projectId, focusedSessionId: null },
+        true,
+      );
+    },
     deleteProject(projectId: string): SessionCatalog {
       if (!catalog.projects.some((project) => project.id === projectId)) {
         return catalog;
@@ -371,7 +449,10 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       return apply({ ...catalog, projects, sessions, selectedProjectId }, true);
     },
     moveSession(sessionId: string, projectId: string | null): SessionCatalog {
-      if (projectId !== null && !catalog.projects.some((project) => project.id === projectId)) {
+      if (
+        projectId !== null &&
+        !catalog.projects.some((project) => project.id === projectId && !project.archived)
+      ) {
         return catalog;
       }
       const target = catalog.sessions.find((session) => session.id === sessionId);
@@ -391,7 +472,7 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       const requestedProjectId = record.projectId ?? null;
       const projectId =
         requestedProjectId !== null &&
-        catalog.projects.some((project) => project.id === requestedProjectId)
+        catalog.projects.some((project) => project.id === requestedProjectId && !project.archived)
           ? requestedProjectId
           : null;
       const title = record.title.trim().length > 0 ? record.title : SESSION_TITLE_FALLBACK;

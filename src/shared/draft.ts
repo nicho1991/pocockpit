@@ -71,7 +71,9 @@ export function defaultDraftTargetProjectId(
   if (selectedProjectId === null) {
     return null;
   }
-  return projects.some((project) => project.id === selectedProjectId) ? selectedProjectId : null;
+  return projects.some((project) => project.id === selectedProjectId && !project.archived)
+    ? selectedProjectId
+    : null;
 }
 
 export function setDraftWorkingDirectory(draft: DraftState, value: string | null): DraftState {
@@ -134,7 +136,7 @@ export function projectDraft(
   const targetProject =
     requestedTarget === null
       ? undefined
-      : projects.find((project) => project.id === requestedTarget);
+      : projects.find((project) => project.id === requestedTarget && !project.archived);
   const targetProjectId = targetProject?.id ?? null;
   const targetLabel = targetProject?.name ?? UNGROUPED_PROJECT_NAME;
   return {
@@ -147,12 +149,14 @@ export function projectDraft(
     targetProjectId,
     targetLabel,
     projectOptions: [
-      ...projects.map((project) => ({
-        id: project.id,
-        name: project.name,
-        ungrouped: false,
-        selected: project.id === targetProjectId,
-      })),
+      ...projects
+        .filter((project) => !project.archived)
+        .map((project) => ({
+          id: project.id,
+          name: project.name,
+          ungrouped: false,
+          selected: project.id === targetProjectId,
+        })),
       {
         id: null,
         name: UNGROUPED_PROJECT_NAME,

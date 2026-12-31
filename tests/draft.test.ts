@@ -19,8 +19,8 @@ import type { ProjectSummary } from '../src/shared/project';
 import type { SessionSummary } from '../src/shared/session';
 
 const projects: readonly ProjectSummary[] = [
-  { id: 'p_alpha', name: 'Alpha' },
-  { id: 'p_beta', name: 'Beta' },
+  { id: 'p_alpha', name: 'Alpha', archived: false },
+  { id: 'p_beta', name: 'Beta', archived: false },
 ];
 
 describe('Draft Session state', () => {
@@ -250,6 +250,44 @@ describe('New Session affordance targeting an open Draft', () => {
       workingDirectory: null,
       targetProjectId: 'p_beta',
       prompt: 'Draft text',
+    });
+  });
+});
+
+describe('Draft Session targets with Archived Projects', () => {
+  const mixedProjects: readonly ProjectSummary[] = [
+    { id: 'p_active', name: 'Active', archived: false },
+    { id: 'p_archived', name: 'Archived', archived: true },
+  ];
+
+  it('excludes archived Projects from options and falls back to Ungrouped', () => {
+    const projection = projectDraft(
+      { workingDirectory: '/work', targetProjectId: 'p_archived', prompt: 'Hello' },
+      mixedProjects,
+    );
+
+    expect(projection.targetProjectId).toBeNull();
+    expect(projection.targetLabel).toBe('Ungrouped');
+    expect(projection.projectOptions.map((option) => [option.id, option.selected])).toEqual([
+      ['p_active', false],
+      [null, true],
+    ]);
+  });
+
+  it('rejects an archived Project as the default or new-session target', () => {
+    expect(defaultDraftTargetProjectId('p_archived', mixedProjects)).toBeNull();
+    expect(defaultDraftTargetProjectId('p_active', mixedProjects)).toBe('p_active');
+
+    const draft = draftForNewSession(
+      { workingDirectory: '/work', targetProjectId: 'p_archived', prompt: 'Keep me' },
+      'p_archived',
+      null,
+      mixedProjects,
+    );
+    expect(draft).toEqual({
+      workingDirectory: '/work',
+      targetProjectId: null,
+      prompt: 'Keep me',
     });
   });
 });
