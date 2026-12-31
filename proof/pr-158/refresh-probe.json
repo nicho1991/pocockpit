@@ -1,0 +1,100 @@
+[
+ {
+  "role": "toggle button",
+  "name": "Footprint Proof",
+  "text": "",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "landmark",
+  "name": "Sessions in Footprint Proof",
+  "text": "￼￼￼￼￼",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "heading",
+  "name": "Footprint Proof",
+  "text": "Footprint Proof",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "static",
+  "name": "Footprint Proof",
+  "text": "Footprint Proof",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "button",
+  "name": "Footprint Proof Session, /tmp/proof-repo",
+  "text": "Footprint Proof Session￼",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "static",
+  "name": "Footprint Proof Session",
+  "text": "Footprint Proof Session",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "button",
+  "name": "Session actions for Footprint Proof Session",
+  "text": "…",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "page tab",
+  "name": "Footprint",
+  "text": "Footprint",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "scroll pane",
+  "name": "Footprint",
+  "text": "￼",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "section",
+  "name": "",
+  "text": "￼￼",
+  "busy": true,
+  "enabled": true
+ },
+ {
+  "role": "landmark",
+  "name": "Footprint groups",
+  "text": "￼17 items reported￼￼",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "section",
+  "name": "",
+  "text": "Refreshing…",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "static",
+  "name": "Refreshing…",
+  "text": "Refreshing…",
+  "busy": false,
+  "enabled": true
+ },
+ {
+  "role": "button",
+  "name": "Refreshing…",
+  "text": "Refreshing…",
+  "busy": false,
+  "enabled": false
+ }
+]
