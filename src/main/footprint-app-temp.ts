@@ -3,6 +3,15 @@ import { join, resolve } from 'node:path';
 import { FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
 import type { FootprintItem } from '../shared/footprint';
 import type { FootprintFileSystem, FootprintPaths } from './footprint';
+import {
+  directorySizeExcluding,
+  displayPath,
+  listEntries,
+  safeIsDirectory as isDirectory,
+  safeIsFile as isFile,
+  safeSizeOf as sizeOf,
+  shellQuote,
+} from './footprint-fs';
 
 export interface FootprintSessionCounts {
   readonly total: number;
@@ -67,53 +76,6 @@ export function resolvePiSubagentsTempRoot(
   return join(systemTemp, `pi-subagents-${subagentsTempScopeId(env, uid)}`);
 }
 
-function displayPath(path: string, home: string): string {
-  const normalizedHome = home.replace(/\/+$/u, '');
-  if (normalizedHome.length === 0) {
-    return path;
-  }
-  if (path === normalizedHome) {
-    return '~';
-  }
-  return path.startsWith(`${normalizedHome}/`) ? `~${path.slice(normalizedHome.length)}` : path;
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/gu, `'\\''`)}'`;
-}
-
-function listEntries(fileSystem: FootprintFileSystem, directory: string): string[] {
-  try {
-    return [...fileSystem.listDirectory(directory)];
-  } catch {
-    return [];
-  }
-}
-
-function isDirectory(fileSystem: FootprintFileSystem, path: string): boolean {
-  try {
-    return fileSystem.isDirectory(path);
-  } catch {
-    return false;
-  }
-}
-
-function isFile(fileSystem: FootprintFileSystem, path: string): boolean {
-  try {
-    return fileSystem.isFile(path);
-  } catch {
-    return false;
-  }
-}
-
-function sizeOf(fileSystem: FootprintFileSystem, path: string): number {
-  try {
-    return fileSystem.sizeOf(path);
-  } catch {
-    return 0;
-  }
-}
-
 function nonNegativeInteger(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : 0;
 }
@@ -144,7 +106,7 @@ function readReferencedAgentTempDirs(
   lookup: (() => readonly string[]) | undefined,
 ): ReadonlySet<string> | null {
   if (lookup === undefined) {
-    return new Set();
+    return null;
   }
   try {
     const directories = lookup();
@@ -171,7 +133,7 @@ function appDataItems(scan: FootprintAppTempScanOptions): readonly FootprintItem
       id: 'app-config',
       path: displayPath(paths.appConfigDir, paths.home),
       meta: 'App config and state directory',
-      size: sizeOf(fileSystem, paths.appConfigDir),
+      size: directorySizeExcluding(fileSystem, paths.appConfigDir, paths.stateFile),
       status: 'info',
       statusLabel: 'App-owned',
     });

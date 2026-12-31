@@ -285,7 +285,10 @@ describe('Footprint tab renderer', () => {
       rendererSource.indexOf('emptyNewSessionButton.addEventListener'),
     );
     expect(keydown).toContain('if (footprintState.pendingConfirm !== null) {');
-    expect(keydown).toContain("type: 'cancel-confirm'");
+    expect(keydown).toContain('cancelFootprintRemove();');
+    expect(functionBody(rendererSource, 'cancelFootprintRemove')).toContain(
+      "type: 'cancel-confirm'",
+    );
     expect(functionBody(rendererSource, 'closeSettingsPage')).toContain("type: 'cancel-confirm'");
   });
 
@@ -344,7 +347,7 @@ describe('Footprint tab renderer', () => {
     expect(footprintPageSource).toContain(
       "createElement('span', 'fp-count-pill', String(stats.safeCount))",
     );
-    expect(footprintPageSource).toContain('footprintSafeCountLabel(stats.safeCount)');
+    expect(footprintPageSource).toContain('footprintSafeItemsCountLabel(stats.safeCount)');
     expect(footprintPageSource).toContain('actions.requestGroupRemove(group)');
     expect(footprintPageSource).toContain("createElement('div', 'fp-b-clean')");
     const detailHead = footprintPageSource.slice(
@@ -400,12 +403,41 @@ describe('Footprint tab renderer', () => {
       rendererSource.indexOf('emptyNewSessionButton.addEventListener'),
     );
     expect(keydown).toContain('if (footprintState.pendingConfirm !== null) {');
-    expect(keydown).toContain("type: 'cancel-confirm'");
+    expect(keydown).toContain('cancelFootprintRemove();');
     expect(keydown).toContain('closeSettingsPage();');
     const settingsEscape = keydown.slice(keydown.indexOf('if (settingsPageOpen) {'));
-    expect(settingsEscape.indexOf("type: 'cancel-confirm'")).toBeLessThan(
+    expect(settingsEscape.indexOf('cancelFootprintRemove();')).toBeLessThan(
       settingsEscape.indexOf('closeSettingsPage();'),
     );
+  });
+
+  it('re-renders immediately when cleanup starts and restores focus when Escape cancels', () => {
+    const confirm = functionBody(rendererSource, 'confirmFootprintRemove');
+    const startedIndex = confirm.indexOf("type: 'cleanup-started'");
+    const renderIndex = confirm.indexOf('renderSettingsPaneDom();');
+    const requestIndex = confirm.indexOf('window.pocockpit.cleanupFootprint(request)');
+    expect(startedIndex).toBeGreaterThan(-1);
+    expect(renderIndex).toBeGreaterThan(startedIndex);
+    expect(requestIndex).toBeGreaterThan(renderIndex);
+    expect(confirm).toContain('if (footprintCleanupInFlight) {');
+
+    const cancel = functionBody(rendererSource, 'cancelFootprintRemove');
+    expect(cancel).toContain("type: 'cancel-confirm'");
+    expect(cancel).toContain('renderSettingsPaneDom();');
+    expect(cancel).toContain('document.querySelectorAll<HTMLElement>(\'[data-action="remove"]\')');
+    expect(cancel).toContain("element.dataset['item'] === pending.id");
+    expect(cancel).toContain('target?.focus({ preventScroll: true });');
+    expect(cancel).toContain(
+      "document.getElementById('footprint-clean-safe-items')?.focus({ preventScroll: true });",
+    );
+
+    const keydown = rendererSource.slice(
+      rendererSource.indexOf("document.addEventListener(\n  'keydown',"),
+      rendererSource.indexOf('emptyNewSessionButton.addEventListener'),
+    );
+    const settingsEscape = keydown.slice(keydown.indexOf('if (settingsPageOpen) {'));
+    expect(settingsEscape).toContain('cancelFootprintRemove();');
+    expect(settingsEscape).not.toContain('renderFootprintIfVisible();');
   });
 
   it('renders inline results below the detail header and reports failures inline', () => {

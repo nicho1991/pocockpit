@@ -2,6 +2,14 @@ import { join, resolve } from 'node:path';
 
 import { FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
 import type { FootprintItem } from '../shared/footprint';
+import {
+  displayPath,
+  listEntries as safeList,
+  safeIsDirectory,
+  safeSizeOf as safeSize,
+  shellQuote,
+} from './footprint-fs';
+import type { FootprintFsReader } from './footprint-fs';
 import { discoverRepos } from './repo-discovery';
 import type { CommandResult, CommandRunner } from './project-repos';
 
@@ -11,17 +19,11 @@ export interface FootprintProject {
   readonly archived: boolean;
 }
 
-interface FootprintRepoFileSystem {
-  readonly listDirectory: (path: string) => readonly string[];
-  readonly isDirectory: (path: string) => boolean;
-  readonly sizeOf: (path: string) => number;
-}
-
 interface FootprintReposScanOptions {
   readonly projectDirectories: () => readonly string[];
   readonly projectCatalog?: (() => readonly FootprintProject[]) | undefined;
   readonly run: CommandRunner;
-  readonly fileSystem: FootprintRepoFileSystem;
+  readonly fileSystem: FootprintFsReader;
   readonly home: string;
 }
 
@@ -61,49 +63,8 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function displayPath(target: string, home: string): string {
-  const normalizedHome = home.replace(/\/+$/u, '');
-  if (normalizedHome.length === 0) {
-    return target;
-  }
-  if (target === normalizedHome) {
-    return '~';
-  }
-  return target.startsWith(`${normalizedHome}/`)
-    ? `~${target.slice(normalizedHome.length)}`
-    : target;
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/gu, `'\\''`)}'`;
-}
-
 function branchDisplayPath(repoPath: string, branch: string, home: string): string {
   return `${displayPath(repoPath, home)} — ${branch}`;
-}
-
-function safeList(fileSystem: FootprintRepoFileSystem, directory: string): readonly string[] {
-  try {
-    return fileSystem.listDirectory(directory);
-  } catch {
-    return [];
-  }
-}
-
-function safeIsDirectory(fileSystem: FootprintRepoFileSystem, target: string): boolean {
-  try {
-    return fileSystem.isDirectory(target);
-  } catch {
-    return false;
-  }
-}
-
-function safeSize(fileSystem: FootprintRepoFileSystem, target: string): number {
-  try {
-    return fileSystem.sizeOf(target);
-  } catch {
-    return 0;
-  }
 }
 
 async function runGit(
@@ -289,29 +250,115 @@ function readProjectDirectories(lookup: () => readonly string[]): readonly strin
 
 interface RepoScanDeps {
   readonly run: CommandRunner;
-  readonly fileSystem: FootprintRepoFileSystem;
+  readonly fileSystem: FootprintFsReader;
   readonly home: string;
 }
 
-interface RepoWorktreeItemOptions {
+interface ItemClassification {
+  readonly meta: string;
+  readonly status: FootprintItem['status'];
+  readonly statusLabel: FootprintItem['statusLabel'];
+  readonly command?: string;
+}
+
+interface WorktreeItemBase {
   readonly repoPath: string;
   readonly targetPath: string;
   readonly path: string;
-  readonly meta: string;
   readonly size: number;
-  readonly status: 'safe' | 'info';
-  readonly statusLabel: 'Stale' | 'Kept' | 'Orphan';
   readonly idPrefix: string;
 }
 
-function worktreeItem(options: RepoWorktreeItemOptions): FootprintItem {
+function classifiedItem(
+  base: { readonly id: string; readonly path: string; readonly size: number },
+  classification: ItemClassification,
+): FootprintItem {
+  return { ...base, ...classification };
+}
+
+function worktreeItem(base: WorktreeItemBase, classification: ItemClassification): FootprintItem {
+  return classifiedItem(
+    {
+      id: `${base.idPrefix}-${encodeURIComponent(base.repoPath)}:${encodeURIComponent(base.targetPath)}`,
+      path: base.path,
+      size: base.size,
+    },
+    classification,
+  );
+}
+
+function classifyLinkedWorktree(
+  entry: WorktreeEntry,
+  localBranches: ReadonlySet<string> | null,
+  defaultBranch: string | null,
+  mergedBranches: ReadonlySet<string> | null,
+): ItemClassification {
+  const branch = entry.branch;
+  if (entry.detached || branch === null) {
+    return { meta: REPO_META.detachedWorktree, status: 'info', statusLabel: 'Kept' };
+  }
+  if (localBranches === null) {
+    return { meta: REPO_META.unknownWorktree, status: 'info', statusLabel: 'Kept' };
+  }
+  if (!localBranches.has(branch)) {
+    return {
+      meta: `Stale linked worktree — branch ${branch} is gone`,
+      status: 'safe',
+      statusLabel: 'Stale',
+    };
+  }
+  if (defaultBranch !== null && branch !== defaultBranch && mergedBranches?.has(branch) === true) {
+    return {
+      meta: `Stale linked worktree — ${branch} merged into ${defaultBranch}`,
+      status: 'safe',
+      statusLabel: 'Stale',
+    };
+  }
+  if (branch === defaultBranch) {
+    return { meta: REPO_META.defaultWorktree, status: 'info', statusLabel: 'Kept' };
+  }
+  if (mergedBranches === null) {
+    return { meta: REPO_META.unknownWorktree, status: 'info', statusLabel: 'Kept' };
+  }
   return {
-    id: `${options.idPrefix}-${encodeURIComponent(options.repoPath)}:${encodeURIComponent(options.targetPath)}`,
-    path: options.path,
-    meta: options.meta,
-    size: options.size,
-    status: options.status,
-    statusLabel: options.statusLabel,
+    meta: `Linked worktree — branch ${branch} not merged`,
+    status: 'info',
+    statusLabel: 'Kept',
+  };
+}
+
+function classifyLocalBranch(
+  branch: string,
+  repoPath: string,
+  defaultBranch: string,
+  projectBranches: ReadonlySet<string>,
+  mergedBranches: ReadonlySet<string> | null,
+  checkedOutBranches: ReadonlySet<string>,
+): ItemClassification {
+  if (branch === defaultBranch) {
+    return { meta: REPO_META.defaultBranch, status: 'info', statusLabel: 'Kept' };
+  }
+  if (projectBranches.has(branch)) {
+    return { meta: REPO_META.projectBranch, status: 'info', statusLabel: 'Kept' };
+  }
+  if (mergedBranches === null) {
+    return { meta: REPO_META.mergeUnknown, status: 'info', statusLabel: 'Kept' };
+  }
+  if (mergedBranches.has(branch)) {
+    if (checkedOutBranches.has(branch)) {
+      return { meta: REPO_META.mergedCheckedOut, status: 'info', statusLabel: 'Kept' };
+    }
+    return {
+      meta: `Merged branch — fully merged into ${defaultBranch}, not checked out anywhere`,
+      status: 'safe',
+      statusLabel: 'Merged',
+    };
+  }
+  return {
+    meta: REPO_META.unmergedBranch,
+    status: 'report',
+    statusLabel: FOOTPRINT_REPORT_STATUS_LABEL,
+    command: `git -C ${shellQuote(repoPath)} branch -D ${shellQuote(branch)}`,
   };
 }
 
@@ -339,16 +386,16 @@ async function scanRepo(
         continue;
       }
       items.push(
-        worktreeItem({
-          idPrefix: 'repo-orphan',
-          repoPath,
-          targetPath: orphanPath,
-          path: displayPath(orphanPath, home),
-          meta: REPO_META.orphanDir,
-          size: safeSize(fileSystem, orphanPath),
-          status: 'safe',
-          statusLabel: 'Orphan',
-        }),
+        worktreeItem(
+          {
+            idPrefix: 'repo-orphan',
+            repoPath,
+            targetPath: orphanPath,
+            path: displayPath(orphanPath, home),
+            size: safeSize(fileSystem, orphanPath),
+          },
+          { meta: REPO_META.orphanDir, status: 'safe', statusLabel: 'Orphan' },
+        ),
       );
     }
   }
@@ -365,111 +412,18 @@ async function scanRepo(
       .filter((entry, index) => index > 0 && !entry.bare && resolve(entry.path) !== repoResolved)
       .sort((left, right) => compareStrings(left.path, right.path));
     for (const entry of linked) {
-      const size = safeSize(fileSystem, entry.path);
-      const branch = entry.branch;
-      if (entry.detached || branch === null) {
-        items.push(
-          worktreeItem({
+      items.push(
+        worktreeItem(
+          {
             idPrefix: 'repo-worktree',
             repoPath,
             targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
-            meta: REPO_META.detachedWorktree,
-            size,
-            status: 'info',
-            statusLabel: 'Kept',
-          }),
-        );
-        continue;
-      }
-      if (localBranches === null) {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: REPO_META.unknownWorktree,
-            size,
-            status: 'info',
-            statusLabel: 'Kept',
-          }),
-        );
-        continue;
-      }
-      const gone = !localBranches.has(branch);
-      let mergedBase: string | null = null;
-      if (!gone && defaultBranch !== null && branch !== defaultBranch && mergedBranches !== null) {
-        if (mergedBranches.has(branch)) {
-          mergedBase = defaultBranch;
-        }
-      }
-      if (gone) {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: `Stale linked worktree — branch ${branch} is gone`,
-            size,
-            status: 'safe',
-            statusLabel: 'Stale',
-          }),
-        );
-      } else if (mergedBase !== null) {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: `Stale linked worktree — ${branch} merged into ${mergedBase}`,
-            size,
-            status: 'safe',
-            statusLabel: 'Stale',
-          }),
-        );
-      } else if (branch === defaultBranch) {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: REPO_META.defaultWorktree,
-            size,
-            status: 'info',
-            statusLabel: 'Kept',
-          }),
-        );
-      } else if (mergedBranches === null) {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: REPO_META.unknownWorktree,
-            size,
-            status: 'info',
-            statusLabel: 'Kept',
-          }),
-        );
-      } else {
-        items.push(
-          worktreeItem({
-            idPrefix: 'repo-worktree',
-            repoPath,
-            targetPath: resolve(entry.path),
-            path: displayPath(entry.path, home),
-            meta: `Linked worktree — branch ${branch} not merged`,
-            size,
-            status: 'info',
-            statusLabel: 'Kept',
-          }),
-        );
-      }
+            size: safeSize(fileSystem, entry.path),
+          },
+          classifyLinkedWorktree(entry, localBranches, defaultBranch, mergedBranches),
+        ),
+      );
     }
   }
 
@@ -481,63 +435,23 @@ async function scanRepo(
   ) {
     const sortedBranches = [...localBranches].sort(compareStrings);
     for (const branch of sortedBranches) {
-      const base = {
-        id: `repo-branch-${encodeURIComponent(repoPath)}:${encodeURIComponent(branch)}`,
-        path: branchDisplayPath(repoPath, branch, home),
-        size: 0,
-      };
-      if (branch === defaultBranch) {
-        items.push({
-          ...base,
-          meta: REPO_META.defaultBranch,
-          status: 'info',
-          statusLabel: 'Kept',
-        });
-        continue;
-      }
-      if (projectBranches.has(branch)) {
-        items.push({
-          ...base,
-          meta: REPO_META.projectBranch,
-          status: 'info',
-          statusLabel: 'Kept',
-        });
-        continue;
-      }
-      if (mergedBranches === null) {
-        items.push({
-          ...base,
-          meta: REPO_META.mergeUnknown,
-          status: 'info',
-          statusLabel: 'Kept',
-        });
-        continue;
-      }
-      if (mergedBranches.has(branch)) {
-        if (checkedOutBranches.has(branch)) {
-          items.push({
-            ...base,
-            meta: REPO_META.mergedCheckedOut,
-            status: 'info',
-            statusLabel: 'Kept',
-          });
-        } else {
-          items.push({
-            ...base,
-            meta: `Merged branch — fully merged into ${defaultBranch}, not checked out anywhere`,
-            status: 'safe',
-            statusLabel: 'Merged',
-          });
-        }
-        continue;
-      }
-      items.push({
-        ...base,
-        meta: REPO_META.unmergedBranch,
-        status: 'report',
-        statusLabel: FOOTPRINT_REPORT_STATUS_LABEL,
-        command: `git -C ${shellQuote(repoPath)} branch -D ${shellQuote(branch)}`,
-      });
+      items.push(
+        classifiedItem(
+          {
+            id: `repo-branch-${encodeURIComponent(repoPath)}:${encodeURIComponent(branch)}`,
+            path: branchDisplayPath(repoPath, branch, home),
+            size: 0,
+          },
+          classifyLocalBranch(
+            branch,
+            repoPath,
+            defaultBranch,
+            projectBranches,
+            mergedBranches,
+            checkedOutBranches,
+          ),
+        ),
+      );
     }
   }
 
@@ -549,14 +463,16 @@ async function scanRepo(
     mergedBranches !== null;
   const hasDebris = items.some((item) => item.status === 'safe' || item.status === 'report');
   if (inspected && !hasDebris) {
-    items.push({
-      id: `repo-clean-${encodeURIComponent(repoPath)}`,
-      path: displayPath(repoPath, home),
-      meta: REPO_META.cleanRepo,
-      size: 0,
-      status: 'info',
-      statusLabel: 'Clean',
-    });
+    items.push(
+      classifiedItem(
+        {
+          id: `repo-clean-${encodeURIComponent(repoPath)}`,
+          path: displayPath(repoPath, home),
+          size: 0,
+        },
+        { meta: REPO_META.cleanRepo, status: 'info', statusLabel: 'Clean' },
+      ),
+    );
   }
   return items;
 }

@@ -3269,6 +3269,7 @@ function confirmFootprintRemove(): void {
   const group = footprintState.selectedGroup;
   footprintState = footprintReduce(footprintState, { type: 'cleanup-started' });
   footprintCleanupInFlight = true;
+  renderSettingsPaneDom();
   void window.pocockpit.cleanupFootprint(request).then(
     (result) => {
       footprintCleanupInFlight = false;
@@ -4762,8 +4763,7 @@ document.addEventListener(
         event.preventDefault();
         event.stopPropagation();
         if (footprintState.pendingConfirm !== null) {
-          footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
-          renderFootprintIfVisible();
+          cancelFootprintRemove();
           return;
         }
         closeSettingsPage();

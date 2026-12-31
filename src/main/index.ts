@@ -284,11 +284,6 @@ if (!hasSingleInstanceLock) {
         Object.values(attachments.getAttachments().sessions)
           .map((entry) => entry.sandboxName)
           .filter((name): name is string => name !== undefined),
-      runningSessions: () =>
-        manager
-          .snapshot()
-          .sessions.filter((session) => session.running === true)
-          .map((session) => ({ id: session.id, workingDirectory: session.workingDirectory })),
       appTemp: {
         piAgentDir,
         piBashLogDir: systemTemp,

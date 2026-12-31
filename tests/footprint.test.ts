@@ -18,6 +18,7 @@ import {
   footprintRefreshLabel,
   footprintReportTotals,
   footprintSafeCountLabel,
+  footprintSafeItemsCountLabel,
   footprintScanStatusText,
   footprintSizeLabel,
   formatFootprintSize,
@@ -547,11 +548,13 @@ describe('Footprint page-state transitions', () => {
       ),
     };
     expect(footprintGroupConfirmCopy(sampleReport(), 'sandboxes')).toBe(
-      'Remove 1 safe item (1 KB)?',
+      'Remove 1 safe items (1 KB)?',
     );
     expect(footprintGroupConfirmCopy(twoSafe, 'sandboxes')).toBe('Remove 2 safe items (2 KB)?');
     expect(footprintSafeCountLabel(1)).toBe('1 safe item');
     expect(footprintSafeCountLabel(2)).toBe('2 safe items');
+    expect(footprintSafeItemsCountLabel(1)).toBe('1 safe items');
+    expect(footprintSafeItemsCountLabel(2)).toBe('2 safe items');
 
     const scanned = footprintReduce(
       footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),

@@ -49,6 +49,8 @@ interface FakeRepoState {
   worktrees: FakeWorktree[];
   failWorktreeRemove?: boolean;
   failBranchDelete?: boolean;
+  dirtyWorktrees?: readonly string[];
+  refuseUnmergedDelete?: readonly string[];
 }
 
 interface GitCall {
@@ -120,6 +122,14 @@ function createFakeGit(repos: Record<string, FakeRepoState>): {
         });
       }
       const target = args[args.length - 1] ?? '';
+      if (repo.dirtyWorktrees?.includes(target) === true) {
+        return Promise.resolve({
+          ok: false,
+          stdout: '',
+          stderr: `fatal: '${target}' contains modified or untracked files, use --force to delete it`,
+          missing: false,
+        });
+      }
       const index = repo.worktrees.findIndex((entry) => entry.path === target);
       if (index >= 0) {
         repo.worktrees.splice(index, 1);
@@ -130,7 +140,7 @@ function createFakeGit(repos: Record<string, FakeRepoState>): {
     if (args[0] === 'worktree' && args[1] === 'prune') {
       return Promise.resolve(okResult(''));
     }
-    if (args[0] === 'branch' && args[1] === '-D') {
+    if (args[0] === 'branch' && (args[1] === '-d' || args[1] === '-D')) {
       if (repo.failBranchDelete === true) {
         return Promise.resolve({
           ok: false,
@@ -140,6 +150,14 @@ function createFakeGit(repos: Record<string, FakeRepoState>): {
         });
       }
       const branch = args[2] ?? '';
+      if (repo.refuseUnmergedDelete?.includes(branch) === true) {
+        return Promise.resolve({
+          ok: false,
+          stdout: '',
+          stderr: `error: the branch '${branch}' is not fully merged`,
+          missing: false,
+        });
+      }
       repo.branches = repo.branches.filter((entry) => entry !== branch);
       repo.merged = repo.merged.filter((entry) => entry !== branch);
       return Promise.resolve(okResult(''));
@@ -288,6 +306,10 @@ function addRepo(harness: Harness, name: string, state: Partial<FakeRepoState> =
     worktrees: state.worktrees ?? [{ path: repoPath, branch: 'main' }],
     ...(state.failWorktreeRemove === true ? { failWorktreeRemove: true } : {}),
     ...(state.failBranchDelete === true ? { failBranchDelete: true } : {}),
+    ...(state.dirtyWorktrees !== undefined ? { dirtyWorktrees: state.dirtyWorktrees } : {}),
+    ...(state.refuseUnmergedDelete !== undefined
+      ? { refuseUnmergedDelete: state.refuseUnmergedDelete }
+      : {}),
   };
   return repoPath;
 }
@@ -532,15 +554,14 @@ describe('Footprint main cleanup: Repos', () => {
     const mergedResult = await harness.scanner.remove([mergedId]);
     expect(mergedResult).toEqual({ ok: true, removed: [mergedId], freedBytes: 700, failed: [] });
     expect(existsSync(mergedWt)).toBe(false);
-    expect(
-      harness.calls.some(
-        (call) =>
-          call.args[0] === 'worktree' &&
-          call.args[1] === 'remove' &&
-          call.args[3] === mergedWt &&
-          call.cwd === repoPath,
-      ),
-    ).toBe(true);
+    const removeCalls = harness.calls.filter(
+      (call) => call.args[0] === 'worktree' && call.args[1] === 'remove' && call.cwd === repoPath,
+    );
+    expect(removeCalls).toContainEqual({
+      args: ['worktree', 'remove', mergedWt],
+      cwd: repoPath,
+    });
+    expect(removeCalls.every((call) => !call.args.includes('--force'))).toBe(true);
     expect(
       harness.calls.some(
         (call) => call.args[0] === 'worktree' && call.args[1] === 'prune' && call.cwd === repoPath,
@@ -592,7 +613,7 @@ describe('Footprint main cleanup: Repos', () => {
     expect(
       harness.calls.some(
         (call) =>
-          call.args[0] === 'worktree' && call.args[1] === 'remove' && call.args[3] === missingWt,
+          call.args[0] === 'worktree' && call.args[1] === 'remove' && call.args[2] === missingWt,
       ),
     ).toBe(false);
 
@@ -604,6 +625,40 @@ describe('Footprint main cleanup: Repos', () => {
     }
     expect(failed.error).toContain('worktree remove failed');
     expect(existsSync(failingWt)).toBe(true);
+  });
+
+  it('fails a dirty stale worktree removal without --force and keeps the item', async () => {
+    const harness = createHarness();
+    const repoPath = addRepo(harness, 'app', {
+      branches: ['main', 'feat/merged'],
+      merged: ['main', 'feat/merged'],
+      worktrees: [],
+    });
+    const dirtyWt = path.join(repoPath, '.worktrees', 'dirty-wt');
+    writeBytes(path.join(dirtyWt, 'uncommitted.bin'), 100);
+    repoState(harness, repoPath).worktrees.push(
+      { path: repoPath, branch: 'main' },
+      { path: dirtyWt, branch: 'feat/merged' },
+    );
+    repoState(harness, repoPath).dirtyWorktrees = [dirtyWt];
+    const report = await harness.scan();
+    const dirtyId = itemIdByPath(report, display(harness.home, dirtyWt));
+
+    const result = await harness.scanner.remove([dirtyId]);
+    expect(result).toMatchObject({ ok: false });
+    if (result.ok) {
+      throw new Error('expected a failure');
+    }
+    expect(result.error).toContain('contains modified or untracked files');
+    expect(existsSync(dirtyWt)).toBe(true);
+    const removeCalls = harness.calls.filter(
+      (call) => call.args[0] === 'worktree' && call.args[1] === 'remove',
+    );
+    expect(removeCalls).toEqual([{ args: ['worktree', 'remove', dirtyWt], cwd: repoPath }]);
+    expect(removeCalls.some((call) => call.args.includes('--force'))).toBe(false);
+    expect(
+      harness.calls.some((call) => call.args[0] === 'worktree' && call.args[1] === 'prune'),
+    ).toBe(false);
   });
 
   it('deletes a merged local branch but refuses defaults, Project Branches and races', async () => {
@@ -631,15 +686,13 @@ describe('Footprint main cleanup: Repos', () => {
     const removed = await harness.scanner.remove([mergedId]);
     expect(removed).toEqual({ ok: true, removed: [mergedId], freedBytes: 0, failed: [] });
     expect(repoState(harness, repoPath).branches).not.toContain('feat/merged');
-    expect(
-      harness.calls.some(
-        (call) =>
-          call.args[0] === 'branch' &&
-          call.args[1] === '-D' &&
-          call.args[2] === 'feat/merged' &&
-          call.cwd === repoPath,
-      ),
-    ).toBe(true);
+    expect(harness.calls).toContainEqual({
+      args: ['branch', '-d', 'feat/merged'],
+      cwd: repoPath,
+    });
+    expect(harness.calls.some((call) => call.args[0] === 'branch' && call.args[1] === '-D')).toBe(
+      false,
+    );
 
     repoState(harness, repoPath).branches.push('feat/race');
     repoState(harness, repoPath).merged.push('feat/race');
@@ -677,6 +730,28 @@ describe('Footprint main cleanup: Repos', () => {
     }
     expect(result.error).toContain('branch delete failed');
     expect(repoState(harness, repoPath).branches).toContain('feat/merged');
+  });
+
+  it('surfaces a git refusal of branch -d when the branch is not fully merged', async () => {
+    const harness = createHarness();
+    const repoPath = addRepo(harness, 'app', {
+      branches: ['main', 'feat/merged'],
+      merged: ['main', 'feat/merged'],
+      refuseUnmergedDelete: ['feat/merged'],
+    });
+    const report = await harness.scan();
+    const mergedId = itemIdByPath(report, `${display(harness.home, repoPath)} — feat/merged`);
+    const result = await harness.scanner.remove([mergedId]);
+    expect(result).toMatchObject({ ok: false });
+    if (result.ok) {
+      throw new Error('expected a failure');
+    }
+    expect(result.error).toContain('is not fully merged');
+    expect(repoState(harness, repoPath).branches).toContain('feat/merged');
+    expect(harness.calls).toContainEqual({
+      args: ['branch', '-d', 'feat/merged'],
+      cwd: repoPath,
+    });
   });
 
   it('refuses repo items once the repo leaves the Project Directories', async () => {

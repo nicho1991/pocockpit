@@ -21,11 +21,12 @@ import { resolveSandboxEnvironment } from '../shared/sandbox';
 import type { SandboxEnvironment } from '../shared/sandbox';
 import { errorMessage } from './error-message';
 import { scanAppTempGroups } from './footprint-app-temp';
+import { displayPath, safeIsDirectory, shellQuote } from './footprint-fs';
 import type { FootprintAppTempOptions } from './footprint-app-temp';
 import { scanFootprintRepos } from './footprint-repos';
 import type { FootprintProject } from './footprint-repos';
 import { runCommand } from './project-repos';
-import type { CommandRunner } from './project-repos';
+import type { CommandResult, CommandRunner } from './project-repos';
 import { runPodman } from './sandbox-observation';
 import type { PodmanRunner } from './sandbox-observation';
 
@@ -47,11 +48,6 @@ export interface FootprintFileSystem {
   readonly removeTree: (path: string) => void;
 }
 
-export interface FootprintRunningSession {
-  readonly id: string;
-  readonly workingDirectory: string;
-}
-
 export interface FootprintScannerOptions {
   readonly paths: FootprintPaths;
   readonly fileSystem?: FootprintFileSystem;
@@ -61,7 +57,6 @@ export interface FootprintScannerOptions {
   readonly sandboxEnvironment?: SandboxEnvironment;
   readonly liveSandboxNames?: () => readonly string[];
   readonly sandboxAttachmentNames?: () => readonly string[];
-  readonly runningSessions?: () => readonly FootprintRunningSession[];
   readonly appTemp?: FootprintAppTempOptions;
   readonly now?: () => string;
 }
@@ -126,21 +121,6 @@ function defaultFileSystem(): FootprintFileSystem {
   };
 }
 
-function displayPath(path: string, home: string): string {
-  const normalizedHome = home.replace(/\/+$/u, '');
-  if (normalizedHome.length === 0) {
-    return path;
-  }
-  if (path === normalizedHome) {
-    return '~';
-  }
-  return path.startsWith(`${normalizedHome}/`) ? `~${path.slice(normalizedHome.length)}` : path;
-}
-
-function shellQuote(value: string): string {
-  return `'${value.replace(/'/gu, `'\\''`)}'`;
-}
-
 function parseByteCount(value: string): number {
   const trimmed = value.trim();
   if (!/^\d+$/u.test(trimmed)) {
@@ -151,7 +131,7 @@ function parseByteCount(value: string): number {
 
 function lookupNames(lookup: (() => readonly string[]) | undefined): readonly string[] | null {
   if (lookup === undefined) {
-    return [];
+    return null;
   }
   try {
     const names = lookup();
@@ -399,14 +379,6 @@ function failedOutcome(item: FootprintItem, detail: string): CleanupOutcome {
   };
 }
 
-function safeIsDirectory(fs: FootprintFileSystem, target: string): boolean {
-  try {
-    return fs.isDirectory(target);
-  } catch {
-    return false;
-  }
-}
-
 function removeTreeTarget(
   fs: FootprintFileSystem,
   target: string,
@@ -500,13 +472,9 @@ async function deleteSafeFootprintItem(
     if (parsed === null || !safeIsDirectory(fs, parsed.target)) {
       return refusedOutcome();
     }
-    let result;
+    let result: CommandResult;
     try {
-      result = await runGit(
-        'git',
-        ['worktree', 'remove', '--force', parsed.target],
-        parsed.repoPath,
-      );
+      result = await runGit('git', ['worktree', 'remove', parsed.target], parsed.repoPath);
     } catch (error: unknown) {
       return failedOutcome(item, errorMessage(error));
     }
@@ -526,9 +494,9 @@ async function deleteSafeFootprintItem(
     if (parsed === null) {
       return refusedOutcome();
     }
-    let result;
+    let result: CommandResult;
     try {
-      result = await runGit('git', ['branch', '-D', parsed.target], parsed.repoPath);
+      result = await runGit('git', ['branch', '-d', parsed.target], parsed.repoPath);
     } catch (error: unknown) {
       return failedOutcome(item, errorMessage(error));
     }

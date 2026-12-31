@@ -9,7 +9,7 @@ import {
   footprintItemsForGroup,
   footprintRefreshLabel,
   footprintReportTotals,
-  footprintSafeCountLabel,
+  footprintSafeItemsCountLabel,
   footprintScanStatusText,
   footprintSizeLabel,
   formatFootprintSize,
@@ -204,7 +204,7 @@ function buildGroupCleanControl(
     actions.requestGroupRemove(group);
   });
   const pill = createElement('span', 'fp-count-pill', String(stats.safeCount));
-  pill.title = footprintSafeCountLabel(stats.safeCount);
+  pill.title = footprintSafeItemsCountLabel(stats.safeCount);
   wrap.append(button, pill);
   return wrap;
 }

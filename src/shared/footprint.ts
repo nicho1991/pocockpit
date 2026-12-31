@@ -129,12 +129,16 @@ export function footprintSafeCountLabel(count: number): string {
   return `${String(count)} ${safeItemsUnit(count)}`;
 }
 
+export function footprintSafeItemsCountLabel(count: number): string {
+  return `${String(count)} safe items`;
+}
+
 export function footprintGroupConfirmCopy(
   report: FootprintReport | null,
   group: FootprintGroupId,
 ): string {
   const stats = footprintGroupStats(report, group);
-  return `Remove ${footprintSafeCountLabel(stats.safeCount)} (${formatFootprintSize(stats.safeBytes)})?`;
+  return `Remove ${footprintSafeItemsCountLabel(stats.safeCount)} (${formatFootprintSize(stats.safeBytes)})?`;
 }
 
 export interface FootprintItem {
@@ -372,14 +376,6 @@ export function parseFootprintCleanupResult(value: unknown): FootprintCleanupRes
   return null;
 }
 
-export interface FootprintGroupStats {
-  readonly count: number;
-  readonly bytes: number;
-  readonly safeCount: number;
-  readonly safeBytes: number;
-  readonly reportBytes: number;
-}
-
 export interface FootprintTotals {
   readonly count: number;
   readonly bytes: number;
@@ -387,6 +383,8 @@ export interface FootprintTotals {
   readonly safeBytes: number;
   readonly reportBytes: number;
 }
+
+export type FootprintGroupStats = FootprintTotals;
 
 export function footprintItemsForGroup(
   report: FootprintReport | null,

@@ -319,6 +319,29 @@ describe('Footprint main scanner: Sandboxes rules', () => {
     expect(sandboxes(result.report).filter((entry) => entry.status === 'safe')).toEqual([]);
   });
 
+  it('keeps sandbox dirs info Kept when live or attachment providers are absent', async () => {
+    const { paths } = setupHome();
+    writeFile(path.join(paths.sandboxCacheDir, 'orphan-one', 'out', 'a.bin'), 10);
+    const podman = fakePodman({ image: null, ps: null });
+    const scanner = createFootprintScanner({
+      paths,
+      runPodman: podman.runner,
+      sandboxEnvironment: ENVIRONMENT,
+      now: () => '2026-01-02T03:04:05.000Z',
+    });
+    const result = await scanner.scan();
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    expect(itemById(result.report, 'sandbox-dir-orphan-one')).toMatchObject({
+      status: 'info',
+      statusLabel: 'Kept',
+      meta: 'Sandbox data — kept',
+    });
+    expect(sandboxes(result.report).filter((item) => item.status === 'safe')).toEqual([]);
+  });
+
   it('tolerates absent directories, missing podman and failed commands with empty groups', async () => {
     const { paths } = setupHome();
     const report = await scanReport({ paths, podman: { missing: true } });
@@ -397,6 +420,7 @@ describe('Footprint main scanner: App data rules', () => {
 
     const report = await scanReport({
       paths,
+      podman: { image: null, ps: null },
       sessionCounts: () => ({ total: 112, archived: 81 }),
     });
 
@@ -405,7 +429,7 @@ describe('Footprint main scanner: App data rules', () => {
         id: 'app-config',
         path: '~/.config/pocockpit',
         meta: 'App config and state directory',
-        size: 428,
+        size: 28,
         status: 'info',
         statusLabel: 'App-owned',
       },
@@ -420,7 +444,14 @@ describe('Footprint main scanner: App data rules', () => {
     ]);
     expect(footprintGroupStats(report, 'app-data')).toEqual({
       count: 2,
-      bytes: 828,
+      bytes: 428,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 0,
+    });
+    expect(footprintReportTotals(report)).toEqual({
+      count: 2,
+      bytes: 428,
       safeCount: 0,
       safeBytes: 0,
       reportBytes: 0,
@@ -586,6 +617,34 @@ describe('Footprint main scanner: Temp & agent scratch rules', () => {
     expect(tempItems(failed).filter((item) => item.status === 'safe')).toEqual([]);
   });
 
+  it('keeps agent temp dirs info Kept when the running temp provider is absent', async () => {
+    const { paths } = setupHome();
+    const staleDir = path.join(paths.systemTemp, 'pocockpit-agent-absent1');
+    writeFile(path.join(staleDir, 'settings.json'), 30);
+    const podman = fakePodman({ image: null, ps: null });
+    const scanner = createFootprintScanner({
+      paths,
+      runPodman: podman.runner,
+      sandboxEnvironment: ENVIRONMENT,
+      appTemp: defaultAppTemp(paths),
+      now: () => '2026-01-02T03:04:05.000Z',
+    });
+    const result = await scanner.scan();
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+    expect(itemById(result.report, 'tmp-agent-absent1')).toEqual({
+      id: 'tmp-agent-absent1',
+      path: staleDir,
+      meta: 'Agent temp dir — reference state unknown',
+      size: 30,
+      status: 'info',
+      statusLabel: 'Kept',
+    });
+    expect(tempItems(result.report).filter((item) => item.status === 'safe')).toEqual([]);
+  });
+
   it('lists subagent runs, caches, pi bash logs and loose proof files as Report only', async () => {
     const { home, paths, appTemp } = setupHome();
     writeFile(path.join(appTemp.subagentsTempRoot, 'async-subagent-runs', 'run.json'), 250);
@@ -728,7 +787,7 @@ describe('Footprint main scanner: App data and Temp totals', () => {
 
     expect(footprintGroupStats(report, 'app-data')).toEqual({
       count: 3,
-      bytes: 1800,
+      bytes: 1400,
       safeCount: 0,
       safeBytes: 0,
       reportBytes: 1000,
@@ -742,7 +801,7 @@ describe('Footprint main scanner: App data and Temp totals', () => {
     });
     expect(footprintReportTotals(report)).toEqual({
       count: 6,
-      bytes: 2245,
+      bytes: 1845,
       safeCount: 1,
       safeBytes: 300,
       reportBytes: 1025,

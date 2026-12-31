@@ -10,16 +10,6 @@ import type {
   FootprintCleanupResult,
   FootprintScanResult,
 } from './footprint';
-export {
-  parseFootprintCleanupRequest,
-  parseFootprintCleanupResult,
-  parseFootprintScanResult,
-} from './footprint';
-export type {
-  FootprintCleanupRequest,
-  FootprintCleanupResult,
-  FootprintScanResult,
-} from './footprint';
 import { SANDBOX_OPERATION_PHASES, isSandboxObservedState } from './sandbox';
 import type {
   SandboxObservation,
@@ -46,6 +36,17 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
+
+export {
+  parseFootprintCleanupRequest,
+  parseFootprintCleanupResult,
+  parseFootprintScanResult,
+} from './footprint';
+export type {
+  FootprintCleanupRequest,
+  FootprintCleanupResult,
+  FootprintScanResult,
+} from './footprint';
 
 export type { DraftCommand } from './draft-command';
 

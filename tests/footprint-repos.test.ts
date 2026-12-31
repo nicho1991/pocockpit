@@ -585,6 +585,31 @@ describe('Footprint main scanner: Repos rules', () => {
     expect(emptyOutput.items).toEqual([]);
   });
 
+  it('quotes copyable branch commands for Project Directories and branches with quotes and spaces', async () => {
+    const home = tempDir('pocockpit-footprint-repos-');
+    const workspace = makeProjectDir(home, 'workspace');
+    const repo = makeRepo(workspace, "my 'repo' dir");
+    const branch = "feat/o'hara";
+    const { items } = await scanRepos({
+      home,
+      projectDirectories: [workspace],
+      projects: [{ directory: workspace, branch: 'feat/teal-kyoto-otter', archived: false }],
+      configs: {
+        [repo]: {
+          originHead: 'origin/main',
+          branches: ['main', branch],
+          merged: ['main'],
+          worktrees: [{ path: repo, branch: 'main' }],
+        },
+      },
+    });
+
+    const item = itemByPath(items, branchPath(home, repo, branch));
+    expect(item).toMatchObject({ status: 'report', statusLabel: 'Report only' });
+    expect(item?.command).toContain(`-C '${repo.replaceAll("'", "'\\''")}'`);
+    expect(item?.command).toContain("branch -D 'feat/o'\\''hara'");
+  });
+
   it('feeds counts, sizes, safe tags and reported totals from the Repos group', async () => {
     const home = tempDir('pocockpit-footprint-repos-');
     const workspace = makeProjectDir(home, 'workspace');
