@@ -491,29 +491,32 @@ describe('Terminal waiting notice and blocked input', () => {
   });
 });
 
-describe('Sidebar pending marker and styles', () => {
-  it('adds an additive 7px accent dot without replacing attention indicators or Projects', () => {
-    expect(sidebarSource).toContain('readonly pendingQuestionnaire?: boolean;');
+describe('Sidebar waiting indicator and styles', () => {
+  it('marks a pending Questionnaire with the single amber waiting dot instead of a trailing marker', () => {
     expect(sidebarSource).toContain('session.pendingQuestionnaire !== undefined');
+    expect(sidebarSource).toContain("return 'waiting';");
+    expect(sidebarSource).toContain("return 'Waiting for your answer';");
     const rowStart = rendererSource.indexOf('function renderSessionRow(');
     const row = rendererSource.slice(
       rowStart,
       rendererSource.indexOf('function renderArchivedSection('),
     );
-    expect(row).toContain('activeRow?.pendingQuestionnaire === true');
-    expect(row).toContain("createElement('span', 'row-pending-questionnaire')");
-    expect(row).toContain("setAttribute('aria-label', 'Pending Questionnaire')");
-    expect(row).toContain("title = 'Pending Questionnaire'");
     expect(row).toContain('sessionAttentionDotClass(attention)');
     expect(row).toContain('main.append(glyph, body)');
+    expect(row).not.toContain('row-pending-questionnaire');
+    expect(row).not.toContain('Pending Questionnaire');
 
-    const block = /\.row-pending-questionnaire\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
-    expect(block).toMatch(/width:\s*7px/u);
-    expect(block).toMatch(/height:\s*7px/u);
-    expect(block).toMatch(/border-radius:\s*50%/u);
-    expect(block).toMatch(/background:\s*var\(--accent\)/u);
-    expect(block).not.toContain('animation');
+    expect(styleSource).not.toContain('.row-pending-questionnaire');
     expect(styleSource).not.toContain('.rail-pending-questionnaire');
+    const rowBlock = /\.waiting-dot\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(rowBlock).toMatch(/width:\s*7px/u);
+    expect(rowBlock).toMatch(/height:\s*7px/u);
+    expect(rowBlock).toMatch(/border-radius:\s*50%/u);
+    expect(rowBlock).toMatch(/background:\s*var\(--amber\)/u);
+    expect(rowBlock).not.toContain('animation');
+    const railBlock = /\.rail-waiting\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(railBlock).toMatch(/background:\s*var\(--amber\)/u);
+    expect(railBlock).not.toContain('animation');
   });
 
   it('styles the Questions split pane, rows, status pills, form, waiting bar and pending count', () => {
@@ -536,7 +539,6 @@ describe('Sidebar pending marker and styles', () => {
       '.term-paused',
       '.term-hint',
       '.tab-count.pending',
-      '.row-pending-questionnaire',
     ]) {
       expect(styleSource).toContain(selector);
     }

@@ -640,7 +640,7 @@ describe('projectSidebar attention dot semantics', () => {
   });
 });
 
-describe('projectSidebar pending Questionnaire marker', () => {
+describe('projectSidebar waiting attention', () => {
   const pending: PendingQuestionnaire = {
     id: 'q-1',
     createdAt: '2025-01-04T00:00:00.000Z',
@@ -648,7 +648,7 @@ describe('projectSidebar pending Questionnaire marker', () => {
   };
   const alphaView: SidebarViewState = { ...expanded, selectedProjectId: 'p_alpha' };
 
-  it('adds the additive pendingQuestionnaire flag without replacing attention', () => {
+  it('marks a Session with a pending Questionnaire as waiting above generating and unread', () => {
     const sessions: SessionSummary[] = [
       session({ id: 'plain', projectId: 'p_alpha', pendingQuestionnaire: pending }),
       session({
@@ -661,34 +661,99 @@ describe('projectSidebar pending Questionnaire marker', () => {
     ];
     const projection = projectSidebar(projects, sessions, alphaView, 'other-session');
     const rows = projection.sessionList.rows;
-    const row = (id: string) => rows.find((entry) => entry.id === id);
 
-    expect(row('plain')?.pendingQuestionnaire).toBe(true);
-    expect(row('plain')?.attention).toBeUndefined();
-    expect(sessionAttentionDotClass(row('plain')?.attention)).toBe('plain-dot');
-    expect(row('generating')?.pendingQuestionnaire).toBe(true);
-    expect(row('generating')?.attention).toBe('generating');
-    expect(sessionAttentionDotClass(row('generating')?.attention)).toBe('generating-dot');
-    expect(row('unread')?.pendingQuestionnaire).toBe(true);
-    expect(row('unread')?.attention).toBe('unread');
-    expect(sessionAttentionDotClass(row('unread')?.attention)).toBe('attention-dot');
-    expect(attentionLabel(row('generating')?.attention)).toBe('Generating reply');
+    expect(rows.map((row) => row.attention)).toEqual(['waiting', 'waiting', 'waiting']);
+    expect(rows.map((row) => sessionAttentionDotClass(row.attention))).toEqual([
+      'waiting-dot',
+      'waiting-dot',
+      'waiting-dot',
+    ]);
+    expect(attentionLabel('waiting')).toBe('Waiting for your answer');
     expect(projection.projects.find((project) => project.id === 'p_alpha')?.attention).toBe(
+      'waiting',
+    );
+    expect(projectAttentionDotClass('waiting')).toBe('rail-waiting');
+  });
+
+  it('keeps waiting on a focused Session and on its Project rail', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'focused', projectId: 'p_alpha', pendingQuestionnaire: pending }),
+    ];
+    const projection = projectSidebar(projects, sessions, alphaView, 'focused');
+
+    expect(projection.sessionList.rows[0]?.attention).toBe('waiting');
+    expect(projection.projects.find((project) => project.id === 'p_alpha')?.attention).toBe(
+      'waiting',
+    );
+  });
+
+  it('prefers waiting over generating and unread on the Project rail', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'gen', projectId: 'p_alpha', generating: true }),
+      session({ id: 'waiting', projectId: 'p_alpha', pendingQuestionnaire: pending }),
+      session({ id: 'unread', projectId: 'p_alpha', unread: true }),
+    ];
+    const projection = projectSidebar(projects, sessions, alphaView, 'other-session');
+
+    expect(projection.projects.find((project) => project.id === 'p_alpha')?.attention).toBe(
+      'waiting',
+    );
+    expect(
+      projectAttentionDotClass(
+        projection.projects.find((project) => project.id === 'p_alpha')?.attention,
+      ),
+    ).toBe('rail-waiting');
+  });
+
+  it('marks the Ungrouped rail icon when only an ungrouped Session is waiting', () => {
+    const sessions: SessionSummary[] = [
+      session({ id: 'beta-gen', projectId: 'p_beta', generating: true }),
+      session({
+        id: 'ungrouped-waiting',
+        projectId: null,
+        unread: true,
+        pendingQuestionnaire: pending,
+      }),
+    ];
+    const projection = projectSidebar(projects, sessions, alphaView, 'other-session');
+    const ungrouped = projection.projects.find((project) => project.id === null);
+
+    expect(ungrouped?.attention).toBe('waiting');
+    expect(projectAttentionDotClass(ungrouped?.attention)).toBe('rail-waiting');
+    expect(projection.projects.find((project) => project.id === 'p_beta')?.attention).toBe(
       'generating',
     );
   });
 
-  it('omits the pending flag for rows without a pending Questionnaire and never marks Projects', () => {
+  it('does not mark waiting for an archived Session pending Questionnaire', () => {
     const sessions: SessionSummary[] = [
-      session({ id: 'no-pending', projectId: 'p_alpha' }),
-      session({ id: 'pending', projectId: 'p_alpha', pendingQuestionnaire: pending }),
+      session({
+        id: 'archived',
+        projectId: 'p_alpha',
+        archived: true,
+        pendingQuestionnaire: pending,
+      }),
     ];
-    const projection = projectSidebar(projects, sessions, alphaView, 'pending');
-    const row = (id: string) => projection.sessionList.rows.find((entry) => entry.id === id);
+    const projection = projectSidebar(projects, sessions, {
+      ...alphaView,
+      archivedExpanded: true,
+    });
 
-    expect(row('no-pending')?.pendingQuestionnaire).toBeUndefined();
-    expect(row('pending')?.pendingQuestionnaire).toBe(true);
-    expect(projection.projects.every((project) => !('pendingQuestionnaire' in project))).toBe(true);
+    expect(projection.sessionList.rows).toHaveLength(0);
+    expect(projection.sessionList.archived.rows).toHaveLength(1);
+    expect(
+      projection.projects.find((project) => project.id === 'p_alpha')?.attention,
+    ).toBeUndefined();
+  });
+
+  it('falls back to idle attention once the pending Questionnaire is gone', () => {
+    const sessions: SessionSummary[] = [session({ id: 'a1', projectId: 'p_alpha' })];
+    const projection = projectSidebar(projects, sessions, alphaView, 'a1');
+    const row = projection.sessionList.rows[0];
+
+    expect(row?.attention).toBeUndefined();
+    expect(sessionAttentionDotClass(row?.attention)).toBe('plain-dot');
+    expect(attentionLabel(row?.attention)).toBe('Idle');
     expect(
       projection.projects.find((project) => project.id === 'p_alpha')?.attention,
     ).toBeUndefined();
@@ -718,6 +783,9 @@ describe('Sidebar dot styling', () => {
     expect(styleSource).toMatch(/\.attention-dot\s*\{[^}]*background:\s*var\(--accent\)/u);
     expect(styleSource).toMatch(/\.rail-attention\s*\{[^}]*background:\s*var\(--accent\)/u);
     expect(styleSource).toMatch(/\.plain-dot\s*\{[^}]*background:\s*var\(--border-strong\)/u);
+    expect(styleSource).toMatch(/\.waiting-dot\s*\{[^}]*background:\s*var\(--amber\)/u);
+    expect(styleSource).toMatch(/\.rail-waiting\s*\{[^}]*background:\s*var\(--amber\)/u);
+    expect(styleSource).not.toContain('.row-pending-questionnaire');
   });
 
   it('animates only generating dots and keeps a static fallback for reduced motion', () => {
@@ -731,6 +799,10 @@ describe('Sidebar dot styling', () => {
     expect(block('.attention-dot')).not.toContain('animation');
     expect(block('.rail-attention')).not.toContain('animation');
     expect(block('.plain-dot')).not.toContain('animation');
+    expect(block('.waiting-dot')).not.toContain('animation');
+    expect(block('.rail-waiting')).not.toContain('animation');
+    expect(block('.rail-waiting')).toMatch(/width:\s*7px/u);
+    expect(block('.rail-waiting')).toMatch(/height:\s*7px/u);
     expect(styleSource).toMatch(/@keyframes\s+generating-pulse\s*\{/u);
     expect(styleSource).toMatch(
       /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*\.generating-dot,\s*\.rail-generating\s*\{[^}]*animation:\s*none/u,
