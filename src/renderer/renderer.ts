@@ -31,6 +31,7 @@ import { moveToProjectCompatibility } from '../shared/project';
 import type { ProjectRecord } from '../shared/project';
 import type { MainPaneMode, MainTab } from '../shared/main-tabs';
 import {
+  FOOTPRINT_CLEANUP_FAILED_ERROR,
   FOOTPRINT_COPY_FEEDBACK_MS,
   FOOTPRINT_SCAN_FAILED_ERROR,
   footprintReduce,
@@ -244,6 +245,7 @@ let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
 let footprintState: FootprintUiState = initialFootprintState();
 let footprintScanInFlight = false;
+let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
 let overviewProjectOverride: string | null = null;
 let overviewVisibleProjectId: string | null = null;
@@ -3220,6 +3222,64 @@ function selectFootprintGroup(group: FootprintGroupId): void {
   renderSettingsPaneDom();
 }
 
+function requestFootprintRemove(itemId: string): void {
+  footprintState = footprintReduce(footprintState, { type: 'request-item-confirm', id: itemId });
+  if (footprintState.pendingConfirm === null) {
+    return;
+  }
+  renderSettingsPaneDom();
+  document.getElementById('footprint-confirm-remove')?.focus({ preventScroll: true });
+}
+
+function cancelFootprintRemove(): void {
+  const pending = footprintState.pendingConfirm;
+  if (pending === null) {
+    return;
+  }
+  footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
+  renderSettingsPaneDom();
+  if (pending.kind === 'item') {
+    const target = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-action="remove"]'),
+    ).find((element) => element.dataset['item'] === pending.id);
+    target?.focus({ preventScroll: true });
+  }
+}
+
+function confirmFootprintRemove(): void {
+  if (footprintCleanupInFlight) {
+    return;
+  }
+  const pending = footprintState.pendingConfirm;
+  const request = footprintState.pendingCleanup;
+  if (pending?.kind !== 'item' || request === null) {
+    return;
+  }
+  const group = footprintState.selectedGroup;
+  footprintState = footprintReduce(footprintState, { type: 'cleanup-started' });
+  footprintCleanupInFlight = true;
+  void window.pocockpit.cleanupFootprint(request).then(
+    (result) => {
+      footprintCleanupInFlight = false;
+      footprintState = footprintReduce(footprintState, {
+        type: 'cleanup-completed',
+        group,
+        result,
+      });
+      renderFootprintIfVisible();
+    },
+    () => {
+      footprintCleanupInFlight = false;
+      footprintState = footprintReduce(footprintState, {
+        type: 'cleanup-completed',
+        group,
+        result: { ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR },
+      });
+      renderFootprintIfVisible();
+    },
+  );
+}
+
 function copyFootprintCommand(item: FootprintItem): void {
   if (item.command === undefined || item.command.length === 0) {
     return;
@@ -3252,6 +3312,9 @@ function renderSettingsPaneDom(): void {
         refresh: refreshFootprint,
         selectGroup: selectFootprintGroup,
         copyCommand: copyFootprintCommand,
+        requestRemove: requestFootprintRemove,
+        cancelRemove: cancelFootprintRemove,
+        confirmRemove: confirmFootprintRemove,
       },
     },
     actions: {

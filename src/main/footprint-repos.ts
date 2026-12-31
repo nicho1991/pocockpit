@@ -294,6 +294,8 @@ interface RepoScanDeps {
 }
 
 interface RepoWorktreeItemOptions {
+  readonly repoPath: string;
+  readonly targetPath: string;
   readonly path: string;
   readonly meta: string;
   readonly size: number;
@@ -304,7 +306,7 @@ interface RepoWorktreeItemOptions {
 
 function worktreeItem(options: RepoWorktreeItemOptions): FootprintItem {
   return {
-    id: `${options.idPrefix}-${encodeURIComponent(options.path)}`,
+    id: `${options.idPrefix}-${encodeURIComponent(options.repoPath)}:${encodeURIComponent(options.targetPath)}`,
     path: options.path,
     meta: options.meta,
     size: options.size,
@@ -339,6 +341,8 @@ async function scanRepo(
       items.push(
         worktreeItem({
           idPrefix: 'repo-orphan',
+          repoPath,
+          targetPath: orphanPath,
           path: displayPath(orphanPath, home),
           meta: REPO_META.orphanDir,
           size: safeSize(fileSystem, orphanPath),
@@ -367,6 +371,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: REPO_META.detachedWorktree,
             size,
@@ -380,6 +386,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: REPO_META.unknownWorktree,
             size,
@@ -400,6 +408,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: `Stale linked worktree — branch ${branch} is gone`,
             size,
@@ -411,6 +421,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: `Stale linked worktree — ${branch} merged into ${mergedBase}`,
             size,
@@ -422,6 +434,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: REPO_META.defaultWorktree,
             size,
@@ -433,6 +447,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: REPO_META.unknownWorktree,
             size,
@@ -444,6 +460,8 @@ async function scanRepo(
         items.push(
           worktreeItem({
             idPrefix: 'repo-worktree',
+            repoPath,
+            targetPath: resolve(entry.path),
             path: displayPath(entry.path, home),
             meta: `Linked worktree — branch ${branch} not merged`,
             size,

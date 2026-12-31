@@ -5,9 +5,21 @@ import type { ArtifactSnapshot } from './attachment-store';
 import { isDraftSandboxState } from './draft-sandbox';
 import type { DraftSandboxStatus } from './draft-sandbox';
 import { isRecord } from './record';
-import type { FootprintScanResult } from './footprint';
-export { parseFootprintScanResult } from './footprint';
-export type { FootprintScanResult } from './footprint';
+import type {
+  FootprintCleanupRequest,
+  FootprintCleanupResult,
+  FootprintScanResult,
+} from './footprint';
+export {
+  parseFootprintCleanupRequest,
+  parseFootprintCleanupResult,
+  parseFootprintScanResult,
+} from './footprint';
+export type {
+  FootprintCleanupRequest,
+  FootprintCleanupResult,
+  FootprintScanResult,
+} from './footprint';
 import { SANDBOX_OPERATION_PHASES, isSandboxObservedState } from './sandbox';
 import type {
   SandboxObservation,
@@ -90,6 +102,7 @@ export const IPC_CHANNELS = {
   questionnaireSubmit: 'questionnaire:submit',
   questionnaireDismiss: 'questionnaire:dismiss',
   footprintScan: 'footprint:scan',
+  footprintCleanup: 'footprint:cleanup',
 } as const;
 
 export interface TerminalSize {
@@ -345,6 +358,7 @@ export interface PocockpitBridge {
   dismissQuestionnaire(sessionId: string, id: string): Promise<boolean>;
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
+  cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
 }
 
 export function isTerminalInput(value: unknown): value is string {

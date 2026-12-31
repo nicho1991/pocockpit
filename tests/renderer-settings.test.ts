@@ -289,6 +289,64 @@ describe('Footprint tab renderer', () => {
     expect(functionBody(rendererSource, 'closeSettingsPage')).toContain("type: 'cancel-confirm'");
   });
 
+  it('offers Remove with an inline Confirm remove/Cancel prompt only for safe rows', () => {
+    expect(footprintPageSource).toContain("if (item.status === 'safe' && !confirming) {");
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.remove');
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.itemConfirm');
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.confirmRemove');
+    expect(footprintPageSource).toContain('FOOTPRINT_COPY.cancel');
+    expect(footprintPageSource).toContain("confirm.setAttribute('role', 'group');");
+    expect(footprintPageSource).toContain("confirm.setAttribute('aria-label', 'Confirm remove');");
+    expect(footprintPageSource).toContain(
+      "createElement('span', 'fp-confirm-text', FOOTPRINT_COPY.itemConfirm)",
+    );
+    expect(footprintPageSource).toContain("confirmButton.dataset['action'] = 'confirm-remove';");
+    expect(footprintPageSource).toContain("cancelButton.dataset['action'] = 'cancel-remove';");
+    expect(footprintPageSource).toContain("remove.dataset['action'] = 'remove';");
+    expect(footprintPageSource).toContain("const extra = createElement('div', 'fp-cell-confirm');");
+    expect(footprintPageSource).toContain('isConfirmingItem(state, item.id)');
+    expect(footprintPageSource).not.toMatch(/dialog|modal|aria-modal|backdrop/iu);
+    expect(footprintPageSource).not.toContain('innerHTML');
+  });
+
+  it('wires single-item cleanup through the preload bridge and shared state transitions', () => {
+    expect(functionBody(rendererSource, 'requestFootprintRemove')).toContain(
+      "type: 'request-item-confirm'",
+    );
+    expect(functionBody(rendererSource, 'cancelFootprintRemove')).toContain(
+      "type: 'cancel-confirm'",
+    );
+    const confirm = functionBody(rendererSource, 'confirmFootprintRemove');
+    expect(confirm).toContain('window.pocockpit.cleanupFootprint(request)');
+    expect(confirm).toContain("type: 'cleanup-started'");
+    expect(confirm).toContain("type: 'cleanup-completed'");
+    expect(confirm).toContain('renderFootprintIfVisible();');
+    expect(confirm).toContain('footprintCleanupInFlight');
+    expect(confirm).toContain('FOOTPRINT_CLEANUP_FAILED_ERROR');
+    expect(rendererSource).toContain('let footprintCleanupInFlight = false;');
+    expect(rendererSource).toContain('FOOTPRINT_CLEANUP_FAILED_ERROR');
+    const pane = functionBody(rendererSource, 'renderSettingsPaneDom');
+    expect(pane).toContain('requestRemove: requestFootprintRemove,');
+    expect(pane).toContain('cancelRemove: cancelFootprintRemove,');
+    expect(pane).toContain('confirmRemove: confirmFootprintRemove,');
+    expect(rendererSource).not.toContain('setInterval');
+  });
+
+  it('renders inline results below the detail header and reports failures inline', () => {
+    const resultIndex = footprintPageSource.indexOf(
+      'const result = state.results[state.selectedGroup];',
+    );
+    expect(resultIndex).toBeGreaterThan(footprintPageSource.indexOf('detail.append(head);'));
+    expect(resultIndex).toBeLessThan(
+      footprintPageSource.indexOf(
+        'detail.append(buildGroupRows(state, state.report, state.selectedGroup, actions));',
+      ),
+    );
+    expect(footprintPageSource).toContain('buildResultLine(result.text, result.error)');
+    expect(footprintPageSource).toContain('fp-result-error');
+    expect(footprintPageSource).toContain("result.setAttribute('role', 'status');");
+  });
+
   it('renders scanning, refreshing and busy states from the shared state model', () => {
     expect(footprintPageSource).toContain('buildScanningPlaceholder');
     expect(footprintPageSource).toContain("createElement('span', 'fp-spinner fp-spinner-lg')");
@@ -337,6 +395,10 @@ describe('Settings page styling', () => {
       '.fp-scanning-view',
       '.fp-busy > .fp-b',
       '.fp-result',
+      '.fp-result-error',
+      '.fp-confirm',
+      '.fp-confirm-text',
+      '.fp-cell-confirm',
     ]) {
       expect(styleSource).toContain(selector);
     }

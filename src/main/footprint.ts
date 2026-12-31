@@ -1,9 +1,15 @@
-import { lstatSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { lstatSync, readdirSync, rmSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 import { SANDBOX_NAME_PATTERN } from '../shared/attachment-store';
-import { FOOTPRINT_GROUPS, FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
+import {
+  FOOTPRINT_CLEANUP_REFUSED_ERROR,
+  FOOTPRINT_GROUPS,
+  FOOTPRINT_REPORT_STATUS_LABEL,
+  parseFootprintCleanupRequest,
+} from '../shared/footprint';
 import type {
+  FootprintCleanupResult,
   FootprintGroup,
   FootprintGroupId,
   FootprintItem,
@@ -37,6 +43,7 @@ export interface FootprintFileSystem {
   readonly isDirectory: (path: string) => boolean;
   readonly isFile: (path: string) => boolean;
   readonly sizeOf: (path: string) => number;
+  readonly removeTree: (path: string) => void;
 }
 
 export interface FootprintRunningSession {
@@ -60,6 +67,7 @@ export interface FootprintScannerOptions {
 
 export interface FootprintScanner {
   scan(): Promise<FootprintScanResult>;
+  remove(ids: readonly string[]): Promise<FootprintCleanupResult>;
 }
 
 const SANDBOX_IMAGE = 'localhost/kde-sandbox:43';
@@ -91,6 +99,10 @@ function defaultListDirectory(path: string): readonly string[] {
   }
 }
 
+function defaultRemoveTree(path: string): void {
+  rmSync(path, { recursive: true, force: false });
+}
+
 function defaultFileSystem(): FootprintFileSystem {
   return {
     listDirectory: defaultListDirectory,
@@ -109,6 +121,7 @@ function defaultFileSystem(): FootprintFileSystem {
       }
     },
     sizeOf: defaultSizeOf,
+    removeTree: defaultRemoveTree,
   };
 }
 
@@ -352,6 +365,181 @@ function buildReport(
   return { scannedAt, groups };
 }
 
+interface CleanupOutcome {
+  readonly removed: boolean;
+  readonly freedBytes: number;
+  readonly error: string | null;
+}
+
+interface CleanupContext {
+  readonly paths: FootprintPaths;
+  readonly fs: FootprintFileSystem;
+  readonly runGit: CommandRunner;
+}
+
+const SANDBOX_DIR_ID_PREFIX = 'sandbox-dir-';
+const TMP_AGENT_ID_PREFIX = 'tmp-agent-';
+const REPO_ORPHAN_ID_PREFIX = 'repo-orphan-';
+const REPO_WORKTREE_ID_PREFIX = 'repo-worktree-';
+const REPO_BRANCH_ID_PREFIX = 'repo-branch-';
+
+function refusedOutcome(): CleanupOutcome {
+  return { removed: false, freedBytes: 0, error: null };
+}
+
+function failedOutcome(item: FootprintItem, detail: string): CleanupOutcome {
+  return {
+    removed: false,
+    freedBytes: 0,
+    error:
+      detail.length > 0
+        ? `Couldn’t remove ${item.path}: ${detail}`
+        : `Couldn’t remove ${item.path}.`,
+  };
+}
+
+function safeIsDirectory(fs: FootprintFileSystem, target: string): boolean {
+  try {
+    return fs.isDirectory(target);
+  } catch {
+    return false;
+  }
+}
+
+function removeTreeTarget(
+  fs: FootprintFileSystem,
+  target: string,
+  item: FootprintItem,
+): CleanupOutcome {
+  try {
+    fs.removeTree(target);
+    return { removed: true, freedBytes: item.size, error: null };
+  } catch (error: unknown) {
+    return failedOutcome(item, errorMessage(error));
+  }
+}
+
+function decodeRepoCleanupKey(
+  key: string,
+): { readonly repoPath: string; readonly target: string } | null {
+  const separator = key.indexOf(':');
+  if (separator <= 0 || separator === key.length - 1) {
+    return null;
+  }
+  try {
+    const repoPath = decodeURIComponent(key.slice(0, separator));
+    const target = decodeURIComponent(key.slice(separator + 1));
+    return repoPath.length > 0 && target.length > 0 ? { repoPath, target } : null;
+  } catch {
+    return null;
+  }
+}
+
+function gitFailureDetail(result: { readonly stderr: string; readonly missing: boolean }): string {
+  const stderr = result.stderr.trim();
+  if (stderr.length > 0) {
+    return stderr;
+  }
+  return result.missing ? 'git is not available' : 'git failed';
+}
+
+async function deleteSafeFootprintItem(
+  id: string,
+  item: FootprintItem,
+  context: CleanupContext,
+): Promise<CleanupOutcome> {
+  const { paths, fs, runGit } = context;
+
+  if (id.startsWith(SANDBOX_DIR_ID_PREFIX)) {
+    const name = id.slice(SANDBOX_DIR_ID_PREFIX.length);
+    if (!SANDBOX_NAME_PATTERN.test(name)) {
+      return refusedOutcome();
+    }
+    const target = join(paths.sandboxCacheDir, name);
+    if (!safeIsDirectory(fs, target)) {
+      return refusedOutcome();
+    }
+    return removeTreeTarget(fs, target, item);
+  }
+
+  if (id.startsWith(TMP_AGENT_ID_PREFIX)) {
+    const suffix = id.slice(TMP_AGENT_ID_PREFIX.length);
+    if (
+      suffix.length === 0 ||
+      suffix.includes('/') ||
+      suffix.includes('\\') ||
+      suffix.includes('\0')
+    ) {
+      return refusedOutcome();
+    }
+    const target = join(paths.systemTemp, `pocockpit-agent-${suffix}`);
+    if (!safeIsDirectory(fs, target)) {
+      return refusedOutcome();
+    }
+    return removeTreeTarget(fs, target, item);
+  }
+
+  if (id.startsWith(REPO_ORPHAN_ID_PREFIX)) {
+    const parsed = decodeRepoCleanupKey(id.slice(REPO_ORPHAN_ID_PREFIX.length));
+    if (parsed === null) {
+      return refusedOutcome();
+    }
+    const worktreeRoot = join(parsed.repoPath, '.worktrees');
+    if (resolve(dirname(parsed.target)) !== resolve(worktreeRoot)) {
+      return refusedOutcome();
+    }
+    if (!safeIsDirectory(fs, parsed.target)) {
+      return refusedOutcome();
+    }
+    return removeTreeTarget(fs, parsed.target, item);
+  }
+
+  if (id.startsWith(REPO_WORKTREE_ID_PREFIX)) {
+    const parsed = decodeRepoCleanupKey(id.slice(REPO_WORKTREE_ID_PREFIX.length));
+    if (parsed === null || !safeIsDirectory(fs, parsed.target)) {
+      return refusedOutcome();
+    }
+    let result;
+    try {
+      result = await runGit(
+        'git',
+        ['worktree', 'remove', '--force', parsed.target],
+        parsed.repoPath,
+      );
+    } catch (error: unknown) {
+      return failedOutcome(item, errorMessage(error));
+    }
+    if (!result.ok) {
+      return failedOutcome(item, gitFailureDetail(result));
+    }
+    try {
+      await runGit('git', ['worktree', 'prune'], parsed.repoPath);
+    } catch {
+      // Pruning is best-effort after the worktree itself has been removed.
+    }
+    return { removed: true, freedBytes: item.size, error: null };
+  }
+
+  if (id.startsWith(REPO_BRANCH_ID_PREFIX)) {
+    const parsed = decodeRepoCleanupKey(id.slice(REPO_BRANCH_ID_PREFIX.length));
+    if (parsed === null) {
+      return refusedOutcome();
+    }
+    let result;
+    try {
+      result = await runGit('git', ['branch', '-D', parsed.target], parsed.repoPath);
+    } catch (error: unknown) {
+      return failedOutcome(item, errorMessage(error));
+    }
+    if (!result.ok) {
+      return failedOutcome(item, gitFailureDetail(result));
+    }
+    return { removed: true, freedBytes: 0, error: null };
+  }
+
+  return refusedOutcome();
+}
+
 export function createFootprintScanner(options: FootprintScannerOptions): FootprintScanner {
   const fs = options.fileSystem ?? defaultFileSystem();
   const environment =
@@ -360,28 +548,41 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
   const gitRunner = options.runGit ?? runCommand;
   const now = options.now ?? (() => new Date().toISOString());
 
+  const scanLocalGroups = async (): Promise<{
+    readonly cacheItems: readonly FootprintItem[];
+    readonly appTempGroups: {
+      readonly appData: readonly FootprintItem[];
+      readonly temp: readonly FootprintItem[];
+    };
+    readonly repoItems: readonly FootprintItem[];
+  }> => {
+    const liveNames = lookupNames(options.liveSandboxNames);
+    const attachedNames = lookupNames(options.sandboxAttachmentNames);
+    const cacheItems = cacheDirItems(options.paths, fs, liveNames, attachedNames);
+    const appTempGroups =
+      options.appTemp === undefined
+        ? { appData: [], temp: [] }
+        : scanAppTempGroups({ paths: options.paths, appTemp: options.appTemp, fileSystem: fs });
+    const repoItems = await scanFootprintRepos({
+      projectDirectories: options.paths.projectDirectories,
+      projectCatalog: options.projectCatalog,
+      run: gitRunner,
+      fileSystem: fs,
+      home: options.paths.home,
+    });
+    return { cacheItems, appTempGroups, repoItems };
+  };
+
   return {
     async scan(): Promise<FootprintScanResult> {
       try {
         const scannedAt = now();
-        const liveNames = lookupNames(options.liveSandboxNames);
-        const attachedNames = lookupNames(options.sandboxAttachmentNames);
+        const { cacheItems, appTempGroups, repoItems } = await scanLocalGroups();
         const podman = await scanPodman(runner, environment);
         const sandboxItems: readonly FootprintItem[] = [
-          ...cacheDirItems(options.paths, fs, liveNames, attachedNames),
+          ...cacheItems,
           ...reportSandboxItems(options.paths, fs, podman),
         ];
-        const appTempGroups =
-          options.appTemp === undefined
-            ? { appData: [], temp: [] }
-            : scanAppTempGroups({ paths: options.paths, appTemp: options.appTemp, fileSystem: fs });
-        const repoItems = await scanFootprintRepos({
-          projectDirectories: options.paths.projectDirectories,
-          projectCatalog: options.projectCatalog,
-          run: gitRunner,
-          fileSystem: fs,
-          home: options.paths.home,
-        });
         return {
           ok: true,
           report: buildReport(
@@ -392,6 +593,45 @@ export function createFootprintScanner(options: FootprintScannerOptions): Footpr
             repoItems,
           ),
         };
+      } catch (error: unknown) {
+        return { ok: false, error: errorMessage(error) };
+      }
+    },
+    async remove(ids: readonly string[]): Promise<FootprintCleanupResult> {
+      try {
+        const parsed = parseFootprintCleanupRequest({ ids });
+        if (parsed === null) {
+          return { ok: false, error: FOOTPRINT_CLEANUP_REFUSED_ERROR };
+        }
+        const { cacheItems, appTempGroups, repoItems } = await scanLocalGroups();
+        const safeItems = new Map<string, FootprintItem>();
+        for (const item of [...cacheItems, ...appTempGroups.temp, ...repoItems]) {
+          if (item.status === 'safe') {
+            safeItems.set(item.id, item);
+          }
+        }
+        const requested = [...new Set(parsed.ids)];
+        const removed: string[] = [];
+        let freedBytes = 0;
+        let firstError: string | null = null;
+        const context: CleanupContext = { paths: options.paths, fs, runGit: gitRunner };
+        for (const id of requested) {
+          const item = safeItems.get(id);
+          if (item === undefined) {
+            continue;
+          }
+          const outcome = await deleteSafeFootprintItem(id, item, context);
+          if (outcome.removed) {
+            removed.push(id);
+            freedBytes += outcome.freedBytes;
+          } else if (outcome.error !== null && firstError === null) {
+            firstError = outcome.error;
+          }
+        }
+        if (removed.length > 0) {
+          return { ok: true, removed, freedBytes };
+        }
+        return { ok: false, error: firstError ?? FOOTPRINT_CLEANUP_REFUSED_ERROR };
       } catch (error: unknown) {
         return { ok: false, error: errorMessage(error) };
       }

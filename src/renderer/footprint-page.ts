@@ -24,6 +24,9 @@ export interface FootprintTabActions {
   readonly refresh: () => void;
   readonly selectGroup: (group: FootprintGroupId) => void;
   readonly copyCommand: (item: FootprintItem) => void;
+  readonly requestRemove: (itemId: string) => void;
+  readonly cancelRemove: () => void;
+  readonly confirmRemove: () => void;
 }
 
 export interface FootprintTabModel {
@@ -136,11 +139,39 @@ function buildIndex(
   return aside;
 }
 
+function isConfirmingItem(state: FootprintUiState, itemId: string): boolean {
+  return state.pendingConfirm?.kind === 'item' && state.pendingConfirm.id === itemId;
+}
+
+function buildConfirmControls(item: FootprintItem, actions: FootprintTabActions): HTMLElement {
+  const confirm = createElement('div', 'fp-confirm');
+  confirm.setAttribute('role', 'group');
+  confirm.setAttribute('aria-label', 'Confirm remove');
+  confirm.append(createElement('span', 'fp-confirm-text', FOOTPRINT_COPY.itemConfirm));
+  const confirmButton = createButton(FOOTPRINT_COPY.confirmRemove, 'btn btn-danger btn-small');
+  confirmButton.id = 'footprint-confirm-remove';
+  confirmButton.dataset['action'] = 'confirm-remove';
+  confirmButton.dataset['item'] = item.id;
+  confirmButton.addEventListener('click', () => {
+    actions.confirmRemove();
+  });
+  const cancelButton = createButton(FOOTPRINT_COPY.cancel, 'btn btn-secondary btn-small');
+  cancelButton.id = 'footprint-cancel-remove';
+  cancelButton.dataset['action'] = 'cancel-remove';
+  cancelButton.dataset['item'] = item.id;
+  cancelButton.addEventListener('click', () => {
+    actions.cancelRemove();
+  });
+  confirm.append(confirmButton, cancelButton);
+  return confirm;
+}
+
 function buildRow(
   state: FootprintUiState,
   item: FootprintItem,
-  copyCommand: (item: FootprintItem) => void,
+  actions: FootprintTabActions,
 ): HTMLElement {
+  const confirming = isConfirmingItem(state, item.id);
   const row = createElement('li', 'fp-row fp-row-table');
   row.dataset['item'] = item.id;
   const main = createElement('div', 'fp-cell-main');
@@ -152,6 +183,15 @@ function buildRow(
   const status = createElement('div', 'fp-cell-status');
   status.append(createElement('span', `fp-pill fp-pill-${item.status}`, item.statusLabel));
   const action = createElement('div', 'fp-cell-action');
+  if (item.status === 'safe' && !confirming) {
+    const remove = createButton(FOOTPRINT_COPY.remove, 'btn btn-secondary btn-small');
+    remove.dataset['action'] = 'remove';
+    remove.dataset['item'] = item.id;
+    remove.addEventListener('click', () => {
+      actions.requestRemove(item.id);
+    });
+    action.append(remove);
+  }
   row.append(main, size, status, action);
   if (item.status === 'report' && item.command !== undefined && item.command.length > 0) {
     const extra = createElement('div', 'fp-cell-cmd');
@@ -162,10 +202,14 @@ function buildRow(
     copy.dataset['action'] = 'copy';
     copy.dataset['item'] = item.id;
     copy.addEventListener('click', () => {
-      copyCommand(item);
+      actions.copyCommand(item);
     });
     command.append(code, copy);
     extra.append(command);
+    row.append(extra);
+  } else if (confirming) {
+    const extra = createElement('div', 'fp-cell-confirm');
+    extra.append(buildConfirmControls(item, actions));
     row.append(extra);
   }
   return row;
@@ -175,7 +219,7 @@ function buildGroupRows(
   state: FootprintUiState,
   report: FootprintReport | null,
   group: FootprintGroupId,
-  copyCommand: (item: FootprintItem) => void,
+  actions: FootprintTabActions,
 ): HTMLElement {
   if (report === null) {
     if (state.scanning) {
@@ -192,7 +236,7 @@ function buildGroupRows(
   }
   const rows = createElement('ul', 'fp-rows');
   for (const item of items) {
-    rows.append(buildRow(state, item, copyCommand));
+    rows.append(buildRow(state, item, actions));
   }
   return rows;
 }
@@ -220,10 +264,10 @@ export function renderFootprintTab(container: HTMLElement, model: FootprintTabMo
   head.append(heading, actionsWrap);
   detail.append(head);
 
-  const resultText = state.results[state.selectedGroup];
-  if (resultText !== undefined) {
+  const result = state.results[state.selectedGroup];
+  if (result !== undefined) {
     const resultWrap = createElement('div', 'fp-b-detail-result');
-    resultWrap.append(buildResultLine(resultText));
+    resultWrap.append(buildResultLine(result.text, result.error));
     detail.append(resultWrap);
   } else if (state.scanError !== null) {
     const resultWrap = createElement('div', 'fp-b-detail-result');
@@ -231,7 +275,7 @@ export function renderFootprintTab(container: HTMLElement, model: FootprintTabMo
     detail.append(resultWrap);
   }
 
-  detail.append(buildGroupRows(state, state.report, state.selectedGroup, actions.copyCommand));
+  detail.append(buildGroupRows(state, state.report, state.selectedGroup, actions));
   root.append(detail);
   wrapper.append(root);
   container.append(wrapper);

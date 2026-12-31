@@ -4721,6 +4721,18 @@ button.sbx-session-prefix {
   flex: 0 0 auto;
 }
 
+.fp-confirm {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fp-confirm-text {
+  font-size: 11.5px;
+  color: var(--text);
+}
+
 .fp-result {
   display: flex;
   align-items: center;
@@ -4946,13 +4958,18 @@ button.sbx-session-prefix {
   white-space: nowrap;
 }
 
-.fp-row-table .fp-cell-cmd {
+.fp-row-table .fp-cell-cmd,
+.fp-row-table .fp-cell-confirm {
   grid-column: 1 / -1;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
   min-width: 0;
+}
+
+.fp-row-table .fp-cell-confirm .fp-confirm {
+  flex: 1 1 auto;
 }
 
 .fp-lane-empty {
