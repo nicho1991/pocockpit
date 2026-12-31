@@ -1,8 +1,6 @@
-# Artifacts are published by an agent tool and persisted with the Session
+# Artifacts are published by an agent tool
 
-_Persistence and replay are superseded by [ADR-0004](0004-shared-attachment-store.md): Artifacts now live in the shared app-state store, and existing `pocockpit.artifact` transcript entries are ignored._
-
-Pocockpit's terminal pane cannot show images and its hyperlinks are inert, so anything an agent generates for the human must reach the app structurally instead of as terminal text. A pocockpit-owned pi extension registers a `present_artifact` tool in every **Session**; publications travel extension → worker protocol → main → validated IPC → renderer and are persisted as pi session `custom` entries that replay when the Session opens. Every Session also receives a code-owned harness note through `resourceLoaderOptions.appendSystemPrompt` explaining the tool, and **Artifacts** open externally only.
+Pocockpit's terminal pane cannot show images and its hyperlinks are inert, so anything an agent generates for the human must reach the app structurally instead of as terminal text. A pocockpit-owned pi extension registers a `present_artifact` tool in every **Session**; publications travel extension → worker protocol → main → validated IPC → renderer. Every Session also receives a code-owned harness note through `resourceLoaderOptions.appendSystemPrompt` explaining the tool, and **Artifacts** open externally only. Persistence of **Artifacts** lives in the shared app-state store ([ADR-0004](0004-shared-attachment-store.md)).
 
 **Considered Options**
 
@@ -15,4 +13,3 @@ Pocockpit's terminal pane cannot show images and its hyperlinks are inert, so an
 
 - The tool schema is the single source of truth for how agents publish **Artifacts**; there is no separate markdown how-to.
 - In-app preview and a broader kind set would be new decisions: the fixed `link | image | file` kinds and external-only opening are deliberate v1 boundaries.
-- Session transcripts once contained app-owned `custom` entries; ADR-0004 stops writing and reading them, while the session reader still tolerates unknown custom types.

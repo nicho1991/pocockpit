@@ -13,7 +13,7 @@ The single filesystem directory a **Project** owns, chosen when the **Project** 
 _Avoid_: project root, workspace, folder
 
 **Project Branch**:
-The dedicated branch a **Project** owns, named with a generated random-word name of the form `feat/<color>-<city>-<animal>` (for example `feat/teal-kyoto-otter`). Every repo the **Project** touches uses the same **Project Branch** name; the branch is created only when work first starts in that repo.
+The dedicated branch a **Project** owns, named with a generated random-word name of the form `feat/<color>-<city>-<animal>` (for example `feat/teal-kyoto-otter`). Every repo the **Project** touches uses the same **Project Branch** name; the branch is created only when work first starts in that repo. A generated name never collides with an existing local or remote branch in a repo of the **Project Directory** or with another active **Project**'s **Project Branch**; a later-discovered repo that already has the name is flagged as a conflict on the **Project Overview**.
 _Avoid_: integration branch, feature branch, project slug
 
 **Project Pull Request**:
