@@ -25,7 +25,7 @@ A pull request for one slice of a **Project**'s work that targets the **Project 
 _Avoid_: child PR, sub-PR, feature PR
 
 **Project Overview**:
-The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
+The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the read-only **Project TLDR**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
 _Avoid_: project dashboard, project home
 
 **Project Tab**:

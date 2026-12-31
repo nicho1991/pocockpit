@@ -1822,7 +1822,7 @@ describe('Session Manager Projects and Session moves', () => {
     const created = result.project;
     expect(created.name).toBe('Acme Labs');
     expect(created.id.startsWith('p_')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([created]);
+    expect(harness.manager.snapshot().projects).toEqual([{ ...created, tldrUpdating: false }]);
     expect(harness.manager.snapshot().selectedProjectId).toBe(created.id);
     expect(harness.notifyCount()).toBe(notifications + 1);
 
@@ -1846,6 +1846,7 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/alpha',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
+        tldrUpdating: false,
       },
     ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
@@ -1858,6 +1859,101 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.manager.snapshot().selectedProjectId).toBeNull();
     expect(harness.manager.deleteProject('p_missing')).toBe(false);
     expect(harness.notifyCount()).toBe(notifications + 3);
+  });
+
+  it('carries stored Project TLDRs and a live updating overlay in snapshots and broadcasts', async () => {
+    const paragraph =
+      'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            catalog: {
+              version: 4,
+              projects: [
+                {
+                  id: 'p_tldr',
+                  name: 'Payout',
+                  notes: '',
+                  archived: false,
+                  directory: '/work/alpha',
+                  branch: 'feat/teal-kyoto-otter',
+                  initialRepoPaths: [],
+                  tldr: { paragraph, lastAttempt: 'succeeded' },
+                },
+                {
+                  id: 'p_plain',
+                  name: 'Plain',
+                  notes: '',
+                  archived: false,
+                  directory: '/work/beta',
+                  branch: 'feat/amber-lisbon-otter',
+                  initialRepoPaths: [],
+                },
+              ],
+              sessions: [],
+            },
+          }),
+        );
+      },
+    });
+    await refreshHarness(harness);
+
+    const snapshot = harness.manager.snapshot();
+    expect(snapshot.projects).toEqual([
+      {
+        id: 'p_tldr',
+        name: 'Payout',
+        notes: '',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph, lastAttempt: 'succeeded' },
+        tldrUpdating: false,
+      },
+      {
+        id: 'p_plain',
+        name: 'Plain',
+        notes: '',
+        archived: false,
+        directory: '/work/beta',
+        branch: 'feat/amber-lisbon-otter',
+        initialRepoPaths: [],
+        tldrUpdating: false,
+      },
+    ]);
+
+    const broadcasts: ReturnType<SessionManager['snapshot']>[] = [];
+    harness.manager.onCatalogChanged((catalog) => {
+      broadcasts.push(catalog);
+    });
+    harness.manager.selectProject('p_tldr');
+    expect(broadcasts.at(-1)?.projects).toEqual(snapshot.projects);
+
+    harness.manager.renameProject('p_plain', 'Plain renamed');
+    expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
+      {
+        id: 'p_tldr',
+        name: 'Payout',
+        notes: '',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/teal-kyoto-otter',
+        initialRepoPaths: [],
+        tldr: { paragraph, lastAttempt: 'succeeded' },
+      },
+      {
+        id: 'p_plain',
+        name: 'Plain renamed',
+        notes: '',
+        archived: false,
+        directory: '/work/beta',
+        branch: 'feat/amber-lisbon-otter',
+        initialRepoPaths: [],
+      },
+    ]);
   });
 
   it('returns the exact created Project even when the store does not append it last', async () => {

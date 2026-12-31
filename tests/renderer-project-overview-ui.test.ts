@@ -17,6 +17,7 @@ import type { ProjectRecord } from '../src/shared/project';
 const root = path.resolve(__dirname, '..');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
 const overviewSource = readFileSync(path.join(root, 'src/renderer/project-overview.ts'), 'utf8');
+const tldrSharedSource = readFileSync(path.join(root, 'src/shared/project-tldr.ts'), 'utf8');
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const htmlSource = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 
@@ -133,8 +134,9 @@ describe('Project Overview view model consumption', () => {
     expect(projection).toContain('effectiveFocusedSessionId(');
   });
 
-  it('keeps the Project Overview to identity, Project Note and Repositories only', () => {
+  it('keeps the Project Overview to identity, Project TLDR, Project Note and Repositories only', () => {
     expect(overviewSource).toContain("createElement('div', 'overview-doc')");
+    expect(overviewSource).toContain("createElement('section', 'doc-section tldr-section')");
     expect(overviewSource).toContain("createElement('header', 'doc-top')");
     expect(overviewSource).toContain("createElement('h1', 'doc-title', project.name)");
     expect(overviewSource).toContain("createElement('div', 'branch-line')");
@@ -215,6 +217,127 @@ describe('Project Overview view model consumption', () => {
     expect(overviewSource).toContain('ariaLabel: model.view.note.ariaLabel,');
     expect(overviewSource).toContain('editor: elements.noteEditor,');
     expect(overviewSource).toContain('status: elements.noteStatus,');
+  });
+});
+
+describe('Project Overview Project TLDR section', () => {
+  it('renders the TLDR section between the identity header and Project Note', () => {
+    const headerIndex = overviewSource.indexOf("const header = createElement('header', 'doc-top')");
+    const tldrIndex = overviewSource.indexOf('const tldrSection = buildTldrSection();');
+    const noteIndex = overviewSource.indexOf(
+      "const noteSection = createElement('section', 'doc-section note-section')",
+    );
+    expect(headerIndex).toBeGreaterThanOrEqual(0);
+    expect(tldrIndex).toBeGreaterThan(headerIndex);
+    expect(noteIndex).toBeGreaterThan(tldrIndex);
+    expect(overviewSource).toContain(
+      'root.append(header, tldrSection.section, noteSection, reposSection);',
+    );
+    expect(overviewSource).toContain('syncTldr(elements, model.view.tldr);');
+  });
+
+  it('keeps the TL;DR heading outside the quiet band using the standard section head', () => {
+    const buildTldr = functionBody(overviewSource, 'buildTldrSection');
+    expect(buildTldr).toContain("createElement('section', 'doc-section tldr-section')");
+    expect(buildTldr).toContain("createElement('div', 'sec-head')");
+    expect(buildTldr).toContain("createElement('h2', 'sec-title')");
+    expect(buildTldr).toContain('head.append(heading);');
+    expect(buildTldr).toContain('section.append(head, content);');
+    expect(buildTldr).not.toContain('tldr-band');
+    expect(buildTldr).not.toContain('tldr-placeholder');
+  });
+
+  it('puts the paragraph and status note inside the band and handles firstUpdate without a band', () => {
+    const sync = functionBody(overviewSource, 'syncTldr');
+    expect(sync).toContain('if (tldr.showBand) {');
+    expect(sync).toContain("createElement('div', 'tldr-band')");
+    expect(sync).toContain("createElement('p', 'tldr-body', tldr.paragraph)");
+    expect(sync).toContain("createElement('p', 'tldr-placeholder', tldr.placeholder)");
+    expect(sync).toContain("createElement('div', 'tldr-band-foot')");
+    const bandBranch = sync.slice(
+      sync.indexOf('if (tldr.showBand) {'),
+      sync.indexOf('} else if (tldr.status !== null'),
+    );
+    expect(bandBranch).toContain('tldr-band');
+    expect(bandBranch).toContain('tldr-band-foot');
+    const noBandBranch = sync.slice(sync.indexOf('} else if (tldr.status !== null'));
+    expect(noBandBranch).not.toContain('tldr-band');
+    expect(noBandBranch).not.toContain('tldr-placeholder');
+    expect(noBandBranch).not.toContain('tldr-body');
+    expect(noBandBranch).toContain('buildTldrStatusNote(tldr.status, tldr.statusLabel)');
+  });
+
+  it('uses the shared TLDR view copy and never adds interactive, timestamp, badge, modal or toast controls', () => {
+    for (const field of [
+      'model.view.tldr',
+      'tldr.heading',
+      'tldr.paragraph',
+      'tldr.placeholder',
+      'tldr.statusLabel',
+    ]) {
+      expect(overviewSource).toContain(field);
+    }
+    expect(tldrSharedSource).toContain("'TL;DR'");
+    expect(tldrSharedSource).toContain("'Updating TLDR…'");
+    expect(tldrSharedSource).toContain('"Couldn\'t update TLDR"');
+    expect(tldrSharedSource).toContain("'No TL;DR yet.'");
+    expect(tldrSharedSource).not.toContain('Couldn’t update TLDR');
+    expect(overviewSource).not.toContain('Couldn’t update TLDR');
+    for (const body of [
+      functionBody(overviewSource, 'buildTldrSection'),
+      functionBody(overviewSource, 'buildTldrStatusNote'),
+      functionBody(overviewSource, 'syncTldr'),
+    ]) {
+      for (const forbidden of [
+        'createButton',
+        'addEventListener',
+        'click',
+        'button',
+        'input',
+        'timestamp',
+        'badge',
+        'modal',
+        'toast',
+        'refresh',
+        'Date',
+      ]) {
+        expect(body.toLowerCase()).not.toContain(forbidden.toLowerCase());
+      }
+    }
+  });
+
+  it('exposes updating and failure notes as polite live status text with a hidden dot', () => {
+    const status = functionBody(overviewSource, 'buildTldrStatusNote');
+    expect(status).toContain("createElement('span', `tldr-note tldr-note-${status}`)");
+    expect(status).toContain("note.setAttribute('role', 'status');");
+    expect(status).toContain("note.setAttribute('aria-live', 'polite');");
+    expect(status).toContain("createElement('span', 'tldr-dot')");
+    expect(status).toContain("dot.setAttribute('aria-hidden', 'true');");
+    expect(status).toContain('document.createTextNode(label)');
+  });
+
+  it('styles the quiet inset band with the normal surface, 1px solid border, radius, padding and no coloured accent', () => {
+    for (const selector of [
+      '.tldr-band',
+      '.tldr-body',
+      '.tldr-placeholder',
+      '.tldr-band-foot',
+      '.tldr-note',
+      '.tldr-dot',
+      '.tldr-note-updating .tldr-dot',
+      '.tldr-note-failed .tldr-dot',
+    ]) {
+      expect(styleSource).toContain(selector);
+    }
+    const bandStart = styleSource.indexOf('.tldr-band {');
+    const bandRule = styleSource.slice(bandStart, styleSource.indexOf('}', bandStart));
+    expect(bandRule).toContain('padding: 12px 14px;');
+    expect(bandRule).toContain('border: 1px solid var(--border);');
+    expect(bandRule).toContain('border-radius: 8px;');
+    expect(bandRule).toContain('background: var(--surface);');
+    expect(bandRule).not.toContain('border-left');
+    expect(bandRule).not.toContain('accent');
+    expect(styleSource).not.toMatch(/\.tldr-band[^}]*border-left/su);
   });
 });
 
