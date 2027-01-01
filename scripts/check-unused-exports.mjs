@@ -20,18 +20,6 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
-  [
-    'src/shared/conversation.ts:formatConversationMeter',
-    'Conversation renderer meter formatting consumed by the Conversation Tab renderer track (#178)',
-  ],
-  [
-    'src/shared/conversation.ts:formatPendingRetroSummary',
-    'Conversation renderer copy consumed by the pending Retro card in the Conversation Tab renderer track (#178)',
-  ],
-  [
-    'src/shared/conversation.ts:formatResolvedQuestionnaireLine',
-    'Conversation renderer copy consumed by resolved Questionnaire lines in the Conversation Tab track (#178)',
-  ],
 ]);
 
 function listSourceFiles(directory) {
