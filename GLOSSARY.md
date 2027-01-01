@@ -29,7 +29,7 @@ The main-pane view of a **Project**: an identity header showing the **Project** 
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
-The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Questions | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Questions | Artifacts | Sandboxes`.
+The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Feedback | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Feedback | Artifacts | Sandboxes`.
 _Avoid_: notes tab, overview tab
 
 **Project Note**:
@@ -157,7 +157,7 @@ The main-pane page opened from the project rail's icon-only Archived Projects bu
 _Avoid_: archive view, archived projects dialog
 
 **Archived Project Page**:
-The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Artifacts` / `Questions` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
+The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Feedback` / `Artifacts` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
 _Avoid_: archive view, archived project modal
 
 **Sidebar**:
