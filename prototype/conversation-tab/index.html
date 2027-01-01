@@ -19,6 +19,7 @@ body{
   margin:0;background:var(--app-bg);color:var(--text);
   font:13px/1.45 system-ui,sans-serif;
   overflow:hidden;
+  display:flex;flex-direction:column;
   -webkit-font-smoothing:antialiased;
 }
 button{font:inherit;color:inherit;cursor:pointer}
@@ -27,7 +28,8 @@ button:disabled{cursor:not-allowed}
 h1,h2,h3{margin:0}
 
 /* ---------- App shell ---------- */
-.app{display:flex;flex-direction:column;height:100vh;min-width:0}
+/* App shell stops above the prototype dock (44px) so the dock never overlays app UI. */
+.app{display:flex;flex-direction:column;flex:1;min-height:0;min-width:0}
 
 .titlebar{
   height:36px;flex:none;background:var(--titlebar);border-bottom:1px solid var(--border);
@@ -388,13 +390,16 @@ h1,h2,h3{margin:0}
 }
 .vb-quote p{margin:0;font-size:13.5px;line-height:1.6;color:#c8cfdb;white-space:pre-wrap;overflow-wrap:anywhere}
 
-.vb-legacy{padding:0 0 18px;border-bottom:1px dashed var(--border-strong);margin-bottom:4px}
+.vb-legacy{padding:0 0 20px;border-bottom:1px dashed var(--border-strong);margin-bottom:6px}
 .vb-legacy-label{
-  display:flex;align-items:center;gap:8px;font-size:10.5px;font-weight:700;
-  letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:10px;
+  display:flex;align-items:center;gap:7px;
+  padding-bottom:9px;margin-bottom:12px;border-bottom:1px dashed var(--border-strong);
+  font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;
+  color:#8c96a5;
 }
-.vb-legacy p{margin:0;font-size:13px;line-height:1.62;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
-.vb-legacy-rule{height:1px;background:var(--border);margin:10px 0;border-top:1px dashed var(--border-strong);background:transparent}
+.vb-legacy-label svg{flex:none;display:block;opacity:.8}
+.vb-legacy p{margin:0;font-size:13px;line-height:1.62;color:#7b8598;white-space:pre-wrap;overflow-wrap:anywhere}
+.vb-legacy-rule{height:1px;margin:10px 0;border-top:1px dashed var(--border-strong);background:transparent}
 
 .vb-pending{
   display:flex;align-items:flex-start;gap:16px;margin:16px 0 4px;
@@ -440,7 +445,7 @@ h1,h2,h3{margin:0}
 .vc-row{display:flex;gap:16px;padding:9px 0;border-bottom:1px solid var(--border)}
 .gdot{width:5px;height:5px;border-radius:50%;background:var(--accent);display:inline-block}
 .vc-gutter{
-  width:84px;flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;
+  width:104px;flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;
   text-align:right;font-family:var(--mono);font-size:10px;color:var(--muted);padding-top:1px;
   line-height:1.3;
 }
@@ -452,8 +457,8 @@ h1,h2,h3{margin:0}
 .vc-role.you{color:var(--muted)}
 .vc-role.system{color:var(--amber)}
 .vc-legacy-tag{
-  font-size:8.5px;font-weight:700;letter-spacing:.05em;color:var(--muted);
-  opacity:.85;line-height:1.35;
+  font-size:8.5px;font-weight:700;letter-spacing:.02em;color:var(--muted);
+  opacity:.85;line-height:1.35;white-space:nowrap;
 }
 .vc-content{flex:1;min-width:0;max-width:760px}
 .vc-content p{margin:0;font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -507,11 +512,23 @@ h1,h2,h3{margin:0}
 .state-btn:hover{color:#e6e9ef}
 .state-btn.active{background:#1b1f27;border-color:#3a4150;color:#e6e9ef}
 
+/* Prototype dock: a slim reserved strip below the app shell so the variant
+   switcher and prototype toasts never cover app UI (composer, hints, borders). */
+.protodock{
+  flex:none;height:44px;position:relative;background:#0e1015;
+  border-top:1px dashed #3a4150;
+  display:flex;align-items:center;justify-content:center;
+}
+.protodock-label{
+  position:absolute;left:14px;top:50%;transform:translateY(-50%);
+  font-size:9px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;
+  color:#59616f;white-space:nowrap;user-select:none;
+}
+
 .switcher{
-  position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:110;
-  display:flex;align-items:center;gap:6px;padding:6px 10px;
+  display:flex;align-items:center;gap:6px;padding:5px 10px;
   background:#0b0d12;border:1px solid #3a4150;border-radius:999px;
-  box-shadow:0 8px 24px rgba(0,0,0,.5);font-size:12px;color:#e6e9ef;
+  font-size:12px;color:#e6e9ef;
 }
 .sw-btn{
   width:24px;height:24px;border-radius:6px;background:transparent;border:1px solid #2a2f3a;
@@ -521,12 +538,12 @@ h1,h2,h3{margin:0}
 .sw-label{min-width:96px;text-align:center;font-weight:600;white-space:nowrap}
 
 .toast{
-  position:fixed;left:50%;bottom:64px;transform:translateX(-50%) translateY(6px);z-index:105;
+  position:fixed;right:16px;bottom:8px;transform:translateY(6px);z-index:115;
   background:#0b0d12;border:1px solid #3a4150;color:#e6e9ef;font-size:12px;
   padding:7px 12px;border-radius:999px;box-shadow:0 8px 24px rgba(0,0,0,.5);
   opacity:0;pointer-events:none;transition:opacity .16s ease,transform .16s ease;white-space:nowrap;
 }
-.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast.show{opacity:1;transform:translateY(0)}
 
 @media (prefers-reduced-motion:reduce){
   .dots i{animation:none;opacity:.65}
@@ -611,10 +628,13 @@ h1,h2,h3{margin:0}
   <button class="state-btn" type="button" data-scenario="empty">empty</button>
 </div>
 
-<div class="switcher" id="switcher" role="group" aria-label="Prototype variant switcher">
-  <button class="sw-btn" type="button" data-dir="-1" aria-label="Previous variant" title="Previous variant (←)">←</button>
-  <span class="sw-label" id="swLabel">A (Thread)</span>
-  <button class="sw-btn" type="button" data-dir="1" aria-label="Next variant" title="Next variant (→)">→</button>
+<div class="protodock" id="protodock" role="group" aria-label="Prototype chrome">
+  <span class="protodock-label" aria-hidden="true">Prototype</span>
+  <div class="switcher" id="switcher" role="group" aria-label="Prototype variant switcher">
+    <button class="sw-btn" type="button" data-dir="-1" aria-label="Previous variant" title="Previous variant (←)">←</button>
+    <span class="sw-label" id="swLabel">A (Thread)</span>
+    <button class="sw-btn" type="button" data-dir="1" aria-label="Next variant" title="Next variant (→)">→</button>
+  </div>
 </div>
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
@@ -926,7 +946,13 @@ h1,h2,h3{margin:0}
             var sep = i > 0 ? '<div class="vb-legacy-rule"></div>' : '';
             return sep + '<p>' + esc(m.text) + '</p>';
           }).join('');
-          return '<section class="vb-legacy"><div class="vb-legacy-label">Earlier transcript (read-only)</div>' + inner + '</section>';
+          var lock = '<svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true" fill="none" ' +
+            'stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">' +
+            '<rect x="2.2" y="5.4" width="7.6" height="5.2" rx="1.2"></rect>' +
+            '<path d="M4.1 5.4V4a1.9 1.9 0 0 1 3.8 0v1.4"></path></svg>';
+          return '<section class="vb-legacy">' +
+            '<div class="vb-legacy-label">' + lock + '<span>Earlier turn \u00B7 read-only</span></div>' +
+            inner + '</section>';
         }
         if (b.type === 'human') {
           return '<article class="vb-entry">' +
