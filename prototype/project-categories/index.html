@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pocockpit Project Categories — Throwaway Prototype</title>
+    <title>Pocockpit Project Stages — Throwaway Prototype</title>
     <style>
       :root {
         color-scheme: dark;
@@ -122,7 +122,7 @@
     <script>
       const variants = [
         { key: "a", label: "A", name: "Document column + grouped ledger", file: "variant-a.html" },
-        { key: "b", label: "B", name: "Split summary + category panels", file: "variant-b.html" },
+        { key: "b", label: "B", name: "Split summary + stage panels", file: "variant-b.html" },
         { key: "c", label: "C", name: "Category cards + two-column body", file: "variant-c.html" }
       ];
       const scenarios = ["overview", "spawn", "empty", "mainpane"];
@@ -145,9 +145,9 @@
         const variant = variants[index];
         label.textContent = `${variant.label} — ${variant.name}`;
         frame.src = `${variant.file}?screen=${encodeURIComponent(screen)}`;
-        frame.title = `Pocockpit Project Categories — Variant ${variant.label} (${variant.name})`;
+        frame.title = `Pocockpit Project Stages — Variant ${variant.label} (${variant.name})`;
         screenSelect.value = screen;
-        document.title = `Pocockpit Project Categories — Variant ${variant.label} (${variant.name}) — ${screen}`;
+        document.title = `Pocockpit Project Stages — Variant ${variant.label} (${variant.name}) — ${screen}`;
         const url = new URL(location.href);
         url.searchParams.set("variant", variant.key);
         url.searchParams.set("screen", screen);

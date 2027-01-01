@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Pocockpit Project Categories — Variant B (Split summary + category panels)</title>
+    <title>Pocockpit Project Stages — Variant B (Split summary + stage panels)</title>
     <style>
       :root {
         color-scheme: dark;
@@ -663,6 +663,99 @@
         gap: 8px;
         margin-bottom: 12px;
       }
+      .stage-picker {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 11px 14px 10px;
+        margin-bottom: 12px;
+      }
+      .stage-picker-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        margin-bottom: 8px;
+      }
+      .stage-picker-label {
+        font-size: 11px;
+        font-weight: 650;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+      }
+      .stage-picker-hint {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .stage-track {
+        display: flex;
+        align-items: flex-start;
+        position: relative;
+      }
+      .stage-step {
+        position: relative;
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 0 4px;
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        cursor: pointer;
+      }
+      .stage-step:not(:last-child)::after {
+        content: "";
+        position: absolute;
+        top: 6px;
+        left: calc(50% + 11px);
+        right: calc(-50% + 11px);
+        height: 1px;
+        background: var(--border-strong);
+      }
+      .stage-node {
+        position: relative;
+        z-index: 1;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        border: 1.5px solid var(--border-strong);
+        background: var(--surface);
+      }
+      .stage-step:hover {
+        color: var(--text);
+      }
+      .stage-step:hover .stage-node {
+        border-color: var(--accent);
+      }
+      .stage-step.is-selected {
+        color: var(--text);
+        font-weight: 650;
+      }
+      .stage-step.is-selected .stage-node {
+        border-color: var(--accent);
+        background: var(--accent);
+        box-shadow: 0 0 0 3px rgba(61, 174, 233, 0.18);
+      }
+      .stage-step-name {
+        font-size: 12px;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .stage-step-skill {
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        font-weight: 400;
+        line-height: 1.2;
+        white-space: nowrap;
+      }
+      .stage-step:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 3px;
+        border-radius: 4px;
+      }
       .meta-chip,
       .cat-chip {
         display: inline-flex;
@@ -836,7 +929,7 @@
             </svg>
           </div>
         </nav>
-        <aside class="sidebar" id="sidebar" aria-label="Sessions grouped by Category"></aside>
+        <aside class="sidebar" id="sidebar" aria-label="Sessions grouped by Stage"></aside>
         <main class="main" id="main"></main>
       </div>
     </div>
@@ -887,16 +980,16 @@
         name: "Pocock workflow in Projects",
         branch: "feat/coral-oslo-lynx",
         directory: "/home/nicholas/workspace",
-        tldr: "Planning a simple guided Pocock workflow inside Pocockpit Projects: five fixed Categories, a Project Overview that spawns Category Sessions, and a Category-grouped Sidebar.",
-        note: "/skill:wayfinder map #140 is the source of truth. V1 drops stages, evidence, rounds, and the timeline."
+        tldr: "Planning a simple guided Pocock workflow inside Pocockpit Projects: five fixed Stages, a Project Overview that spawns Stage Sessions, and a Stage-grouped Sidebar.",
+        note: "/skill:wayfinder map #140 is the source of truth. V1 drops rounds, evidence, statuses, and the timeline."
       };
       const SEED_SESSIONS = [
-        { id: "s1", title: "Grilling: Simplify guided workflow to simple Categories v1", category: "explore", minutes: 240, time: "4h ago" },
+        { id: "s1", title: "Grilling: Simplify guided workflow to simple Stages v1", category: "explore", minutes: 240, time: "4h ago" },
         { id: "s2", title: "Research: Harness observation surfaces", category: "explore", minutes: 1440, time: "Yesterday" },
         { id: "s3", title: "Research: Project notes", category: "explore", minutes: 4320, time: "3d ago" },
-        { id: "s4", title: "Prototype: Simple Category overview, spawn, and grouped Sidebar", category: "prototype", minutes: 35, time: "35m ago" },
+        { id: "s4", title: "Prototype: Simple Stage overview, spawn, and grouped Sidebar", category: "prototype", minutes: 35, time: "35m ago" },
         { id: "s5", title: "Prototype: Project overview UI", category: "prototype", minutes: 2880, time: "2d ago" },
-        { id: "s6", title: "Grilling: Assemble simple Categories implementation spec", category: "spec", minutes: 1440, time: "1d ago" },
+        { id: "s6", title: "Grilling: Assemble simple Stages implementation spec", category: "spec", minutes: 1440, time: "1d ago" },
         { id: "s7", title: "Implement: Project TLDR refresh", category: "implement", minutes: 7200, time: "5d ago" },
         { id: "s8", title: "Session: Investigate build flake", category: "other", minutes: 8640, time: "6d ago" },
         { id: "s9", title: "Session: Update README", category: "other", minutes: 20160, time: "2w ago" }
@@ -1022,16 +1115,9 @@
         const session = state.sessions.find((item) => item.id === sessionId);
         if (!session) return;
         const items = [...CATEGORIES.map((category) => ({ id: category.id, label: category.name })), { id: "other", label: "Other" }];
-        openPopover(anchor, `session:${sessionId}`, "move", "Move to Category", items, session.category, (categoryId) => {
+        openPopover(anchor, `session:${sessionId}`, "move", "Move to Stage", items, session.category, (categoryId) => {
           session.category = categoryId;
           render();
-        });
-      }
-      function openCategoryMenu(anchor) {
-        if (!state.draft) return;
-        const items = CATEGORIES.map((category) => ({ id: category.id, label: category.name }));
-        openPopover(anchor, "category-chip", "category", "Change Category", items, state.draft.category, (categoryId) => {
-          setDraftCategory(categoryId);
         });
       }
       function openSkillMenu(anchor) {
@@ -1124,7 +1210,7 @@
         for (const group of groups) {
           const sessions = sessionsIn(group.id);
           const collapsed = Boolean(state.collapsed[group.id]);
-          const emptyText = group.id === "other" ? "No uncategorised Sessions" : "No Sessions yet";
+          const emptyText = group.id === "other" ? "No unstaged Sessions" : "No Sessions yet";
           html += `<section class="side-group">
             <button type="button" class="side-toggle" data-toggle-group="${group.id}" aria-expanded="${!collapsed}">
               <span class="chev${collapsed ? " collapsed" : ""}" aria-hidden="true">▾</span>
@@ -1206,7 +1292,7 @@
           </aside>
           <div class="workspace-col">
             <section>
-              <h2 class="section-heading">Categories</h2>
+              <h2 class="section-heading">Stages</h2>
               <div class="cat-panels">${panels}</div>
             </section>
             <section class="section">
@@ -1220,12 +1306,22 @@
         return `<div class="meta-chip"><span class="meta-label">Project</span><span class="meta-value">${esc(PROJECT.name)}</span></div>
           <div class="meta-chip"><span class="meta-label">Working Directory</span><span class="meta-value mono">${esc(PROJECT.directory)}</span></div>`;
       }
-      function renderCategoryChip(category) {
-        return `<button type="button" class="cat-chip" data-cat-chip aria-haspopup="menu">
-          <span class="meta-label">Category</span>
-          <span class="cat-chip-value">${category.name}</span>
-          <span class="chip-change">Change</span>
-        </button>`;
+      function renderStageTimeline(category) {
+        const steps = CATEGORIES.map((item) => {
+          const selected = item.id === category.id;
+          return `<button type="button" class="stage-step${selected ? " is-selected" : ""}" role="radio" aria-checked="${selected}" data-stage-step="${item.id}">
+            <span class="stage-node" aria-hidden="true"></span>
+            <span class="stage-step-name">${item.name}</span>
+            <span class="stage-step-skill">${esc(item.skills[0].skill)}</span>
+          </button>`;
+        }).join("");
+        return `<div class="stage-picker">
+          <div class="stage-picker-head">
+            <span class="stage-picker-label">Stage</span>
+            <span class="stage-picker-hint">Choose where this Session belongs.</span>
+          </div>
+          <div class="stage-track" role="radiogroup" aria-label="Stage">${steps}</div>
+        </div>`;
       }
       function renderSkillChip(category, skill) {
         if (category.skills.length < 2) {
@@ -1250,9 +1346,9 @@
             <h2 class="draft-title">Draft Session</h2>
             <button type="button" class="btn" data-cancel-draft>Cancel</button>
           </div>
+          ${renderStageTimeline(category)}
           <div class="draft-fields">
             ${renderLockedChips()}
-            ${renderCategoryChip(category)}
             ${renderSkillChip(category, skill)}
           </div>
           <div class="composer-card">
@@ -1321,10 +1417,9 @@
           sendDraft();
           return;
         }
-        const catChip = target.closest("[data-cat-chip]");
-        if (catChip) {
-          event.stopPropagation();
-          openCategoryMenu(catChip);
+        const stageStep = target.closest("[data-stage-step]");
+        if (stageStep) {
+          setDraftCategory(stageStep.dataset.stageStep);
           return;
         }
         const skillChip = target.closest("[data-skill-chip]");
