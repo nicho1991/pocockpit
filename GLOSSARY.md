@@ -29,7 +29,7 @@ The main-pane view of a **Project**: an identity header showing the **Project** 
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
-The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Questions | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Questions | Artifacts | Sandboxes`.
+The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Feedback | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Feedback | Artifacts | Sandboxes`.
 _Avoid_: notes tab, overview tab
 
 **Project Note**:
@@ -61,7 +61,7 @@ A link, image, or file that the agent of a **Session** explicitly published into
 _Avoid_: attachment, output, deliverable, asset
 
 **Questionnaire**:
-A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
+A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Feedback Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
 
 **Pending Questionnaire**:
@@ -73,20 +73,56 @@ One question on a **Questionnaire**, with its own free-text answer field and opt
 _Avoid_: query, prompt
 
 **Stale Questionnaire**:
-An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Questions Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
+An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Feedback Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
 _Avoid_: expired questionnaire, cancelled form
 
 **Dismissed Questionnaire**:
-An unanswered **Questionnaire** the human explicitly closes via Dismiss without filling it in; the agent is told the human skipped it. It stays in the **Questions Tab** history.
+An unanswered **Questionnaire** the human explicitly closes via Dismiss without filling it in; the agent is told the human skipped it. It stays in the **Feedback Tab** history.
 _Avoid_: cancelled questionnaire
 
 **Remarks**:
-Optional free text the human attaches to a whole **Questionnaire**, alongside the per-**Question** answers.
+Optional free text the human attaches to a whole **Questionnaire** or **Retro**, alongside the per-**Question** answers or per-**Retro Item** accepted fixes.
 _Avoid_: additional context, notes
 
-**Questions Tab**:
-The main-pane tab next to **Artifacts** where a **Session**'s **Questionnaires** are listed: unanswered ones render their form there, and answered ones stay as history to revisit.
-_Avoid_: interview tab, questions panel
+**Feedback Tab**:
+The main-pane tab next to **Artifacts** listing a **Session**'s **Questionnaires** and **Retros** in two foldable sections with counts: unresolved ones render their form there, and resolved ones stay as history to revisit. Called `Feedback` in the UI.
+_Avoid_: questions tab, reviews tab, interview tab, questions panel
+
+**Retro**:
+A structured retrospective shown as a form in the **Feedback Tab** of a **Session**: an ordered list of **Retro Items**, an optional context note from the agent, and optional **Remarks** from the human. Submit, Submit & redo, Dismiss, or the end of the **Session** while it is unresolved resolve it.
+_Avoid_: retro form, retro questionnaire, retro card
+
+**Retro Item**:
+One ranked improvement suggestion on a **Retro**, with a short title, brief finding/evidence and an optional recommendation (the proposed fix). The human's editable field holds the accepted fix text; a non-empty field accepts the item, and a blank field skips it. Items stay in the agent's severity order.
+_Avoid_: retro question, retro candidate, action item
+
+**Retro Addition**:
+A human-authored entry added to a **Pending Retro** for the agent to investigate on Submit & redo. It is not accepted itself and never goes into a **Retro Handoff**; the agent re-presents it as an ordinary **Retro Item** with finding and recommendation in the follow-up **Retro**. A **Pending Retro** with an unprocessed **Retro Addition** cannot be submitted.
+_Avoid_: user item, custom question, added question
+
+**Retro Handoff**:
+The compact handoff document Pocockpit writes to `~/.pi/agent/handoffs/<slug>.md` when a **Retro** is submitted: a one-line resume prompt (`/implement, read <path>`), the context note, each accepted **Retro Item**'s title, finding/evidence and final fix text, the human's **Remarks**, and only a brief `/to-spec` note as an option when the accepted set spans multiple **Sessions**. Skipped **Retro Items** are excluded.
+_Avoid_: retro report, retro summary, retro notes
+
+**Pending Retro**:
+An unresolved **Retro** awaiting the human's Submit, Submit & redo, or Dismiss.
+_Avoid_: open retro, waiting retro
+
+**Submitted Retro**:
+A **Retro** the human submitted with at least one accepted **Retro Item**; Pocockpit writes its **Retro Handoff**, and the record stays in history with its **Retro Handoff** and an `Open fixing Draft Session` action that opens a pre-filled fixing **Draft Session**.
+_Avoid_: completed retro, finished retro, answered retro
+
+**Redone Retro**:
+A **Retro** the human sent back with Submit & redo. The agent's follow-up appears as a new **Pending Retro** that re-asks all **Retro Items**, carries the human's previous answers on every item they answered, and drops only items the redo makes obsolete.
+_Avoid_: cancelled retro, retried retro
+
+**Dismissed Retro**:
+An unresolved **Retro** the human explicitly closes via Dismiss without a handoff; it stays in history.
+_Avoid_: cancelled retro, skipped retro
+
+**Stale Retro**:
+An unresolved **Retro** closed without a handoff because the **Session** ended while it was pending; it stays in history marked stale.
+_Avoid_: expired retro, cancelled retro
 
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
@@ -121,7 +157,7 @@ The main-pane page opened from the project rail's icon-only Archived Projects bu
 _Avoid_: archive view, archived projects dialog
 
 **Archived Project Page**:
-The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Artifacts` / `Questions` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
+The main-pane page for one **Archived Project**, opened from the **Archived Projects Page** and shown below the fixed `Terminal` / `Feedback` / `Artifacts` / `Sandboxes` tab bar: a back link to the **Archived Projects Page**, the **Project** name, an `Archived` label, an Unarchive Project action, and a read-only list of its **Sessions**. It has no close button, does not open **Session** transcripts, and offers no delete or rename.
 _Avoid_: archive view, archived project modal
 
 **Sidebar**:

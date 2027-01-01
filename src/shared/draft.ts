@@ -161,6 +161,19 @@ export function draftForNewSession(
   return retargeted;
 }
 
+export function draftForTargetProjectWithPrompt(
+  targetProjectId: string | null,
+  prompt: string,
+  projects: readonly ProjectSummary[],
+  lastWorkingDirectory: string | null = null,
+): DraftState {
+  const target = defaultDraftTargetProjectId(targetProjectId, projects);
+  return setDraftWorkingDirectory(
+    setDraftPrompt(setDraftTargetProject(openDraft(null), target), prompt),
+    defaultDraftWorkingDirectory(lastWorkingDirectory),
+  );
+}
+
 export function projectDraft(
   draft: DraftState,
   projects: readonly ProjectSummary[],

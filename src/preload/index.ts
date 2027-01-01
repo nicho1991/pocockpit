@@ -36,6 +36,12 @@ import {
   parseQuestionnaireSnapshotRequest,
   parseQuestionnaireSubmitRequest,
   parseRemoveQueuedMessage,
+  parseRetroDismissRequest,
+  parseRetroRedoRequest,
+  parseRetroSnapshot,
+  parseRetroSnapshotRequest,
+  parseRetroSubmitRequest,
+  parseRetroSubmitResult,
   parseRenameProjectRequest,
   parseSandboxSnapshot,
   parseSandboxStartRequest,
@@ -77,6 +83,8 @@ import type {
   ProjectDirectoryInspection,
   ProjectReposSnapshot,
   QuestionnaireSnapshot,
+  RetroSnapshot,
+  RetroSubmitResult,
   SandboxStartResult,
   SandboxTerminateRequest,
   SandboxTerminateResult,
@@ -84,6 +92,7 @@ import type {
   WindowState,
 } from '../shared/bridge';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
+import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -586,6 +595,76 @@ const bridge: PocockpitBridge = {
   onQuestionnaireChanged(listener): void {
     ipcRenderer.on(IPC_CHANNELS.questionnaireChanged, (_event, payload: unknown) => {
       const snapshot = parseQuestionnaireSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  async getRetroSnapshot(sessionId: string): Promise<RetroSnapshot> {
+    const request = parseRetroSnapshotRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Retro snapshot request');
+    }
+    const fallback: RetroSnapshot = { sessionId: request.sessionId, records: [] };
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroSnapshot, request);
+      return parseRetroSnapshot(payload) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  async dismissRetro(sessionId: string, id: string): Promise<boolean> {
+    const parsed = parseRetroDismissRequest({ sessionId, id });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro dismiss request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroDismiss, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  async redoRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+    additions: readonly RetroAddition[],
+  ): Promise<boolean> {
+    const parsed = parseRetroRedoRequest({ sessionId, id, fixes, remarks, additions });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro redo request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroRedo, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  async submitRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): Promise<RetroSubmitResult> {
+    const parsed = parseRetroSubmitRequest({ sessionId, id, fixes, remarks });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro submit request');
+    }
+    const fallback: RetroSubmitResult = { ok: false, error: 'Retro submit failed.' };
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroSubmit, parsed);
+      return parseRetroSubmitResult(payload) ?? fallback;
+    } catch (error: unknown) {
+      console.error('[pocockpit] failed to submit the Retro:', error);
+      return fallback;
+    }
+  },
+  onRetroChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.retroChanged, (_event, payload: unknown) => {
+      const snapshot = parseRetroSnapshot(payload);
       if (snapshot !== null) {
         listener(snapshot);
       }

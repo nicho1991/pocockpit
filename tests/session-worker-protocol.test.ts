@@ -5,6 +5,11 @@ import {
   parseWorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
+import {
+  RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_REMARKS_MAX_LENGTH,
+} from '../src/shared/retro';
 
 const PENDING_QUESTIONNAIRE = {
   id: 'q-1',
@@ -12,6 +17,20 @@ const PENDING_QUESTIONNAIRE = {
   questions: [
     { prompt: 'Which database should we use?', recommendation: 'PostgreSQL' },
     { prompt: 'Which deployment target?' },
+  ],
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
+const PENDING_RETRO = {
+  id: 'r-1',
+  context: 'Wrap-up findings',
+  items: [
+    {
+      title: 'Tighten the seam',
+      finding: 'Two modules own the same state.',
+      recommendation: 'Move ownership into the store.',
+    },
+    { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
   ],
   createdAt: '2026-12-30T10:00:00.000Z',
 };
@@ -158,6 +177,41 @@ describe('parseMainToWorkerMessage', () => {
       }),
     ).toEqual({ type: 'questionnaire-resolve', id: 'q-3', outcome: 'Dismissed' });
     expect(
+      parseMainToWorkerMessage({ type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' }),
+    ).toEqual({ type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'retro-resolve',
+        id: 'r-3',
+        outcome: 'Submitted',
+        fixes: ['Ship the seam', ''],
+        remarks: 'About to ship',
+      }),
+    ).toEqual({
+      type: 'retro-resolve',
+      id: 'r-3',
+      outcome: 'Submitted',
+      fixes: ['Ship the seam', ''],
+      remarks: 'About to ship',
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'retro-resolve',
+        id: 'r-2',
+        outcome: 'Redone',
+        fixes: ['Ship the seam', ''],
+        remarks: 'Please redo',
+        additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+      }),
+    ).toEqual({
+      type: 'retro-resolve',
+      id: 'r-2',
+      outcome: 'Redone',
+      fixes: ['Ship the seam', ''],
+      remarks: 'Please redo',
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+    });
+    expect(
       parseMainToWorkerMessage({
         type: 'project-notes-response',
         requestId: 5,
@@ -293,6 +347,87 @@ describe('parseMainToWorkerMessage', () => {
         answers: [],
       },
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed', remarks: 'no' },
+      { type: 'retro-resolve' },
+      { type: 'retro-resolve', id: '', outcome: 'Dismissed' },
+      { type: 'retro-resolve', id: 7, outcome: 'Dismissed' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Pending' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Submitted' },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: [],
+        remarks: '',
+        additions: [],
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: [],
+        remarks: '',
+        additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', fixes: ['x'] },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', remarks: 'no' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Redone' },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: 'nope',
+        remarks: '',
+        additions: [],
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [7],
+        remarks: '',
+        additions: [],
+      },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Redone', fixes: [], remarks: 7, additions: [] },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: 'no',
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: [{ id: 'addition-1' }],
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: ['x'.repeat(RETRO_FIX_MAX_LENGTH + 1)],
+        remarks: '',
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: ['Ship the seam'],
+        remarks: 'x'.repeat(RETRO_REMARKS_MAX_LENGTH + 1),
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: [
+          { id: 'addition-1', description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH + 1) },
+        ],
+      },
       { type: 'project-notes-response', payload: '{}' },
       { type: 'project-notes-response', requestId: 0, payload: '{}' },
       { type: 'project-notes-response', requestId: -1, payload: '{}' },
@@ -467,6 +602,14 @@ describe('parseWorkerToMainMessage', () => {
       type: 'questionnaire-stale',
       id: 'q-1',
     });
+    expect(parseWorkerToMainMessage({ type: 'retro-pending', pending: PENDING_RETRO })).toEqual({
+      type: 'retro-pending',
+      pending: PENDING_RETRO,
+    });
+    expect(parseWorkerToMainMessage({ type: 'retro-stale', id: 'r-1' })).toEqual({
+      type: 'retro-stale',
+      id: 'r-1',
+    });
     expect(parseWorkerToMainMessage({ type: 'project-notes-request', requestId: 11 })).toEqual({
       type: 'project-notes-request',
       requestId: 11,
@@ -557,6 +700,29 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'questionnaire-stale' },
       { type: 'questionnaire-stale', id: '' },
       { type: 'questionnaire-stale', id: 7 },
+      { type: 'retro-pending' },
+      { type: 'retro-pending', pending: null },
+      { type: 'retro-pending', pending: {} },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, id: '' } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [] } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [{ title: 'x' }] } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, context: '   ' } },
+      {
+        type: 'retro-pending',
+        pending: {
+          ...PENDING_RETRO,
+          items: [
+            {
+              title: 'Tighten the seam',
+              finding: 'Evidence.',
+              acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+            },
+          ],
+        },
+      },
+      { type: 'retro-stale' },
+      { type: 'retro-stale', id: '' },
+      { type: 'retro-stale', id: 7 },
       { type: 'project-notes-request' },
       { type: 'project-notes-request', requestId: 0 },
       { type: 'project-notes-request', requestId: -1 },

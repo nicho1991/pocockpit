@@ -4,11 +4,11 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
-import type { Component } from '@earendil-works/pi-tui';
 import { Type } from 'typebox';
 import type { Static } from 'typebox';
 
 import { errorMessage } from './error-message';
+import { transcriptRow } from './quiet-transcript-row';
 import { isRecord } from '../shared/record';
 import {
   isQuestionnaireStatus,
@@ -33,7 +33,7 @@ export const QUESTIONNAIRE_UNAVAILABLE_TEXT =
   'Questionnaires are unavailable in this Session right now.';
 
 export const QUESTIONNAIRE_HARNESS_NOTE =
-  "You are running inside pocockpit. When you need answers to two or more Questions from the user in one round, call the questionnaire tool instead of asking them in chat; Pocockpit shows the Questionnaire form in the Session's Questions tab and pauses terminal input until the user submits or dismisses it. Single questions stay in ordinary chat. Only one Questionnaire can be pending per round, so collect every Question first: when you fan out to subagents, wait for their results and merge and de-duplicate their Questions into one Questionnaire (subagents do not have the questionnaire tool). Add a short optional context note and an optional recommendation for each Question when it helps. Users may answer partially or leave answers blank; follow up naturally in chat when they do. Never use a terminal TUI question prompt or quiz UI.";
+  "You are running inside pocockpit. When you need answers to two or more Questions from the user in one round, call the questionnaire tool instead of asking them in chat; Pocockpit shows the Questionnaire form in the Session's Feedback Tab and pauses terminal input until the user submits or dismisses it. Single questions stay in ordinary chat. Only one Questionnaire can be pending per round, so collect every Question first: when you fan out to subagents, wait for their results and merge and de-duplicate their Questions into one Questionnaire (subagents do not have the questionnaire tool). Add a short optional context note and an optional recommendation for each Question when it helps. Users may answer partially or leave answers blank; follow up naturally in chat when they do. Never use a terminal TUI question prompt or quiz UI.";
 
 const QUESTIONNAIRE_PARAMETERS = Type.Object({
   context: Type.Optional(
@@ -71,36 +71,6 @@ interface QuestionnaireExtensionOptions {
 }
 
 const QUESTIONNAIRE_ERROR_ROW = '[questionnaire] error';
-
-class QuestionnaireTranscriptRow implements Component {
-  readonly #text: string;
-  #cachedLines: readonly string[] | null = null;
-  #cachedWidth = 0;
-
-  constructor(text: string) {
-    this.#text = text;
-  }
-
-  render(width: number): readonly string[] {
-    if (this.#cachedLines !== null && this.#cachedWidth === width) {
-      return this.#cachedLines;
-    }
-    const line =
-      !Number.isFinite(width) || width <= 0 ? this.#text : this.#text.slice(0, Math.floor(width));
-    this.#cachedWidth = width;
-    this.#cachedLines = [line];
-    return this.#cachedLines;
-  }
-
-  invalidate(): void {
-    this.#cachedLines = null;
-    this.#cachedWidth = 0;
-  }
-}
-
-function transcriptRow(text: string): Component {
-  return new QuestionnaireTranscriptRow(text);
-}
 
 function transcriptRecordFromDetails(details: unknown): QuestionnaireRecord | null {
   if (!isRecord(details)) {
@@ -177,14 +147,14 @@ export function createQuestionnaireTool(
     name: QUESTIONNAIRE_TOOL_NAME,
     label: 'Ask Questionnaire',
     description:
-      'Ask the user two or more Questions in one round when several answers are needed at once. The Questionnaire form appears in the Questions tab of this Session and pauses terminal input until the user submits or dismisses it. Use questionnaire only for two or more Questions; ask a single question in ordinary chat instead. Only one Questionnaire can be pending per round, so gather all Questions first: when you fan out to subagents, wait for their results and merge and de-duplicate their Questions into one Questionnaire (subagents do not have this tool). Include a short optional context note when it helps, and an optional recommendation for each Question. The user may submit partially or leave answers blank; follow up naturally in chat. Never use a terminal TUI question prompt.',
-    promptSnippet: 'Ask the user two or more Questions in one round in the Questions tab',
+      'Ask the user two or more Questions in one round when several answers are needed at once. The Questionnaire form appears in the Feedback Tab of this Session and pauses terminal input until the user submits or dismisses it. Use questionnaire only for two or more Questions; ask a single question in ordinary chat instead. Only one Questionnaire can be pending per round, so gather all Questions first: when you fan out to subagents, wait for their results and merge and de-duplicate their Questions into one Questionnaire (subagents do not have this tool). Include a short optional context note when it helps, and an optional recommendation for each Question. The user may submit partially or leave answers blank; follow up naturally in chat. Never use a terminal TUI question prompt.',
+    promptSnippet: 'Ask the user two or more Questions in one round in the Feedback Tab',
     promptGuidelines: [
       'Call questionnaire only for two or more Questions in one round; ask a single question in ordinary chat instead.',
       'Only one Questionnaire can be pending per round. When you fan out to subagents, wait for their results, then merge and de-duplicate their Questions into one Questionnaire; subagents do not have this tool.',
       'Give every Question a prompt, add an optional recommendation per Question, and add a short optional context note when it helps.',
       'Questionnaire answers can be partial or blank; follow up naturally in chat instead of requiring every answer up front.',
-      'Never use a terminal TUI question prompt; call questionnaire so the form appears in the Session Questions tab.',
+      'Never use a terminal TUI question prompt; call questionnaire so the form appears in the Session Feedback Tab.',
     ],
     executionMode: 'sequential',
     parameters: QUESTIONNAIRE_PARAMETERS,

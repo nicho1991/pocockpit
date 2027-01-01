@@ -12,6 +12,8 @@ import { EMPTY_CATALOG } from '../shared/bridge';
 import type {
   CatalogSnapshot,
   QuestionnaireSnapshot,
+  RetroSnapshot,
+  RetroSubmitResult,
   SessionArtifact,
   SessionTerminalOutput,
   WindowState,
@@ -47,11 +49,15 @@ import type {
   QuestionnaireDraft,
   QuestionnaireRecord,
 } from '../shared/questionnaire';
+import { retroHandoffResumePrompt } from '../shared/retro-handoff';
+import { createRetroDraft } from '../shared/retro';
+import type { PendingRetro, RetroDraft, RetroRecord } from '../shared/retro';
 import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
   canSendDraft,
   draftForNewSession,
+  draftForTargetProjectWithPrompt,
   projectDraft,
   setDraftPrompt,
   setDraftTargetProject,
@@ -118,7 +124,20 @@ import { renderNewProjectPane } from './new-project-dom';
 import type { NewProjectDraft } from './new-project';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
-import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
+import {
+  INITIAL_FEEDBACK_SECTIONS_STATE,
+  INITIAL_FEEDBACK_SELECTION_STATE,
+  buildFeedbackSections,
+  initialFeedbackSections,
+  openFeedbackSection,
+  selectFeedbackEntry,
+  toggleFeedbackSection,
+  updateFeedbackSections,
+  updateFeedbackSelection,
+} from './feedback-model';
+import type { FeedbackSectionsState, FeedbackSelectionState } from './feedback-model';
+import { buildQuestionnaireEntries } from './questionnaire-model';
+import { RETRO_COPY, buildRetroEntries, canOpenFixingDraftSession } from './retro-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -233,9 +252,13 @@ const sessionArtifacts = new Map<string, readonly Artifact[]>();
 const sessionQuestionnaires = new Map<string, readonly QuestionnaireRecord[]>();
 const questionnaireDrafts = new Map<string, QuestionnaireDraft>();
 const questionnaireSnapshotRequested = new Set<string>();
-let selectedQuestionnaireId: string | null = null;
-let selectedQuestionnairePendingId: string | null = null;
-let selectedQuestionnaireSessionId: string | null = null;
+const sessionRetros = new Map<string, readonly RetroRecord[]>();
+const retroDrafts = new Map<string, RetroDraft>();
+const retroSubmitErrors = new Map<string, string>();
+const retroSnapshotRequested = new Set<string>();
+let feedbackSelection: FeedbackSelectionState = INITIAL_FEEDBACK_SELECTION_STATE;
+let feedbackSectionsSessionId: string | null = null;
+let feedbackSections: FeedbackSectionsState = INITIAL_FEEDBACK_SECTIONS_STATE;
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
@@ -590,9 +613,16 @@ function selectPendingQuestionnaireForFocusedSession(): void {
   if (pending === undefined) {
     return;
   }
-  selectedQuestionnaireSessionId = catalog.focusedSessionId;
-  selectedQuestionnaireId = pending.id;
-  selectedQuestionnairePendingId = pending.id;
+  if (feedbackSectionsSessionId !== catalog.focusedSessionId) {
+    feedbackSectionsSessionId = catalog.focusedSessionId;
+    feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
+    feedbackSelection = INITIAL_FEEDBACK_SELECTION_STATE;
+  }
+  feedbackSelection = selectFeedbackEntry(feedbackSelection, {
+    section: 'questionnaires',
+    id: pending.id,
+  });
+  feedbackSections = openFeedbackSection(feedbackSections, 'questionnaires');
 }
 
 openQuestionsButton.addEventListener('click', () => {
@@ -707,7 +737,7 @@ function syncTerminalWaiting(
     return;
   }
   terminalWaiting.hidden = false;
-  terminalWaitingText.textContent = `Waiting for your answers — ${String(pending.questions.length)} questions pending in the Questions tab.`;
+  terminalWaitingText.textContent = `Waiting for your answers — ${String(pending.questions.length)} questions pending in the Feedback Tab.`;
   terminalPausedPrompt.textContent = `${workingDirectory ?? ''} $`;
 }
 
@@ -751,6 +781,121 @@ function applyQuestionnaireSnapshot(snapshot: QuestionnaireSnapshot): void {
   if (snapshot.sessionId === catalog.focusedSessionId) {
     render(false);
   }
+}
+
+function retroDraftFor(pending: PendingRetro): RetroDraft {
+  const existing = retroDrafts.get(pending.id);
+  if (existing !== undefined) {
+    if (existing.fixes.length === pending.items.length) {
+      return existing;
+    }
+  }
+  const draft = createRetroDraft(pending);
+  retroDrafts.set(pending.id, draft);
+  return draft;
+}
+
+function ensureRetroSnapshot(sessionId: string | null): void {
+  if (sessionId === null || retroSnapshotRequested.has(sessionId)) {
+    return;
+  }
+  retroSnapshotRequested.add(sessionId);
+  const request = window.pocockpit.getRetroSnapshot(sessionId);
+  void request.then(applyRetroSnapshot).catch((error: unknown) => {
+    retroSnapshotRequested.delete(sessionId);
+    console.error('[pocockpit] failed to load Retro history:', error);
+  });
+}
+
+function applyRetroSnapshot(snapshot: RetroSnapshot): void {
+  sessionRetros.set(snapshot.sessionId, snapshot.records);
+  for (const record of snapshot.records) {
+    if (record.status !== 'Pending') {
+      retroDrafts.delete(record.id);
+      retroSubmitErrors.delete(record.id);
+    }
+  }
+  if (snapshot.sessionId === catalog.focusedSessionId) {
+    render(false);
+  }
+}
+
+function pruneResolvedRetroDrafts(snapshot: CatalogSnapshot): void {
+  const pendingIds = new Set<string>();
+  for (const session of snapshot.sessions) {
+    const pending = session.pendingRetro;
+    if (pending !== undefined) {
+      pendingIds.add(pending.id);
+    }
+  }
+  for (const id of [...retroDrafts.keys()]) {
+    if (!pendingIds.has(id)) {
+      retroDrafts.delete(id);
+    }
+  }
+  for (const id of [...retroSubmitErrors.keys()]) {
+    if (!pendingIds.has(id)) {
+      retroSubmitErrors.delete(id);
+    }
+  }
+}
+
+async function dismissPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.dismissRetro(sessionId, pending.id);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to dismiss the Retro:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  showToast('Retro dismissed');
+  render(false);
+}
+
+async function redoPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  const draft = retroDraftFor(pending);
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.redoRetro(
+      sessionId,
+      pending.id,
+      draft.fixes,
+      draft.remarks,
+      draft.additions,
+    );
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to send the Retro back for redo:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  showToast('Retro sent back for redo');
+  render(false);
+}
+
+async function submitPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  const draft = retroDraftFor(pending);
+  retroSubmitErrors.delete(pending.id);
+  let result: RetroSubmitResult = { ok: false, error: RETRO_COPY.submitUnavailable };
+  try {
+    result = await window.pocockpit.submitRetro(sessionId, pending.id, draft.fixes, draft.remarks);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to submit the Retro:', error);
+  }
+  if (!result.ok) {
+    retroSubmitErrors.set(pending.id, result.error);
+    render(false);
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  retroSubmitErrors.delete(pending.id);
+  showToast('Retro submitted');
+  activeMainTab = 'terminal';
+  render(true);
 }
 
 function pruneResolvedQuestionnaireDrafts(snapshot: CatalogSnapshot): void {
@@ -817,24 +962,52 @@ function renderQuestionsPaneForFocused(
   focusedId: string,
   pending: PendingQuestionnaire | null,
   records: readonly QuestionnaireRecord[],
+  retroPending: PendingRetro | null,
+  retroRecords: readonly RetroRecord[],
 ): void {
   questionsPane.hidden = false;
   const entries = buildQuestionnaireEntries(pending, records);
-  if (selectedQuestionnaireSessionId !== focusedId) {
-    selectedQuestionnaireSessionId = focusedId;
-    selectedQuestionnaireId = null;
-    selectedQuestionnairePendingId = null;
+  const retroEntries = buildRetroEntries(retroPending, retroRecords);
+  const resetFeedbackSession = feedbackSectionsSessionId !== focusedId;
+  if (resetFeedbackSession) {
+    feedbackSectionsSessionId = focusedId;
+    feedbackSelection = INITIAL_FEEDBACK_SELECTION_STATE;
   }
-  const selection = updateQuestionnaireSelection(entries, {
-    selectedId: selectedQuestionnaireId,
-    pendingId: selectedQuestionnairePendingId,
-  });
-  selectedQuestionnaireId = selection.selectedId;
-  selectedQuestionnairePendingId = selection.pendingId;
-  const selectedId = selectedQuestionnaireId;
+  const previousSelected = feedbackSelection.selected;
+  feedbackSelection = updateFeedbackSelection(
+    { questionnaires: entries, retros: retroEntries },
+    feedbackSelection,
+  );
+  const sectionInput = {
+    questionnaireEntries: entries,
+    retroCount: retroEntries.length,
+    pendingRetroId: retroPending?.id ?? null,
+  };
+  if (resetFeedbackSession) {
+    feedbackSections = initialFeedbackSections(sectionInput, feedbackSelection.selected);
+  } else {
+    feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
+    const selected = feedbackSelection.selected;
+    if (feedbackSections.expanded.length === 0 && selected !== null) {
+      const selectionChanged =
+        previousSelected?.section !== selected.section || previousSelected.id !== selected.id;
+      if (selectionChanged) {
+        feedbackSections = openFeedbackSection(feedbackSections, selected.section);
+      }
+    }
+  }
+  const sections = buildFeedbackSections(sectionInput, feedbackSections);
+  const selectEntry = (section: 'questionnaires' | 'retros', id: string): void => {
+    feedbackSelection = selectFeedbackEntry(feedbackSelection, { section, id });
+    feedbackSections = openFeedbackSection(feedbackSections, section);
+    render(false);
+  };
   const actions: QuestionnairePaneActions = {
     select: (id: string): void => {
-      selectedQuestionnaireId = id;
+      selectEntry('questionnaires', id);
+    },
+    toggleSection: (sectionId): void => {
+      feedbackSections = toggleFeedbackSection(feedbackSections, sectionId);
       render(false);
     },
     draftFor: questionnaireDraftFor,
@@ -847,11 +1020,36 @@ function renderQuestionsPaneForFocused(
     dismiss: (entry: PendingQuestionnaire): void => {
       void dismissPendingQuestionnaire(focusedId, entry);
     },
+    selectRetro: (id: string): void => {
+      selectEntry('retros', id);
+    },
+    retroDraftFor,
+    storeRetroDraft: (entry: PendingRetro, draft: RetroDraft): void => {
+      retroDrafts.set(entry.id, draft);
+      retroSubmitErrors.delete(entry.id);
+    },
+    dismissRetro: (entry: PendingRetro): void => {
+      void dismissPendingRetro(focusedId, entry);
+    },
+    redoRetro: (entry: PendingRetro): void => {
+      void redoPendingRetro(focusedId, entry);
+    },
+    submitRetro: (entry: PendingRetro): void => {
+      void submitPendingRetro(focusedId, entry);
+    },
+    openFixingDraft: (record: RetroRecord): void => {
+      openRetroFixingDraft(focusedId, record);
+    },
   };
   const model: QuestionnairePaneModel = {
     pending,
     records,
-    selectedId,
+    sections,
+    selected: feedbackSelection.selected,
+    retroPending,
+    retroRecords,
+    retroSubmitError:
+      retroPending === null ? null : (retroSubmitErrors.get(retroPending.id) ?? null),
     actions,
   };
   renderQuestionsPane(questionsPane, model);
@@ -1194,6 +1392,9 @@ function syncMainPane(focusTerminal = true): void {
     pendingQuestionnaire,
     questionnaireRecords,
   );
+  const pendingRetro = focusedSession?.pendingRetro ?? null;
+  const retroRecords = focusedId === null ? [] : (sessionRetros.get(focusedId) ?? []);
+  const retroEntries = buildRetroEntries(pendingRetro, retroRecords);
   const resolvedTab = resolveMainTab(
     activeMainTab,
     visibility.artifactsEnabled,
@@ -1213,8 +1414,8 @@ function syncMainPane(focusTerminal = true): void {
     resolvedTab,
     artifacts,
     sandboxSnapshot.inventory.sandboxes.length,
-    questionnaireEntries.length,
-    pendingQuestionnaire !== null,
+    questionnaireEntries.length + retroEntries.length,
+    pendingQuestionnaire !== null || pendingRetro !== null,
   );
   mainTabs.hidden = false;
   artifactsTab.disabled = !visibility.artifactsEnabled;
@@ -1284,7 +1485,13 @@ function syncMainPane(focusTerminal = true): void {
     hideArtifactsPane();
     hideTerminalWaiting();
     if (focusedId !== null) {
-      renderQuestionsPaneForFocused(focusedId, pendingQuestionnaire, questionnaireRecords);
+      renderQuestionsPaneForFocused(
+        focusedId,
+        pendingQuestionnaire,
+        questionnaireRecords,
+        pendingRetro,
+        retroRecords,
+      );
     } else {
       hideQuestionsPane();
     }
@@ -1726,15 +1933,40 @@ function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): v
   }
 }
 
-function openNewSessionDraft(targetProjectId?: string | null): void {
+function openNewSessionDraft(
+  targetProjectId?: string | null,
+  prefillPrompt?: string,
+  mainTab?: MainTab,
+): void {
   if (draftUi.discardOpen) {
     return;
   }
   archiveView = null;
   newProjectPage = null;
   settingsPageOpen = false;
+  if (mainTab !== undefined) {
+    activeMainTab = mainTab;
+  }
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
+  const nextDraft =
+    prefillPrompt === undefined
+      ? draftForNewSession(
+          previousDraft,
+          requestedTarget,
+          catalog.lastWorkingDirectory,
+          catalog.projects,
+        )
+      : draftForTargetProjectWithPrompt(
+          requestedTarget,
+          prefillPrompt,
+          catalog.projects,
+          catalog.lastWorkingDirectory,
+        );
+  showDraft(nextDraft, previousDraft);
+}
+
+function showDraft(nextDraft: DraftState, previousDraft: DraftState | null): void {
   const previousEffectiveDirectory =
     previousDraft === null
       ? null
@@ -1744,14 +1976,9 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
     draftUi.sandboxOptIn = false;
     draftUi.sandboxError = null;
   }
-  draftUi.draft = draftForNewSession(
-    previousDraft,
-    requestedTarget,
-    catalog.lastWorkingDirectory,
-    catalog.projects,
-  );
+  draftUi.draft = nextDraft;
   const nextEffectiveDirectory = projectDraft(
-    draftUi.draft,
+    nextDraft,
     catalog.projects,
   ).effectiveWorkingDirectory;
   if (previousDraft !== null && previousEffectiveDirectory !== nextEffectiveDirectory) {
@@ -1769,6 +1996,18 @@ function focusDraftPrompt(): void {
   if (prompt instanceof HTMLTextAreaElement) {
     prompt.focus();
   }
+}
+
+function openRetroFixingDraft(sessionId: string, record: RetroRecord): void {
+  const handoffPath = record.handoffPath;
+  if (draftUi.discardOpen || !canOpenFixingDraftSession(record) || handoffPath === undefined) {
+    return;
+  }
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  const prompt = retroHandoffResumePrompt(handoffPath);
+  leaveDraftThen(() => {
+    openNewSessionDraft(session?.projectId ?? null, prompt, 'questions');
+  });
 }
 
 function leaveDraftThen(action: () => void): void {
@@ -4731,7 +4970,9 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
   }
   contextMenu.close();
   pruneResolvedQuestionnaireDrafts(snapshot);
+  pruneResolvedRetroDrafts(snapshot);
   ensureQuestionnaireSnapshot(snapshot.focusedSessionId);
+  ensureRetroSnapshot(snapshot.focusedSessionId);
   render(focusChanged);
 }
 
@@ -4816,6 +5057,7 @@ window.addEventListener('beforeunload', () => {
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);
+window.pocockpit.onRetroChanged(applyRetroSnapshot);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
 window.pocockpit.onSandboxChanged(applySandboxSnapshot);
 void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);

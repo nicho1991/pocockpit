@@ -288,7 +288,7 @@ function findSelectedGroup(
 }
 
 function sessionAttention(session: SessionSummary, focused: boolean): SidebarAttention | undefined {
-  if (session.pendingQuestionnaire !== undefined) {
+  if (session.pendingQuestionnaire !== undefined || session.pendingRetro !== undefined) {
     return 'waiting';
   }
   if (session.generating === true) {
