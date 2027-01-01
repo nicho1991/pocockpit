@@ -66,7 +66,7 @@ CSS_MARKERS = (
 JS_MARKERS = (
     "No conversation yet",
     "Legacy transcript",
-    "Answer in Questions",
+    "Answer in Feedback",
     "Message the agent",
     "Enter queues",
     "Steering sent",

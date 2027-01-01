@@ -227,7 +227,7 @@ describe('Conversation thread items', () => {
       'Should old sessions open on Conversation too?',
     ]);
     expect(card?.action).toEqual({
-      label: 'Answer in Questions',
+      label: 'Answer in Feedback',
       target: 'questions',
       questionnaireId: 'q-pending',
     });
@@ -255,7 +255,7 @@ describe('Conversation thread items', () => {
     expect(card?.header).toBe('Pending Retro');
     expect(card?.text).toBe('3 reflection questions · ready when you are');
     expect(card?.text).toBe(formatPendingRetroSummary(PENDING_RETRO));
-    expect(card?.action).toEqual({ label: 'Open Retro in Questions', target: 'questions' });
+    expect(card?.action).toEqual({ label: 'Open Retro in Feedback', target: 'questions' });
   });
 
   it('renders resolved Questionnaire status lines for answered, dismissed and stale records', () => {
@@ -277,7 +277,7 @@ describe('Conversation thread items', () => {
     for (const item of view.items) {
       expect(item.kind).toBe('resolvedQuestionnaire');
       expect(item.action).toEqual({
-        label: 'View in Questions →',
+        label: 'View in Feedback →',
         target: 'questions',
         questionnaireId: item.id,
       });

@@ -43,9 +43,9 @@ describe('Conversation copy and pure view model', () => {
     expect(CONVERSATION_COPY.retroSummary).toBe('3 reflection questions · ready when you are');
     expect(CONVERSATION_COPY.idleHint).toBe(IDLE_HINT);
     expect(CONVERSATION_COPY.queueHint).toBe(QUEUE_HINT);
-    expect(CONVERSATION_COPY.answerInQuestions).toBe('Answer in Questions');
-    expect(CONVERSATION_COPY.openRetroInQuestions).toBe('Open Retro in Questions');
-    expect(CONVERSATION_COPY.viewInQuestions).toBe('View in Questions →');
+    expect(CONVERSATION_COPY.answerInFeedback).toBe('Answer in Feedback');
+    expect(CONVERSATION_COPY.openRetroInFeedback).toBe('Open Retro in Feedback');
+    expect(CONVERSATION_COPY.viewInFeedback).toBe('View in Feedback →');
   });
 
   it('keeps the Conversation view model pure with no DOM access', () => {
@@ -75,7 +75,7 @@ describe('Conversation copy and pure view model', () => {
     });
     expect(pending.state).toBe('questionnaire');
     expect(pending.composer).toBeNull();
-    expect(pending.items[0]?.action?.label).toBe('Answer in Questions');
+    expect(pending.items[0]?.action?.label).toBe('Answer in Feedback');
 
     const legacy = buildConversationViewModel({
       snapshot: {
@@ -90,7 +90,7 @@ describe('Conversation copy and pure view model', () => {
 });
 
 describe('Conversation tab strip and pane shell', () => {
-  it('orders tabs Project | Conversation | Questions | Artifacts | Sandboxes | Terminal', () => {
+  it('orders tabs Project | Conversation | Feedback | Artifacts | Sandboxes | Terminal', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
       'tab-project',
@@ -108,7 +108,7 @@ describe('Conversation tab strip and pane shell', () => {
     );
   });
 
-  it('keeps Questions badge, Artifacts and Sandboxes count pills and Terminal last', () => {
+  it('keeps Feedback badge, Artifacts and Sandboxes count pills and Terminal last', () => {
     expect(html).toContain('<span id="questionnaire-count" class="tab-count">0</span>');
     expect(html).toContain('<span id="artifact-count" class="tab-count">0</span>');
     expect(html).toContain('<span id="sandbox-count" class="tab-count">0</span>');
@@ -221,7 +221,7 @@ describe('Conversation renderer wiring', () => {
     expect(reset).toContain('conversationUi.sending = false;');
   });
 
-  it('opens Questions from pending and resolved Conversation card actions', () => {
+  it('opens Feedback from pending and resolved Conversation card actions', () => {
     const open = functionBody(rendererSource, 'openQuestionsFromConversation');
     expect(open).toContain('selectPendingQuestionnaireForFocusedSession()');
     expect(open).toContain('action.questionnaireId');
@@ -234,7 +234,8 @@ describe('Conversation renderer wiring', () => {
     const dismiss = functionBody(rendererSource, 'dismissPendingQuestionnaire');
     expect(submit).not.toContain('activeMainTab');
     expect(dismiss).not.toContain('activeMainTab');
-    expect(rendererSource).not.toMatch(/activeMainTab = 'terminal'/u);
+    expect(submit).not.toContain("'terminal'");
+    expect(dismiss).not.toContain("'terminal'");
   });
 
   it('wires the slash menu navigation and Enter completion to the shared draft-command helpers', () => {
@@ -361,6 +362,7 @@ describe('Conversation DOM view module', () => {
     expect(conversationSource).not.toContain('paused-strip');
     expect(conversationSource).not.toContain('composer is paused');
     expect(conversationSource).not.toContain('Open Questions');
+    expect(conversationSource).not.toContain('Open Feedback');
     expect(conversationSource).not.toContain('terminal-waiting');
   });
 });

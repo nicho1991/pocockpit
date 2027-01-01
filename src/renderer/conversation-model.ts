@@ -127,7 +127,7 @@ function pendingQuestionnaireItem(pending: PendingQuestionnaire): ConversationVi
     timestamp: formatClockTime(pending.createdAt),
     questions: pending.questions.map((question) => question.prompt),
     action: {
-      label: CONVERSATION_COPY.answerInQuestions,
+      label: CONVERSATION_COPY.answerInFeedback,
       target: 'questions',
       questionnaireId: pending.id,
     },
@@ -144,7 +144,7 @@ function pendingRetroItem(pending: PendingRetro): ConversationViewItem {
     text: summary,
     meta: summary,
     timestamp: formatClockTime(pending.createdAt),
-    action: { label: CONVERSATION_COPY.openRetroInQuestions, target: 'questions' },
+    action: { label: CONVERSATION_COPY.openRetroInFeedback, target: 'questions' },
   };
 }
 
@@ -178,7 +178,7 @@ function entryItem(entry: ConversationSnapshotEntry): ConversationViewItem {
       text: formatResolvedQuestionnaireLine(entry),
       timestamp: formatClockTime(entry.resolvedAt),
       action: {
-        label: CONVERSATION_COPY.viewInQuestions,
+        label: CONVERSATION_COPY.viewInFeedback,
         target: 'questions',
         questionnaireId: entry.id,
       },

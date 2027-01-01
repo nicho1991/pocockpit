@@ -14,7 +14,7 @@ and four Sessions under `/tmp/pi-conv-agent/sessions/proof/`:
 | Session                      | JSONL                                   | Used for                                                                |
 | ---------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
 | `conv-demo-empty`            | `seed-conversation-empty.jsonl`         | Clip 1: landing, empty state, send, ordered Agent messages, silent turn |
-| `conv-questionnaire-session` | `seed-conversation-questionnaire.jsonl` | Clip 2: pending Questionnaire card, Questions tab, resolved status line |
+| `conv-questionnaire-session` | `seed-conversation-questionnaire.jsonl` | Clip 2: pending Questionnaire card, Feedback tab, resolved status line  |
 | `conv-legacy-session`        | `seed-conversation-legacy.jsonl`        | Clip 3: legacy read-only transcript block                               |
 | `conv-working-session`       | `seed-conversation-working.jsonl`       | Clip 4: Working…, Enter queue, Alt+Enter steer                          |
 
@@ -53,7 +53,7 @@ the Conversation tab:
   closing `talk` message, so the composer enters `Enter queues · Alt+Enter
 steers` mode while `Working…` is shown.
 - `CONV-QUESTIONNAIRE` — one `talk` call in mode `questionnaire`; answer it in
-  the Questions tab and the mock posts a closing `talk` message.
+  the Feedback tab and the mock posts a closing `talk` message.
 
 The mock log at `/tmp/pocockpit-conv-mock-state/llm-log.jsonl` records every
 model request: message roles, offered `toolNames`, and the planned tool call.

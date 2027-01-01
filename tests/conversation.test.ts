@@ -97,10 +97,10 @@ describe('conversation constants and copy', () => {
     expect(CONVERSATION_COPY.composerPlaceholder).toBe('Describe what should happen next…');
     expect(CONVERSATION_COPY.pendingQuestionnaireHeader).toBe('Pending Questionnaire');
     expect(CONVERSATION_COPY.pendingRetroHeader).toBe('Pending Retro');
-    expect(CONVERSATION_COPY.answerInQuestions).toBe('Answer in Questions');
-    expect(CONVERSATION_COPY.openRetroInQuestions).toBe('Open Retro in Questions');
+    expect(CONVERSATION_COPY.answerInFeedback).toBe('Answer in Feedback');
+    expect(CONVERSATION_COPY.openRetroInFeedback).toBe('Open Retro in Feedback');
     expect(CONVERSATION_COPY.retroSummary).toBe('3 reflection questions · ready when you are');
-    expect(CONVERSATION_COPY.viewInQuestions).toBe('View in Questions →');
+    expect(CONVERSATION_COPY.viewInFeedback).toBe('View in Feedback →');
     expect(CONVERSATION_COPY.contextUnavailable).toBe('Context unavailable');
     expect(CONVERSATION_COPY.idleHint).toBe(IDLE_HINT);
     expect(CONVERSATION_COPY.queueHint).toBe(QUEUE_HINT);

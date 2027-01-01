@@ -426,6 +426,7 @@ describe('talk pi extension', () => {
     expect(note).toContain('before you end every turn');
     expect(note).toContain('questionnaire');
     expect(note).toContain('one pending');
+    expect(TALK_HARNESS_NOTE).toContain('Feedback Tab');
     expect(note).toContain('retro');
     expect(note).toContain('not available yet');
     expect(note).toContain('subagents do not have');
