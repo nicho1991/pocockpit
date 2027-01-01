@@ -1,0 +1,33 @@
+RECORDS:
+{"additions": [{"description": "Check handoff file wording", "id": "retro-addition-1", "note": "not part of handoff"}], "followUpId": "ec4b0f01-1246-4980-a018-4a5559eb467d", "handoffDocumentLen": 0, "handoffPath": null, "items": [{"acceptedFix": "Pin the terminal palette to theme tokens", "title": "Mock terminal palette"}, {"acceptedFix": null, "title": "Mock obsolete item"}, {"acceptedFix": null, "title": "Mock Retro flow docs"}], "remarks": null, "status": "Redone"}
+{"additions": null, "followUpId": null, "handoffDocumentLen": 292, "handoffPath": "/tmp/pi-r-agent/handoffs/retro-proof.md", "items": [{"acceptedFix": "Pin the terminal palette to theme tokens", "title": "Mock terminal palette"}, {"acceptedFix": null, "title": "Mock Retro flow docs"}, {"acceptedFix": null, "title": "Investigate: Check handoff file wording"}], "remarks": "Keep the handoff", "status": "Submitted"}
+{"additions": null, "followUpId": null, "handoffDocumentLen": 0, "handoffPath": null, "items": [{"acceptedFix": null, "title": "Mock terminal palette"}, {"acceptedFix": null, "title": "Mock obsolete item"}, {"acceptedFix": null, "title": "Mock Retro flow docs"}], "remarks": null, "status": "Dismissed"}
+
+HANDOFF
+/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md
+
+Context: Follow-up Retro after Submit & redo.
+
+## Retro Items
+
+### 1. Mock terminal palette
+
+Finding: Terminal palette drifts after a theme switch.
+
+Accepted fix: Pin the terminal palette to theme tokens
+
+## Remarks
+
+Keep the handoff
+
+total 4
+drwxr-xr-x. 1 sandbox sandbox  28 Jan  1 17:51 .
+drwxr-xr-x. 1 sandbox sandbox 132 Jan  1 17:51 ..
+-rw-r--r--. 1 sandbox sandbox 292 Jan  1 17:51 retro-proof.md
+
+MOCKLOG
+tool retro context= Retro UI live proof fixture context. items= [('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)]
+tool retro context= Follow-up Retro after Submit & redo. items= [('Mock terminal palette', 'Pin the terminal palette to theme tokens'), ('Mock Retro flow docs', None), ('Investigate: Check handoff file wording', None)]
+plan text Mock model: Retro submitted, the Retro Handoff is ready for the fixing Session.
+tool retro context= Retro UI live proof fixture context. items= [('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)]
+plan text Mock model: Retro dismissed, no handoff was written.

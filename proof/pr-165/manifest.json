@@ -1,0 +1,129 @@
+{
+  "feature": "Retro UI",
+  "branch": "feat/slate-lagos-otter",
+  "fixtureCommit": "ca53823feb993bc602704c6b0951e2ac5efdeea9",
+  "sandbox": {
+    "name": "workspace-uwl245",
+    "container": "kde-sandbox-workspace-uwl245",
+    "repoMount": "/work",
+    "outbox": "/home/nicholas/.cache/kde-sandbox/workspace-uwl245/out"
+  },
+  "fixture": "tools/kde-sandbox/proofs/retro-ui/",
+  "mockModel": {
+    "provider": "mock",
+    "model": "mock-1",
+    "port": 8898,
+    "log": "/tmp/pocockpit-r-mock-state/llm-log.jsonl",
+    "deterministic": true
+  },
+  "clips": [
+    {
+      "clip": "retro-clip1.webm",
+      "gif": "retro-clip1.gif",
+      "contactSheet": "contact-clip1.png",
+      "webmSizeBytes": 1172819,
+      "gifSizeBytes": 1568796,
+      "codec": "vp9",
+      "width": 1280,
+      "height": 800,
+      "fps": "10/1",
+      "durationSeconds": 22.4,
+      "frames": 224
+    },
+    {
+      "clip": "retro-clip2.webm",
+      "gif": "retro-clip2.gif",
+      "contactSheet": "contact-clip2.png",
+      "webmSizeBytes": 1664144,
+      "gifSizeBytes": 1550413,
+      "codec": "vp9",
+      "width": 1280,
+      "height": 800,
+      "fps": "10/1",
+      "durationSeconds": 27.5,
+      "frames": 275
+    },
+    {
+      "clip": "retro-clip3.webm",
+      "gif": "retro-clip3.gif",
+      "contactSheet": "contact-clip3.png",
+      "webmSizeBytes": 1020055,
+      "gifSizeBytes": 1291248,
+      "codec": "vp9",
+      "width": 1280,
+      "height": 800,
+      "fps": "10/1",
+      "durationSeconds": 14.5,
+      "frames": 145
+    }
+  ],
+  "fixturePathsInsideContainer": {
+    "appDir": "/tmp/pocockpit-r-mock",
+    "agentDir": "/tmp/pi-r-agent",
+    "handoffsDir": "/tmp/pi-r-agent/handoffs",
+    "handoffFile": "/tmp/pi-r-agent/handoffs/retro-proof.md",
+    "stateJson": "/home/sandbox/.config/pocockpit/state.json"
+  },
+  "commands": [
+    "kde-harness run --name workspace-uwl245 -- python3 /work/pocockpit/.worktrees/slate-lagos-otter/tools/kde-sandbox/proofs/retro-ui/stage_proof.py --reset-state",
+    "kde-harness run --name workspace-uwl245 -- sh -c \"nohup python3 /tmp/pocockpit-r-mock/mock_llm.py --port 8898 --log /tmp/pocockpit-r-mock-state/llm-log.jsonl ... &\"",
+    "kde-harness launch --name workspace-uwl245 -- /tmp/pocockpit-r-mock/run-app.sh",
+    "kde-harness record-start --name workspace-uwl245 --duration 30 --fps 10 /home/nicholas/.cache/kde-sandbox/workspace-uwl245/out/retro-clip1.webm  (click/type/key + AT-SPI press/focus driven sequence) -> record-stop",
+    "kde-harness record-start --name workspace-uwl245 --duration 30 --fps 10 /home/nicholas/.cache/kde-sandbox/workspace-uwl245/out/retro-clip2.webm -> record-stop",
+    "kde-harness record-start --name workspace-uwl245 --duration 20 --fps 10 /home/nicholas/.cache/kde-sandbox/workspace-uwl245/out/retro-clip3.webm -> record-stop",
+    "ffmpeg -y -i retro-clipN.webm -vf \"fps=10,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=bayer\" retro-clipN.gif",
+    "ffmpeg -y -i retro-clipN.webm -vf \"fps=1,scale=480:-1,tile=4x3\" -frames:v 1 contact-clipN.png",
+    "ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,avg_frame_rate -show_entries format=duration,size -of json retro-clipN.webm"
+  ],
+  "assertions": {
+    "stateJsonRecords": [
+      "Redone (item1 acceptedFix Pin the terminal palette to theme tokens; obsolete item2 skipped; item3 skipped; addition Check handoff file wording/note not part of handoff; followUpId set)",
+      "Submitted (item1 acceptedFix carried; obsolete item2 dropped from follow-up; addition re-presented as ordinary Retro Item Investigate: Check handoff file wording then skipped; remarks Keep the handoff; handoffPath /tmp/pi-r-agent/handoffs/retro-proof.md; handoffDocument stored 292 chars)",
+      "Dismissed (3 items skipped, no handoff, no remarks)"
+    ],
+    "handoffPath": "/tmp/pi-r-agent/handoffs/retro-proof.md",
+    "handoffSlugDerivedFrom": "Project name Retro Proof -> retro-proof.md",
+    "handoffFirstLine": "/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md",
+    "handoffContainsContext": "Context: Follow-up Retro after Submit & redo.",
+    "handoffContainsAcceptedItem": "### 1. Mock terminal palette / Finding: Terminal palette drifts after a theme switch. / Accepted fix: Pin the terminal palette to theme tokens",
+    "handoffContainsRemarks": "## Remarks / Keep the handoff",
+    "handoffExcludesSkippedAndAdditions": true,
+    "mockLogSawFollowUpToolCall": "second retro tool call carried acceptedFix on item1, dropped obsolete item2, re-presented addition Investigate: Check handoff file wording",
+    "draftSession": "Project Retro Proof selected, Working Directory locked to /work/pocockpit, prompt pre-filled /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md, sub-line Choose a Project and Working Directory, then write the first prompt.; Cancel opens Discard Draft Session? dialog and Discard returns to Feedback Tab",
+    "showHandoffFile": "Show handoff file disclosure starts collapsed; pressing reveals the handoff document text (/implement, read ...) in the DOM (verified via AT-SPI: static node contains /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md ...)"
+  },
+  "visualInspection": {
+    "retro-clip1.webm": "Nested Desktop with Plasma panel/tray; seeded Retro Proof Session Terminal shows RETRO-DEMO typed, pi runs the real retro tool; Feedback tab count 1, Questionnaires 0 / Retros 1 sections auto-expanded, Pending Retro with context and 3 ordered items; Use recommendation fills item 1 (Accepted); Retro Addition added with Short description Check handoff file wording and Optional note not part of handoff, tag to investigate - not part of handoff; Submit & redo triggers Redone + follow-up Pending Retro with Follow-up Retro after Submit & redo. context, carried accepted fix on item 1 and re-presented addition item.",
+    "retro-clip2.webm": "Follow-up Pending Retro with carried accepted fix; Remarks typed; Submit returns to Terminal with [retro] submitted summary; Feedback shows Submitted read-only record (ACCEPTED item read-only, REMARKS) and Retro Handoff bar with Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md, Open fixing Draft Session and collapsed Show handoff file; Show handoff file reveals the handoff document; Open fixing Draft Session opens main-pane Draft Session composer (tabs/header hidden, Project Retro Proof selected, Working Directory /work/pocockpit Locked, prompt /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md, normal sub-line); Cancel opens Discard Draft Session? and Discard returns to Feedback Tab.",
+    "retro-clip3.webm": "New RETRO-DEMO turn raises a Pending Retro; Dismiss closes it as Dismissed read-only summary with Dismissed - you skipped it without submitting., rail shows Dismissed, Submitted and Redone history entries."
+  },
+  "knownLimits": [
+    "The model provider is deterministic mock-1 served by fixture mock_llm.py; the app, pi runtime, worker, retro extension, IPC, Retro store, handoff writer and renderer are real.",
+    "The second (follow-up) Retro call is scripted by the fixture from the Redone tool result text, not reasoned by a live model.",
+    "Input was mostly real harness click/type/key; below-the-fold buttons (Add item, Submit & redo, Submit, Show handoff file, Open fixing Draft Session, Discard, Dismiss) were activated via AT-SPI press actions after scrollbar drags because mouse-wheel scrolling on the Electron renderer is not delivered by the Sandbox virtual pointer, and pointer clicks on the scrolled detail pane reset its scroll offset. Focus for below-fold inputs was set via AT-SPI grabFocus followed by real harness type.",
+    "Injected typing of the Remarks field captured as Keep the handoff (the trailing \" compact\" was dropped by the input helper under capture load); the Remarks field still rendered and was written into the handoff file.",
+    "Sandbox Nested Desktop is 1280x800; the Retro detail pane is taller than the viewport so clips show it via scrollbar drags."
+  ],
+  "worktreeStatus": "",
+  "capturedOnFixture": "fixture commit amended after capture only to correct README wording; app/scripts unchanged",
+  "evidenceFiles": {
+    "assertionLog": "assertions.txt",
+    "handoffCopy": "retro-proof.md",
+    "stateFinal": "state-final.json",
+    "contactSheets": [
+      "contact-clip1.png",
+      "contact-clip2.png",
+      "contact-clip3.png"
+    ],
+    "gifs": [
+      "retro-clip1.gif",
+      "retro-clip2.gif",
+      "retro-clip3.gif"
+    ],
+    "webms": [
+      "retro-clip1.webm",
+      "retro-clip2.webm",
+      "retro-clip3.webm"
+    ]
+  }
+}
