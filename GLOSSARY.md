@@ -61,7 +61,7 @@ A link, image, or file that the agent of a **Session** explicitly published into
 _Avoid_: attachment, output, deliverable, asset
 
 **Questionnaire**:
-A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
+A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Feedback Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
 
 **Pending Questionnaire**:
@@ -73,23 +73,23 @@ One question on a **Questionnaire**, with its own free-text answer field and opt
 _Avoid_: query, prompt
 
 **Stale Questionnaire**:
-An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Questions Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
+An unanswered **Questionnaire** closed without answers because the **Session** aborted or ended while it was pending (for example app quit, restart, worker stop, or archive). It stays in the **Feedback Tab** history marked stale, and the agent is told it was superseded rather than receiving answers.
 _Avoid_: expired questionnaire, cancelled form
 
 **Dismissed Questionnaire**:
-An unanswered **Questionnaire** the human explicitly closes via Dismiss without filling it in; the agent is told the human skipped it. It stays in the **Questions Tab** history.
+An unanswered **Questionnaire** the human explicitly closes via Dismiss without filling it in; the agent is told the human skipped it. It stays in the **Feedback Tab** history.
 _Avoid_: cancelled questionnaire
 
 **Remarks**:
 Optional free text the human attaches to a whole **Questionnaire**, alongside the per-**Question** answers.
 _Avoid_: additional context, notes
 
-**Questions Tab**:
-The main-pane tab next to **Artifacts** listing a **Session**'s **Questionnaires** and **Retros** in two foldable sections with counts: unresolved ones render their form there, and resolved ones stay as history to revisit.
-_Avoid_: interview tab, questions panel
+**Feedback Tab**:
+The main-pane tab next to **Artifacts** listing a **Session**'s **Questionnaires** and **Retros** in two foldable sections with counts: unresolved ones render their form there, and resolved ones stay as history to revisit. Called `Feedback` in the UI.
+_Avoid_: questions tab, reviews tab, interview tab, questions panel
 
 **Retro**:
-A structured retrospective shown as a form in the **Questions Tab** of a **Session**: an ordered list of **Retro Items**, an optional context note from the agent, and optional **Remarks** from the human. Submit, Submit & redo, Dismiss, or the end of the **Session** while it is unresolved resolve it.
+A structured retrospective shown as a form in the **Feedback Tab** of a **Session**: an ordered list of **Retro Items**, an optional context note from the agent, and optional **Remarks** from the human. Submit, Submit & redo, Dismiss, or the end of the **Session** while it is unresolved resolve it.
 _Avoid_: retro form, retro questionnaire, retro card
 
 **Retro Item**:
@@ -101,7 +101,7 @@ A human-authored entry added to a **Pending Retro** for the agent to investigate
 _Avoid_: user item, custom question, added question
 
 **Retro Handoff**:
-The handoff document Pocockpit writes when a **Retro** is submitted: a resume prompt for a fresh fixing **Session**, the context note, each accepted **Retro Item**'s title, finding/evidence and final fix text, and the human's **Remarks**. Skipped **Retro Items** are excluded.
+The compact handoff document Pocockpit writes to `~/.pi/agent/handoffs/<slug>.md` when a **Retro** is submitted: a one-line resume prompt (`/implement, read <path>`), the context note, each accepted **Retro Item**'s title, finding/evidence and final fix text, the human's **Remarks**, and only a brief `/to-spec` note as an option when the accepted set spans multiple **Sessions**. Skipped **Retro Items** are excluded.
 _Avoid_: retro report, retro summary, retro notes
 
 **Pending Retro**:
