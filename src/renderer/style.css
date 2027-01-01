@@ -5241,6 +5241,14 @@ button.sbx-session-prefix {
   font-weight: 600;
 }
 
+.conversation-empty-body {
+  margin: 0;
+  max-width: 360px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
 .conversation-working {
   display: inline-flex;
   align-items: center;
@@ -5336,8 +5344,7 @@ button.sbx-session-prefix {
   color: var(--text);
 }
 
-.conversation-pending-note,
-.conversation-pending-context {
+.conversation-pending-note {
   margin: 0;
   color: var(--text-muted);
   font-size: 12.5px;
@@ -5365,6 +5372,72 @@ button.sbx-session-prefix {
   color: var(--green);
   font-size: 11px;
   font-weight: 600;
+}
+
+.conversation-queue-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.conversation-queue-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conversation-queue-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.conversation-queue-title {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.conversation-queue-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+
+.conversation-queue-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conversation-queue-remove {
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.conversation-queue-remove:hover {
+  color: var(--text);
 }
 
 .conversation-composer {
@@ -5450,7 +5523,8 @@ button.sbx-session-prefix {
   z-index: 30;
 }
 
-.conversation-detail-column {
-  max-width: 680px;
-  padding: 18px 22px 32px;
+@media (prefers-reduced-motion: reduce) {
+  .conversation-working-dots i {
+    animation: none;
+  }
 }

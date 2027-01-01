@@ -17,6 +17,12 @@ const RESOLVED_QUESTIONNAIRE_STATUSES = ['Answered', 'Dismissed', 'Stale'] as co
 
 export type ResolvedQuestionnaireStatus = (typeof RESOLVED_QUESTIONNAIRE_STATUSES)[number];
 
+export type ConversationSendMode = 'send' | 'queue' | 'steer';
+
+export function isConversationSendMode(value: unknown): value is ConversationSendMode {
+  return value === 'send' || value === 'queue' || value === 'steer';
+}
+
 export type ConversationMessageKind = 'humanMessage' | 'agentMessage';
 export type StoredConversationEntryKind = ConversationMessageKind | 'silentTurn';
 
@@ -99,6 +105,21 @@ export const EMPTY_CONVERSATION_SNAPSHOT: ConversationSnapshot = {
   legacy: false,
 };
 
+export function metersEqual(a: ConversationMeter | null, b: ConversationMeter | null): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (a === null || b === null) {
+    return false;
+  }
+  return (
+    a.contextTokens === b.contextTokens &&
+    a.contextWindow === b.contextWindow &&
+    a.contextPercent === b.contextPercent &&
+    a.sessionTokens === b.sessionTokens
+  );
+}
+
 export const CONVERSATION_COPY = {
   tabLabel: 'Conversation',
   humanLabel: 'You',
@@ -106,6 +127,8 @@ export const CONVERSATION_COPY = {
   legacyLabel: 'Legacy transcript · Earlier turn · read-only',
   working: 'Working…',
   empty: 'No conversation yet',
+  emptyBody:
+    'Messages you and the agent write will show up here. The agent\u2019s work still runs in Terminal.',
   composerPlaceholder: 'Describe what should happen next…',
   pendingQuestionnaireHeader: 'Pending Questionnaire',
   pendingRetroHeader: 'Pending Retro',
@@ -392,7 +415,7 @@ export function formatClockTime(value: string): string {
   return `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
-function questionCountLabel(count: number): string {
+export function questionCountLabel(count: number): string {
   return `${String(count)} ${count === 1 ? 'question' : 'questions'}`;
 }
 

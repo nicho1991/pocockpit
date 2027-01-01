@@ -118,9 +118,6 @@ function buildPendingCard(
   if (item.meta !== undefined) {
     card.append(createElement('p', 'conversation-pending-note', item.meta));
   }
-  if (item.context !== undefined) {
-    card.append(createElement('p', 'conversation-pending-context', item.context));
-  }
   if (item.questions !== undefined && item.questions.length > 0) {
     const list = createElement('ol', 'conversation-pending-questions');
     for (const question of item.questions) {
@@ -154,38 +151,51 @@ function buildItem(item: ConversationViewItem, actions: ConversationPaneActions)
   }
 }
 
-function buildSlashMenu(
-  composer: ConversationComposerModel,
-  actions: ConversationPaneActions,
-): HTMLElement {
-  const menu = createElement('div', 'slash-menu conversation-slash-menu');
+export function createSlashMenuElement(className = 'slash-menu'): HTMLElement {
+  const menu = createElement('div', className);
   menu.setAttribute('role', 'listbox');
   menu.setAttribute('aria-label', 'Slash commands');
-  const slash = composer.slashMenu;
-  if (slash?.visible !== true) {
+  menu.hidden = true;
+  return menu;
+}
+
+export interface SlashMenuRenderState {
+  readonly matches: readonly DraftCommand[];
+  readonly loading: boolean;
+  readonly visible: boolean;
+  readonly selectedIndex: number;
+}
+
+export function renderSlashMenuContent(
+  menu: HTMLElement,
+  state: SlashMenuRenderState | null,
+  onAccept: (command: DraftCommand) => void,
+): void {
+  if (state?.visible !== true) {
     menu.hidden = true;
-    return menu;
+    menu.replaceChildren();
+    return;
   }
-  if (slash.loading) {
+  menu.hidden = false;
+  if (state.loading) {
     const status = createElement('div', 'slash-menu-status', 'Loading commands…');
     status.setAttribute('role', 'status');
-    menu.append(status);
-    return menu;
+    menu.replaceChildren(status);
+    return;
   }
-  if (slash.matches.length === 0) {
+  if (state.matches.length === 0) {
     const status = createElement('div', 'slash-menu-status', 'No matching commands');
     status.setAttribute('role', 'status');
-    menu.append(status);
-    return menu;
+    menu.replaceChildren(status);
+    return;
   }
-  slash.matches.forEach((command, index) => {
-    const row = createElement(
-      'button',
-      `slash-command${index === slash.selectedIndex ? ' selected' : ''}`,
-    );
+  const rows: HTMLElement[] = [];
+  state.matches.forEach((command, index) => {
+    const selected = index === state.selectedIndex;
+    const row = createElement('button', `slash-command${selected ? ' selected' : ''}`);
     row.type = 'button';
     row.setAttribute('role', 'option');
-    row.setAttribute('aria-selected', String(index === slash.selectedIndex));
+    row.setAttribute('aria-selected', String(selected));
     row.dataset['command'] = command.name;
     row.append(createElement('span', 'slash-command-name', `/${command.name}`));
     if (command.argumentHint !== undefined && command.argumentHint.length > 0) {
@@ -198,10 +208,19 @@ function buildSlashMenu(
       event.preventDefault();
     });
     row.addEventListener('click', () => {
-      actions.onAcceptSlash(command);
+      onAccept(command);
     });
-    menu.append(row);
+    rows.push(row);
   });
+  menu.replaceChildren(...rows);
+}
+
+function buildSlashMenu(
+  composer: ConversationComposerModel,
+  actions: ConversationPaneActions,
+): HTMLElement {
+  const menu = createSlashMenuElement('slash-menu conversation-slash-menu');
+  renderSlashMenuContent(menu, composer.slashMenu, actions.onAcceptSlash);
   return menu;
 }
 
@@ -251,6 +270,41 @@ function attachComposerKeyboard(
   });
 }
 
+function buildQueueTray(
+  view: ConversationViewModel,
+  actions: ConversationPaneActions,
+): HTMLElement | null {
+  if (!view.steeringSent && view.queue.count === 0) {
+    return null;
+  }
+  const tray = createElement('div', 'conversation-queue-tray');
+  tray.setAttribute('aria-live', 'polite');
+  if (view.steeringSent) {
+    const chip = createElement('div', 'conversation-steer-chip', 'Steering sent');
+    chip.setAttribute('role', 'status');
+    tray.append(chip);
+  }
+  if (view.queue.count > 0) {
+    const head = createElement('div', 'conversation-queue-head');
+    head.append(
+      createElement('span', 'conversation-queue-pill', view.queue.label ?? ''),
+      createElement('span', 'conversation-queue-title', 'Queued messages'),
+    );
+    tray.append(head);
+    for (const item of view.queue.items) {
+      const row = createElement('div', 'conversation-queue-row');
+      row.append(createElement('span', 'conversation-queue-text', item.text));
+      const remove = createButton('Remove', 'conversation-queue-remove');
+      remove.addEventListener('click', () => {
+        actions.onRemoveQueued(item.kind, item.index, item.text);
+      });
+      row.append(remove);
+      tray.append(row);
+    }
+  }
+  return tray;
+}
+
 function buildComposer(
   view: ConversationViewModel,
   actions: ConversationPaneActions,
@@ -261,10 +315,9 @@ function buildComposer(
   }
   const host = createElement('div', 'conversation-composer');
   const inner = createElement('div', 'conversation-composer-inner');
-  if (view.steeringSent) {
-    const chip = createElement('div', 'conversation-steer-chip', 'Steering sent');
-    chip.setAttribute('role', 'status');
-    inner.append(chip);
+  const tray = buildQueueTray(view, actions);
+  if (tray !== null) {
+    inner.append(tray);
   }
   const box = createElement('div', 'conversation-composer-box');
   box.append(buildSlashMenu(composer, actions));
@@ -293,6 +346,55 @@ function buildComposer(
   return host;
 }
 
+const SCROLL_BOTTOM_TOLERANCE = 8;
+
+function isPendingCard(item: ConversationViewItem): boolean {
+  return item.kind === 'pendingQuestionnaire' || item.kind === 'pendingRetro';
+}
+
+function threadSignature(view: ConversationViewModel): string {
+  const items = view.items
+    .map((item) => `${item.kind}:${item.id}:${item.meta ?? ''}:${item.text}`)
+    .join('|');
+  return `${view.state}|${view.working ? 'working' : 'idle'}|${items}|${String(
+    view.legacy?.turns.length ?? 0,
+  )}`;
+}
+
+export function updateConversationComposer(
+  container: HTMLElement,
+  view: ConversationViewModel,
+  actions: ConversationPaneActions,
+): void {
+  const composer = view.composer;
+  if (composer === null) {
+    return;
+  }
+  const box = container.querySelector<HTMLElement>('.conversation-composer-box');
+  const prompt = container.querySelector<HTMLTextAreaElement>('#conversation-prompt');
+  if (box === null || prompt === null) {
+    return;
+  }
+  if (prompt.value !== composer.value) {
+    prompt.value = composer.value;
+  }
+  const menu = buildSlashMenu(composer, actions);
+  const currentMenu = box.querySelector('.conversation-slash-menu');
+  if (currentMenu !== null) {
+    currentMenu.replaceWith(menu);
+  } else {
+    box.prepend(menu);
+  }
+  const send = box.querySelector<HTMLButtonElement>('.conversation-send');
+  if (send !== null) {
+    send.disabled = composer.value.trim().length === 0;
+  }
+  const hint = box.querySelector<HTMLElement>('.conversation-hint');
+  if (hint !== null) {
+    hint.textContent = composer.hint;
+  }
+}
+
 export function renderConversationPane(
   container: HTMLElement,
   view: ConversationViewModel,
@@ -300,6 +402,14 @@ export function renderConversationPane(
 ): void {
   container.hidden = false;
   container.classList.add('conversation-pane');
+  const previousScroll = container.querySelector<HTMLElement>('.conversation-scroll');
+  const previousTop = previousScroll?.scrollTop ?? null;
+  const wasAtBottom =
+    previousScroll !== null &&
+    previousScroll.scrollTop + previousScroll.clientHeight >=
+      previousScroll.scrollHeight - SCROLL_BOTTOM_TOLERANCE;
+  const signature = threadSignature(view);
+  const signatureChanged = container.dataset['threadSignature'] !== signature;
   const scroll = createElement('div', 'conversation-scroll');
   const thread = createElement('div', 'conversation-thread');
   if (view.state === 'empty') {
@@ -307,13 +417,18 @@ export function renderConversationPane(
     empty.append(
       createElement('h2', 'conversation-empty-title', view.emptyTitle ?? CONVERSATION_COPY.empty),
     );
+    if (view.emptyBody !== null) {
+      empty.append(createElement('p', 'conversation-empty-body', view.emptyBody));
+    }
     thread.append(empty);
   }
   if (view.legacy !== null) {
     thread.append(buildLegacy(view.legacy));
   }
   for (const item of view.items) {
-    thread.append(buildItem(item, actions));
+    if (!isPendingCard(item)) {
+      thread.append(buildItem(item, actions));
+    }
   }
   if (view.working) {
     const working = createElement('div', 'conversation-working');
@@ -326,11 +441,22 @@ export function renderConversationPane(
     working.append(dots, createElement('span', '', view.workingLabel));
     thread.append(working);
   }
+  for (const item of view.items) {
+    if (isPendingCard(item)) {
+      thread.append(buildItem(item, actions));
+    }
+  }
   scroll.append(thread);
   const composer = buildComposer(view, actions);
   const children: HTMLElement[] = [buildHeader(view), scroll];
   if (composer !== null) {
     children.push(composer);
   }
+  container.dataset['threadSignature'] = signature;
   container.replaceChildren(...children);
+  if (previousTop === null || wasAtBottom || signatureChanged) {
+    scroll.scrollTop = scroll.scrollHeight;
+  } else {
+    scroll.scrollTop = previousTop;
+  }
 }

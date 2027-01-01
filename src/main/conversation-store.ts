@@ -4,6 +4,7 @@ import {
   CONVERSATION_SILENT_TURN_TEXT,
   CONVERSATIONS_STATE_VERSION,
   buildConversationEntries,
+  metersEqual,
   serializeConversationsState,
   toResolvedQuestionnaireEntry,
 } from '../shared/conversation';
@@ -51,6 +52,7 @@ export interface ConversationStore {
   setLegacy(sessionId: string, turns: readonly LegacyTurn[]): void;
   records(sessionId: string): readonly ConversationRecord[];
   onChanged(listener: (snapshot: ConversationSnapshot) => void): () => void;
+  dispose(): void;
 }
 
 function logConversationStoreError(message: string, error: unknown): void {
@@ -68,21 +70,6 @@ const EMPTY_RUNTIME: SessionRuntimeState = { working: false, meter: null, legacy
 interface QuestionnairePart {
   readonly pending: PendingQuestionnaire | null;
   readonly resolved: readonly ResolvedQuestionnaireEntry[];
-}
-
-function metersEqual(a: ConversationMeter | null, b: ConversationMeter | null): boolean {
-  if (a === b) {
-    return true;
-  }
-  if (a === null || b === null) {
-    return false;
-  }
-  return (
-    a.contextTokens === b.contextTokens &&
-    a.contextWindow === b.contextWindow &&
-    a.contextPercent === b.contextPercent &&
-    a.sessionTokens === b.sessionTokens
-  );
 }
 
 function legacyTurnsEqual(a: readonly LegacyTurn[], b: readonly LegacyTurn[]): boolean {
@@ -168,7 +155,7 @@ export function createConversationStore(options: ConversationStoreOptions): Conv
     state = { ...state, sessions: { ...state.sessions, [sessionId]: records } };
   };
 
-  questionnaires?.onChanged((snapshot) => {
+  const unsubscribeQuestionnaires = questionnaires?.onChanged((snapshot) => {
     emit(snapshot.sessionId);
   });
 
@@ -237,6 +224,10 @@ export function createConversationStore(options: ConversationStoreOptions): Conv
       return () => {
         listeners.delete(listener);
       };
+    },
+    dispose() {
+      unsubscribeQuestionnaires?.();
+      listeners.clear();
     },
   };
 }

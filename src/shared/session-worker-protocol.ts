@@ -26,7 +26,7 @@ export type MainToWorkerMessage =
       readonly cols: number;
       readonly rows: number;
     }
-  | { readonly type: 'input'; readonly data: string }
+  | { readonly type: 'input'; readonly data: string; readonly origin?: 'conversation' }
   | { readonly type: 'submit'; readonly text: string }
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
   | {
@@ -198,7 +198,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   }
   if (type === 'input') {
     const data = value['data'];
-    return isNonEmptyString(data) ? { type: 'input', data } : null;
+    const origin = value['origin'];
+    if (!isNonEmptyString(data)) {
+      return null;
+    }
+    if (origin === undefined) {
+      return { type: 'input', data };
+    }
+    return origin === 'conversation' ? { type: 'input', data, origin } : null;
   }
   if (type === 'submit') {
     const text = value['text'];
@@ -393,8 +400,7 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
     return isNonEmptyString(id) ? { type: 'questionnaire-stale', id } : null;
   }
   if (type === 'conversation-message') {
-    // Only the agent or the silent-turn safety net may author Conversation records from a worker;
-    // human messages are recorded by the main process so a worker can never spoof or duplicate them.
+    // Worker records are agent-authored only; main records human messages.
     const record = parseConversationRecord(value['record']);
     if (record === null || record.kind === 'humanMessage') {
       return null;

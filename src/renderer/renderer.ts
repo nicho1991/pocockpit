@@ -11,7 +11,6 @@ import type { ArtifactSnapshot } from '../shared/attachment-store';
 import { EMPTY_CATALOG } from '../shared/bridge';
 import { EMPTY_CONVERSATION_SNAPSHOT } from '../shared/conversation';
 import type { ConversationSnapshot } from '../shared/conversation';
-import type { SessionSummary } from '../shared/session';
 import type {
   CatalogSnapshot,
   QuestionnaireSnapshot,
@@ -125,7 +124,12 @@ import { createSandboxesPane } from './sandboxes';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
-import { renderConversationPane } from './conversation';
+import {
+  createSlashMenuElement,
+  renderConversationPane,
+  renderSlashMenuContent,
+  updateConversationComposer,
+} from './conversation';
 import type { ConversationPaneActions } from './conversation';
 import {
   acceptConversationSlashCommand,
@@ -137,6 +141,7 @@ import type {
   ConversationCardAction,
   ConversationSendAction,
   ConversationSlashMenuModel,
+  ConversationViewModel,
 } from './conversation-model';
 import {
   SETTINGS_RAIL_BUTTON_ID,
@@ -273,6 +278,7 @@ interface ConversationUiState {
   commandsDirectory: string | null;
   steeringSessionId: string | null;
   steeringTimer: number | null;
+  sending: boolean;
 }
 const conversationUi: ConversationUiState = {
   composerSessionId: null,
@@ -284,6 +290,7 @@ const conversationUi: ConversationUiState = {
   commandsDirectory: null,
   steeringSessionId: null,
   steeringTimer: null,
+  sending: false,
 };
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
@@ -919,6 +926,7 @@ function resetConversationComposerState(): void {
     conversationUi.steeringTimer = null;
   }
   conversationUi.steeringSessionId = null;
+  conversationUi.sending = false;
 }
 
 function conversationComposerDraftFor(sessionId: string): string {
@@ -945,6 +953,9 @@ function ensureConversationSnapshot(sessionId: string | null): void {
 }
 
 function applyConversationSnapshot(snapshot: ConversationSnapshot): void {
+  if (snapshot.sessionId.length === 0) {
+    return;
+  }
   sessionConversations.set(snapshot.sessionId, snapshot);
   if (snapshot.sessionId === catalog.focusedSessionId) {
     render(false);
@@ -1039,7 +1050,7 @@ function handleConversationComposerInput(value: string): void {
   if (detectSlashCommandQuery(value) !== null) {
     ensureConversationCommands(sessionId);
   }
-  render(false);
+  patchConversationComposerForFocused();
 }
 
 function acceptConversationSlashCompletion(command: DraftCommand): void {
@@ -1120,7 +1131,7 @@ function handleConversationSlashMenuKey(event: KeyboardEvent): boolean {
     if (selected === undefined) {
       return false;
     }
-    conversationUi.composerDraft = completeDraftCommand(prompt, selected);
+    conversationUi.composerDraft = acceptConversationSlashCommand(prompt, selected);
     conversationUi.menuIndex = 0;
     conversationUi.menuDismissedFor = null;
     void performConversationSend(conversationUi.composerDraft, conversationComposerMode(sessionId));
@@ -1139,15 +1150,18 @@ async function performConversationSend(text: string, mode: ConversationSendActio
     return;
   }
   const resolved = conversationPromptForSend(text).trim();
-  if (resolved.length === 0) {
+  if (resolved.length === 0 || conversationUi.sending) {
     return;
   }
+  conversationUi.sending = true;
   let accepted = false;
   try {
     accepted = await window.pocockpit.sendConversationMessage(sessionId, resolved, mode);
   } catch (error: unknown) {
     console.error('[pocockpit] failed to send the Conversation message:', error);
     return;
+  } finally {
+    conversationUi.sending = false;
   }
   if (!accepted) {
     return;
@@ -1188,30 +1202,8 @@ function openQuestionsFromConversation(action: ConversationCardAction): void {
   render();
 }
 
-function renderConversationPaneForFocused(
-  sessionId: string,
-  session: SessionSummary | undefined,
-  focusComposer: boolean,
-): void {
-  const activeElement = document.activeElement;
-  const composerWasFocused =
-    activeElement instanceof HTMLTextAreaElement && activeElement.id === 'conversation-prompt';
-  const selectionStart = composerWasFocused ? activeElement.selectionStart : null;
-  const selectionEnd = composerWasFocused ? activeElement.selectionEnd : null;
-  const snapshot = sessionConversations.get(sessionId) ?? {
-    ...EMPTY_CONVERSATION_SNAPSHOT,
-    sessionId,
-  };
-  const prompt = conversationComposerDraftFor(sessionId);
-  const view = buildConversationViewModel({
-    snapshot,
-    generating: session?.generating === true,
-    queue: session?.queue,
-    steeringSent: conversationUi.steeringSessionId === sessionId,
-    composerDraft: prompt,
-    slashMenu: currentConversationSlashMenu(prompt),
-  });
-  const actions: ConversationPaneActions = {
+function conversationPaneActions(): ConversationPaneActions {
+  return {
     onCardAction: openQuestionsFromConversation,
     onSend: (text: string, mode: ConversationSendAction): void => {
       void performConversationSend(text, mode);
@@ -1225,6 +1217,45 @@ function renderConversationPaneForFocused(
     onSlashMenuKey: handleConversationSlashMenuKey,
     onAcceptSlash: acceptConversationSlashCompletion,
   };
+}
+
+function conversationViewForFocused(sessionId: string): ConversationViewModel {
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  const snapshot = sessionConversations.get(sessionId) ?? {
+    ...EMPTY_CONVERSATION_SNAPSHOT,
+    sessionId,
+  };
+  const prompt = conversationComposerDraftFor(sessionId);
+  return buildConversationViewModel({
+    snapshot,
+    generating: session?.generating === true,
+    queue: session?.queue,
+    steeringSent: conversationUi.steeringSessionId === sessionId,
+    composerDraft: prompt,
+    slashMenu: currentConversationSlashMenu(prompt),
+  });
+}
+
+function patchConversationComposerForFocused(): void {
+  const sessionId = catalog.focusedSessionId;
+  if (sessionId === null || conversationPane.hidden) {
+    return;
+  }
+  updateConversationComposer(
+    conversationPane,
+    conversationViewForFocused(sessionId),
+    conversationPaneActions(),
+  );
+}
+
+function renderConversationPaneForFocused(sessionId: string, focusComposer: boolean): void {
+  const activeElement = document.activeElement;
+  const composerWasFocused =
+    activeElement instanceof HTMLTextAreaElement && activeElement.id === 'conversation-prompt';
+  const selectionStart = composerWasFocused ? activeElement.selectionStart : null;
+  const selectionEnd = composerWasFocused ? activeElement.selectionEnd : null;
+  const view = conversationViewForFocused(sessionId);
+  const actions = conversationPaneActions();
   conversationPane.hidden = false;
   renderConversationPane(conversationPane, view, actions);
   if (composerWasFocused) {
@@ -1709,8 +1740,8 @@ function syncMainPane(focusTerminal = true): void {
       return;
     }
     idlePane.hidden = true;
-    queuePanel.hidden = pendingQuestionnaire !== null;
-    renderConversationPaneForFocused(focusedId, focusedSession, focusTerminal);
+    queuePanel.hidden = true;
+    renderConversationPaneForFocused(focusedId, focusTerminal);
     return;
   }
   hideConversationPane();
@@ -2396,51 +2427,15 @@ function updateSlashMenu(): void {
     return;
   }
   const menu = currentSlashMenu();
-  if (menu?.visible !== true) {
-    container.hidden = true;
-    container.replaceChildren();
+  if (menu === null) {
+    renderSlashMenuContent(container, null, acceptSlashCompletion);
     return;
   }
-  container.hidden = false;
-  if (menu.loading) {
-    const status = createElement('div', 'slash-menu-status', 'Loading commands…');
-    status.setAttribute('role', 'status');
-    container.replaceChildren(status);
-    return;
-  }
-  if (menu.matches.length === 0) {
-    const status = createElement('div', 'slash-menu-status', 'No matching commands');
-    status.setAttribute('role', 'status');
-    container.replaceChildren(status);
-    return;
-  }
-  const selectedIndex = selectedMenuIndex(menu.matches.length);
-  const rows: HTMLElement[] = [];
-  menu.matches.forEach((command, index) => {
-    const button = createElement(
-      'button',
-      `slash-command${index === selectedIndex ? ' selected' : ''}`,
-    );
-    button.type = 'button';
-    button.setAttribute('role', 'option');
-    button.setAttribute('aria-selected', String(index === selectedIndex));
-    button.dataset['command'] = command.name;
-    button.append(createElement('span', 'slash-command-name', `/${command.name}`));
-    if (command.argumentHint !== undefined && command.argumentHint.length > 0) {
-      button.append(createElement('span', 'slash-command-hint', command.argumentHint));
-    }
-    if (command.description !== undefined && command.description.length > 0) {
-      button.append(createElement('span', 'slash-command-desc', command.description));
-    }
-    button.addEventListener('mousedown', (event) => {
-      event.preventDefault();
-    });
-    button.addEventListener('click', () => {
-      acceptSlashCompletion(command);
-    });
-    rows.push(button);
-  });
-  container.replaceChildren(...rows);
+  renderSlashMenuContent(
+    container,
+    { ...menu, selectedIndex: selectedMenuIndex(menu.matches.length) },
+    acceptSlashCompletion,
+  );
 }
 
 function handlePromptKeydown(event: KeyboardEvent): void {
@@ -2825,10 +2820,7 @@ function renderDraftPane(): void {
     updateSlashMenu();
   });
   prompt.addEventListener('keydown', handlePromptKeydown);
-  const menu = createElement('div', 'slash-menu');
-  menu.setAttribute('role', 'listbox');
-  menu.setAttribute('aria-label', 'Slash commands');
-  menu.hidden = true;
+  const menu = createSlashMenuElement();
   draftUi.promptElement = prompt;
   draftUi.menuElement = menu;
   composer.append(prompt, menu);
@@ -3329,6 +3321,13 @@ function renderQueuePanel(): void {
     messageHint.textContent = '';
     return;
   }
+  if (activeMainTab === 'conversation') {
+    queuePanel.hidden = true;
+    queuedTray.hidden = true;
+    queuedTray.replaceChildren();
+    messageHint.textContent = '';
+    return;
+  }
   const focusedId = catalog.focusedSessionId;
   const session =
     focusedId === null ? undefined : catalog.sessions.find((entry) => entry.id === focusedId);
@@ -3340,8 +3339,7 @@ function renderQueuePanel(): void {
     return;
   }
   queuePanel.hidden = false;
-  messageHint.textContent =
-    activeMainTab === 'conversation' ? '' : messageHintFor(session.generating === true);
+  messageHint.textContent = messageHintFor(session.generating === true);
   const entries = queueEntries(session.queue);
   if (entries.length === 0) {
     queuedTray.hidden = true;

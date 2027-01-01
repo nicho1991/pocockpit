@@ -47,12 +47,17 @@ function isFinalAssistantMessage(message: Record<string, unknown>): boolean {
   return message['role'] === 'assistant' && message['stopReason'] === 'stop';
 }
 
+function entryTimestamp(entry: Record<string, unknown>): string | null {
+  const raw = entry['timestamp'];
+  return typeof raw === 'string' && raw.trim().length > 0 ? raw : null;
+}
+
 function entryBeforeCutoff(entry: Record<string, unknown>, cutoffIso: string | undefined): boolean {
   if (cutoffIso === undefined) {
     return true;
   }
-  const raw = entry['timestamp'];
-  if (typeof raw !== 'string' || raw.trim().length === 0) {
+  const raw = entryTimestamp(entry);
+  if (raw === null) {
     // Older entries without timestamps are tolerated as legacy content.
     return true;
   }
@@ -64,7 +69,41 @@ function entryBeforeCutoff(entry: Record<string, unknown>, cutoffIso: string | u
   return raw < cutoffIso;
 }
 
-function projectEntries(jsonlContent: string, cutoffIso: string | undefined): LegacyTurn[] {
+function turnStartBeforeCutoff(
+  entries: readonly Record<string, unknown>[],
+  cutoffIso: string,
+): number {
+  const cutoffTime = Date.parse(cutoffIso);
+  let boundary = -1;
+  entries.forEach((entry, index) => {
+    if (entry['type'] !== 'message') {
+      return;
+    }
+    const message = entry['message'];
+    if (!isRecord(message) || message['role'] !== 'user') {
+      return;
+    }
+    const raw = entryTimestamp(entry);
+    if (raw === null) {
+      return;
+    }
+    const entryTime = Date.parse(raw);
+    if (Number.isFinite(cutoffTime) && Number.isFinite(entryTime)) {
+      if (entryTime <= cutoffTime) {
+        boundary = index;
+      }
+    } else if (raw <= cutoffIso) {
+      boundary = index;
+    }
+  });
+  return boundary;
+}
+
+function projectEntries(
+  jsonlContent: string,
+  cutoffIso: string | undefined,
+  excludeTurn: boolean,
+): LegacyTurn[] {
   const turns: LegacyTurn[] = [];
   let pendingAssistant: string | null = null;
   const flushAssistant = (): void => {
@@ -73,10 +112,19 @@ function projectEntries(jsonlContent: string, cutoffIso: string | undefined): Le
       pendingAssistant = null;
     }
   };
+  const entries = parseEntries(jsonlContent);
+  const boundaryIndex =
+    excludeTurn && cutoffIso !== undefined ? turnStartBeforeCutoff(entries, cutoffIso) : -1;
 
-  for (const entry of parseEntries(jsonlContent)) {
-    if (!entryBeforeCutoff(entry, cutoffIso)) {
-      continue;
+  for (const [index, entry] of entries.entries()) {
+    if (cutoffIso !== undefined) {
+      if (excludeTurn) {
+        if (entryTimestamp(entry) !== null && index >= boundaryIndex) {
+          continue;
+        }
+      } else if (!entryBeforeCutoff(entry, cutoffIso)) {
+        continue;
+      }
     }
     if (entry['type'] !== 'message') {
       continue;
@@ -104,26 +152,28 @@ function projectEntries(jsonlContent: string, cutoffIso: string | undefined): Le
 
 // Tolerant read-only projection: user prompts and the last stop-reason assistant text before the next prompt.
 export function projectLegacyTranscript(jsonlContent: string): LegacyTurn[] {
-  return projectEntries(jsonlContent, undefined);
+  return projectEntries(jsonlContent, undefined, false);
 }
 
-// Deterministic cutoff projection: only transcript entries strictly before the first Conversation record.
+// Deterministic cutoff projection before the first Conversation record; excludeTurn drops the turn containing it.
 export function projectLegacyTranscriptBefore(
   jsonlContent: string,
   cutoffIso: string,
+  excludeTurn = false,
 ): LegacyTurn[] {
-  return projectEntries(jsonlContent, cutoffIso);
+  return projectEntries(jsonlContent, cutoffIso, excludeTurn);
 }
 
 export async function readLegacyTranscript(
   filePath: string,
   cutoffIso?: string,
+  excludeTurn = false,
 ): Promise<LegacyTurn[]> {
   try {
     const content = await readFile(filePath, 'utf8');
     return cutoffIso === undefined
       ? projectLegacyTranscript(content)
-      : projectLegacyTranscriptBefore(content, cutoffIso);
+      : projectLegacyTranscriptBefore(content, cutoffIso, excludeTurn);
   } catch {
     return [];
   }

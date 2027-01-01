@@ -17,6 +17,7 @@ import {
   createQuestionnaireExtension,
 } from './questionnaire-extension';
 import { TALK_HARNESS_NOTE, createConversationExtension } from './conversation-extension';
+import { metersEqual } from '../shared/conversation';
 import type { ConversationMeter } from '../shared/conversation';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
 import type { ProjectSummary } from '../shared/project';
@@ -557,15 +558,6 @@ function meterFromSession(session: SessionEventSource): ConversationMeter {
   };
 }
 
-function metersEqual(a: ConversationMeter, b: ConversationMeter): boolean {
-  return (
-    a.contextTokens === b.contextTokens &&
-    a.contextWindow === b.contextWindow &&
-    a.contextPercent === b.contextPercent &&
-    a.sessionTokens === b.sessionTokens
-  );
-}
-
 interface SessionNamingApi {
   setSessionName?: (name: string) => void;
 }
@@ -654,7 +646,11 @@ function subscribePiSessionEvents(
       });
       return;
     }
-    if (event.type === 'entry_appended' || event.type === 'message_end') {
+    if (
+      event.type === 'entry_appended' ||
+      event.type === 'message_end' ||
+      event.type === 'turn_end'
+    ) {
       emitSession(session, false);
       refreshStats(session);
       return;

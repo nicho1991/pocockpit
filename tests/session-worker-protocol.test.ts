@@ -74,6 +74,16 @@ describe('parseMainToWorkerMessage', () => {
       type: 'input',
       data: 'ls\r',
     });
+    expect(
+      parseMainToWorkerMessage({ type: 'input', data: 'hello\r', origin: 'conversation' }),
+    ).toEqual({
+      type: 'input',
+      data: 'hello\r',
+      origin: 'conversation',
+    });
+    expect(
+      parseMainToWorkerMessage({ type: 'input', data: 'hello\r', origin: 'other' }),
+    ).toBeNull();
     expect(parseMainToWorkerMessage({ type: 'resize', cols: 120, rows: 40 })).toEqual({
       type: 'resize',
       cols: 120,

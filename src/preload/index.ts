@@ -2,7 +2,6 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   EMPTY_CATALOG,
-  EMPTY_CONVERSATION_SNAPSHOT,
   IPC_CHANNELS,
   isClipboardText,
   isProjectSelection,
@@ -602,12 +601,12 @@ const bridge: PocockpitBridge = {
     if (request === null) {
       throw new Error('Refused to send an invalid Conversation snapshot request');
     }
-    try {
-      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSnapshot, request);
-      return parseConversationSnapshot(payload) ?? EMPTY_CONVERSATION_SNAPSHOT;
-    } catch {
-      return EMPTY_CONVERSATION_SNAPSHOT;
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSnapshot, request);
+    const snapshot = parseConversationSnapshot(payload);
+    if (snapshot === null || snapshot.sessionId.length === 0) {
+      throw new Error('Refused to accept an invalid Conversation snapshot');
     }
+    return snapshot;
   },
   async sendConversationMessage(
     sessionId: string,
@@ -625,23 +624,13 @@ const bridge: PocockpitBridge = {
       return false;
     }
   },
-  onConversationChanged(listener): () => void {
-    const handler = (_event: unknown, payload: unknown): void => {
+  onConversationChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.conversationChanged, (_event: unknown, payload: unknown) => {
       const snapshot = parseConversationSnapshot(payload);
       if (snapshot !== null) {
         listener(snapshot);
       }
-    };
-    ipcRenderer.on(IPC_CHANNELS.conversationChanged, handler);
-    const removable = ipcRenderer as {
-      readonly removeListener?: (
-        channel: string,
-        listener: (event: unknown, payload: unknown) => void,
-      ) => void;
-    };
-    return () => {
-      removable.removeListener?.(IPC_CHANNELS.conversationChanged, handler);
-    };
+    });
   },
   async scanFootprint(): Promise<FootprintScanResult> {
     try {

@@ -206,7 +206,6 @@ describe('SessionManager Conversation integration', () => {
         createdAt: '2025-02-01T00:00:02.000Z',
       },
     });
-    // Duplicate worker record ids are ignored.
     worker.emit({
       type: 'conversation-message',
       record: {
@@ -288,7 +287,11 @@ describe('SessionManager Conversation integration', () => {
     worker.sent.length = 0;
 
     expect(harness.manager.sendConversationMessage('a1', '  Hello there  ', 'send')).toBe(true);
-    expect(worker.sent.at(-1)).toEqual({ type: 'input', data: 'Hello there\r' });
+    expect(worker.sent.at(-1)).toEqual({
+      type: 'input',
+      data: 'Hello there\r',
+      origin: 'conversation',
+    });
 
     expect(harness.manager.sendConversationMessage('a1', '   ')).toBe(false);
     expect(harness.manager.sendConversationMessage('a1', 'x'.repeat(8001))).toBe(false);
@@ -298,9 +301,17 @@ describe('SessionManager Conversation integration', () => {
     worker.emit({ type: 'state', generating: true, queue: { steering: [], followUp: [] } });
     worker.sent.length = 0;
     expect(harness.manager.sendConversationMessage('a1', 'Wait your turn', 'queue')).toBe(true);
-    expect(worker.sent.at(-1)).toEqual({ type: 'input', data: 'Wait your turn\r' });
+    expect(worker.sent.at(-1)).toEqual({
+      type: 'input',
+      data: 'Wait your turn\r',
+      origin: 'conversation',
+    });
     expect(harness.manager.sendConversationMessage('a1', 'Change course', 'steer')).toBe(true);
-    expect(worker.sent.at(-1)).toEqual({ type: 'input', data: 'Change course\x1b\r' });
+    expect(worker.sent.at(-1)).toEqual({
+      type: 'input',
+      data: 'Change course\x1b\r',
+      origin: 'conversation',
+    });
 
     const snapshot = await harness.manager.getConversationSnapshot('a1');
     const humans = snapshot.entries.filter((entry) => entry.kind === 'humanMessage');
@@ -355,7 +366,6 @@ describe('SessionManager Conversation integration', () => {
     worker.emitExit(0);
     expect((await harness.manager.getConversationSnapshot('a1')).working).toBe(false);
 
-    // Focusing again replaces the runtime; the Conversation records persist.
     expect(harness.manager.focusSession('a1')).toBe(true);
     expect(harness.workers).toHaveLength(2);
     const replacement = harness.workers[1];
@@ -460,6 +470,318 @@ describe('SessionManager Conversation integration', () => {
     expect(afterRecord.legacyTurns).toEqual([
       { role: 'user', text: 'Old prompt' },
       { role: 'assistant', text: 'Old answer.' },
+    ]);
+  });
+
+  it('keeps the first talk-era turn out of the legacy block when its first record is agent-authored', async () => {
+    const directory = tempDirectory();
+    const transcriptPath = path.join(directory, 'a1.jsonl');
+    writeFileSync(
+      transcriptPath,
+      jsonl([
+        {
+          type: 'session',
+          version: 3,
+          id: 'a1',
+          timestamp: '2025-01-01T00:00:00.000Z',
+          cwd: '/work/alpha',
+        },
+        {
+          type: 'message',
+          id: 'e1',
+          parentId: null,
+          timestamp: '2025-01-01T00:00:01.000Z',
+          message: { role: 'user', content: 'Old prompt', timestamp: 1 },
+        },
+        {
+          type: 'message',
+          id: 'e2',
+          parentId: 'e1',
+          timestamp: '2025-01-01T00:00:02.000Z',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Old answer.' }],
+            stopReason: 'stop',
+            timestamp: 2,
+          },
+        },
+        {
+          type: 'message',
+          id: 'e3',
+          parentId: 'e2',
+          timestamp: '2025-06-01T00:00:01.000Z',
+          message: { role: 'user', content: 'New prompt', timestamp: 3 },
+        },
+        {
+          type: 'message',
+          id: 'e4',
+          parentId: 'e3',
+          timestamp: '2025-06-01T00:00:02.000Z',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'New answer.' }],
+            stopReason: 'stop',
+            timestamp: 4,
+          },
+        },
+      ]),
+      'utf8',
+    );
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcriptPath,
+          workingDirectory: '/work/alpha',
+          modifiedAt: '2025-06-01T00:00:02.000Z',
+        },
+      ],
+    });
+    await harness.refresh();
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    const worker = requireWorker(harness);
+    harness.setNow('2025-06-01T00:00:03.000Z');
+    worker.emit({
+      type: 'conversation-message',
+      record: {
+        id: 'w-1',
+        kind: 'agentMessage',
+        text: 'Talk reply.',
+        createdAt: '2025-06-01T00:00:03.000Z',
+      },
+    });
+
+    const snapshot = await harness.manager.getConversationSnapshot('a1');
+    expect(snapshot.entries.some((entry) => entry.kind === 'agentMessage')).toBe(true);
+    expect(snapshot.legacyTurns).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+    ]);
+  });
+
+  it('keeps the first talk-era turn out of the legacy block when its first record is a silent turn', async () => {
+    const directory = tempDirectory();
+    const transcriptPath = path.join(directory, 'a1.jsonl');
+    writeFileSync(
+      transcriptPath,
+      jsonl([
+        {
+          type: 'session',
+          version: 3,
+          id: 'a1',
+          timestamp: '2025-01-01T00:00:00.000Z',
+          cwd: '/work/alpha',
+        },
+        {
+          type: 'message',
+          id: 'e1',
+          parentId: null,
+          timestamp: '2025-01-01T00:00:01.000Z',
+          message: { role: 'user', content: 'Old prompt', timestamp: 1 },
+        },
+        {
+          type: 'message',
+          id: 'e2',
+          parentId: 'e1',
+          timestamp: '2025-01-01T00:00:02.000Z',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Old answer.' }],
+            stopReason: 'stop',
+            timestamp: 2,
+          },
+        },
+        {
+          type: 'message',
+          id: 'e3',
+          parentId: 'e2',
+          timestamp: '2025-06-01T00:00:01.000Z',
+          message: { role: 'user', content: 'Silent-era prompt', timestamp: 3 },
+        },
+        {
+          type: 'message',
+          id: 'e4',
+          parentId: 'e3',
+          timestamp: '2025-06-01T00:00:02.000Z',
+          message: {
+            role: 'assistant',
+            content: [{ type: 'text', text: 'Silent-era answer.' }],
+            stopReason: 'stop',
+            timestamp: 4,
+          },
+        },
+      ]),
+      'utf8',
+    );
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcriptPath,
+          workingDirectory: '/work/alpha',
+          modifiedAt: '2025-06-01T00:00:02.000Z',
+        },
+      ],
+    });
+    await harness.refresh();
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    const worker = requireWorker(harness);
+    harness.setNow('2025-06-01T00:00:03.000Z');
+    worker.emit({
+      type: 'conversation-message',
+      record: {
+        id: 'w-silent',
+        kind: 'silentTurn',
+        text: 'The agent ended its turn without a conversation message.',
+        createdAt: '2025-06-01T00:00:03.000Z',
+      },
+    });
+
+    const snapshot = await harness.manager.getConversationSnapshot('a1');
+    expect(snapshot.legacyTurns).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+    ]);
+  });
+
+  it('refreshes the legacy block when the first Conversation record appears and when the transcript grows', async () => {
+    const directory = tempDirectory();
+    const transcriptPath = path.join(directory, 'a1.jsonl');
+    const entry = (id: string, timestamp: string, message: Record<string, unknown>): unknown => ({
+      type: 'message',
+      id,
+      parentId: null,
+      timestamp,
+      message,
+    });
+    const legacyLines = [
+      {
+        type: 'session',
+        version: 3,
+        id: 'a1',
+        timestamp: '2025-01-01T00:00:00.000Z',
+        cwd: '/work/alpha',
+      },
+      entry('e1', '2025-01-01T00:00:01.000Z', {
+        role: 'user',
+        content: 'Old prompt',
+        timestamp: 1,
+      }),
+      entry('e2', '2025-01-01T00:00:02.000Z', {
+        role: 'assistant',
+        content: [{ type: 'text', text: 'Old answer.' }],
+        stopReason: 'stop',
+        timestamp: 2,
+      }),
+    ];
+    writeFileSync(transcriptPath, jsonl(legacyLines), 'utf8');
+    const harness = createHarness({
+      discovered: [
+        {
+          id: 'a1',
+          path: transcriptPath,
+          workingDirectory: '/work/alpha',
+          modifiedAt: '2025-01-01T00:00:02.000Z',
+        },
+      ],
+    });
+    await harness.refresh();
+    const initial = await harness.manager.getConversationSnapshot('a1');
+    expect(initial.legacyTurns).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+    ]);
+
+    writeFileSync(
+      transcriptPath,
+      jsonl([
+        ...legacyLines,
+        entry('e3', '2025-05-01T00:00:01.000Z', {
+          role: 'user',
+          content: 'Second legacy prompt',
+          timestamp: 3,
+        }),
+        entry('e4', '2025-05-01T00:00:02.000Z', {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Second legacy answer.' }],
+          stopReason: 'stop',
+          timestamp: 4,
+        }),
+      ]),
+      'utf8',
+    );
+    const grown = await harness.manager.getConversationSnapshot('a1');
+    expect(grown.legacyTurns).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+      { role: 'user', text: 'Second legacy prompt' },
+      { role: 'assistant', text: 'Second legacy answer.' },
+    ]);
+
+    writeFileSync(
+      transcriptPath,
+      jsonl([
+        ...legacyLines,
+        entry('e3', '2025-05-01T00:00:01.000Z', {
+          role: 'user',
+          content: 'Second legacy prompt',
+          timestamp: 3,
+        }),
+        entry('e4', '2025-05-01T00:00:02.000Z', {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Second legacy answer.' }],
+          stopReason: 'stop',
+          timestamp: 4,
+        }),
+        entry('e5', '2025-06-01T00:00:01.000Z', {
+          role: 'user',
+          content: 'Talk-era prompt',
+          timestamp: 5,
+        }),
+        entry('e6', '2025-06-01T00:00:02.000Z', {
+          role: 'assistant',
+          content: [{ type: 'text', text: 'Talk-era answer.' }],
+          stopReason: 'stop',
+          timestamp: 6,
+        }),
+      ]),
+      'utf8',
+    );
+    const snapshots: ConversationSnapshot[] = [];
+    harness.conversations.onChanged((snapshot) => {
+      if (snapshot.sessionId === 'a1') {
+        snapshots.push(snapshot);
+      }
+    });
+    expect(harness.manager.focusSession('a1')).toBe(true);
+    const worker = requireWorker(harness);
+    harness.setNow('2025-06-01T00:00:03.000Z');
+    worker.emit({
+      type: 'conversation-message',
+      record: {
+        id: 'w-1',
+        kind: 'agentMessage',
+        text: 'Talk reply.',
+        createdAt: '2025-06-01T00:00:03.000Z',
+      },
+    });
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const latest = snapshots.at(-1);
+      if (
+        latest?.entries.some((item) => item.kind === 'agentMessage') === true &&
+        latest.legacyTurns.length === 2
+      ) {
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    const latest = snapshots.at(-1);
+    expect(latest?.entries.some((item) => item.kind === 'agentMessage')).toBe(true);
+    expect(latest?.legacyTurns).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+      { role: 'user', text: 'Second legacy prompt' },
+      { role: 'assistant', text: 'Second legacy answer.' },
     ]);
   });
 

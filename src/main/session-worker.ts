@@ -640,7 +640,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         start(message);
         return;
       case 'input':
-        terminal?.pushInput(translateSessionInput(message.data, generating));
+        terminal?.pushInput(
+          translateSessionInput(message.data, generating, message.origin === 'conversation'),
+        );
         return;
       case 'submit':
         scheduleSubmit(message.text);

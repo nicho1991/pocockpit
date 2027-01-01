@@ -109,6 +109,9 @@ describe('Conversation state matrix', () => {
     const view = model({});
     expect(view.state).toBe('empty');
     expect(view.emptyTitle).toBe('No conversation yet');
+    expect(view.emptyBody).toBe(
+      'Messages you and the agent write will show up here. The agent\u2019s work still runs in Terminal.',
+    );
     expect(view.items).toEqual([]);
     expect(view.legacy).toBeNull();
     expect(view.working).toBe(false);
@@ -210,17 +213,15 @@ describe('Conversation thread items', () => {
     expect(view.items[0]?.timestamp).toMatch(/^\d{2}:\d{2}$/u);
   });
 
-  it('builds the pending Questionnaire card with header, meta, context, questions and action', () => {
+  it('builds the pending Questionnaire card with header, note, questions and action', () => {
     const view = model({
       snapshot: snapshot({ pendingQuestionnaire: PENDING_QUESTIONNAIRE }),
     });
     const card = view.items[0];
     expect(card?.kind).toBe('pendingQuestionnaire');
     expect(card?.header).toBe('Pending Questionnaire');
-    expect(card?.meta).toBe(
-      '2 questions · I need two answers before I rename the tab and update the copy.',
-    );
-    expect(card?.context).toBe('I need two answers before I rename the tab and update the copy.');
+    expect(card?.meta).toBe('I need two answers before I rename the tab and update the copy.');
+    expect(card?.text).toBe(card?.meta);
     expect(card?.questions).toEqual([
       'Should the tab read Conversation or Thread?',
       'Should old sessions open on Conversation too?',
@@ -244,7 +245,7 @@ describe('Conversation thread items', () => {
     });
     const card = view.items[0];
     expect(card?.meta).toBe('2 questions · awaiting your answer');
-    expect(card?.context).toBeUndefined();
+    expect(card?.text).toBe('2 questions · awaiting your answer');
   });
 
   it('builds the pending Retro card with the settled summary and action', () => {

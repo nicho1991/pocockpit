@@ -75,7 +75,7 @@ describe('Conversation preload bridge', () => {
     expect(IPC_CHANNELS.conversationSend).toBe('conversation:send');
   });
 
-  it('fetches validated snapshots and falls back to the empty Conversation snapshot', async () => {
+  it('fetches validated snapshots and rejects failures so the renderer can retry', async () => {
     mocks.invoke.mockResolvedValueOnce(snapshot);
 
     await expect(bridge.getConversationSnapshot('s1')).resolves.toEqual(snapshot);
@@ -84,14 +84,17 @@ describe('Conversation preload bridge', () => {
     });
 
     mocks.invoke.mockResolvedValueOnce({ sessionId: 's1', entries: [{ id: 'malformed' }] });
-    await expect(bridge.getConversationSnapshot('s1')).resolves.toEqual(
-      EMPTY_CONVERSATION_SNAPSHOT,
+    await expect(bridge.getConversationSnapshot('s1')).rejects.toThrow(
+      'Refused to accept an invalid Conversation snapshot',
+    );
+
+    mocks.invoke.mockResolvedValueOnce(EMPTY_CONVERSATION_SNAPSHOT);
+    await expect(bridge.getConversationSnapshot('s1')).rejects.toThrow(
+      'Refused to accept an invalid Conversation snapshot',
     );
 
     mocks.invoke.mockRejectedValueOnce(new Error('ipc failed'));
-    await expect(bridge.getConversationSnapshot('s1')).resolves.toEqual(
-      EMPTY_CONVERSATION_SNAPSHOT,
-    );
+    await expect(bridge.getConversationSnapshot('s1')).rejects.toThrow('ipc failed');
 
     mocks.invoke.mockClear();
     await expect(bridge.getConversationSnapshot('')).rejects.toThrow(
@@ -142,9 +145,9 @@ describe('Conversation preload bridge', () => {
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
-  it('delivers validated change snapshots, drops malformed payloads, and unsubscribes', () => {
+  it('delivers validated change snapshots and drops malformed payloads', () => {
     const listener = vi.fn<(next: ConversationSnapshot) => void>();
-    const unsubscribe = bridge.onConversationChanged(listener);
+    bridge.onConversationChanged(listener);
 
     expect(mocks.on).toHaveBeenCalledTimes(1);
     const channel = mocks.on.mock.calls[0]?.[0];
@@ -171,9 +174,5 @@ describe('Conversation preload bridge', () => {
       handler({}, payload);
     }
     expect(listener).not.toHaveBeenCalled();
-
-    expect(unsubscribe).toBeTypeOf('function');
-    unsubscribe();
-    expect(mocks.removeListener).toHaveBeenCalledWith(IPC_CHANNELS.conversationChanged, handler);
   });
 });

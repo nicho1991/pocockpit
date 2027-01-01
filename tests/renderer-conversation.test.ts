@@ -173,10 +173,11 @@ describe('Conversation renderer wiring', () => {
       "conversationTab.setAttribute('aria-selected', String(activeTab === 'conversation'));",
     );
     expect(sync).toContain("if (activeTab === 'conversation') {");
-    expect(sync).toContain(
-      'renderConversationPaneForFocused(focusedId, focusedSession, focusTerminal);',
+    expect(sync).toContain('renderConversationPaneForFocused(focusedId, focusTerminal);');
+    expect(sync).toContain('queuePanel.hidden = true;');
+    expect(functionBody(rendererSource, 'renderQueuePanel')).toContain(
+      "if (activeMainTab === 'conversation') {",
     );
-    expect(sync).toContain('queuePanel.hidden = pendingQuestionnaire !== null;');
     expect(sync).toContain('hideConversationPane();');
     expect(functionBody(rendererSource, 'hideConversationPane')).toContain(
       'conversationPane.hidden = true;',
@@ -185,10 +186,13 @@ describe('Conversation renderer wiring', () => {
       'hideConversationPane();',
     );
     const renderPane = functionBody(rendererSource, 'renderConversationPaneForFocused');
-    expect(renderPane).toContain('buildConversationViewModel({');
-    expect(renderPane).toContain('generating: session?.generating === true');
-    expect(renderPane).toContain('queue: session?.queue');
-    expect(renderPane).toContain('steeringSent: conversationUi.steeringSessionId === sessionId');
+    const viewForFocused = functionBody(rendererSource, 'conversationViewForFocused');
+    expect(viewForFocused).toContain('buildConversationViewModel({');
+    expect(viewForFocused).toContain('generating: session?.generating === true');
+    expect(viewForFocused).toContain('queue: session?.queue');
+    expect(viewForFocused).toContain(
+      'steeringSent: conversationUi.steeringSessionId === sessionId',
+    );
     expect(renderPane).toContain('renderConversationPane(conversationPane, view, actions)');
     expect(renderPane).toContain("'#conversation-prompt'");
   });
@@ -206,6 +210,15 @@ describe('Conversation renderer wiring', () => {
     expect(conversationSource).toContain("'Steering sent'");
     const model = functionBody(rendererSource, 'conversationComposerMode');
     expect(model).toContain("return working ? 'queue' : 'send';");
+  });
+
+  it('guards the Conversation composer against double submit while a send is in flight', () => {
+    const send = functionBody(rendererSource, 'performConversationSend');
+    expect(send).toContain('conversationUi.sending');
+    expect(send).toContain('conversationUi.sending = true;');
+    expect(send).toContain('conversationUi.sending = false;');
+    const reset = functionBody(rendererSource, 'resetConversationComposerState');
+    expect(reset).toContain('conversationUi.sending = false;');
   });
 
   it('opens Questions from pending and resolved Conversation card actions', () => {
@@ -230,7 +243,7 @@ describe('Conversation renderer wiring', () => {
     expect(slash).toContain("event.key === 'ArrowDown' || event.key === 'ArrowUp'");
     expect(slash).toContain("event.key === 'Tab'");
     expect(slash).toContain("event.key === 'Enter'");
-    expect(slash).toContain('completeDraftCommand(prompt, selected)');
+    expect(slash).toContain('acceptConversationSlashCommand(prompt, selected)');
     expect(slash).toContain('performConversationSend(');
     expect(functionBody(rendererSource, 'ensureConversationCommands')).toContain(
       '.prepareDraft(directory, null)',
@@ -284,11 +297,63 @@ describe('Conversation DOM view module', () => {
     expect(keyboard).toContain('actions.onSend(prompt.value, action)');
     expect(functionBody(conversationSource, 'insertComposerNewline')).toContain('setRangeText');
     const slashMenu = functionBody(conversationSource, 'buildSlashMenu');
-    expect(slashMenu).toContain('slash-menu');
-    expect(slashMenu).toContain('slash-command');
-    expect(slashMenu).toContain('actions.onAcceptSlash(command)');
-    expect(slashMenu).toContain('Loading commands…');
-    expect(slashMenu).toContain('No matching commands');
+    expect(slashMenu).toContain('conversation-slash-menu');
+    expect(slashMenu).toContain('renderSlashMenuContent(menu, composer.slashMenu');
+    expect(slashMenu).toContain('actions.onAcceptSlash');
+    const sharedSlash = functionBody(conversationSource, 'renderSlashMenuContent');
+    expect(sharedSlash).toContain('slash-command');
+    expect(sharedSlash).toContain('onAccept(command)');
+    expect(sharedSlash).toContain('Loading commands…');
+    expect(sharedSlash).toContain('No matching commands');
+    const draftSlash = functionBody(rendererSource, 'updateSlashMenu');
+    expect(draftSlash).toContain('renderSlashMenuContent(');
+    expect(draftSlash).not.toContain('Loading commands…');
+  });
+
+  it('renders the pending card note once and puts Working… before the pending card', () => {
+    const pending = functionBody(conversationSource, 'buildPendingCard');
+    expect(pending).toContain('conversation-pending-note');
+    expect(pending).not.toContain('conversation-pending-context');
+    expect(pending).not.toContain('item.context');
+    const render = functionBody(conversationSource, 'renderConversationPane');
+    expect(render.indexOf('if (view.working)')).toBeGreaterThan(-1);
+    expect(render.indexOf('if (isPendingCard(item))')).toBeGreaterThan(
+      render.indexOf('if (view.working)'),
+    );
+    expect(render).toContain('conversation-empty-body');
+    expect(render).toContain('view.emptyBody');
+  });
+
+  it('renders the queued tray inside the composer with a Remove action', () => {
+    const tray = functionBody(conversationSource, 'buildQueueTray');
+    expect(tray).toContain('view.queue.count');
+    expect(tray).toContain('view.queue.label');
+    expect(tray).toContain('Queued messages');
+    expect(tray).toContain("'Remove'");
+    expect(tray).toContain('actions.onRemoveQueued(item.kind, item.index, item.text)');
+    expect(functionBody(conversationSource, 'buildComposer')).toContain(
+      'buildQueueTray(view, actions)',
+    );
+    expect(functionBody(conversationSource, 'buildComposer')).toContain('inner.append(tray)');
+  });
+
+  it('preserves scroll position and scrolls to the bottom only for new thread content', () => {
+    const render = functionBody(conversationSource, 'renderConversationPane');
+    expect(render).toContain('previousScroll');
+    expect(render).toContain('wasAtBottom');
+    expect(render).toContain('threadSignature(view)');
+    expect(render).toContain('scroll.scrollTop = scroll.scrollHeight');
+    expect(render).toContain('scroll.scrollTop = previousTop');
+    const update = functionBody(conversationSource, 'updateConversationComposer');
+    expect(update).toContain('buildSlashMenu(composer, actions)');
+    expect(update).toContain('send.disabled');
+    expect(update).not.toContain('replaceChildren');
+    const input = functionBody(rendererSource, 'handleConversationComposerInput');
+    expect(input).toContain('patchConversationComposerForFocused()');
+    expect(input).not.toContain('render(false)');
+    expect(functionBody(rendererSource, 'patchConversationComposerForFocused')).toContain(
+      'updateConversationComposer(',
+    );
   });
 
   it('renders the pending card as the only prompt without a paused bar', () => {
@@ -337,14 +402,23 @@ describe('Conversation styles', () => {
       '.conversation-hint',
       '.conversation-steer-chip',
       '.conversation-slash-menu',
-      '.conversation-detail-column',
+      '.conversation-empty-body',
+      '.conversation-queue-tray',
+      '.conversation-queue-head',
+      '.conversation-queue-pill',
+      '.conversation-queue-title',
+      '.conversation-queue-row',
+      '.conversation-queue-text',
+      '.conversation-queue-remove',
     ]) {
       expect(styleSource).toContain(selector);
     }
     const thread = /\.conversation-thread\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
     expect(thread).toContain('max-width: 680px');
-    const column = /\.conversation-detail-column\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
-    expect(column).toContain('max-width: 680px');
+    expect(styleSource).not.toContain('.conversation-detail-column');
+    expect(styleSource).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)[\s\S]*conversation-blink/u,
+    );
     const composerBox = /\.conversation-composer-box\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
     expect(composerBox).toContain('var(--surface)');
     const prompt = /\.conversation-prompt\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
@@ -356,6 +430,24 @@ describe('Conversation styles', () => {
     expect(conversationCss).toContain('var(--amber)');
     expect(conversationCss).toContain('var(--green)');
     expect(conversationCss).toContain('var(--text-muted)');
+  });
+});
+
+describe('Conversation snapshot fetch failures', () => {
+  it('rejects IPC failures and malformed payloads instead of caching an empty snapshot', () => {
+    const start = preloadSource.indexOf('async getConversationSnapshot(');
+    expect(start).toBeGreaterThan(-1);
+    const preload = preloadSource.slice(
+      start,
+      preloadSource.indexOf('async sendConversationMessage', start),
+    );
+    expect(preload).not.toContain('EMPTY_CONVERSATION_SNAPSHOT');
+    expect(preload).toContain('parseConversationSnapshot(payload)');
+    expect(preload).toContain('snapshot.sessionId.length === 0');
+    expect(preload).toContain('throw new Error');
+    expect(preload).not.toContain('catch');
+    const apply = functionBody(rendererSource, 'applyConversationSnapshot');
+    expect(apply).toContain('if (snapshot.sessionId.length === 0)');
   });
 });
 
