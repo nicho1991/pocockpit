@@ -1031,13 +1031,7 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
   const branch = parseOptionalProjectField(value['branch']);
   const initialRepoPaths = parseInitialRepoPaths(value['initialRepoPaths']);
   const tldr = parseProjectTldrRecord(value['tldr']) ?? null;
-  const rawTldrUpdating = value['tldrUpdating'];
-  if (
-    directory === undefined ||
-    branch === undefined ||
-    initialRepoPaths === undefined ||
-    (rawTldrUpdating !== undefined && typeof rawTldrUpdating !== 'boolean')
-  ) {
+  if (directory === undefined || branch === undefined || initialRepoPaths === undefined) {
     return null;
   }
   const name = normalizeProjectName(rawName);
@@ -1052,7 +1046,6 @@ export function parseProjectRecord(value: unknown): ProjectRecord | null {
         branch,
         initialRepoPaths,
         ...(tldr === null ? {} : { tldr }),
-        ...(rawTldrUpdating === undefined ? {} : { tldrUpdating: rawTldrUpdating }),
       };
 }
 

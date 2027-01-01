@@ -13,39 +13,39 @@ import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_PROMPT_SECTION_NAME,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
   PROJECT_TLDR_UNAVAILABLE_TEXT,
   parseProjectNotesPayload,
   parseProjectTldrPayload,
+  parseProjectTldrSavePayload,
   projectNotesText,
   projectPromptContext,
   projectTldrText,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
+import { validateProjectTldrParagraph } from '../shared/project-tldr';
 
 export const CURRENT_PROJECT_TOOL_NAME = 'current_project';
 export const ALL_PROJECTS_TOOL_NAME = 'all_projects';
 export const PROJECT_NOTES_TOOL_NAME = 'project_notes';
 export const PROJECT_TLDR_TOOL_NAME = 'project_tldr';
-export const REFRESH_PROJECT_TLDR_TOOL_NAME = 'refresh_project_tldr';
+export const SET_PROJECT_TLDR_TOOL_NAME = 'set_project_tldr';
 
-export const PROJECT_TLDR_REFRESH_ACK_TEXT =
-  'Project TLDR refresh noted for the end of this turn; the writer runs in the background.';
-export const PROJECT_TLDR_REFRESH_UNGROUPED_TEXT =
-  'This Session is not in a Project (Ungrouped); there is no Project TLDR to refresh.';
-export const PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT = 'Project TLDR refresh is unavailable.';
+export const PROJECT_TLDR_SET_UNGROUPED_TEXT =
+  'This Session is not in a Project (Ungrouped); there is no Project TLDR to set.';
+export const PROJECT_TLDR_SET_SAVED_TEXT = 'Project TLDR saved.';
+export const PROJECT_TLDR_SET_INVALID_TEXT =
+  'Project TLDR must be one plain present-tense paragraph of 1–40 words with no heading, label, markdown, bullets, quotes, or multiple paragraphs.';
 export const PROJECT_TLDR_HARNESS_NOTE =
-  "You are running inside pocockpit. Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with a short brief of what changed, and also when the human asks for a Project TLDR refresh. Do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone. It returns immediately; the Project TLDR writer runs in the background after the turn completes and never blocks this turn.";
+  "You are running inside pocockpit. Update the Project TLDR only when the Project's purpose or scope changes, when the Project has no TLDR yet, or when the human asks, never for routine progress. To produce it, spawn the project-tldr subagent with a task prompt giving the Project name, Project Directory and Project Note (call project_notes if needed) and no PR, issue, or status material; wait for its result, then call set_project_tldr with the returned paragraph unchanged, without rewriting. Children have no Project tools, so supply the Project facts in the task prompt. set_project_tldr saves synchronously in this turn and fails gracefully when this Session is not in a Project (Ungrouped).";
 
 const EMPTY_PARAMETERS = Type.Object({});
-const REFRESH_PROJECT_TLDR_PARAMETERS = Type.Object({
-  brief: Type.Optional(
-    Type.String({
-      description:
-        'Optional short brief of what materially changed in the Project, used by the background TLDR writer',
-    }),
-  ),
+const SET_PROJECT_TLDR_PARAMETERS = Type.Object({
+  paragraph: Type.String({
+    description: 'Plain-text Project TLDR paragraph describing what the Project is',
+  }),
 });
-type RefreshProjectTldrParams = Static<typeof REFRESH_PROJECT_TLDR_PARAMETERS>;
+type SetProjectTldrParams = Static<typeof SET_PROJECT_TLDR_PARAMETERS>;
 
 interface ProjectStateToolDetails {
   readonly ok: boolean;
@@ -63,15 +63,15 @@ export interface ProjectTldrToolOptions {
   readonly requestProjectTldr: () => Promise<string>;
 }
 
-export interface ProjectTldrRefreshToolOptions {
+export interface SetProjectTldrToolOptions {
   readonly readProjectContext: () => ProjectSummary | null;
-  readonly markProjectTldrRefresh: (brief?: string) => void;
+  readonly requestSetProjectTldr: (paragraph: string) => Promise<string>;
 }
 
 export type ProjectExtensionOptions = ProjectStateToolOptions &
   ProjectNotesToolOptions &
   ProjectTldrToolOptions &
-  ProjectTldrRefreshToolOptions;
+  SetProjectTldrToolOptions;
 
 export interface CurrentProjectToolOptions extends ProjectStateToolOptions {
   readonly readProjectContext: () => ProjectSummary | null;
@@ -114,9 +114,17 @@ function tldrUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
   };
 }
 
-function tldrRefreshUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
+function tldrSetUnavailableResult(): AgentToolResult<ProjectStateToolDetails> {
   return {
-    content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT }],
+    content: [{ type: 'text', text: PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT }],
+    details: { ok: false },
+    isError: true,
+  };
+}
+
+function tldrSetInvalidResult(): AgentToolResult<ProjectStateToolDetails> {
+  return {
+    content: [{ type: 'text', text: PROJECT_TLDR_SET_INVALID_TEXT }],
     details: { ok: false },
     isError: true,
   };
@@ -241,43 +249,57 @@ export function createProjectNotesTool(
   };
 }
 
-export function createRefreshProjectTldrTool(
-  options: ProjectTldrRefreshToolOptions,
-): ToolDefinition<typeof REFRESH_PROJECT_TLDR_PARAMETERS, ProjectStateToolDetails> {
+export function createSetProjectTldrTool(
+  options: SetProjectTldrToolOptions,
+): ToolDefinition<typeof SET_PROJECT_TLDR_PARAMETERS, ProjectStateToolDetails> {
   return {
-    name: REFRESH_PROJECT_TLDR_TOOL_NAME,
-    label: 'Refresh Project TLDR',
+    name: SET_PROJECT_TLDR_TOOL_NAME,
+    label: 'Set Project TLDR',
     description:
-      "Mark this turn so Pocockpit refreshes this Project's TLDR in the background after the turn completes. Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with an optional short brief of what changed, or when the human asks for a Project TLDR refresh. Do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone. Returns immediately without blocking the turn and fails gracefully when this Session is not in a Project.",
-    promptSnippet: "Mark this turn to refresh this Project's TLDR after it completes",
+      "Save this Project's TLDR as one plain present-tense paragraph (1–40 words) describing what the Project is, never its state. Call set_project_tldr only when the Project's purpose or scope changes, when the Project has no TLDR yet, or when the human asks, never for routine progress. To produce the paragraph, spawn the project-tldr subagent with a task prompt giving the Project name, Project Directory and Project Note (call project_notes if needed) and no PR, issue, or status material; wait for its result, then call set_project_tldr with the returned paragraph unchanged, without rewriting. Children have no Project tools, so supply the Project facts in the task prompt. set_project_tldr saves synchronously in this turn and fails gracefully when this Session is not in a Project (Ungrouped).",
+    promptSnippet: "Save this Project's TLDR paragraph describing what the Project is",
     promptGuidelines: [
-      "Call refresh_project_tldr once after a turn that materially changes the Project's goal or scope, current state, next step, or blocker or decision, with a short brief of what changed.",
-      'Also call refresh_project_tldr when the human asks for a Project TLDR refresh; do not call it for routine chatter, sub-steps, no-op edits, or Project Note edits alone.',
-      'refresh_project_tldr returns immediately; the Project TLDR writer runs in the background after the turn completes and never blocks this turn.',
+      "Call set_project_tldr only when the Project's purpose or scope changes, when the Project has no TLDR yet, or when the human asks; never for routine progress.",
+      'To produce the TLDR, spawn the project-tldr subagent with Project name, Project Directory and Project Note (call project_notes if needed) and no PR, issue, or status material, wait for its result, and pass the returned paragraph unchanged to set_project_tldr without rewriting.',
+      'Children have no Project tools, so supply the Project facts in the task prompt; set_project_tldr saves synchronously in this turn and fails gracefully when this Session is not in a Project (Ungrouped).',
     ],
     executionMode: 'sequential',
     annotations: { readOnlyHint: false, idempotentHint: true, openWorldHint: false },
-    parameters: REFRESH_PROJECT_TLDR_PARAMETERS,
-    execute(
+    parameters: SET_PROJECT_TLDR_PARAMETERS,
+    async execute(
       _toolCallId,
-      params: RefreshProjectTldrParams,
+      params: SetProjectTldrParams,
     ): Promise<AgentToolResult<ProjectStateToolDetails>> {
       if (!isActiveProject(options.readProjectContext())) {
-        return Promise.resolve({
-          content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_UNGROUPED_TEXT }],
+        return {
+          content: [{ type: 'text', text: PROJECT_TLDR_SET_UNGROUPED_TEXT }],
           details: { ok: true },
-        });
+        };
       }
-      const brief = typeof params.brief === 'string' ? params.brief.trim() : '';
+      const paragraph = validateProjectTldrParagraph(params.paragraph);
+      if (paragraph === null) {
+        return tldrSetInvalidResult();
+      }
+      let payload: string;
       try {
-        options.markProjectTldrRefresh(brief.length > 0 ? brief : undefined);
+        payload = await options.requestSetProjectTldr(paragraph);
       } catch {
-        return Promise.resolve(tldrRefreshUnavailableResult());
+        return tldrSetUnavailableResult();
       }
-      return Promise.resolve({
-        content: [{ type: 'text', text: PROJECT_TLDR_REFRESH_ACK_TEXT }],
+      const status = parseProjectTldrSavePayload(payload);
+      if (status === null || status === 'failed') {
+        return tldrSetUnavailableResult();
+      }
+      if (status === 'ungrouped') {
+        return {
+          content: [{ type: 'text', text: PROJECT_TLDR_SET_UNGROUPED_TEXT }],
+          details: { ok: true },
+        };
+      }
+      return {
+        content: [{ type: 'text', text: PROJECT_TLDR_SET_SAVED_TEXT }],
         details: { ok: true },
-      });
+      };
     },
   };
 }
@@ -328,9 +350,9 @@ export function createProjectExtension(options: ProjectExtensionOptions): Extens
     pi.registerTool(createAllProjectsTool({ requestProjectState: options.requestProjectState }));
     pi.registerTool(createProjectNotesTool({ requestProjectNotes: options.requestProjectNotes }));
     pi.registerTool(
-      createRefreshProjectTldrTool({
+      createSetProjectTldrTool({
         readProjectContext: options.readProjectContext,
-        markProjectTldrRefresh: options.markProjectTldrRefresh,
+        requestSetProjectTldr: options.requestSetProjectTldr,
       }),
     );
     pi.registerTool(createProjectTldrTool({ requestProjectTldr: options.requestProjectTldr }));

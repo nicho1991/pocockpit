@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 
 import { SANDBOX_TOOL_NAMES } from '../shared/sandbox-agent';
 import { isRecord } from '../shared/record';
+import { PROJECT_TLDR_AGENT_FILE_NAME, PROJECT_TLDR_AGENT_MARKDOWN } from './project-tldr-agent';
 
 export interface SandboxAgentDirOptions {
   readonly sourceAgentDir: string;
@@ -65,7 +66,7 @@ function linkAgentDirEntries(sourceAgentDir: string, overlayDir: string): void {
     return;
   }
   for (const entry of entries) {
-    if (entry === 'settings.json') {
+    if (entry === 'settings.json' || entry === 'agents') {
       continue;
     }
     const source = join(sourceAgentDir, entry);
@@ -77,6 +78,32 @@ function linkAgentDirEntries(sourceAgentDir: string, overlayDir: string): void {
       continue;
     }
   }
+}
+
+function populateOverlayAgentsDir(sourceAgentDir: string, overlayDir: string): void {
+  const overlayAgentsDir = join(overlayDir, 'agents');
+  mkdirSync(overlayAgentsDir, { recursive: true });
+  const sourceAgentsDir = join(sourceAgentDir, 'agents');
+  let entries: string[] = [];
+  try {
+    entries = readdirSync(sourceAgentsDir);
+  } catch {
+    entries = [];
+  }
+  for (const entry of entries) {
+    if (entry === PROJECT_TLDR_AGENT_FILE_NAME) {
+      continue;
+    }
+    const source = join(sourceAgentsDir, entry);
+    const target = join(overlayAgentsDir, entry);
+    try {
+      const stat = lstatSync(source);
+      symlinkSync(source, target, stat.isDirectory() ? 'dir' : 'file');
+    } catch {
+      continue;
+    }
+  }
+  writeFileSync(join(overlayAgentsDir, PROJECT_TLDR_AGENT_FILE_NAME), PROJECT_TLDR_AGENT_MARKDOWN);
 }
 
 function stripQuotes(value: string): string {
@@ -327,11 +354,14 @@ export function prepareSandboxAgentDir(options: SandboxAgentDirOptions): Sandbox
   const overlayDir = mkdtempSync(join(overlayRoot, 'pocockpit-agent-'));
   const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
   linkAgentDirEntries(options.sourceAgentDir, overlayDir);
-  const definitions = agentDefinitionDirs(
-    options.sourceAgentDir,
-    options.cwd,
-    options.packageRoot,
-  ).flatMap((directory) => readAgentDefinitionFiles(directory));
+  populateOverlayAgentsDir(options.sourceAgentDir, overlayDir);
+  const bundledDefinition = parseFrontmatterTools(PROJECT_TLDR_AGENT_MARKDOWN);
+  const definitions = [
+    ...agentDefinitionDirs(options.sourceAgentDir, options.cwd, options.packageRoot).flatMap(
+      (directory) => readAgentDefinitionFiles(directory),
+    ),
+    ...(bundledDefinition === null ? [] : [bundledDefinition]),
+  ];
   const writtenSettings = mergeSubagentOverrides(baseSettings, definitions);
   writeFileSync(
     join(overlayDir, 'settings.json'),

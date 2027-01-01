@@ -301,7 +301,7 @@ export function projectOverviewView(
   return {
     legacy,
     identity,
-    tldr: projectTldrView(project.tldr, project.tldrUpdating === true),
+    tldr: projectTldrView(project.tldr),
     note,
     repositories: legacy ? null : buildRepositories(snapshot, branch, now),
   };

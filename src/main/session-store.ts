@@ -478,14 +478,8 @@ export function createSessionStore(options: SessionStoreOptions): SessionStore {
       if (target === undefined) {
         return catalog;
       }
-      const currentTldr = target.tldr;
-      if (currentTldr !== undefined) {
-        if (
-          currentTldr.paragraph === tldr.paragraph &&
-          currentTldr.lastAttempt === tldr.lastAttempt
-        ) {
-          return catalog;
-        }
+      if (target.tldr?.paragraph === tldr.paragraph) {
+        return catalog;
       }
       const projects = catalog.projects.map((project) =>
         project.id === projectId ? { ...project, tldr } : project,

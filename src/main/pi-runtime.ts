@@ -10,11 +10,7 @@ import type {
 import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
-import {
-  PROJECT_TLDR_HARNESS_NOTE,
-  PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT,
-  createProjectExtension,
-} from './project-extension';
+import { PROJECT_TLDR_HARNESS_NOTE, createProjectExtension } from './project-extension';
 import {
   QUESTIONNAIRE_HARNESS_NOTE,
   QUESTIONNAIRE_UNAVAILABLE_TEXT,
@@ -25,6 +21,7 @@ import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
   PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
@@ -60,7 +57,6 @@ export type PiSessionEvent =
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'generating'; readonly generating: boolean }
-  | { readonly type: 'turn-complete' }
   | {
       readonly type: 'queue';
       readonly steering: readonly string[];
@@ -82,7 +78,7 @@ export interface StartPiSessionOptions {
   ) => Promise<QuestionnaireRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
-  readonly markProjectTldrRefresh?: (brief?: string) => void;
+  readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
   readonly onAgentTempDir?: (dir: string) => void;
 }
 
@@ -163,11 +159,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             requestProjectTldr:
               options.requestProjectTldr ??
               (() => Promise.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT))),
-            markProjectTldrRefresh:
-              options.markProjectTldrRefresh ??
-              (() => {
-                throw new Error(PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT);
-              }),
+            requestSetProjectTldr:
+              options.requestSetProjectTldr ??
+              (() => Promise.reject(new Error(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT))),
           }),
           createQuestionnaireExtension({ requestQuestionnaire }),
           createSandboxExtension({
@@ -516,7 +510,6 @@ function subscribePiSessionEvents(
       }
       if (event.type === 'agent_settled') {
         onEvent({ type: 'generating', generating: false });
-        onEvent({ type: 'turn-complete' });
         return;
       }
       if (event.type === 'queue_update') {
