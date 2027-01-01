@@ -612,31 +612,8 @@
         gap: 8px;
         flex: 0 0 auto;
       }
-      .panel-skill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .panel-skill-label {
-        color: var(--muted);
-        font-size: 11px;
-      }
-      .skill-select {
+      .panel-actions .btn {
         height: 26px;
-        padding: 0 22px 0 8px;
-        border-radius: 6px;
-        border: 1px solid var(--border);
-        background: var(--surface-2);
-        color: var(--text);
-        font-size: 12px;
-        cursor: pointer;
-      }
-      .skill-select:hover {
-        border-color: var(--border-strong);
-      }
-      .skill-select:focus-visible {
-        outline: 2px solid var(--accent);
-        outline-offset: 1px;
       }
       .repo-row {
         display: flex;
@@ -954,7 +931,6 @@
           focusedId: scenario === "empty" || scenario === "mainpane" ? null : "s4",
           note: PROJECT.note,
           draft: null,
-          panelSkills: Object.fromEntries(CATEGORIES.map((category) => [category.id, category.skills[0].id])),
           collapsed: { explore: false, prototype: false, spec: false, implement: false, retro: false, other: false }
         };
         if (scenario === "spawn") {
@@ -1074,7 +1050,7 @@
       function spawn(categoryId, skillId) {
         const category = categoryById(categoryId);
         if (!category) return;
-        const chosen = category.skills.some((item) => item.id === skillId) ? skillId : state.panelSkills[categoryId] || category.skills[0].id;
+        const chosen = category.skills.some((item) => item.id === skillId) ? skillId : category.skills[0].id;
         state.draft = { category: categoryId, skillId: chosen, prompt: skillPrompt(categoryId, chosen), sandboxChecked: false };
         closePopover();
         render();
@@ -1200,10 +1176,6 @@
           const count = countIn(category.id);
           const latest = latestIn(category.id);
           const isCurrent = current === category.id;
-          const chosenSkill = state.panelSkills[category.id] || category.skills[0].id;
-          const skillOptions = category.skills
-            .map((item) => `<option value="${esc(item.id)}"${item.id === chosenSkill ? " selected" : ""}>${esc(item.label)}</option>`)
-            .join("");
           return `<div class="cat-panel${isCurrent ? " is-current" : ""}">
             <div class="panel-main">
               <div class="panel-title-row">
@@ -1213,10 +1185,6 @@
               <div class="panel-meta">${countLabel(count)}<span class="dot">·</span>${count > 0 ? `Latest ${esc(latest)}` : esc(latest)}</div>
             </div>
             <div class="panel-actions">
-              <label class="panel-skill">
-                <span class="panel-skill-label">Skill</span>
-                <select class="skill-select" data-panel-skill="${category.id}" aria-label="${category.name} skill">${skillOptions}</select>
-              </label>
               <button type="button" class="btn btn-sm" data-spawn="${category.id}">Start ${category.name} Session</button>
             </div>
           </div>`;
@@ -1388,11 +1356,6 @@
       });
       mainEl.addEventListener("change", (event) => {
         const target = event.target;
-        if (target instanceof HTMLSelectElement) {
-          const categoryId = target.dataset.panelSkill;
-          if (categoryId) state.panelSkills[categoryId] = target.value;
-          return;
-        }
         if (!(target instanceof HTMLInputElement)) return;
         if (target.id === "sandbox-optin" && state.draft) {
           state.draft.sandboxChecked = target.checked;
