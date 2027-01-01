@@ -151,17 +151,6 @@ function buildTldrSection(): TldrSectionElements {
   return { section, heading, content };
 }
 
-function buildTldrStatusNote(status: 'updating' | 'failed', label: string): HTMLElement {
-  const note = createElement('span', `tldr-note tldr-note-${status}`);
-  note.dataset['tldrStatus'] = status;
-  note.setAttribute('role', 'status');
-  note.setAttribute('aria-live', 'polite');
-  const dot = createElement('span', 'tldr-dot');
-  dot.setAttribute('aria-hidden', 'true');
-  note.append(dot, document.createTextNode(label));
-  return note;
-}
-
 function syncTldr(elements: OverviewElements | null, tldr: ProjectOverviewView['tldr']): void {
   if (elements === null) {
     return;
@@ -175,14 +164,7 @@ function syncTldr(elements: OverviewElements | null, tldr: ProjectOverviewView['
     } else if (tldr.placeholder !== null) {
       band.append(createElement('p', 'tldr-placeholder', tldr.placeholder));
     }
-    if (tldr.status !== null && tldr.statusLabel !== null) {
-      const foot = createElement('div', 'tldr-band-foot');
-      foot.append(buildTldrStatusNote(tldr.status, tldr.statusLabel));
-      band.append(foot);
-    }
     nodes.push(band);
-  } else if (tldr.status !== null && tldr.statusLabel !== null) {
-    nodes.push(buildTldrStatusNote(tldr.status, tldr.statusLabel));
   }
   elements.tldrContent.replaceChildren(...nodes);
 }

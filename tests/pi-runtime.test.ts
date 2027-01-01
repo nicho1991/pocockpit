@@ -1185,10 +1185,8 @@ describe('startPiSession', () => {
 
     fakeSession.streaming = false;
     fakeSession.emit({ type: 'agent_settled' });
-    expect(events.slice(-2)).toEqual([
-      { type: 'generating', generating: false },
-      { type: 'turn-complete' },
-    ]);
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+    expect(events).not.toContainEqual({ type: 'turn-complete' });
 
     fakeSession.emit({ type: 'queue_update', steering: ['s'], followUp: ['f'] });
     expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
@@ -1215,10 +1213,8 @@ describe('startPiSession', () => {
     expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
 
     fakeSession.emit({ type: 'agent_settled' });
-    expect(events.slice(-2)).toEqual([
-      { type: 'generating', generating: false },
-      { type: 'turn-complete' },
-    ]);
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+    expect(events).not.toContainEqual({ type: 'turn-complete' });
 
     await session.stop();
   });

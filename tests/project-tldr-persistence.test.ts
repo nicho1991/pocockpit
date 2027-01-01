@@ -61,7 +61,7 @@ describe('Project TLDR persistence', () => {
     expect(state?.catalog?.projects[0]).not.toHaveProperty('tldr');
   });
 
-  it('round-trips a succeeded TLDR record through state.json and the Session store', async () => {
+  it('loads the old stored shape with lastAttempt and persists only the paragraph', async () => {
     const statePath = tempStatePath();
     writeFileSync(
       statePath,
@@ -98,10 +98,9 @@ describe('Project TLDR persistence', () => {
         directory: '/work/payout',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
-        tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+        tldr: { paragraph: PARAGRAPH },
       },
     ]);
-    expect(readAppState(statePath, () => undefined)?.catalog?.projects).toEqual(catalog.projects);
 
     store.renameProject('p_one', 'Renamed');
     expect(readAppState(statePath, () => undefined)?.catalog?.projects).toEqual([
@@ -113,12 +112,14 @@ describe('Project TLDR persistence', () => {
         directory: '/work/payout',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
-        tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+        tldr: { paragraph: PARAGRAPH },
       },
     ]);
+    const persistedRaw = readFileSync(statePath, 'utf8');
+    expect(persistedRaw).not.toContain('lastAttempt');
   });
 
-  it('round-trips a failed attempt with prior text and a failed first attempt', async () => {
+  it('loads old failed attempts as their stored paragraph only', async () => {
     const statePath = tempStatePath();
     writeFileSync(
       statePath,
@@ -157,12 +158,12 @@ describe('Project TLDR persistence', () => {
     });
     const catalog = await store.refresh();
     expect(catalog.projects.map((project) => project.tldr)).toEqual([
-      { paragraph: PARAGRAPH, lastAttempt: 'failed' },
-      { paragraph: null, lastAttempt: 'failed' },
+      { paragraph: PARAGRAPH },
+      { paragraph: null },
     ]);
   });
 
-  it('persists a set_project_tldr save as a succeeded record and reloads it', async () => {
+  it('persists a set_project_tldr save as a paragraph record and reloads it', async () => {
     const statePath = tempStatePath();
     writeFileSync(
       statePath,
@@ -192,19 +193,19 @@ describe('Project TLDR persistence', () => {
     const catalog = await store.refresh();
     expect(catalog.projects[0]?.tldr).toBeUndefined();
 
-    const updated = store.setProjectTldr('p_one', { paragraph, lastAttempt: 'succeeded' });
-    expect(updated.projects[0]?.tldr).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    const updated = store.setProjectTldr('p_one', { paragraph });
+    expect(updated.projects[0]?.tldr).toEqual({ paragraph });
     expect(readAppState(statePath, () => undefined)?.catalog?.projects[0]?.tldr).toEqual({
       paragraph,
-      lastAttempt: 'succeeded',
     });
+    expect(readFileSync(statePath, 'utf8')).not.toContain('lastAttempt');
 
     const reloaded = createSessionStore({
       appState: createStateStore(statePath, () => undefined),
       discover,
     });
     const next = await reloaded.refresh();
-    expect(next.projects[0]?.tldr).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    expect(next.projects[0]?.tldr).toEqual({ paragraph });
   });
 
   it('never persists live updating state and ignores a stray updating field on load', async () => {
@@ -223,7 +224,7 @@ describe('Project TLDR persistence', () => {
               directory: '/work/acme',
               branch: 'feat/teal-kyoto-otter',
               initialRepoPaths: [],
-              tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+              tldr: { paragraph: PARAGRAPH },
               tldrUpdating: true,
             },
           ],
@@ -241,7 +242,6 @@ describe('Project TLDR persistence', () => {
     expect(persistedRaw).not.toContain('tldrUpdating');
     expect(readAppState(statePath, () => undefined)?.catalog?.projects[0]?.tldr).toEqual({
       paragraph: PARAGRAPH,
-      lastAttempt: 'succeeded',
     });
   });
 
@@ -260,9 +260,8 @@ describe('Project TLDR persistence', () => {
       'text',
       7,
       [],
-      { paragraph: PARAGRAPH },
+      { paragraph: 7 },
       { paragraph: 7, lastAttempt: 'succeeded' },
-      { paragraph: null, lastAttempt: 'cancelled' },
     ]) {
       const parsed = parseAppState({
         catalog: { version: 4, projects: [{ ...project, tldr }], sessions: [session] },
@@ -279,10 +278,28 @@ describe('Project TLDR persistence', () => {
       parseAppState({
         catalog: {
           version: 4,
+          projects: [{ ...project, tldr: { paragraph: PARAGRAPH } }],
+          sessions: [],
+        },
+      })?.catalog?.projects,
+    ).toEqual([{ ...project, tldr: { paragraph: PARAGRAPH } }]);
+    expect(
+      parseAppState({
+        catalog: {
+          version: 4,
           projects: [{ ...project, tldr: { paragraph: '  ', lastAttempt: 'failed' } }],
           sessions: [],
         },
       })?.catalog?.projects,
-    ).toEqual([{ ...project, tldr: { paragraph: null, lastAttempt: 'failed' } }]);
+    ).toEqual([{ ...project, tldr: { paragraph: null } }]);
+    expect(
+      parseAppState({
+        catalog: {
+          version: 4,
+          projects: [{ ...project, tldr: { paragraph: null, lastAttempt: 'cancelled' } }],
+          sessions: [],
+        },
+      })?.catalog?.projects,
+    ).toEqual([{ ...project, tldr: { paragraph: null } }]);
   });
 });

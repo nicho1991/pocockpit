@@ -57,7 +57,6 @@ export type PiSessionEvent =
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'generating'; readonly generating: boolean }
-  | { readonly type: 'turn-complete' }
   | {
       readonly type: 'queue';
       readonly steering: readonly string[];
@@ -80,7 +79,6 @@ export interface StartPiSessionOptions {
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
   readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
-  readonly markProjectTldrRefresh?: (brief?: string) => void;
   readonly onAgentTempDir?: (dir: string) => void;
 }
 
@@ -512,7 +510,6 @@ function subscribePiSessionEvents(
       }
       if (event.type === 'agent_settled') {
         onEvent({ type: 'generating', generating: false });
-        onEvent({ type: 'turn-complete' });
         return;
       }
       if (event.type === 'queue_update') {

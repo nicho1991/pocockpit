@@ -18,7 +18,6 @@ export interface ProjectRecord extends ProjectSummary {
   readonly branch: string | null;
   readonly initialRepoPaths: readonly string[];
   readonly tldr?: ProjectTldrRecord;
-  readonly tldrUpdating?: boolean;
 }
 
 export const PROJECT_DIRECTORY_INVALID_ERROR = 'Choose an existing directory.';

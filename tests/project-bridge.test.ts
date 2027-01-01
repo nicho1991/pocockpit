@@ -112,7 +112,7 @@ describe('Project Bridge v4 parsers', () => {
     ).toEqual({ ok: false, reason: 'failed', error: 'Couldn’t create Project.' });
   });
 
-  it('parses optional stored TLDR records and live updating flags and rejects malformed ones', () => {
+  it('parses optional stored TLDR records, tolerates the old shape and rejects malformed ones', () => {
     const base = {
       id: 'p_1',
       name: 'Acme',
@@ -122,24 +122,29 @@ describe('Project Bridge v4 parsers', () => {
       branch: 'feat/teal-kyoto-otter',
       initialRepoPaths: [],
     };
-    const tldr = { paragraph: 'Ships the ledger sync.', lastAttempt: 'failed' };
+    const tldr = { paragraph: 'Ships the ledger sync.' };
     expect(parseProjectRecord(base)).toEqual(base);
     expect(parseProjectRecord({ ...base, tldr })).toEqual({ ...base, tldr });
-    expect(parseProjectRecord({ ...base, tldr, tldrUpdating: true })).toEqual({
+    expect(
+      parseProjectRecord({
+        ...base,
+        tldr: { paragraph: 'Ships the ledger sync.', lastAttempt: 'failed' },
+      }),
+    ).toEqual({ ...base, tldr });
+    expect(parseProjectRecord({ ...base, tldr: { paragraph: null } })).toEqual({
       ...base,
-      tldr,
-      tldrUpdating: true,
+      tldr: { paragraph: null },
     });
+    expect(parseProjectRecord({ ...base, tldrUpdating: true })).toEqual(base);
     for (const tldrValue of [
       'text',
       7,
       [],
-      { paragraph: 7, lastAttempt: 'succeeded' },
-      { paragraph: null, lastAttempt: 'cancelled' },
+      { paragraph: 7 },
+      { paragraph: 7, lastAttempt: 'failed' },
     ]) {
       expect(parseProjectRecord({ ...base, tldr: tldrValue })).toEqual(base);
     }
-    expect(parseProjectRecord({ ...base, tldrUpdating: 'yes' })).toBeNull();
 
     const session = {
       id: 's_1',

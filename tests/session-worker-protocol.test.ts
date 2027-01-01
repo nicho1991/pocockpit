@@ -486,21 +486,6 @@ describe('parseWorkerToMainMessage', () => {
       requestId: 13,
       paragraph: 'Ledger sync ships payout reconciliation for payouts.',
     });
-    expect(parseWorkerToMainMessage({ type: 'turn-complete', materialChange: false })).toEqual({
-      type: 'turn-complete',
-      materialChange: false,
-    });
-    expect(
-      parseWorkerToMainMessage({
-        type: 'turn-complete',
-        materialChange: true,
-        brief: 'Ledger diff is blocking review',
-      }),
-    ).toEqual({
-      type: 'turn-complete',
-      materialChange: true,
-      brief: 'Ledger diff is blocking review',
-    });
   });
 
   it('rejects malformed worker messages', () => {
@@ -591,11 +576,6 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'set-project-tldr-request', requestId: 13, paragraph: '' },
       { type: 'set-project-tldr-request', requestId: 13, paragraph: 7 },
       { type: 'set-project-tldr-request', requestId: 13, paragraph: null },
-      { type: 'turn-complete' },
-      { type: 'turn-complete', materialChange: 'yes' },
-      { type: 'turn-complete', materialChange: true, brief: '' },
-      { type: 'turn-complete', materialChange: true, brief: '   ' },
-      { type: 'turn-complete', materialChange: true, brief: 7 },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

@@ -548,7 +548,7 @@ describe('Project TLDR tool payload, parser and text', () => {
         directory: null,
         branch: null,
         initialRepoPaths: [],
-        tldr: { paragraph: `  ${PARAGRAPH}  `, lastAttempt: 'succeeded' },
+        tldr: { paragraph: `  ${PARAGRAPH}  ` },
       },
       {
         id: 'p_empty',
@@ -690,7 +690,7 @@ describe('Project TLDR stays out of prompts, project state payloads and project_
     directory: null,
     branch: null,
     initialRepoPaths: [],
-    tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+    tldr: { paragraph: PARAGRAPH },
   };
 
   it('never renders the TLDR in the prompt section', () => {

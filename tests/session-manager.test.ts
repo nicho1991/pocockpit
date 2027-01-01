@@ -1900,7 +1900,7 @@ describe('Session Manager Projects and Session moves', () => {
     const created = result.project;
     expect(created.name).toBe('Acme Labs');
     expect(created.id.startsWith('p_')).toBe(true);
-    expect(harness.manager.snapshot().projects).toEqual([{ ...created, tldrUpdating: false }]);
+    expect(harness.manager.snapshot().projects).toEqual([created]);
     expect(harness.manager.snapshot().selectedProjectId).toBe(created.id);
     expect(harness.notifyCount()).toBe(notifications + 1);
 
@@ -1924,7 +1924,6 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/alpha',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
-        tldrUpdating: false,
       },
     ]);
     expect(harness.notifyCount()).toBe(notifications + 2);
@@ -1939,7 +1938,7 @@ describe('Session Manager Projects and Session moves', () => {
     expect(harness.notifyCount()).toBe(notifications + 3);
   });
 
-  it('carries stored Project TLDRs and a live updating overlay in snapshots and broadcasts', async () => {
+  it('carries stored Project TLDRs in snapshots and broadcasts', async () => {
     const paragraph =
       'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
     const harness = createHarness({
@@ -1958,7 +1957,7 @@ describe('Session Manager Projects and Session moves', () => {
                   directory: '/work/alpha',
                   branch: 'feat/teal-kyoto-otter',
                   initialRepoPaths: [],
-                  tldr: { paragraph, lastAttempt: 'succeeded' },
+                  tldr: { paragraph },
                 },
                 {
                   id: 'p_plain',
@@ -1988,8 +1987,7 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/alpha',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
-        tldr: { paragraph, lastAttempt: 'succeeded' },
-        tldrUpdating: false,
+        tldr: { paragraph },
       },
       {
         id: 'p_plain',
@@ -1999,7 +1997,6 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/beta',
         branch: 'feat/amber-lisbon-otter',
         initialRepoPaths: [],
-        tldrUpdating: false,
       },
     ]);
 
@@ -2020,7 +2017,7 @@ describe('Session Manager Projects and Session moves', () => {
         directory: '/work/alpha',
         branch: 'feat/teal-kyoto-otter',
         initialRepoPaths: [],
-        tldr: { paragraph, lastAttempt: 'succeeded' },
+        tldr: { paragraph },
       },
       {
         id: 'p_plain',
@@ -4006,7 +4003,7 @@ describe('Session Manager project_tldr requests', () => {
               directory: '/work/alpha',
               branch: 'feat/teal-kyoto-otter',
               initialRepoPaths: [],
-              tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+              tldr: { paragraph: PARAGRAPH },
             },
             {
               id: 'p_plain',
@@ -4027,7 +4024,7 @@ describe('Session Manager project_tldr requests', () => {
   function overwriteProjectTldr(
     harness: Harness,
     projectId: string,
-    tldr: { readonly paragraph: string | null; readonly lastAttempt: 'succeeded' | 'failed' },
+    tldr: { readonly paragraph: string | null },
   ): void {
     const persisted = readAppState(harness.statePath, () => undefined);
     if (persisted?.catalog === undefined) {
@@ -4071,7 +4068,6 @@ describe('Session Manager project_tldr requests', () => {
 
     overwriteProjectTldr(harness, 'p_tldr', {
       paragraph: UPDATED_PARAGRAPH,
-      lastAttempt: 'succeeded',
     });
     // The live in-memory catalog still answers until the store refreshes.
     expect(projectTldrRequest(alpha, 4)).toEqual({
@@ -4168,12 +4164,12 @@ describe('Session Manager project_tldr requests', () => {
     expect(harness.notifyCount()).toBe(before + 1);
     expect(
       harness.manager.snapshot().projects.find((project) => project.id === 'p_plain')?.tldr,
-    ).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    ).toEqual({ paragraph });
     expect(
       readAppState(harness.statePath, () => undefined)?.catalog?.projects.find(
         (project) => project.id === 'p_plain',
       )?.tldr,
-    ).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    ).toEqual({ paragraph });
     expect(projectTldrRequest(alpha, 21)).toEqual({
       status: 'project',
       project: { id: 'p_plain', name: 'Plain' },
@@ -4215,7 +4211,7 @@ describe('Session Manager project_tldr requests', () => {
     expect(harness.notifyCount()).toBe(before);
     expect(
       harness.manager.snapshot().projects.find((project) => project.id === 'p_tldr')?.tldr,
-    ).toEqual({ paragraph: PARAGRAPH, lastAttempt: 'succeeded' });
+    ).toEqual({ paragraph: PARAGRAPH });
   });
 
   it('ignores non-positive set-project-tldr request ids and does not answer after the worker exits', async () => {

@@ -120,7 +120,7 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   malformed response, `failed` status or stop/exit returns an `isError` result
   saying the Project TLDR could not be saved with no cached fallback. Main
   validates again, rejects ungrouped requests with an `ungrouped` status,
-  persists a valid save as `{ paragraph, lastAttempt: 'succeeded' }` through
+  persists a valid save as `{ paragraph }` through
   `SessionStore.setProjectTldr`, and broadcasts the catalog snapshot through
   `notifyCatalog`. Prompt guidance (`promptGuidelines` and the appended
   `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to update the Project TLDR
@@ -177,7 +177,7 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `project_notes`, `project_tldr`, `set_project_tldr` or `projects` section),
   `tests/sandbox-agent-dir.test.ts`.
 
-## Project TLDR save tool, bundled `project-tldr` subagent, turn-completion report and background writer
+## Project TLDR tools, bundled `project-tldr` subagent and persistence
 
 - The bundled `project-tldr` subagent definition lives in TypeScript in
   `src/main/project-tldr-agent.ts` so electron-vite bundles it with no extra copy
@@ -187,129 +187,66 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
 read, grep, find, ls, bash`, `systemPromptMode: replace`,
   `inheritProjectContext: false`, `inheritSkills: false` and `thinking: low`. Its
   system prompt requires one plain present-tense sentence/paragraph of 25–35
-  words (hard max 40) covering what the Project is and its domain, forbids
+  words (hard max 40) describing what the Project is and its domain, forbids
   issues, pull requests, merge/review state, progress, next steps, blockers and
   task status, and requires no heading, label, markdown, bullets, quotes or
   commentary. `prepareSandboxAgentDir` writes it to the overlay's real
   `agents/project-tldr.md` and includes its parsed definition in the tool
   override scan so it receives `SANDBOX_TOOL_NAMES` beside its read-only tools.
-- Turn completion is reported once per completed main-agent turn, when pi's
-  `agent_settled` subscription event fires. `subscribePiSessionEvents` emits
-  `generating: false` followed by `turn-complete`; the worker keeps the latest
-  pending material-change mark (including its optional brief) from tool calls
-  in the current turn, clears it when reporting, and posts strictly one
-  `turn-complete { materialChange, brief? }` message to main. Internal tool
-  steps never report or trigger. Main ignores reports from Draft runtimes,
-  ungrouped Sessions, stopping/exited workers and archived Projects. Project
-  Note saves do not report a turn completion and never trigger a refresh.
-  Subagents and child Sessions are separate pi runs without
-  `createProjectExtension`, so they have no `set_project_tldr` tool, no
-  `project_tldr` tool, and no turn-completion report path.
-- The main-process Project TLDR coordinator (`src/main/project-tldr-coordinator.ts`)
-  is created and owned by `SessionManager` and is the source of truth for
-  per-Project writer exclusivity and live updating state. It applies the pure
-  state machine in `src/shared/project-tldr.ts` (`idleProjectTldrCoordinatorState`,
-  `requestProjectTldrRefresh`, `settleProjectTldrWriter`, `cancelProjectTldr`):
-  one active writer per Project with one queued follow-up slot whose brief is
-  coalesced on further requests, immediate promotion after both success and
-  failure, and cancellation that clears active/queued state without writing a
-  paragraph or failure. The turn policy (`projectTldrRefreshRequestForTurn`)
-  evaluates one completed turn against the stored Project TLDR record and
-  requests at most one refresh: a refresh is requested when the turn report has
-  a material-change mark, when the stored TLDR is missing (no record or blank
-  paragraph), or when the stored last attempt failed. A material-change mark and
-  a missing/failed
-  retry condition on the same completed turn still produce only one refresh
-  request, and a plain completed turn with a ready TLDR (`lastAttempt:
-'succeeded'` and a stored paragraph) produces none. Retry-triggered requests
-  use the same state machine, so the one-active-writer-per-Project and
-  one-queued-follow-up guarantees still hold without adding an active writer or
-  queue slot. Only the persisted record (including the failed last-attempt
-  outcome) survives restart; the next completed turn retries from that stored
-  failure while in-flight and queued state start empty. Project Note saves never
-  report turn completion and therefore never trigger a retry by themselves.
-- When the state machine starts a writer, the coordinator aborts/ignores stale
-  completions by writer token and launches the injected writer runner.
-  Production uses `defaultProjectTldrWriterRunner`
-  (`src/main/project-tldr-writer-host.ts`), which forks the bundled
-  `project-tldr-writer.js` entry in its own `utilityProcess` (service name
-  `pocockpit-tldr-<projectId>`), sends `{ type: 'run', prompt, cwd }`, resolves
-  on its `{ type: 'result', text }` message, and rejects on `{ type: 'error' }`,
-  process exit, launch failure or abort (the coordinator's per-attempt timeout
-  aborts the run). The host and writer entry share the `{ data }` parent-port
-  envelope unwrap and run/result/error message parsers in
-  `src/main/project-tldr-writer-protocol.ts`. It is not a
-  Session: it has no Sidebar entry, Project Tab, transcript record, artifacts
-  or questions, and is not a pi-subagents child. The writer entry creates a pi
-  agent session with `SessionManager.inMemory`, `noTools: 'all'`, a
-  `DefaultResourceLoader` with no extensions, skills, prompt templates, themes
-  or context files, the app-configured `SettingsManager`/agent-dir model and
-  auth, runs one prompt with template expansion disabled, returns the last
-  assistant text and disposes. The prompt built by `buildProjectTldrWriterPrompt`
-  includes the Project name, Project Directory, Project Branch, Project Note,
-  existing TLDR, optional material-change brief, and available repository and
-  Project Pull Request status, and asks for one plain present-tense paragraph
-  targeting 25–35 words (hard maximum 40) covering what the Project is, where
-  it stands, and what is next or blocking. `validateProjectTldrParagraph`
-  accepts a trimmed single-paragraph plain-text result of 1–40 words and
-  rejects empty, multiline, labelled, markdown-block and over-40-word results;
-  launch errors, timeouts, model errors and invalid results are failed attempts
-  and are never stored.
-- Persistence and broadcast: a direct `set_project_tldr` save stores the
-  validated paragraph with `lastAttempt: 'succeeded'` through
-  `SessionStore.setProjectTldr` and broadcasts the catalog snapshot through
-  `notifyCatalog` without setting the live `tldrUpdating` overlay. Background
-  writer success stores the validated paragraph the same way, and failure keeps
-  the last good paragraph and stores `lastAttempt: 'failed'`. Both persist in
-  `state.json` through the existing catalog path, so they survive restart; the
-  active writer token and queued follow-up live only in coordinator memory and
-  are never persisted, so a restart never shows a stuck `Updating TLDR…`. Every
-  coordinator transition (writer start, success, failure, queue promotion and
-  cancellation) updates the live `tldrUpdating` overlay and broadcasts the
-  existing catalog snapshot through `SessionManager.notifyCatalog` /
-  `catalog:changed`; no new renderer IPC channel exists. Archiving or deleting
-  the Project and app `shutdown` call the coordinator's cancel path, aborting
-  the active utility process and clearing the queue without overwriting the
-  stored paragraph or adding failure noise.
+- The main agent owns updates through the explicit tools: `project_tldr` reads
+  the live paragraph and `set_project_tldr` saves one (see the Project tools
+  section above). Prompt guidance (`promptGuidelines` and the appended
+  `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to update the Project TLDR
+  only when the Project's purpose or scope changes, when the Project has no
+  TLDR yet, or when the human asks, never for routine progress; to produce it,
+  spawn the `project-tldr` subagent with a task prompt giving the Project name,
+  Project Directory and Project Note (call `project_notes` if needed) and no PR,
+  issue or status material; wait for its result, then pass the returned
+  paragraph unchanged to `set_project_tldr` without rewriting. Children have no
+  Project tools, so the parent supplies the Project facts in the task prompt.
+  `set_project_tldr` saves synchronously in the turn and fails gracefully when
+  the Session is not in a Project (Ungrouped).
+- Validation: `set_project_tldr` validates the paragraph with
+  `validateProjectTldrParagraph` (a trimmed, single plain present-tense
+  paragraph of 1–40 words with no heading, label, markdown, bullets, quotes or
+  multiple paragraphs) and returns a fixable `isError` tool result naming those
+  rules on invalid input. Validation errors are returned as tool errors, so an
+  invalid paragraph never reaches persistence.
+- Persistence and broadcast: a valid save stores the paragraph-only record
+  `{ paragraph }` through `SessionStore.setProjectTldr` and broadcasts the
+  catalog snapshot through `SessionManager.notifyCatalog` / `catalog:changed`;
+  no new renderer IPC channel exists. `parseProjectTldrRecord` tolerates the old
+  `{ paragraph, lastAttempt }` stored shape by ignoring `lastAttempt`, so
+  existing `state.json` files load and are rewritten as `{ paragraph }` through
+  the existing catalog path. There is no background writer, retry loop,
+  `turn-complete` report, `tldrUpdating` overlay or Project TLDR coordinator:
+  Project TLDR updates happen only through `set_project_tldr` during a Session
+  turn.
 - Source: `src/main/project-extension.ts`, `src/main/project-tldr-agent.ts`,
   `src/shared/project-tldr.ts`, `src/main/pi-runtime.ts`,
   `src/shared/session-worker-protocol.ts`, `src/main/session-worker.ts`,
-  `src/main/session-manager.ts`, `src/main/project-tldr-coordinator.ts`,
-  `src/main/project-tldr-writer-host.ts`,
-  `src/main/project-tldr-writer-protocol.ts`, `src/main/project-tldr-writer.ts`,
-  `src/main/session-store.ts`, `electron.vite.config.ts`.
-- Tests: `tests/project-tldr.test.ts` (validator, state machine, trigger policy
-  and writer prompt), `tests/project-extension.test.ts`
-  (`set_project_tldr` metadata, schema, validation, save, ungrouped behavior,
-  save failures and prompt guidance), `tests/session-worker-protocol.test.ts`
-  (`set-project-tldr-request`/`-response` and `turn-complete` round-trip and
-  rejection), `tests/session-worker.test.ts` (correlated save round-trip,
-  timeout, malformed response, stop/exit rejection; one turn-complete report per
-  settled turn, pending brief coalescing and clearing), `tests/pi-runtime.test.ts`
-  (tool registration, harness note, `agent_settled` → `turn-complete` event
-  forwarding, fail-closed setter), `tests/sandbox-extension.test.ts` (child has
-  no `set_project_tldr`), `tests/sandbox-agent-dir.test.ts` (bundled
-  `project-tldr` overlay file, user agent symlinks, discovery and Sandbox tool
-  overrides), `tests/project-context.test.ts` (save payload round-trip),
-  `tests/project-tldr-persistence.test.ts` (set save persistence),
-  `tests/project-tldr-main.test.ts` (fake workers and
-  injectable fake writer runner: material-change triggers, missing/failed
-  retry on completed turns, ready TLDR plain-turn no-retry, one request when
-  material change and retry both apply, one writer per Project
-  and one queued slot across Sessions for retry-triggered refreshes, broadcasts,
-  persistence/restart including retry after a persisted failed outcome,
-  launch error/invalid/timeout failure, Project Note save no-trigger,
-  shutdown/archival cancellation and its catalog-snapshot broadcast),
-  `tests/project-tldr-writer.test.ts` (parent-port message protocol and
-  run/result/error parsers; `defaultProjectTldrWriterRunner` forking
-  `project-tldr-writer.js` with service name `pocockpit-tldr-<projectId>`,
-  sending `{ type: 'run', prompt, cwd }` and handling result, error, exit,
-  launch-failure and pre/in-flight abort; the writer entry posting result/error
-  and exiting 0/1; the writer pi session using `SettingsManager.create`,
-  `DefaultResourceLoader` with no extensions, skills, prompt templates, themes
-  or context files, `SessionManager.inMemory`, `noTools: 'all'`,
-  `expandPromptTemplates: false`, the last assistant text and `session.dispose`
-  on success and failure).
+  `src/main/session-manager.ts`, `src/main/session-store.ts`,
+  `src/main/app-state.ts`, `src/shared/bridge.ts`,
+  `src/main/sandbox-agent-dir.ts`.
+- Tests: `tests/project-tldr.test.ts` (ready/missing view projection, tolerant
+  parse of the paragraph-only and old stored shapes, paragraph validator),
+  `tests/project-extension.test.ts` (`set_project_tldr` metadata, schema,
+  validation, save, ungrouped behavior, save failures and prompt guidance),
+  `tests/session-worker-protocol.test.ts` (`set-project-tldr-request`/`-response`
+  round-trip and rejection), `tests/session-worker.test.ts` (correlated
+  `project-tldr` and `set-project-tldr` round-trip, timeout, malformed response,
+  stop/exit rejection), `tests/pi-runtime.test.ts` (tool registration, harness
+  note, `agent_settled` generating state with no turn-complete event,
+  fail-closed requesters), `tests/sandbox-extension.test.ts` (child has no
+  `set_project_tldr`), `tests/sandbox-agent-dir.test.ts` (bundled `project-tldr`
+  overlay file, user agent symlinks, discovery and Sandbox tool overrides),
+  `tests/project-context.test.ts` (save payload round-trip),
+  `tests/project-tldr-persistence.test.ts` (old shape tolerance, paragraph-only
+  records, malformed records), `tests/session-manager.test.ts` (`project_tldr`
+  and `set_project_tldr` save/invalid/ungrouped handling, catalog broadcast and
+  stored TLDR snapshots), `tests/project-overview.test.ts` and
+  `tests/renderer-project-overview-ui.test.ts` (ready and missing TLDR states
+  with no status note).
 
 ## Questionnaire tool, harness note, and pending-Questionnaire settle
 

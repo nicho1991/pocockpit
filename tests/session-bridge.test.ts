@@ -382,7 +382,7 @@ describe('session bridge', () => {
     );
   });
 
-  it('broadcasts each Project stored TLDR and live updating overlay without a new IPC channel', async () => {
+  it('broadcasts each Project stored TLDR without a new IPC channel', async () => {
     const paragraph =
       'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
     const harness = createHarness({
@@ -401,7 +401,7 @@ describe('session bridge', () => {
                   directory: FIXTURE_DIRECTORY,
                   branch: FIXTURE_BRANCH,
                   initialRepoPaths: [],
-                  tldr: { paragraph, lastAttempt: 'succeeded' },
+                  tldr: { paragraph },
                 },
                 {
                   id: 'p_plain',
@@ -430,10 +430,9 @@ describe('session bridge', () => {
     expect(parseCatalogSnapshot(harness.sender.sent.at(-1)?.payload)?.projects).toEqual([
       {
         ...expectedProject('p_tldr', 'Payout', { notes: 'Updated note' }),
-        tldr: { paragraph, lastAttempt: 'succeeded' },
-        tldrUpdating: false,
+        tldr: { paragraph },
       },
-      { ...expectedProject('p_plain', 'Plain'), tldrUpdating: false },
+      { ...expectedProject('p_plain', 'Plain') },
     ]);
     const fetched = await requireHandle(
       harness.fakeIpc,
@@ -444,15 +443,14 @@ describe('session bridge', () => {
     expect(parseCatalogSnapshot(fetched)?.projects).toEqual([
       {
         ...expectedProject('p_tldr', 'Payout', { notes: 'Updated note' }),
-        tldr: { paragraph, lastAttempt: 'succeeded' },
-        tldrUpdating: false,
+        tldr: { paragraph },
       },
-      { ...expectedProject('p_plain', 'Plain'), tldrUpdating: false },
+      { ...expectedProject('p_plain', 'Plain') },
     ]);
     expect(readAppState(harness.statePath, () => undefined)?.catalog?.projects).toEqual([
       {
         ...expectedProject('p_tldr', 'Payout', { notes: 'Updated note' }),
-        tldr: { paragraph, lastAttempt: 'succeeded' },
+        tldr: { paragraph },
       },
       expectedProject('p_plain', 'Plain'),
     ]);
@@ -474,14 +472,12 @@ describe('session bridge', () => {
     const broadcast = harness.sender.sent.at(-1);
     expect(broadcast?.channel).toBe(IPC_CHANNELS.catalogChanged);
     expect(parseCatalogSnapshot(broadcast?.payload)?.projects).toEqual([
-      { ...expectedProject(projectId, 'Acme', { notes }), tldrUpdating: false },
+      { ...expectedProject(projectId, 'Acme', { notes }) },
     ]);
     const snapshot = parseCatalogSnapshot(
       await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
     );
-    expect(snapshot?.projects).toEqual([
-      { ...expectedProject(projectId, 'Acme', { notes }), tldrUpdating: false },
-    ]);
+    expect(snapshot?.projects).toEqual([{ ...expectedProject(projectId, 'Acme', { notes }) }]);
 
     harness.sender.sent.length = 0;
     for (const payload of [

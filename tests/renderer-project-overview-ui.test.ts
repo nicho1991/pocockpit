@@ -247,45 +247,30 @@ describe('Project Overview Project TLDR section', () => {
     expect(buildTldr).not.toContain('tldr-placeholder');
   });
 
-  it('puts the paragraph and status note inside the band and handles firstUpdate without a band', () => {
+  it('puts the paragraph or placeholder inside the band with no status note', () => {
     const sync = functionBody(overviewSource, 'syncTldr');
     expect(sync).toContain('if (tldr.showBand) {');
     expect(sync).toContain("createElement('div', 'tldr-band')");
     expect(sync).toContain("createElement('p', 'tldr-body', tldr.paragraph)");
     expect(sync).toContain("createElement('p', 'tldr-placeholder', tldr.placeholder)");
-    expect(sync).toContain("createElement('div', 'tldr-band-foot')");
-    const bandBranch = sync.slice(
-      sync.indexOf('if (tldr.showBand) {'),
-      sync.indexOf('} else if (tldr.status !== null'),
-    );
-    expect(bandBranch).toContain('tldr-band');
-    expect(bandBranch).toContain('tldr-band-foot');
-    const noBandBranch = sync.slice(sync.indexOf('} else if (tldr.status !== null'));
-    expect(noBandBranch).not.toContain('tldr-band');
-    expect(noBandBranch).not.toContain('tldr-placeholder');
-    expect(noBandBranch).not.toContain('tldr-body');
-    expect(noBandBranch).toContain('buildTldrStatusNote(tldr.status, tldr.statusLabel)');
+    expect(sync).not.toContain('tldr-band-foot');
+    expect(sync).not.toContain('tldr-note');
+    expect(sync).not.toContain('statusLabel');
+    expect(overviewSource).not.toContain('buildTldrStatusNote');
   });
 
   it('uses the shared TLDR view copy and never adds interactive, timestamp, badge, modal or toast controls', () => {
-    for (const field of [
-      'model.view.tldr',
-      'tldr.heading',
-      'tldr.paragraph',
-      'tldr.placeholder',
-      'tldr.statusLabel',
-    ]) {
+    for (const field of ['model.view.tldr', 'tldr.heading', 'tldr.paragraph', 'tldr.placeholder']) {
       expect(overviewSource).toContain(field);
     }
     expect(tldrSharedSource).toContain("'TL;DR'");
-    expect(tldrSharedSource).toContain("'Updating TLDR…'");
-    expect(tldrSharedSource).toContain('"Couldn\'t update TLDR"');
     expect(tldrSharedSource).toContain("'No TL;DR yet.'");
-    expect(tldrSharedSource).not.toContain('Couldn’t update TLDR');
-    expect(overviewSource).not.toContain('Couldn’t update TLDR');
+    expect(tldrSharedSource).not.toContain('Updating TLDR');
+    expect(tldrSharedSource).not.toContain("Couldn't update TLDR");
+    expect(overviewSource).not.toContain('Updating TLDR');
+    expect(overviewSource).not.toContain("Couldn't update TLDR");
     for (const body of [
       functionBody(overviewSource, 'buildTldrSection'),
-      functionBody(overviewSource, 'buildTldrStatusNote'),
       functionBody(overviewSource, 'syncTldr'),
     ]) {
       for (const forbidden of [
@@ -306,28 +291,18 @@ describe('Project Overview Project TLDR section', () => {
     }
   });
 
-  it('exposes updating and failure notes as polite live status text with a hidden dot', () => {
-    const status = functionBody(overviewSource, 'buildTldrStatusNote');
-    expect(status).toContain("createElement('span', `tldr-note tldr-note-${status}`)");
-    expect(status).toContain("note.setAttribute('role', 'status');");
-    expect(status).toContain("note.setAttribute('aria-live', 'polite');");
-    expect(status).toContain("createElement('span', 'tldr-dot')");
-    expect(status).toContain("dot.setAttribute('aria-hidden', 'true');");
-    expect(status).toContain('document.createTextNode(label)');
-  });
-
   it('styles the quiet inset band with the normal surface, 1px solid border, radius, padding and no coloured accent', () => {
-    for (const selector of [
-      '.tldr-band',
-      '.tldr-body',
-      '.tldr-placeholder',
+    for (const selector of ['.tldr-band', '.tldr-body', '.tldr-placeholder']) {
+      expect(styleSource).toContain(selector);
+    }
+    for (const removed of [
       '.tldr-band-foot',
       '.tldr-note',
       '.tldr-dot',
-      '.tldr-note-updating .tldr-dot',
-      '.tldr-note-failed .tldr-dot',
+      '.tldr-note-updating',
+      '.tldr-note-failed',
     ]) {
-      expect(styleSource).toContain(selector);
+      expect(styleSource).not.toContain(removed);
     }
     const bandStart = styleSource.indexOf('.tldr-band {');
     const bandRule = styleSource.slice(bandStart, styleSource.indexOf('}', bandStart));

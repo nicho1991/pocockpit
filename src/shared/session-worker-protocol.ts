@@ -96,11 +96,6 @@ export type WorkerToMainMessage =
       readonly paragraph: string;
     }
   | {
-      readonly type: 'turn-complete';
-      readonly materialChange: boolean;
-      readonly brief?: string;
-    }
-  | {
       readonly type: 'rename-result';
       readonly requestId: number;
       readonly ok: false;
@@ -439,21 +434,6 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
       return null;
     }
     return { type: 'set-project-tldr-request', requestId, paragraph };
-  }
-  if (type === 'turn-complete') {
-    const materialChange = value['materialChange'];
-    const brief = value['brief'];
-    if (typeof materialChange !== 'boolean') {
-      return null;
-    }
-    if (brief !== undefined && (!isNonEmptyString(brief) || brief.trim().length === 0)) {
-      return null;
-    }
-    return {
-      type: 'turn-complete',
-      materialChange,
-      ...(brief !== undefined ? { brief } : {}),
-    };
   }
   if (type === 'exited') {
     const code = value['code'];
