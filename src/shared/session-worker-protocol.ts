@@ -7,6 +7,8 @@ import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
 import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
+import { parsePendingRetro } from './retro';
+import type { PendingRetro } from './retro';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
@@ -63,6 +65,11 @@ export type MainToWorkerMessage =
       readonly answers?: readonly string[];
       readonly remarks?: string;
     }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
+      readonly outcome: 'Dismissed';
+    }
   | { readonly type: 'stop' };
 
 export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
@@ -81,6 +88,8 @@ export type WorkerToMainMessage =
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'questionnaire-pending'; readonly pending: PendingQuestionnaire }
   | { readonly type: 'questionnaire-stale'; readonly id: string }
+  | { readonly type: 'retro-pending'; readonly pending: PendingRetro }
+  | { readonly type: 'retro-stale'; readonly id: string }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
   | {
@@ -299,6 +308,17 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     }
     return null;
   }
+  if (type === 'retro-resolve') {
+    const id = value['id'];
+    const outcome = value['outcome'];
+    if (!isNonEmptyString(id) || outcome !== 'Dismissed') {
+      return null;
+    }
+    if (value['fixes'] !== undefined || value['remarks'] !== undefined) {
+      return null;
+    }
+    return { type: 'retro-resolve', id, outcome: 'Dismissed' };
+  }
   if (type === 'stop') {
     return { type: 'stop' };
   }
@@ -387,6 +407,14 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'questionnaire-stale') {
     const id = value['id'];
     return isNonEmptyString(id) ? { type: 'questionnaire-stale', id } : null;
+  }
+  if (type === 'retro-pending') {
+    const pending = parsePendingRetro(value['pending']);
+    return pending === null ? null : { type: 'retro-pending', pending };
+  }
+  if (type === 'retro-stale') {
+    const id = value['id'];
+    return isNonEmptyString(id) ? { type: 'retro-stale', id } : null;
   }
   if (type === 'error') {
     const message = value['message'];

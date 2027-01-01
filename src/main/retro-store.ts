@@ -1,0 +1,177 @@
+import type { RetroSnapshot } from '../shared/bridge';
+import {
+  RETROS_STATE_VERSION,
+  orderRetros,
+  pendingRetroOf,
+  resolveRetroRecord,
+  serializeRetrosState,
+  staleRetroRecord,
+} from '../shared/retro';
+import type {
+  PendingRetro,
+  RetroRecord,
+  RetroResolution,
+  RetrosState,
+} from '../shared/retro';
+import type { AppStateStore } from './app-state';
+
+export type RetroStoreErrorLogger = (message: string, error: unknown) => void;
+
+export interface RetroStoreOptions {
+  readonly appState?: AppStateStore;
+  readonly now?: () => string;
+  readonly logError?: RetroStoreErrorLogger;
+}
+
+export interface RetroStore {
+  snapshot(sessionId: string): RetroSnapshot;
+  pendingRecord(sessionId: string): RetroRecord | null;
+  recordPending(sessionId: string, pending: PendingRetro): RetroRecord;
+  resolve(
+    sessionId: string,
+    id: string,
+    outcome: 'Dismissed' | 'Submitted' | 'Redone',
+    fixes?: readonly string[],
+    remarks?: string,
+  ): RetroRecord | null;
+  markStale(sessionId: string, id?: string): RetroRecord[];
+  onChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
+}
+
+function logRetroStoreError(message: string, error: unknown): void {
+  console.error(`Pocockpit Retro store: ${message}`, error);
+}
+
+function pendingToRecord(pending: PendingRetro): RetroRecord {
+  return {
+    id: pending.id,
+    status: 'Pending',
+    ...(pending.context !== undefined ? { context: pending.context } : {}),
+    items: pending.items.map((item) => ({
+      title: item.title,
+      finding: item.finding,
+      ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
+    })),
+    createdAt: pending.createdAt,
+  };
+}
+
+export function createRetroStore(options: RetroStoreOptions): RetroStore {
+  const logError = options.logError ?? logRetroStoreError;
+  const appState = options.appState;
+  const now = options.now ?? (() => new Date().toISOString());
+  const loaded = appState === undefined ? null : appState.getRetros();
+  let state: RetrosState = loaded ?? {
+    version: RETROS_STATE_VERSION,
+    sessions: {},
+  };
+  const listeners = new Set<(snapshot: RetroSnapshot) => void>();
+
+  const recordsFor = (sessionId: string): readonly RetroRecord[] =>
+    state.sessions[sessionId] ?? [];
+
+  const snapshotFor = (sessionId: string): RetroSnapshot => ({
+    sessionId,
+    records: orderRetros(recordsFor(sessionId)),
+  });
+
+  const persist = (): void => {
+    if (appState === undefined) {
+      return;
+    }
+    try {
+      appState.saveRetros(serializeRetrosState(state));
+    } catch (error: unknown) {
+      logError('failed to persist Retros to app state', error);
+    }
+  };
+
+  const emit = (sessionId: string): void => {
+    const snapshot = snapshotFor(sessionId);
+    for (const listener of [...listeners]) {
+      listener(snapshot);
+    }
+  };
+
+  const replaceSessionRecords = (sessionId: string, records: readonly RetroRecord[]): void => {
+    state = { ...state, sessions: { ...state.sessions, [sessionId]: records } };
+  };
+
+  return {
+    snapshot(sessionId) {
+      return snapshotFor(sessionId);
+    },
+    pendingRecord(sessionId) {
+      return pendingRetroOf(recordsFor(sessionId));
+    },
+    recordPending(sessionId, pending) {
+      const records = recordsFor(sessionId);
+      const existing = records.find((record) => record.id === pending.id);
+      if (existing !== undefined) {
+        return existing;
+      }
+      // A new Pending Retro supersedes any older Pending Retro for the same Session.
+      const timestamp = now();
+      const superseded = records.map((record) =>
+        record.status === 'Pending' ? staleRetroRecord(record, timestamp) : record,
+      );
+      const record = pendingToRecord(pending);
+      replaceSessionRecords(sessionId, [...superseded, record]);
+      persist();
+      emit(sessionId);
+      return record;
+    },
+    resolve(sessionId, id, outcome, fixes, remarks) {
+      const records = recordsFor(sessionId);
+      const index = records.findIndex((record) => record.id === id && record.status === 'Pending');
+      if (index === -1) {
+        return null;
+      }
+      const current = records[index];
+      if (current === undefined) {
+        return null;
+      }
+      const resolution: RetroResolution = {
+        outcome,
+        ...(fixes !== undefined ? { fixes } : {}),
+        ...(remarks !== undefined ? { remarks } : {}),
+      };
+      const resolved = resolveRetroRecord(current, resolution, now());
+      const nextRecords = [...records];
+      nextRecords[index] = resolved;
+      replaceSessionRecords(sessionId, nextRecords);
+      persist();
+      emit(sessionId);
+      return resolved;
+    },
+    markStale(sessionId, id) {
+      const records = recordsFor(sessionId);
+      const hasMatch = records.some(
+        (record) => record.status === 'Pending' && (id === undefined || record.id === id),
+      );
+      if (!hasMatch) {
+        return [];
+      }
+      const timestamp = now();
+      const changed: RetroRecord[] = [];
+      const nextRecords = records.map((record) => {
+        if (record.status !== 'Pending' || (id !== undefined && record.id !== id)) {
+          return record;
+        }
+        const stale = staleRetroRecord(record, timestamp);
+        changed.push(stale);
+        return stale;
+      });
+      replaceSessionRecords(sessionId, nextRecords);
+      persist();
+      emit(sessionId);
+      return changed;
+    },
+    onChanged(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

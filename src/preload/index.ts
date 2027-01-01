@@ -36,6 +36,9 @@ import {
   parseQuestionnaireSnapshotRequest,
   parseQuestionnaireSubmitRequest,
   parseRemoveQueuedMessage,
+  parseRetroDismissRequest,
+  parseRetroSnapshot,
+  parseRetroSnapshotRequest,
   parseRenameProjectRequest,
   parseSandboxSnapshot,
   parseSandboxStartRequest,
@@ -77,6 +80,7 @@ import type {
   ProjectDirectoryInspection,
   ProjectReposSnapshot,
   QuestionnaireSnapshot,
+  RetroSnapshot,
   SandboxStartResult,
   SandboxTerminateRequest,
   SandboxTerminateResult,
@@ -586,6 +590,39 @@ const bridge: PocockpitBridge = {
   onQuestionnaireChanged(listener): void {
     ipcRenderer.on(IPC_CHANNELS.questionnaireChanged, (_event, payload: unknown) => {
       const snapshot = parseQuestionnaireSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  async getRetroSnapshot(sessionId: string): Promise<RetroSnapshot> {
+    const request = parseRetroSnapshotRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Retro snapshot request');
+    }
+    const fallback: RetroSnapshot = { sessionId: request.sessionId, records: [] };
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroSnapshot, request);
+      return parseRetroSnapshot(payload) ?? fallback;
+    } catch {
+      return fallback;
+    }
+  },
+  async dismissRetro(sessionId: string, id: string): Promise<boolean> {
+    const parsed = parseRetroDismissRequest({ sessionId, id });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro dismiss request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroDismiss, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  onRetroChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.retroChanged, (_event, payload: unknown) => {
+      const snapshot = parseRetroSnapshot(payload);
       if (snapshot !== null) {
         listener(snapshot);
       }

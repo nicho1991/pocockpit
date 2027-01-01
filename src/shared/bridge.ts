@@ -37,6 +37,8 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
+import { parsePendingRetro, parseRetroRecord } from './retro';
+import type { PendingRetro, RetroRecord } from './retro';
 
 export {
   parseFootprintCleanupRequest,
@@ -103,6 +105,9 @@ export const IPC_CHANNELS = {
   questionnaireChanged: 'questionnaire:changed',
   questionnaireSubmit: 'questionnaire:submit',
   questionnaireDismiss: 'questionnaire:dismiss',
+  retroSnapshot: 'retro:snapshot',
+  retroChanged: 'retro:changed',
+  retroDismiss: 'retro:dismiss',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
 } as const;
@@ -291,6 +296,25 @@ export interface QuestionnaireDismissRequest {
   readonly id: string;
 }
 
+export interface RetroSnapshot {
+  readonly sessionId: string;
+  readonly records: readonly RetroRecord[];
+}
+
+export const EMPTY_RETRO_SNAPSHOT: RetroSnapshot = {
+  sessionId: '',
+  records: [],
+};
+
+export interface RetroSnapshotRequest {
+  readonly sessionId: string;
+}
+
+export interface RetroDismissRequest {
+  readonly sessionId: string;
+  readonly id: string;
+}
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   projects: [],
   sessions: [],
@@ -359,6 +383,9 @@ export interface PocockpitBridge {
   ): Promise<boolean>;
   dismissQuestionnaire(sessionId: string, id: string): Promise<boolean>;
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): void;
+  getRetroSnapshot(sessionId: string): Promise<RetroSnapshot>;
+  dismissRetro(sessionId: string, id: string): Promise<boolean>;
+  onRetroChanged(listener: (snapshot: RetroSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
 }
@@ -942,6 +969,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     queue?: SessionQueueState;
     error?: string;
     pendingQuestionnaire?: PendingQuestionnaire;
+    pendingRetro?: PendingRetro;
   } = {
     id,
     path: sessionPath,
@@ -982,6 +1010,14 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
       return null;
     }
     summary.pendingQuestionnaire = pendingQuestionnaire;
+  }
+  const rawPendingRetro = record['pendingRetro'];
+  if (rawPendingRetro !== undefined) {
+    const pendingRetro = parsePendingRetro(rawPendingRetro);
+    if (pendingRetro === null) {
+      return null;
+    }
+    summary.pendingRetro = pendingRetro;
   }
   return summary;
 }
@@ -1577,6 +1613,46 @@ export function parseQuestionnaireSubmitRequest(value: unknown): QuestionnaireSu
 export function parseQuestionnaireDismissRequest(
   value: unknown,
 ): QuestionnaireDismissRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const id = value['id'];
+  if (!isNonEmptyString(sessionId) || !isNonEmptyString(id)) {
+    return null;
+  }
+  return { sessionId, id };
+}
+
+export function parseRetroSnapshotRequest(value: unknown): RetroSnapshotRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  return isNonEmptyString(sessionId) ? { sessionId } : null;
+}
+
+export function parseRetroSnapshot(value: unknown): RetroSnapshot | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const rawRecords = value['records'];
+  if (!isNonEmptyString(sessionId) || !Array.isArray(rawRecords)) {
+    return null;
+  }
+  const records: RetroRecord[] = [];
+  for (const entry of rawRecords) {
+    const record = parseRetroRecord(entry);
+    if (record === null) {
+      return null;
+    }
+    records.push(record);
+  }
+  return { sessionId, records };
+}
+
+export function parseRetroDismissRequest(value: unknown): RetroDismissRequest | null {
   if (!isRecord(value)) {
     return null;
   }

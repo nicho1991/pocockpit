@@ -9,6 +9,7 @@ import type {
   DraftSendResult,
   ProjectDirectoryInspection,
   QuestionnaireSnapshot,
+  RetroSnapshot,
   SessionArtifact,
   TerminalSize,
 } from '../shared/bridge';
@@ -42,6 +43,7 @@ import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { toPendingQuestionnaire } from '../shared/questionnaire';
+import { toPendingRetro } from '../shared/retro';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
@@ -49,6 +51,8 @@ import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
 import type { AttachmentStore } from './attachment-store';
 import { createQuestionnaireStore } from './questionnaire-store';
 import type { QuestionnaireStore } from './questionnaire-store';
+import { createRetroStore } from './retro-store';
+import type { RetroStore } from './retro-store';
 import { discoverRepos } from './repo-discovery';
 import { collectTakenBranches, readProjectRepos } from './project-repos';
 import type { ProjectRepoDeps } from './project-repos';
@@ -108,6 +112,7 @@ export interface SessionManagerOptions {
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   readonly questionnaires?: QuestionnaireStore;
+  readonly retros?: RetroStore;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
 }
@@ -157,6 +162,9 @@ export interface SessionManager {
   ): boolean;
   dismissQuestionnaire(sessionId: string, id: string): boolean;
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): () => void;
+  getRetroSnapshot(sessionId: string): RetroSnapshot;
+  dismissRetro(sessionId: string, id: string): boolean;
+  onRetroChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
 }
 
 const DEFAULT_TERMINAL_SIZE: TerminalSize = { cols: 80, rows: 24 };
@@ -222,6 +230,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const now = options.now ?? (() => new Date());
   const questionnaires =
     options.questionnaires ?? createQuestionnaireStore({ now: () => now().toISOString() });
+  const retros = options.retros ?? createRetroStore({ now: () => now().toISOString() });
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const confirmArchiveProject = options.confirmArchiveProject ?? (() => Promise.resolve(true));
   const promoteDraftSandbox =
@@ -293,12 +302,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     const pendingRecord = questionnaires.pendingRecord(session.id);
     const pendingQuestionnaire =
       pendingRecord === null ? null : toPendingQuestionnaire(pendingRecord);
+    const pendingRetroRecord = retros.pendingRecord(session.id);
+    const pendingRetro = pendingRetroRecord === null ? null : toPendingRetro(pendingRetroRecord);
     return {
       ...session,
       ...(runtime !== undefined
         ? { running: true, generating: runtime.generating, queue: runtime.queue }
         : {}),
       ...(pendingQuestionnaire !== null ? { pendingQuestionnaire } : {}),
+      ...(pendingRetro !== null ? { pendingRetro } : {}),
       ...(unread.has(session.id) ? { unread: true } : {}),
       ...(error !== undefined ? { error } : {}),
     };
@@ -357,6 +369,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     runtime.exited = true;
     const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
+    const staleRetros = retros.markStale(sessionId).length > 0;
     failPendingRenames(runtime);
     if (runtime.killTimer !== null) {
       clearTimeout(runtime.killTimer);
@@ -379,7 +392,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         notifyCatalog();
       }
     }
-    if (staleQuestionnaires && (runtime.draft || !isCurrentRuntime)) {
+    if ((staleQuestionnaires || staleRetros) && (runtime.draft || !isCurrentRuntime)) {
       notifyCatalog();
     }
     if (!runtime.readySettled) {
@@ -399,6 +412,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!runtime.stopping) {
       runtime.stopping = true;
       const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
+      const staleRetros = retros.markStale(sessionId).length > 0;
       runtime.worker.postMessage({ type: 'stop' });
       if (!runtime.exited) {
         runtime.killTimer = setTimeout(() => {
@@ -409,7 +423,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }, stopTimeoutMs);
         runtime.killTimer.unref();
       }
-      if (staleQuestionnaires) {
+      if (staleQuestionnaires || staleRetros) {
         notifyCatalog();
       }
     }
@@ -626,6 +640,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (isCurrent()) {
           errors.set(sessionId, message.message);
           questionnaires.markStale(sessionId);
+          retros.markStale(sessionId);
           if (!runtime.readySettled) {
             runtime.readySettled = true;
             runtime.rejectReady(new Error(message.message));
@@ -647,6 +662,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       if (message.type === 'questionnaire-stale') {
         const changed = questionnaires.markStale(sessionId, message.id);
+        if (changed.length > 0) {
+          notifyCatalog();
+        }
+        return;
+      }
+      if (message.type === 'retro-pending') {
+        if (isCurrent() && !runtime.draft) {
+          retros.recordPending(sessionId, message.pending);
+          notifyCatalog();
+        }
+        return;
+      }
+      if (message.type === 'retro-stale') {
+        const changed = retros.markStale(sessionId, message.id);
         if (changed.length > 0) {
           notifyCatalog();
         }
@@ -937,6 +966,28 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const dismissRetro = (sessionId: string, id: string): boolean => {
+    const runtime = runtimes.get(sessionId);
+    if (runtime === undefined || runtime.exited || runtime.stopping || runtime.draft) {
+      return false;
+    }
+    const pending = retros.pendingRecord(sessionId);
+    if (pending?.id !== id) {
+      return false;
+    }
+    try {
+      runtime.worker.postMessage({ type: 'retro-resolve', id, outcome: 'Dismissed' });
+    } catch {
+      return false;
+    }
+    const resolved = retros.resolve(sessionId, id, 'Dismissed');
+    if (resolved === null) {
+      return false;
+    }
+    notifyCatalog();
+    return true;
+  };
+
   const archiveSession = async (sessionId: string): Promise<boolean> => {
     if (pendingArchives.has(sessionId)) {
       return false;
@@ -962,6 +1013,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     }
     questionnaires.markStale(sessionId);
+    retros.markStale(sessionId);
     const runtime = runtimes.get(sessionId);
     if (runtime !== undefined) {
       void stopRuntime(sessionId, runtime);
@@ -1012,6 +1064,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     for (const session of projectSessions) {
       questionnaires.markStale(session.id);
+      retros.markStale(session.id);
       const runtime = runtimes.get(session.id);
       if (runtime !== undefined) {
         void stopRuntime(session.id, runtime);
@@ -1563,6 +1616,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
     onQuestionnaireChanged(listener) {
       return questionnaires.onChanged(listener);
+    },
+    getRetroSnapshot(sessionId: string): RetroSnapshot {
+      return retros.snapshot(sessionId);
+    },
+    dismissRetro,
+    onRetroChanged(listener) {
+      return retros.onChanged(listener);
     },
   };
 }

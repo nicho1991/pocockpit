@@ -13,6 +13,8 @@ import type { ProjectRecord } from '../shared/project';
 import { parseProjectTldrRecord } from '../shared/project-tldr';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
+import { parseRetrosState } from '../shared/retro';
+import type { RetrosState } from '../shared/retro';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
@@ -42,6 +44,7 @@ export interface AppState {
   readonly catalog?: CatalogState;
   readonly attachments?: AttachmentsState;
   readonly questionnaires?: QuestionnairesState;
+  readonly retros?: RetrosState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -52,10 +55,12 @@ export interface AppStateStore {
   getCatalog(): CatalogState | null;
   getAttachments(): AttachmentsState | null;
   getQuestionnaires(): QuestionnairesState | null;
+  getRetros(): RetrosState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
   saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
+  saveRetros(retros: RetrosState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -270,6 +275,7 @@ export function parseAppState(value: unknown): AppState | null {
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    retros?: RetrosState;
   } = {};
 
   const geometry = parseWindowGeometry(value['window']);
@@ -290,6 +296,11 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedQuestionnaires = parseQuestionnairesState(value['questionnaires']);
   if (parsedQuestionnaires !== null) {
     state.questionnaires = parsedQuestionnaires;
+  }
+
+  const parsedRetros = parseRetrosState(value['retros']);
+  if (parsedRetros !== null) {
+    state.retros = parsedRetros;
   }
 
   return state;
@@ -357,17 +368,20 @@ export function mergeAppState(
     readonly catalog?: CatalogState;
     readonly attachments?: AttachmentsState;
     readonly questionnaires?: QuestionnairesState;
+    readonly retros?: RetrosState;
   },
 ): AppState {
   const window = patch.window ?? current?.window;
   const catalog = patch.catalog ?? current?.catalog;
   const attachments = patch.attachments ?? current?.attachments;
   const questionnaires = patch.questionnaires ?? current?.questionnaires;
+  const retros = patch.retros ?? current?.retros;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    retros?: RetrosState;
   } = {};
   if (window !== undefined) {
     next.window = window;
@@ -380,6 +394,9 @@ export function mergeAppState(
   }
   if (questionnaires !== undefined) {
     next.questionnaires = questionnaires;
+  }
+  if (retros !== undefined) {
+    next.retros = retros;
   }
   return next;
 }
@@ -404,6 +421,9 @@ export function createStateStore(
     getQuestionnaires() {
       return readState()?.questionnaires ?? null;
     },
+    getRetros() {
+      return readState()?.retros ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
@@ -415,6 +435,9 @@ export function createStateStore(
     },
     saveQuestionnaires(questionnaires) {
       return writeAppState(statePath, mergeAppState(readState(), { questionnaires }), logError);
+    },
+    saveRetros(retros) {
+      return writeAppState(statePath, mergeAppState(readState(), { retros }), logError);
     },
   };
 }

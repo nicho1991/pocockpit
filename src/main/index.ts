@@ -17,6 +17,8 @@ import { createWorkingDirectoryPicker } from './project-picker';
 import { runCommand } from './project-repos';
 import { registerQuestionnaireBridge } from './questionnaire-bridge';
 import { createQuestionnaireStore } from './questionnaire-store';
+import { registerRetroBridge } from './retro-bridge';
+import { createRetroStore } from './retro-store';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -114,6 +116,7 @@ if (!hasSingleInstanceLock) {
     const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
+    const retros = createRetroStore({ appState: stateStore });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
@@ -130,6 +133,7 @@ if (!hasSingleInstanceLock) {
       store: sessionStore,
       attachments,
       questionnaires,
+      retros,
       spawnWorker: createUtilityProcessWorkerFactory(),
       sandboxSnapshotFor: (sessionId) =>
         workerSandboxSnapshotFor(
@@ -179,6 +183,7 @@ if (!hasSingleInstanceLock) {
       openExternal: (url) => shell.openExternal(url),
     });
     const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
+    const retroBridge = registerRetroBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
@@ -332,6 +337,7 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(() => {
       questionnaireBridge.dispose();
+      retroBridge.dispose();
       themeBridge.dispose();
       footprintBridge.dispose();
       sandboxCoordinator.dispose();

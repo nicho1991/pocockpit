@@ -17,6 +17,12 @@ import {
   createQuestionnaireExtension,
 } from './questionnaire-extension';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
+import {
+  RETRO_HARNESS_NOTE,
+  RETRO_UNAVAILABLE_TEXT,
+  createRetroExtension,
+} from './retro-extension';
+import type { RetroInput, RetroRecord } from '../shared/retro';
 import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
@@ -76,6 +82,7 @@ export interface StartPiSessionOptions {
     input: QuestionnaireInput,
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
+  readonly requestRetro?: (input: RetroInput, signal?: AbortSignal) => Promise<RetroRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
   readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
@@ -127,6 +134,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const requestQuestionnaire =
     options.requestQuestionnaire ??
     (() => Promise.reject(new Error(QUESTIONNAIRE_UNAVAILABLE_TEXT)));
+  const requestRetro =
+    options.requestRetro ?? (() => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)));
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -164,6 +173,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
               (() => Promise.reject(new Error(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT))),
           }),
           createQuestionnaireExtension({ requestQuestionnaire }),
+          createRetroExtension({ requestRetro }),
           createSandboxExtension({
             readSnapshot: readSandboxSnapshot,
             ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
@@ -172,6 +182,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         appendSystemPrompt: [
           ARTIFACT_HARNESS_NOTE,
           QUESTIONNAIRE_HARNESS_NOTE,
+          RETRO_HARNESS_NOTE,
           PROJECT_TLDR_HARNESS_NOTE,
         ],
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
