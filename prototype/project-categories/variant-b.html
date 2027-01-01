@@ -606,6 +606,38 @@
       .cat-panel .btn {
         flex: 0 0 auto;
       }
+      .panel-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex: 0 0 auto;
+      }
+      .panel-skill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .panel-skill-label {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .skill-select {
+        height: 26px;
+        padding: 0 22px 0 8px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12px;
+        cursor: pointer;
+      }
+      .skill-select:hover {
+        border-color: var(--border-strong);
+      }
+      .skill-select:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
       .repo-row {
         display: flex;
         flex-wrap: wrap;
@@ -796,6 +828,12 @@
         color: var(--accent);
         font-size: 12px;
       }
+      .popover-meta {
+        margin-left: auto;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 10.5px;
+      }
     </style>
   </head>
   <body>
@@ -827,11 +865,49 @@
     </div>
     <script>
       const CATEGORIES = [
-        { id: "explore", name: "Explore", skill: "grill-with-docs" },
-        { id: "prototype", name: "Prototype", skill: "prototype" },
-        { id: "spec", name: "Spec", skill: "to-spec" },
-        { id: "implement", name: "Implement", skill: "implement-spec" },
-        { id: "retro", name: "Retro", skill: "retro" }
+        {
+          id: "explore",
+          name: "Explore",
+          skills: [
+            { id: "grill-with-docs", label: "Grill with docs", skill: "grill-with-docs" },
+            { id: "wayfinder", label: "Wayfinder", skill: "wayfinder" },
+            { id: "research", label: "Research", skill: "research" }
+          ]
+        },
+        {
+          id: "prototype",
+          name: "Prototype",
+          skills: [
+            { id: "prototype", label: "Prototype", skill: "prototype" },
+            { id: "research", label: "Research", skill: "research" }
+          ]
+        },
+        {
+          id: "spec",
+          name: "Spec",
+          skills: [
+            { id: "to-spec", label: "To spec", skill: "to-spec" },
+            { id: "to-tickets", label: "To tickets", skill: "to-tickets" },
+            { id: "to-questionnaire", label: "To questionnaire", skill: "to-questionnaire" }
+          ]
+        },
+        {
+          id: "implement",
+          name: "Implement",
+          skills: [
+            { id: "implement-spec", label: "Implement spec", skill: "implement-spec" },
+            { id: "implement", label: "Implement", skill: "implement" },
+            { id: "tdd", label: "TDD", skill: "tdd" }
+          ]
+        },
+        {
+          id: "retro",
+          name: "Retro",
+          skills: [
+            { id: "retro", label: "Retro", skill: "retro" },
+            { id: "handoff", label: "Handoff", skill: "handoff" }
+          ]
+        }
       ];
       const CATEGORY_IDS = CATEGORIES.map((category) => category.id);
       const PROJECT = {
@@ -863,8 +939,13 @@
       function categoryById(id) {
         return CATEGORIES.find((category) => category.id === id) || null;
       }
-      function skillPrompt(categoryId) {
-        return `/skill:${categoryById(categoryId).skill}`;
+      function skillOf(categoryId, skillId) {
+        const category = categoryById(categoryId);
+        if (!category) return null;
+        return category.skills.find((item) => item.id === skillId) || category.skills[0];
+      }
+      function skillPrompt(categoryId, skillId) {
+        return `/skill:${skillOf(categoryId, skillId).skill}`;
       }
       function createInitialState(scenario) {
         const sessions = scenario === "empty" ? [] : SEED_SESSIONS.map((session) => ({ ...session }));
@@ -873,10 +954,11 @@
           focusedId: scenario === "empty" || scenario === "mainpane" ? null : "s4",
           note: PROJECT.note,
           draft: null,
+          panelSkills: Object.fromEntries(CATEGORIES.map((category) => [category.id, category.skills[0].id])),
           collapsed: { explore: false, prototype: false, spec: false, implement: false, retro: false, other: false }
         };
         if (scenario === "spawn") {
-          state.draft = { category: "explore", prompt: skillPrompt("explore"), sandboxChecked: false };
+          state.draft = { category: "explore", skillId: "grill-with-docs", prompt: skillPrompt("explore", "grill-with-docs"), sandboxChecked: false };
         }
         return state;
       }
@@ -932,6 +1014,12 @@
           const label = document.createElement("span");
           label.textContent = item.label;
           button.appendChild(label);
+          if (item.meta) {
+            const meta = document.createElement("span");
+            meta.className = "popover-meta";
+            meta.textContent = item.meta;
+            button.appendChild(meta);
+          }
           if (item.id === current) {
             const check = document.createElement("span");
             check.className = "popover-check";
@@ -974,9 +1062,20 @@
           setDraftCategory(categoryId);
         });
       }
+      function openSkillMenu(anchor) {
+        if (!state.draft) return;
+        const category = categoryById(state.draft.category);
+        const items = category.skills.map((item) => ({ id: item.id, label: item.label, meta: `/skill:${item.skill}` }));
+        openPopover(anchor, "skill-chip", "skill", "Change Skill", items, state.draft.skillId, (skillId) => {
+          setDraftSkill(skillId);
+        });
+      }
 
-      function spawn(categoryId) {
-        state.draft = { category: categoryId, prompt: skillPrompt(categoryId), sandboxChecked: false };
+      function spawn(categoryId, skillId) {
+        const category = categoryById(categoryId);
+        if (!category) return;
+        const chosen = category.skills.some((item) => item.id === skillId) ? skillId : state.panelSkills[categoryId] || category.skills[0].id;
+        state.draft = { category: categoryId, skillId: chosen, prompt: skillPrompt(categoryId, chosen), sandboxChecked: false };
         closePopover();
         render();
       }
@@ -1006,9 +1105,22 @@
       function setDraftCategory(categoryId) {
         const draft = state.draft;
         if (!draft || draft.category === categoryId) return;
-        const wasDefault = draft.prompt.trim() === skillPrompt(draft.category);
+        const wasDefault = draft.prompt.trim() === skillPrompt(draft.category, draft.skillId);
+        const category = categoryById(categoryId);
         draft.category = categoryId;
-        if (wasDefault) draft.prompt = skillPrompt(categoryId);
+        draft.skillId = category.skills[0].id;
+        if (wasDefault) draft.prompt = skillPrompt(categoryId, draft.skillId);
+        closePopover();
+        render();
+      }
+      function setDraftSkill(skillId) {
+        const draft = state.draft;
+        if (!draft || draft.skillId === skillId) return;
+        const category = categoryById(draft.category);
+        if (!category || !category.skills.some((item) => item.id === skillId)) return;
+        const wasDefault = draft.prompt.trim() === skillPrompt(draft.category, draft.skillId);
+        draft.skillId = skillId;
+        if (wasDefault) draft.prompt = skillPrompt(draft.category, draft.skillId);
         closePopover();
         render();
       }
@@ -1088,6 +1200,10 @@
           const count = countIn(category.id);
           const latest = latestIn(category.id);
           const isCurrent = current === category.id;
+          const chosenSkill = state.panelSkills[category.id] || category.skills[0].id;
+          const skillOptions = category.skills
+            .map((item) => `<option value="${esc(item.id)}"${item.id === chosenSkill ? " selected" : ""}>${esc(item.label)}</option>`)
+            .join("");
           return `<div class="cat-panel${isCurrent ? " is-current" : ""}">
             <div class="panel-main">
               <div class="panel-title-row">
@@ -1096,7 +1212,13 @@
               </div>
               <div class="panel-meta">${countLabel(count)}<span class="dot">·</span>${count > 0 ? `Latest ${esc(latest)}` : esc(latest)}</div>
             </div>
-            <button type="button" class="btn btn-sm" data-spawn="${category.id}">Start ${category.name} Session</button>
+            <div class="panel-actions">
+              <label class="panel-skill">
+                <span class="panel-skill-label">Skill</span>
+                <select class="skill-select" data-panel-skill="${category.id}" aria-label="${category.name} skill">${skillOptions}</select>
+              </label>
+              <button type="button" class="btn btn-sm" data-spawn="${category.id}">Start ${category.name} Session</button>
+            </div>
           </div>`;
         }).join("");
         return `<div class="split">
@@ -1141,9 +1263,17 @@
           <span class="chip-change">Change</span>
         </button>`;
       }
+      function renderSkillChip(skill) {
+        return `<button type="button" class="cat-chip skill-chip" data-skill-chip aria-haspopup="menu">
+          <span class="meta-label">Skill</span>
+          <span class="cat-chip-value">${esc(skill.label)}</span>
+          <span class="chip-change">Change</span>
+        </button>`;
+      }
       function renderDraft() {
         const draft = state.draft;
         const category = categoryById(draft.category);
+        const skill = skillOf(draft.category, draft.skillId);
         const disabled = draft.prompt.trim() === "";
         return `<div class="draft-wrap">
           <div class="draft-head">
@@ -1153,11 +1283,12 @@
           <div class="draft-fields">
             ${renderLockedChips()}
             ${renderCategoryChip(category)}
+            ${renderSkillChip(skill)}
           </div>
           <div class="composer-card">
             <textarea id="draft-prompt" class="prompt-input" rows="7" aria-label="Prompt" placeholder="Describe what pi should do…">${esc(draft.prompt)}</textarea>
             <div class="draft-actions">
-              <span class="draft-hint">Pre-filled with the ${category.name} skill. Edit before sending.</span>
+              <span class="draft-hint">Pre-filled with /skill:${esc(skill.skill)}. Edit before sending.</span>
               <button type="button" class="btn btn-primary" data-send ${disabled ? "disabled" : ""}>Send</button>
             </div>
           </div>
@@ -1226,6 +1357,12 @@
           openCategoryMenu(catChip);
           return;
         }
+        const skillChip = target.closest("[data-skill-chip]");
+        if (skillChip) {
+          event.stopPropagation();
+          openSkillMenu(skillChip);
+          return;
+        }
         const copyButton = target.closest("[data-copy-branch]");
         if (copyButton) {
           if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1251,6 +1388,11 @@
       });
       mainEl.addEventListener("change", (event) => {
         const target = event.target;
+        if (target instanceof HTMLSelectElement) {
+          const categoryId = target.dataset.panelSkill;
+          if (categoryId) state.panelSkills[categoryId] = target.value;
+          return;
+        }
         if (!(target instanceof HTMLInputElement)) return;
         if (target.id === "sandbox-optin" && state.draft) {
           state.draft.sandboxChecked = target.checked;

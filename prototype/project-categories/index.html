@@ -129,14 +129,14 @@
       const frame = document.getElementById("frame");
       const label = document.getElementById("label");
       const screenSelect = document.getElementById("screen");
-      let index = 0;
+      let index = 1;
       let screen = "overview";
 
       function readUrl() {
         const params = new URLSearchParams(location.search);
-        const key = (params.get("variant") || "a").toLowerCase();
+        const key = (params.get("variant") || "b").toLowerCase();
         const found = variants.findIndex((v) => v.key === key);
-        index = found === -1 ? 0 : found;
+        index = found === -1 ? 1 : found;
         const requestedScreen = params.get("screen") || "overview";
         screen = scenarios.includes(requestedScreen) ? requestedScreen : "overview";
       }
