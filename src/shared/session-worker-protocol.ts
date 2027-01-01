@@ -7,8 +7,8 @@ import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
 import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
-import { parsePendingRetro } from './retro';
-import type { PendingRetro } from './retro';
+import { RETRO_MAX_ITEMS, parsePendingRetro, parseRetroAddition } from './retro';
+import type { PendingRetro, RetroAddition } from './retro';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
@@ -69,6 +69,14 @@ export type MainToWorkerMessage =
       readonly type: 'retro-resolve';
       readonly id: string;
       readonly outcome: 'Dismissed';
+    }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
+      readonly outcome: 'Redone';
+      readonly fixes: readonly string[];
+      readonly remarks: string;
+      readonly additions: readonly RetroAddition[];
     }
   | { readonly type: 'stop' };
 
@@ -311,13 +319,49 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   if (type === 'retro-resolve') {
     const id = value['id'];
     const outcome = value['outcome'];
-    if (!isNonEmptyString(id) || outcome !== 'Dismissed') {
+    if (!isNonEmptyString(id)) {
       return null;
     }
-    if (value['fixes'] !== undefined || value['remarks'] !== undefined) {
+    if (outcome === 'Dismissed') {
+      if (
+        value['fixes'] !== undefined ||
+        value['remarks'] !== undefined ||
+        value['additions'] !== undefined
+      ) {
+        return null;
+      }
+      return { type: 'retro-resolve', id, outcome: 'Dismissed' };
+    }
+    if (outcome !== 'Redone') {
       return null;
     }
-    return { type: 'retro-resolve', id, outcome: 'Dismissed' };
+    const rawFixes = value['fixes'];
+    const rawRemarks = value['remarks'];
+    const rawAdditions = value['additions'];
+    if (
+      !Array.isArray(rawFixes) ||
+      rawFixes.length > RETRO_MAX_ITEMS ||
+      typeof rawRemarks !== 'string' ||
+      !Array.isArray(rawAdditions)
+    ) {
+      return null;
+    }
+    const fixes: string[] = [];
+    for (const entry of rawFixes) {
+      if (typeof entry !== 'string') {
+        return null;
+      }
+      fixes.push(entry);
+    }
+    const additions: RetroAddition[] = [];
+    for (const entry of rawAdditions) {
+      const addition = parseRetroAddition(entry);
+      if (addition === null) {
+        return null;
+      }
+      additions.push(addition);
+    }
+    return { type: 'retro-resolve', id, outcome: 'Redone', fixes, remarks: rawRemarks, additions };
   }
   if (type === 'stop') {
     return { type: 'stop' };

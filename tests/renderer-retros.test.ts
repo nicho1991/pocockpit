@@ -13,6 +13,7 @@ import type { PendingRetro, RetroRecord } from '../src/shared/retro';
 import {
   RETRO_COPY,
   buildRetroEntries,
+  retroEntryLabel,
   resolveRetroSelection,
   retroStatusClass,
   updateRetroSelection,
@@ -79,6 +80,24 @@ describe('Retro settled copy', () => {
     );
     expect(RETRO_COPY.remarksLabel).toBe('Remarks');
     expect(RETRO_COPY.dismiss).toBe('Dismiss');
+    expect(RETRO_COPY.redo).toBe('Submit & redo');
+    expect(RETRO_COPY.submit).toBe('Submit');
+    expect(RETRO_COPY.additionsHeading).toBe('Your additions — sent for investigation');
+    expect(RETRO_COPY.addItem).toBe('+ Add item');
+    expect(RETRO_COPY.additionsEmpty).toBe(
+      'No additions yet. Use Add item to ask the agent to investigate something on Submit & redo.',
+    );
+    expect(RETRO_COPY.additionTag).toBe('to investigate — not part of handoff');
+    expect(RETRO_COPY.additionsHint).toBe(
+      'Retro Additions are never accepted here and never go into the handoff. Use Submit & redo to send them to the agent.',
+    );
+    expect(RETRO_COPY.additionDescriptionLabel).toBe('Short description');
+    expect(RETRO_COPY.additionNoteLabel).toBe('Optional note');
+    expect(RETRO_COPY.additionsBlockingHint).toBe(
+      'Use Submit & redo to send your additions to the agent first.',
+    );
+    expect(RETRO_COPY.emptyAcceptedHint).toBe('Accept at least one Retro Item to submit.');
+    expect(RETRO_COPY.followUpPrefix).toBe('Open follow-up ');
   });
 });
 
@@ -132,6 +151,42 @@ describe('Retro entry helpers', () => {
     ).toEqual({ selectedId: 'r-stale', pendingId: null });
   });
 
+  it('links a Redone history entry to its follow-up Retro with a selectable label', () => {
+    const redone: RetroRecord = {
+      id: 'r-redone',
+      status: 'Redone',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' }],
+      additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      followUpId: 'r-pending',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      resolvedAt: '2025-01-02T00:00:00.000Z',
+    };
+    const entries = buildRetroEntries(PENDING, [redone, STALE]);
+    const redoneEntry = entries.find((entry) => entry.id === 'r-redone');
+    const pendingEntry = entries.find((entry) => entry.id === 'r-pending');
+
+    expect(pendingEntry !== undefined ? retroEntryLabel(pendingEntry) : '').toBe('Pending Retro');
+    expect(entries[0]?.followUp).toBeUndefined();
+    expect(redoneEntry?.followUp).toEqual({ id: 'r-pending', label: 'Pending Retro' });
+    expect(redoneEntry?.meta).toBe('1 item · sent back for redo');
+    expect(entries.find((entry) => entry.id === 'r-stale')?.followUp).toBeUndefined();
+  });
+
+  it('omits the follow-up link when its target Retro is not in the entries', () => {
+    const redone: RetroRecord = {
+      id: 'r-redone',
+      status: 'Redone',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.' }],
+      followUpId: 'r-missing',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      resolvedAt: '2025-01-02T00:00:00.000Z',
+    };
+
+    const entries = buildRetroEntries(null, [redone]);
+
+    expect(entries[0]?.followUp).toBeUndefined();
+  });
+
   it('reuses the existing Questionnaire status pill vocabulary', () => {
     expect(retroStatusClass('Pending')).toBe('pending');
     expect(retroStatusClass('Submitted')).toBe('answered');
@@ -172,9 +227,18 @@ describe('Feedback Tab Retro rendering guards', () => {
       'RETRO_COPY.fixPlaceholder',
       'RETRO_COPY.remarksLabel',
       'RETRO_COPY.dismiss',
+      'RETRO_COPY.redo',
+      'RETRO_COPY.submit',
     ]) {
       expect(detail).toContain(key);
     }
+    expect(detail).toContain('buildRetroAdditionsSection(pending, actions, syncFooter)');
+    expect(detail).toContain('retroDraftCounts(pending, actions.retroDraftFor(pending))');
+    expect(detail).toContain('submit.disabled = true');
+    expect(detail).toContain('counts.counterHint');
+    expect(detail).toContain('counts.blockedReason');
+    expect(detail).toContain('actions.redoRetro(pending)');
+    expect(detail).toContain('footer.append(hint, blockedHint, dismiss, redo, submit)');
     expect(functionBody(questionsSource, 'retroBadgeText')).toContain('isRetroItemAccepted(');
     expect(detail).toContain('syncRetroBadge(');
     expect(detail).toContain("fixInput.addEventListener('input'");
@@ -185,22 +249,61 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(detail).toContain('actions.dismissRetro(pending)');
   });
 
-  it('omits unwired actions from this slice', () => {
-    const combined = `${questionsSource}\n${rendererSource}`;
-    for (const forbidden of [
-      'Submit & redo',
-      'Open fixing Draft Session',
-      'Your additions — sent for investigation',
-      '+ Add item',
-      'to investigate — not part of handoff',
-      'Retro Additions are never accepted here',
-      'Show handoff file',
+  it('renders Retro Additions with the settled copy, neutral actions and removal', () => {
+    const section = functionBody(questionsSource, 'buildRetroAdditionsSection');
+    for (const key of [
+      'RETRO_COPY.additionsHeading',
+      'RETRO_COPY.additionsHint',
+      'RETRO_COPY.addItem',
+      'RETRO_COPY.additionsEmpty',
     ]) {
+      expect(section).toContain(key);
+    }
+    expect(section).toContain('addRetroDraftAddition(');
+    expect(section).toContain('removeRetroDraftAddition(');
+    expect(section).toContain('onChanged()');
+    const card = functionBody(questionsSource, 'buildRetroAdditionCard');
+    for (const key of [
+      'RETRO_COPY.additionTag',
+      'RETRO_COPY.additionRemove',
+      'RETRO_COPY.additionDescriptionLabel',
+      'RETRO_COPY.additionDescriptionPlaceholder',
+      'RETRO_COPY.additionNoteLabel',
+      'RETRO_COPY.additionNotePlaceholder',
+    ]) {
+      expect(card).toContain(key);
+    }
+    expect(card).toContain('setRetroDraftAdditionDescription(');
+    expect(card).toContain('setRetroDraftAdditionNote(');
+    expect(card).not.toContain('isRetroItemAccepted');
+    expect(styleSource).toContain('.retro-addition-card');
+    expect(styleSource).toContain('border: 1px solid var(--border);');
+  });
+
+  it('keeps the handoff actions unwired in this slice', () => {
+    const combined = `${questionsSource}\n${rendererSource}`;
+    for (const forbidden of ['Open fixing Draft Session', 'Show handoff file']) {
       expect(combined).not.toContain(forbidden);
     }
     const detail = functionBody(questionsSource, 'buildPendingRetroDetail');
-    expect(detail).not.toContain('RETRO_COPY.submit');
-    expect(detail).not.toContain('buildRetroAddition');
+    expect(detail).not.toContain('RETRO_COPY.openFixingDraftSession');
+    expect(detail).toContain("submit.dataset['submitGating']");
+  });
+
+  it('renders the Redone record read-only with a follow-up link to its follow-up Retro', () => {
+    const detail = functionBody(questionsSource, 'buildRetroRecordDetail');
+    expect(detail).toContain('RETRO_COPY.redoneNote');
+    expect(detail).toContain('RETRO_COPY.redoneSuffix');
+    expect(detail).toContain('RETRO_COPY.redoneFixLabel');
+    expect(detail).toContain('RETRO_COPY.redoneSkipped');
+    expect(detail).toContain('buildRetroFollowUpLink(followUp, actions)');
+    expect(detail).toContain('buildRetroRecordAddition(');
+    expect(detail).toContain('RETRO_COPY.additionsHeading');
+    const link = functionBody(questionsSource, 'buildRetroFollowUpLink');
+    expect(link).toContain('RETRO_COPY.followUpPrefix');
+    expect(link).toContain('actions.selectRetro(followUp.id)');
+    const content = functionBody(questionsSource, 'buildRetrosContent');
+    expect(content).toContain('selected.followUp');
   });
 
   it('renders Dismissed and Stale Retros as read-only summaries with no actions', () => {
@@ -246,6 +349,14 @@ describe('Feedback Tab Retro wiring', () => {
     expect(dismiss).toContain('if (!accepted)');
     expect(dismiss).toContain('retroDrafts.delete(pending.id)');
     expect(dismiss).toContain('render(false)');
+    const redo = functionBody(rendererSource, 'redoPendingRetro');
+    expect(redo).toContain('window.pocockpit.redoRetro(');
+    expect(redo).toContain('draft.fixes');
+    expect(redo).toContain('draft.remarks');
+    expect(redo).toContain('draft.additions');
+    expect(redo).toContain('if (!accepted)');
+    expect(redo).toContain('retroDrafts.delete(pending.id)');
+    expect(redo).toContain('render(false)');
   });
 
   it('counts Retros and pending Retros on the Feedback tab and auto-expands the Retros section', () => {
@@ -260,6 +371,8 @@ describe('Feedback Tab Retro wiring', () => {
     expect(renderPane).toContain('retroSelectedId: selectedRetroId');
     expect(renderPane).toContain('dismissRetro:');
     expect(renderPane).toContain('void dismissPendingRetro(focusedId, entry)');
+    expect(renderPane).toContain('redoRetro:');
+    expect(renderPane).toContain('void redoPendingRetro(focusedId, entry)');
     expect(renderPane).toContain('retroDrafts.set(entry.id, draft)');
     expect(renderPane).toContain('retroPending,');
     expect(renderPane).toContain('retroRecords,');

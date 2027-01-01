@@ -5,7 +5,16 @@ export const RETRO_TITLE_MAX_LENGTH = 200;
 export const RETRO_FINDING_MAX_LENGTH = 4000;
 export const RETRO_RECOMMENDATION_MAX_LENGTH = 2000;
 export const RETRO_CONTEXT_MAX_LENGTH = 500;
+export const RETRO_FIX_MAX_LENGTH = 4000;
+export const RETRO_ADDITION_DESCRIPTION_MAX_LENGTH = 200;
+export const RETRO_ADDITION_NOTE_MAX_LENGTH = 500;
 export const RETROS_STATE_VERSION = 1;
+
+export const RETRO_ADDITIONS_BLOCKING_HINT =
+  'Use Submit & redo to send your additions to the agent first.';
+export const RETRO_EMPTY_ACCEPTED_HINT = 'Accept at least one Retro Item to submit.';
+export const RETRO_REDO_GUIDANCE =
+  'Follow-up: raise a new Retro with the retro tool. Re-ask every Retro Item, carry the prior accepted fix on each item the human answered by setting acceptedFix on that item, keep skipped items blank, drop only items this redo makes obsolete, and re-present each Retro Addition as an ordinary Retro Item with finding and recommendation.';
 
 const RETRO_STATUSES = ['Pending', 'Submitted', 'Redone', 'Dismissed', 'Stale'] as const;
 
@@ -15,11 +24,18 @@ export interface RetroItemInput {
   readonly title: string;
   readonly finding: string;
   readonly recommendation?: string;
+  readonly acceptedFix?: string;
 }
 
 export interface RetroInput {
   readonly context?: string;
   readonly items: readonly RetroItemInput[];
+}
+
+export interface RetroAddition {
+  readonly id: string;
+  readonly description: string;
+  readonly note?: string;
 }
 
 export interface RetroItem {
@@ -34,7 +50,9 @@ export interface RetroRecord {
   readonly status: RetroStatus;
   readonly context?: string;
   readonly items: readonly RetroItem[];
+  readonly additions?: readonly RetroAddition[];
   readonly remarks?: string;
+  readonly followUpId?: string;
   readonly createdAt: string;
   readonly resolvedAt?: string;
 }
@@ -54,12 +72,23 @@ export interface RetrosState {
 export interface RetroDraft {
   readonly fixes: readonly string[];
   readonly remarks: string;
+  readonly additions: readonly RetroAddition[];
 }
 
 export interface RetroResolution {
   readonly outcome: 'Submitted' | 'Redone' | 'Dismissed';
   readonly fixes?: readonly string[];
   readonly remarks?: string;
+  readonly additions?: readonly RetroAddition[];
+}
+
+export interface RetroDraftCounts {
+  readonly accepted: number;
+  readonly skipped: number;
+  readonly additions: number;
+  readonly canSubmit: boolean;
+  readonly counterHint: string;
+  readonly blockedReason?: string;
 }
 
 export interface RetroToolItemDetails {
@@ -74,6 +103,7 @@ export interface RetroToolDetails {
   readonly status: RetroStatus;
   readonly context?: string;
   readonly items: readonly RetroToolItemDetails[];
+  readonly additions?: readonly RetroAddition[];
   readonly remarks?: string;
 }
 
@@ -163,10 +193,29 @@ export function validateRetroParams(raw: unknown): ValidateRetroParamsResult {
       }
       recommendation = trimmed;
     }
+    let acceptedFix: string | undefined;
+    const rawAcceptedFix = entry['acceptedFix'];
+    if (rawAcceptedFix !== undefined) {
+      if (typeof rawAcceptedFix !== 'string' || rawAcceptedFix.trim().length === 0) {
+        return {
+          ok: false,
+          error: `Retro Item ${position} acceptedFix must be a non-empty string when provided.`,
+        };
+      }
+      const trimmedFix = rawAcceptedFix.trim();
+      if (trimmedFix.length > RETRO_FIX_MAX_LENGTH) {
+        return {
+          ok: false,
+          error: `Retro Item ${position} acceptedFix must be at most ${String(RETRO_FIX_MAX_LENGTH)} characters.`,
+        };
+      }
+      acceptedFix = trimmedFix;
+    }
     items.push({
       title,
       finding,
       ...(recommendation !== undefined ? { recommendation } : {}),
+      ...(acceptedFix !== undefined ? { acceptedFix } : {}),
     });
   }
 
@@ -236,11 +285,52 @@ function parsePendingRetroItem(value: unknown): RetroItemInput | null {
     }
     recommendation = trimmed;
   }
+  const acceptedFix = optionalTrimmedText(value['acceptedFix']);
   return {
     title,
     finding,
     ...(recommendation !== undefined ? { recommendation } : {}),
+    ...(acceptedFix !== undefined ? { acceptedFix } : {}),
   };
+}
+
+export function parseRetroAddition(value: unknown): RetroAddition | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const id = nonEmptyText(value['id']);
+  if (id === undefined) {
+    return null;
+  }
+  const description = value['description'];
+  if (typeof description !== 'string') {
+    return null;
+  }
+  const note = optionalTrimmedText(value['note']);
+  return { id, description, ...(note !== undefined ? { note } : {}) };
+}
+
+interface ParsedAdditions {
+  readonly ok: boolean;
+  readonly additions?: readonly RetroAddition[];
+}
+
+function parseRetroAdditions(value: unknown): ParsedAdditions {
+  if (value === undefined) {
+    return { ok: true };
+  }
+  if (!Array.isArray(value)) {
+    return { ok: false };
+  }
+  const additions: RetroAddition[] = [];
+  for (const entry of value) {
+    const addition = parseRetroAddition(entry);
+    if (addition === null) {
+      return { ok: false };
+    }
+    additions.push(addition);
+  }
+  return { ok: true, additions };
 }
 
 export function parsePendingRetro(value: unknown): PendingRetro | null {
@@ -315,15 +405,24 @@ export function parseRetroRecord(value: unknown): RetroRecord | null {
     }
     items.push(item);
   }
+  const parsedAdditions = parseRetroAdditions(value['additions']);
+  if (!parsedAdditions.ok) {
+    return null;
+  }
   const context = optionalTrimmedText(value['context']);
   const remarks = optionalTrimmedText(value['remarks']);
+  const followUpId = nonEmptyText(value['followUpId']);
   const resolvedAt = nonEmptyText(value['resolvedAt']);
   return {
     id,
     status,
     ...(context !== undefined ? { context } : {}),
     items,
+    ...(parsedAdditions.additions !== undefined && parsedAdditions.additions.length > 0
+      ? { additions: parsedAdditions.additions }
+      : {}),
     ...(remarks !== undefined ? { remarks } : {}),
+    ...(followUpId !== undefined ? { followUpId } : {}),
     createdAt,
     ...(resolvedAt !== undefined ? { resolvedAt } : {}),
   };
@@ -375,13 +474,25 @@ function plainItem(item: RetroItem): RetroItem {
   };
 }
 
+function plainAddition(addition: RetroAddition): RetroAddition {
+  return {
+    id: addition.id,
+    description: addition.description,
+    ...(addition.note !== undefined ? { note: addition.note } : {}),
+  };
+}
+
 function plainRecord(record: RetroRecord): RetroRecord {
   return {
     id: record.id,
     status: record.status,
     ...(record.context !== undefined ? { context: record.context } : {}),
     items: record.items.map(plainItem),
+    ...(record.additions !== undefined && record.additions.length > 0
+      ? { additions: record.additions.map(plainAddition) }
+      : {}),
     ...(record.remarks !== undefined ? { remarks: record.remarks } : {}),
+    ...(record.followUpId !== undefined ? { followUpId: record.followUpId } : {}),
     createdAt: record.createdAt,
     ...(record.resolvedAt !== undefined ? { resolvedAt: record.resolvedAt } : {}),
   };
@@ -429,15 +540,58 @@ export function resolveRetroRecord(
     };
   });
   const remarks = (resolution.remarks ?? '').trim();
+  const additions =
+    resolution.outcome === 'Redone' ? normalizeRetroAdditions(resolution.additions ?? []) : [];
   return {
     id: record.id,
     status: resolution.outcome,
     ...(record.context !== undefined ? { context: record.context } : {}),
     items,
+    ...(additions.length > 0 ? { additions } : {}),
     ...(remarks.length > 0 ? { remarks } : {}),
     createdAt: record.createdAt,
     resolvedAt: now,
   };
+}
+
+export function normalizeRetroAdditions(additions: readonly RetroAddition[]): RetroAddition[] {
+  const normalized: RetroAddition[] = [];
+  for (const addition of additions) {
+    const description = addition.description.trim();
+    if (description.length === 0) {
+      continue;
+    }
+    const note = addition.note?.trim() ?? '';
+    normalized.push({
+      id: addition.id,
+      description,
+      ...(note.length > 0 ? { note } : {}),
+    });
+  }
+  return normalized;
+}
+
+export function linkRedoneFollowUp(
+  records: readonly RetroRecord[],
+  pendingId: string,
+): RetroRecord[] {
+  const awaiting = records
+    .map((record, index) => ({ record, index }))
+    .filter(({ record }) => record.status === 'Redone' && record.followUpId === undefined)
+    .sort((a, b) => {
+      const byTimestamp = compareTimestampDesc(
+        recordTimestamp(a.record),
+        recordTimestamp(b.record),
+      );
+      return byTimestamp !== 0 ? byTimestamp : a.index - b.index;
+    });
+  const target = awaiting[0];
+  if (target === undefined) {
+    return [...records];
+  }
+  return records.map((record, index) =>
+    index === target.index ? { ...record, followUpId: pendingId } : record,
+  );
 }
 
 export function staleRetroRecord(record: RetroRecord, now: string): RetroRecord {
@@ -458,6 +612,7 @@ export function toPendingRetro(record: RetroRecord): PendingRetro | null {
       title: item.title,
       finding: item.finding,
       ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
+      ...(item.acceptedFix !== undefined ? { acceptedFix: item.acceptedFix } : {}),
     })),
     createdAt: record.createdAt,
   };
@@ -489,9 +644,23 @@ export function retroResultText(record: RetroRecord): string {
     const fix = item.acceptedFix?.trim() ?? '';
     lines.push(`Accepted fix: ${fix.length > 0 ? fix : 'Skipped'}`);
   });
+  const additions = record.status === 'Redone' ? (record.additions ?? []) : [];
+  if (additions.length > 0) {
+    lines.push('', 'Retro Additions:');
+    for (const addition of additions) {
+      lines.push(`- ${addition.description}`);
+      const note = addition.note?.trim() ?? '';
+      if (note.length > 0) {
+        lines.push(`  Note: ${note}`);
+      }
+    }
+  }
   const remarks = record.remarks?.trim();
   if (remarks !== undefined && remarks.length > 0) {
     lines.push('', `Remarks: ${remarks}`);
+  }
+  if (record.status === 'Redone') {
+    lines.push('', RETRO_REDO_GUIDANCE);
   }
   return lines.join('\n');
 }
@@ -507,6 +676,9 @@ export function retroToolDetails(record: RetroRecord): RetroToolDetails {
       ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
       ...(item.acceptedFix !== undefined ? { acceptedFix: item.acceptedFix } : {}),
     })),
+    ...(record.additions !== undefined && record.additions.length > 0
+      ? { additions: record.additions.map(plainAddition) }
+      : {}),
     ...(record.remarks !== undefined ? { remarks: record.remarks } : {}),
   };
 }
@@ -526,6 +698,12 @@ export function retroSubmittedTranscriptRow(record: RetroRecord): string {
     return `[retro] ${String(accepted)} items submitted · continuing`;
   }
   return `[retro] ${String(accepted)} of ${String(total)} items accepted · continuing`;
+}
+
+export function retroRedoneTranscriptRow(record: RetroRecord): string {
+  const total = record.items.length;
+  const accepted = retroAcceptedCount(record);
+  return `[retro] sent back for redo · ${String(accepted)} of ${String(total)} items accepted`;
 }
 
 export function retroDismissedTranscriptRow(): string {
@@ -579,7 +757,89 @@ export function pendingRetroOf(records: readonly RetroRecord[]): RetroRecord | n
 }
 
 export function createRetroDraft(retro: PendingRetro): RetroDraft {
-  return { fixes: retro.items.map(() => ''), remarks: '' };
+  return {
+    fixes: retro.items.map((item) => item.acceptedFix ?? ''),
+    remarks: '',
+    additions: [],
+  };
+}
+
+export function addRetroDraftAddition(draft: RetroDraft, id: string): RetroDraft {
+  if (id.trim().length === 0 || draft.additions.some((addition) => addition.id === id)) {
+    return draft;
+  }
+  return { ...draft, additions: [...draft.additions, { id, description: '' }] };
+}
+
+function updateRetroDraftAddition(
+  draft: RetroDraft,
+  id: string,
+  update: (addition: RetroAddition) => RetroAddition,
+): RetroDraft {
+  const index = draft.additions.findIndex((addition) => addition.id === id);
+  if (index === -1 || draft.additions[index] === undefined) {
+    return draft;
+  }
+  const additions = draft.additions.map((addition, position) =>
+    position === index ? update(addition) : addition,
+  );
+  return { ...draft, additions };
+}
+
+export function setRetroDraftAdditionDescription(
+  draft: RetroDraft,
+  id: string,
+  value: string,
+): RetroDraft {
+  return updateRetroDraftAddition(draft, id, (addition) => ({
+    id: addition.id,
+    description: value,
+    ...(addition.note !== undefined ? { note: addition.note } : {}),
+  }));
+}
+
+export function setRetroDraftAdditionNote(
+  draft: RetroDraft,
+  id: string,
+  value: string,
+): RetroDraft {
+  return updateRetroDraftAddition(draft, id, (addition) => ({
+    id: addition.id,
+    description: addition.description,
+    ...(value.length > 0 ? { note: value } : {}),
+  }));
+}
+
+export function removeRetroDraftAddition(draft: RetroDraft, id: string): RetroDraft {
+  if (!draft.additions.some((addition) => addition.id === id)) {
+    return draft;
+  }
+  return { ...draft, additions: draft.additions.filter((addition) => addition.id !== id) };
+}
+
+export function retroDraftCounts(retro: PendingRetro, draft: RetroDraft): RetroDraftCounts {
+  let accepted = 0;
+  for (let index = 0; index < retro.items.length; index += 1) {
+    if (isRetroItemAccepted(draft.fixes[index])) {
+      accepted += 1;
+    }
+  }
+  const skipped = retro.items.length - accepted;
+  const additions = draft.additions.length;
+  const blockedReason =
+    additions > 0
+      ? RETRO_ADDITIONS_BLOCKING_HINT
+      : accepted === 0
+        ? RETRO_EMPTY_ACCEPTED_HINT
+        : undefined;
+  return {
+    accepted,
+    skipped,
+    additions,
+    canSubmit: blockedReason === undefined,
+    counterHint: `${String(accepted)} accepted · ${String(skipped)} skipped — Submit writes the Retro Handoff.`,
+    ...(blockedReason !== undefined ? { blockedReason } : {}),
+  };
 }
 
 export function setRetroDraftFix(draft: RetroDraft, index: number, value: string): RetroDraft {

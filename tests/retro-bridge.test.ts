@@ -5,7 +5,7 @@ import { registerRetroBridge } from '../src/main/retro-bridge';
 import type { RetroBridgeController } from '../src/main/retro-bridge';
 import { EMPTY_RETRO_SNAPSHOT, IPC_CHANNELS, parseRetroSnapshot } from '../src/shared/bridge';
 import type { RetroSnapshot } from '../src/shared/bridge';
-import type { RetroRecord } from '../src/shared/retro';
+import type { RetroAddition, RetroRecord } from '../src/shared/retro';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -70,11 +70,20 @@ interface Harness {
   readonly snapshot: RetroSnapshot;
   readonly snapshotHandler: EventListener;
   readonly dismissHandler: EventListener;
+  readonly redoHandler: EventListener;
   readonly snapshotRequests: string[];
   readonly dismissRequests: { readonly sessionId: string; readonly id: string }[];
+  readonly redoRequests: {
+    readonly sessionId: string;
+    readonly id: string;
+    readonly fixes: readonly string[];
+    readonly remarks: string;
+    readonly additions: readonly RetroAddition[];
+  }[];
   readonly emitChange: (snapshot: RetroSnapshot) => void;
   readonly changeListenerCount: () => number;
   readonly setDismissResult: (value: boolean) => void;
+  readonly setRedoResult: (value: boolean) => void;
   readonly dispose: () => void;
   readonly removedHandlers: string[];
 }
@@ -88,7 +97,15 @@ function createHarness(): Harness {
   };
   const snapshotRequests: string[] = [];
   const dismissRequests: { readonly sessionId: string; readonly id: string }[] = [];
+  const redoRequests: {
+    readonly sessionId: string;
+    readonly id: string;
+    readonly fixes: readonly string[];
+    readonly remarks: string;
+    readonly additions: readonly RetroAddition[];
+  }[] = [];
   let dismissResult = true;
+  let redoResult = true;
   const changeListeners = new Set<(snapshot: RetroSnapshot) => void>();
   const controller: RetroBridgeController = {
     getRetroSnapshot(sessionId) {
@@ -98,6 +115,10 @@ function createHarness(): Harness {
     dismissRetro(sessionId, id) {
       dismissRequests.push({ sessionId, id });
       return dismissResult;
+    },
+    redoRetro(sessionId, id, fixes, remarks, additions) {
+      redoRequests.push({ sessionId, id, fixes, remarks, additions });
+      return redoResult;
     },
     onRetroChanged(listener) {
       changeListeners.add(listener);
@@ -130,8 +151,10 @@ function createHarness(): Harness {
     snapshot,
     snapshotHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroSnapshot),
     dismissHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroDismiss),
+    redoHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroRedo),
     snapshotRequests,
     dismissRequests,
+    redoRequests,
     emitChange(nextSnapshot) {
       for (const listener of [...changeListeners]) {
         listener(nextSnapshot);
@@ -140,6 +163,9 @@ function createHarness(): Harness {
     changeListenerCount: () => changeListeners.size,
     setDismissResult(value) {
       dismissResult = value;
+    },
+    setRedoResult(value) {
+      redoResult = value;
     },
     dispose() {
       bridge.dispose();
@@ -155,9 +181,19 @@ describe('retro bridge', () => {
 
     expect(await harness.snapshotHandler(event, { sessionId: 's1' })).toEqual(EMPTY_RETRO_SNAPSHOT);
     expect(await harness.dismissHandler(event, { sessionId: 's1', id: 'r-pending' })).toBe(false);
+    expect(
+      await harness.redoHandler(event, {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: ['Ship it'],
+        remarks: '',
+        additions: [],
+      }),
+    ).toBe(false);
 
     expect(harness.snapshotRequests).toEqual([]);
     expect(harness.dismissRequests).toEqual([]);
+    expect(harness.redoRequests).toEqual([]);
   });
 
   it('returns safe defaults for invalid payloads without calling the controller', async () => {
@@ -182,8 +218,26 @@ describe('retro bridge', () => {
       expect(await harness.dismissHandler(event, payload)).toBe(false);
     }
 
+    for (const payload of [
+      undefined,
+      null,
+      'redo',
+      [],
+      {},
+      { sessionId: 's1', id: 'r-pending' },
+      { sessionId: 's1', id: 'r-pending', fixes: 'nope', remarks: '', additions: [] },
+      { sessionId: 's1', id: 'r-pending', fixes: [7], remarks: '', additions: [] },
+      { sessionId: 's1', id: 'r-pending', fixes: [], remarks: 7, additions: [] },
+      { sessionId: 's1', id: 'r-pending', fixes: [], remarks: '', additions: 'nope' },
+      { sessionId: 's1', id: 'r-pending', fixes: [], remarks: '', additions: [{ id: '' }] },
+      { sessionId: '', id: 'r-pending', fixes: [], remarks: '', additions: [] },
+    ]) {
+      expect(await harness.redoHandler(event, payload)).toBe(false);
+    }
+
     expect(harness.snapshotRequests).toEqual([]);
     expect(harness.dismissRequests).toEqual([]);
+    expect(harness.redoRequests).toEqual([]);
   });
 
   it('returns the controller snapshot for the main window', async () => {
@@ -208,6 +262,25 @@ describe('retro bridge', () => {
     expect(harness.dismissRequests).toEqual([request, request]);
   });
 
+  it('forwards exact redo arguments and returns the controller boolean', async () => {
+    const harness = createHarness();
+    const event = { sender: harness.sender };
+    const request = {
+      sessionId: 's1',
+      id: 'r-pending',
+      fixes: ['Ship the seam', ''],
+      remarks: 'Please redo',
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+    };
+
+    expect(await harness.redoHandler(event, request)).toBe(true);
+    expect(harness.redoRequests).toEqual([request]);
+
+    harness.setRedoResult(false);
+    expect(await harness.redoHandler(event, request)).toBe(false);
+    expect(harness.redoRequests).toEqual([request, request]);
+  });
+
   it('pushes controller changes to the main window and unsubscribes on dispose', () => {
     const harness = createHarness();
 
@@ -223,7 +296,11 @@ describe('retro bridge', () => {
 
     expect(harness.changeListenerCount()).toBe(0);
     expect(harness.removedHandlers).toEqual(
-      expect.arrayContaining([IPC_CHANNELS.retroSnapshot, IPC_CHANNELS.retroDismiss]),
+      expect.arrayContaining([
+        IPC_CHANNELS.retroSnapshot,
+        IPC_CHANNELS.retroDismiss,
+        IPC_CHANNELS.retroRedo,
+      ]),
     );
     harness.sender.sent.length = 0;
     harness.emitChange(harness.snapshot);

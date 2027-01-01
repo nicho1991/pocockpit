@@ -1,13 +1,20 @@
 import type { RetroSnapshot } from '../shared/bridge';
 import {
   RETROS_STATE_VERSION,
+  linkRedoneFollowUp,
   orderRetros,
   pendingRetroOf,
   resolveRetroRecord,
   serializeRetrosState,
   staleRetroRecord,
 } from '../shared/retro';
-import type { PendingRetro, RetroRecord, RetroResolution, RetrosState } from '../shared/retro';
+import type {
+  PendingRetro,
+  RetroAddition,
+  RetroRecord,
+  RetroResolution,
+  RetrosState,
+} from '../shared/retro';
 import type { AppStateStore } from './app-state';
 
 export type RetroStoreErrorLogger = (message: string, error: unknown) => void;
@@ -28,6 +35,7 @@ export interface RetroStore {
     outcome: 'Dismissed' | 'Submitted' | 'Redone',
     fixes?: readonly string[],
     remarks?: string,
+    additions?: readonly RetroAddition[],
   ): RetroRecord | null;
   markStale(sessionId: string, id?: string): RetroRecord[];
   onChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
@@ -46,6 +54,7 @@ function pendingToRecord(pending: PendingRetro): RetroRecord {
       title: item.title,
       finding: item.finding,
       ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
+      ...(item.acceptedFix !== undefined ? { acceptedFix: item.acceptedFix } : {}),
     })),
     createdAt: pending.createdAt,
   };
@@ -110,12 +119,12 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
         record.status === 'Pending' ? staleRetroRecord(record, timestamp) : record,
       );
       const record = pendingToRecord(pending);
-      replaceSessionRecords(sessionId, [...superseded, record]);
+      replaceSessionRecords(sessionId, [...linkRedoneFollowUp(superseded, pending.id), record]);
       persist();
       emit(sessionId);
       return record;
     },
-    resolve(sessionId, id, outcome, fixes, remarks) {
+    resolve(sessionId, id, outcome, fixes, remarks, additions) {
       const records = recordsFor(sessionId);
       const index = records.findIndex((record) => record.id === id && record.status === 'Pending');
       if (index === -1) {
@@ -129,6 +138,7 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
         outcome,
         ...(fixes !== undefined ? { fixes } : {}),
         ...(remarks !== undefined ? { remarks } : {}),
+        ...(additions !== undefined ? { additions } : {}),
       };
       const resolved = resolveRetroRecord(current, resolution, now());
       const nextRecords = [...records];

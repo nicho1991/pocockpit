@@ -311,6 +311,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         title: item.title,
         finding: item.finding,
         ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
+        ...(item.acceptedFix !== undefined ? { acceptedFix: item.acceptedFix } : {}),
       })),
       createdAt: new Date().toISOString(),
     };
@@ -356,7 +357,15 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
     pendingRetro = null;
     current.cleanup();
-    const resolution: RetroResolution = { outcome: message.outcome };
+    const resolution: RetroResolution =
+      message.outcome === 'Redone'
+        ? {
+            outcome: 'Redone',
+            fixes: message.fixes,
+            remarks: message.remarks,
+            additions: message.additions,
+          }
+        : { outcome: 'Dismissed' };
     current.resolve(resolveRetroRecord(current.record, resolution, new Date().toISOString()));
   };
 

@@ -44,6 +44,7 @@ import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { toPendingQuestionnaire } from '../shared/questionnaire';
 import { toPendingRetro } from '../shared/retro';
+import type { RetroAddition } from '../shared/retro';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
@@ -164,6 +165,13 @@ export interface SessionManager {
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): () => void;
   getRetroSnapshot(sessionId: string): RetroSnapshot;
   dismissRetro(sessionId: string, id: string): boolean;
+  redoRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+    additions: readonly RetroAddition[],
+  ): boolean;
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
 }
 
@@ -988,6 +996,41 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const redoRetro = (
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+    additions: readonly RetroAddition[],
+  ): boolean => {
+    const runtime = runtimes.get(sessionId);
+    if (runtime === undefined || runtime.exited || runtime.stopping || runtime.draft) {
+      return false;
+    }
+    const pending = retros.pendingRecord(sessionId);
+    if (pending?.id !== id) {
+      return false;
+    }
+    try {
+      runtime.worker.postMessage({
+        type: 'retro-resolve',
+        id,
+        outcome: 'Redone',
+        fixes,
+        remarks,
+        additions,
+      });
+    } catch {
+      return false;
+    }
+    const resolved = retros.resolve(sessionId, id, 'Redone', fixes, remarks, additions);
+    if (resolved === null) {
+      return false;
+    }
+    notifyCatalog();
+    return true;
+  };
+
   const archiveSession = async (sessionId: string): Promise<boolean> => {
     if (pendingArchives.has(sessionId)) {
       return false;
@@ -1621,6 +1664,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return retros.snapshot(sessionId);
     },
     dismissRetro,
+    redoRetro,
     onRetroChanged(listener) {
       return retros.onChanged(listener);
     },

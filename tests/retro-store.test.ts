@@ -167,6 +167,68 @@ describe('Retro store', () => {
     expect(harness.store.resolve('missing', 'r-1', 'Dismissed')).toBeNull();
   });
 
+  it('resolves a Pending Retro as Redone with fixes, Remarks and Retro Additions', () => {
+    const harness = createHarness({ now: RESOLVED_AT });
+    harness.store.recordPending('a1', pendingRetro({ id: 'r-1', context: 'Context' }));
+    const additions = [
+      { id: 'addition-1', description: 'Check the rail', note: 'Near the top' },
+      { id: 'addition-2', description: '   ' },
+    ];
+
+    const resolved = harness.store.resolve(
+      'a1',
+      'r-1',
+      'Redone',
+      ['  Ship the seam  ', ''],
+      '  Please redo  ',
+      additions,
+    );
+
+    expect(resolved).toEqual({
+      id: 'r-1',
+      status: 'Redone',
+      context: 'Context',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+          acceptedFix: 'Ship the seam',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+      remarks: 'Please redo',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    });
+    expect(harness.store.pendingRecord('a1')).toBeNull();
+    expect(readRawState(harness.statePath)['retros']).toEqual({
+      version: RETROS_STATE_VERSION,
+      sessions: { a1: [resolved] },
+    });
+  });
+
+  it('links a Redone record to the follow-up Pending Retro recorded next', () => {
+    const harness = createHarness({ now: RESOLVED_AT });
+    harness.store.recordPending('a1', pendingRetro({ id: 'r-1' }));
+    harness.store.resolve('a1', 'r-1', 'Redone', ['Ship the seam', ''], 'Please redo', []);
+
+    harness.setNow(LATER_AT);
+    harness.store.recordPending('a1', pendingRetro({ id: 'r-follow-up', createdAt: LATER_AT }));
+
+    const records = harness.store.snapshot('a1').records;
+    expect(records.map((record) => [record.id, record.status, record.followUpId])).toEqual([
+      ['r-follow-up', 'Pending', undefined],
+      ['r-1', 'Redone', 'r-follow-up'],
+    ]);
+
+    harness.setNow('2026-12-30T10:20:00.000Z');
+    harness.store.resolve('a1', 'r-follow-up', 'Dismissed');
+    const afterDismiss = harness.store.snapshot('a1').records;
+    expect(afterDismiss.find((record) => record.id === 'r-1')?.followUpId).toBe('r-follow-up');
+  });
+
   it('marks a Pending Retro Stale and reports only changed records', () => {
     const harness = createHarness({ now: LATER_AT });
     harness.store.recordPending('a1', pendingRetro({ id: 'r-1' }));
@@ -220,6 +282,37 @@ describe('Retro store reload normalization', () => {
     ]);
     expect(harness.store.pendingRecord('a1')).toBeNull();
     expect(readRawState(harness.statePath)['questionnaires']).toEqual(storedQuestionnaires);
+  });
+
+  it('keeps a stored Redone Retro with its additions and follow-up pointer across reload', () => {
+    const redone: RetroRecord = {
+      id: 'r-redone',
+      status: 'Redone',
+      items: [
+        { title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' },
+        { title: 'Drop dead copy', finding: 'Evidence.' },
+      ],
+      additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      remarks: 'Please redo',
+      followUpId: 'r-follow-up',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+    const pending = pendingRecordOf({ id: 'r-follow-up' });
+    const storedRetros: RetrosState = {
+      version: RETROS_STATE_VERSION,
+      sessions: { a1: [pending, redone] },
+    };
+    const harness = createHarness({
+      seed: (statePath) => {
+        seedStateFile(statePath, { retros: storedRetros });
+      },
+    });
+
+    expect(harness.store.snapshot('a1').records).toEqual([
+      redone,
+      { ...pending, status: 'Stale', resolvedAt: CREATED_AT },
+    ]);
   });
 
   it('ignores malformed retro state while keeping stored Questionnaires intact', () => {

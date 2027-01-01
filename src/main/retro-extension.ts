@@ -14,6 +14,7 @@ import {
   isRetroStatus,
   retroDismissedTranscriptRow,
   retroPendingTranscriptRow,
+  retroRedoneTranscriptRow,
   retroResultText,
   retroStaleTranscriptRow,
   retroSubmittedTranscriptRow,
@@ -27,7 +28,7 @@ export const RETRO_TOOL_NAME = 'retro';
 export const RETRO_UNAVAILABLE_TEXT = 'Retros are unavailable in this Session right now.';
 
 export const RETRO_HARNESS_NOTE =
-  "You are running inside pocockpit. When a Session is wrapping up, raise a Retro with the retro tool to hand the human a structured retrospective instead of loose chat text: an optional short context note plus an ordered list of Retro Items, each with a short title, a brief finding/evidence, and an optional recommendation (the proposed fix). Retro Items stay in the order you present them: put the most important finding first so the human reviews them in your severity order. Pocockpit shows the Pending Retro in the Session's Feedback Tab where the human writes an accepted fix for each item (blank skips it), writes Remarks, and either Dismisses it or sends it back. Only one Retro can be pending per Session at a time, and subagents do not have the retro tool: wait for subagent results and merge findings into the main Session's one Retro. Never use a terminal TUI form for a Retro.";
+  "You are running inside pocockpit. When a Session is wrapping up, raise a Retro with the retro tool to hand the human a structured retrospective instead of loose chat text: an optional short context note plus an ordered list of Retro Items, each with a short title, a brief finding/evidence, and an optional recommendation (the proposed fix). Retro Items stay in the order you present them: put the most important finding first so the human reviews them in your severity order. Pocockpit shows the Pending Retro in the Session's Feedback Tab where the human writes an accepted fix for each item (blank skips it), writes Remarks, adds Retro Additions to investigate, and either Dismisses it, submits it, or sends it back with Submit & redo. When the tool returns a Retro sent back for redo, raise a new Retro as the follow-up: re-ask every Retro Item, carry the prior accepted fix on each item the human answered by setting acceptedFix on that item, keep skipped items blank, drop only items the redo makes obsolete, and re-present each Retro Addition as an ordinary Retro Item with finding and recommendation. Only one Retro can be pending per Session at a time, and subagents do not have the retro tool: wait for subagent results and merge findings into the main Session's one Retro. Never use a terminal TUI form for a Retro.";
 
 const RETRO_PARAMETERS = Type.Object({
   context: Type.Optional(
@@ -42,6 +43,12 @@ const RETRO_PARAMETERS = Type.Object({
       finding: Type.String({ description: 'Brief finding/evidence behind this Retro Item' }),
       recommendation: Type.Optional(
         Type.String({ description: 'Optional recommended fix shown under the Retro Item' }),
+      ),
+      acceptedFix: Type.Optional(
+        Type.String({
+          description:
+            'Follow-up only: the prior accepted fix the human wrote for this Retro Item, pre-filled in the fix field; omit for skipped items',
+        }),
       ),
     }),
     {
@@ -155,8 +162,11 @@ function resultRowText(details: unknown, isError: boolean): string {
   if (record === null) {
     return RETRO_ERROR_ROW;
   }
-  if (record.status === 'Submitted' || record.status === 'Redone') {
+  if (record.status === 'Submitted') {
     return retroSubmittedTranscriptRow(record);
+  }
+  if (record.status === 'Redone') {
+    return retroRedoneTranscriptRow(record);
   }
   if (record.status === 'Dismissed') {
     return retroDismissedTranscriptRow();
@@ -181,6 +191,7 @@ export function createRetroTool(
       'Keep Retro Items in your severity order, most important first; each item needs a title, a finding/evidence, and an optional recommendation.',
       'Only one Retro can be pending per Session. When you fan out to subagents, wait for their results and merge findings into one Retro; subagents do not have this tool.',
       'Never use a terminal TUI form for a Retro; call retro so the Pending Retro appears in the Session Feedback Tab.',
+      'When the human sends a Retro back with Submit & redo, raise a follow-up Retro that re-asks every item, carries prior accepted fixes on answered items through acceptedFix, keeps skipped items blank, drops only obsolete items, and re-presents Retro Additions as ordinary Retro Items with finding and recommendation.',
     ],
     executionMode: 'sequential',
     parameters: RETRO_PARAMETERS,

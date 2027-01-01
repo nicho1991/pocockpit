@@ -37,8 +37,8 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
-import { parsePendingRetro, parseRetroRecord } from './retro';
-import type { PendingRetro, RetroRecord } from './retro';
+import { RETRO_MAX_ITEMS, parsePendingRetro, parseRetroAddition, parseRetroRecord } from './retro';
+import type { PendingRetro, RetroAddition, RetroRecord } from './retro';
 
 export {
   parseFootprintCleanupRequest,
@@ -108,6 +108,7 @@ export const IPC_CHANNELS = {
   retroSnapshot: 'retro:snapshot',
   retroChanged: 'retro:changed',
   retroDismiss: 'retro:dismiss',
+  retroRedo: 'retro:redo',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
 } as const;
@@ -315,6 +316,14 @@ export interface RetroDismissRequest {
   readonly id: string;
 }
 
+export interface RetroRedoRequest {
+  readonly sessionId: string;
+  readonly id: string;
+  readonly fixes: readonly string[];
+  readonly remarks: string;
+  readonly additions: readonly RetroAddition[];
+}
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   projects: [],
   sessions: [],
@@ -385,6 +394,13 @@ export interface PocockpitBridge {
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): void;
   getRetroSnapshot(sessionId: string): Promise<RetroSnapshot>;
   dismissRetro(sessionId: string, id: string): Promise<boolean>;
+  redoRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+    additions: readonly RetroAddition[],
+  ): Promise<boolean>;
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
@@ -1662,6 +1678,45 @@ export function parseRetroDismissRequest(value: unknown): RetroDismissRequest | 
     return null;
   }
   return { sessionId, id };
+}
+
+export function parseRetroRedoRequest(value: unknown): RetroRedoRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const id = value['id'];
+  const rawFixes = value['fixes'];
+  const remarks = value['remarks'];
+  const rawAdditions = value['additions'];
+  if (
+    !isNonEmptyString(sessionId) ||
+    !isNonEmptyString(id) ||
+    !Array.isArray(rawFixes) ||
+    rawFixes.length > RETRO_MAX_ITEMS ||
+    typeof remarks !== 'string' ||
+    remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH ||
+    !Array.isArray(rawAdditions) ||
+    rawAdditions.length > RETRO_MAX_ITEMS
+  ) {
+    return null;
+  }
+  const fixes: string[] = [];
+  for (const entry of rawFixes) {
+    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+      return null;
+    }
+    fixes.push(entry);
+  }
+  const additions: RetroAddition[] = [];
+  for (const entry of rawAdditions) {
+    const addition = parseRetroAddition(entry);
+    if (addition === null) {
+      return null;
+    }
+    additions.push(addition);
+  }
+  return { sessionId, id, fixes, remarks, additions };
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

@@ -1202,6 +1202,83 @@ describe('Session Worker wrapper', () => {
     expect((await secondPromise).status).toBe('Dismissed');
   });
 
+  it('resolves a pending Retro as Redone with fixes, Remarks and Retro Additions', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestRetro = sessions[0]?.options.requestRetro;
+    if (requestRetro === undefined) {
+      throw new Error('worker did not pass a Retro requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestRetro({
+      context: 'Wrap-up findings',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'retro-pending');
+    if (pendingMessage?.type !== 'retro-pending') {
+      throw new Error('worker did not post the pending Retro');
+    }
+
+    port.emit({
+      type: 'retro-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Redone',
+      fixes: ['  Ship the seam  ', ''],
+      remarks: 'Please redo',
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+    });
+    const record = await pendingPromise;
+
+    expect(record).toEqual({
+      id: pendingMessage.pending.id,
+      status: 'Redone',
+      context: 'Wrap-up findings',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+          acceptedFix: 'Ship the seam',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+      remarks: 'Please redo',
+      createdAt: pendingMessage.pending.createdAt,
+      resolvedAt: record.resolvedAt,
+    });
+
+    const followUpPromise = requestRetro({
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Follow-up evidence.',
+          acceptedFix: 'Ship the seam',
+        },
+      ],
+    });
+    const followUpPending = port.sent.filter((message) => message.type === 'retro-pending')[1];
+    if (followUpPending?.type !== 'retro-pending') {
+      throw new Error('worker did not post the follow-up pending Retro');
+    }
+    expect(followUpPending.pending.items).toEqual([
+      { title: 'Tighten the seam', finding: 'Follow-up evidence.', acceptedFix: 'Ship the seam' },
+    ]);
+    port.emit({ type: 'retro-resolve', id: followUpPending.pending.id, outcome: 'Dismissed' });
+    expect((await followUpPromise).status).toBe('Dismissed');
+  });
+
   it('settles a pending Retro as Stale and posts retro-stale on abort and stop', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();

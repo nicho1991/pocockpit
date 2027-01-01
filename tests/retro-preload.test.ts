@@ -54,6 +54,7 @@ describe('Retro preload bridge', () => {
     expect(IPC_CHANNELS.retroSnapshot).toBe('retro:snapshot');
     expect(IPC_CHANNELS.retroChanged).toBe('retro:changed');
     expect(IPC_CHANNELS.retroDismiss).toBe('retro:dismiss');
+    expect(IPC_CHANNELS.retroRedo).toBe('retro:redo');
   });
 
   it('fetches validated snapshots and falls back to an empty Session snapshot', async () => {
@@ -108,6 +109,42 @@ describe('Retro preload bridge', () => {
     await expect(bridge.dismissRetro('s1', '')).rejects.toThrow(
       'Refused to send an invalid Retro dismiss request',
     );
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('validates and sends Submit & redo, returning true only for a true payload', async () => {
+    const additions = [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }];
+    mocks.invoke.mockResolvedValueOnce(true);
+    await expect(
+      bridge.redoRetro('s1', 'r-1', ['Ship the seam', ''], 'Please redo', additions),
+    ).resolves.toBe(true);
+    expect(mocks.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.retroRedo, {
+      sessionId: 's1',
+      id: 'r-1',
+      fixes: ['Ship the seam', ''],
+      remarks: 'Please redo',
+      additions,
+    });
+
+    mocks.invoke.mockResolvedValueOnce(false);
+    await expect(bridge.redoRetro('s1', 'r-1', [], '', [])).resolves.toBe(false);
+
+    mocks.invoke.mockRejectedValueOnce(new Error('ipc failed'));
+    await expect(bridge.redoRetro('s1', 'r-1', [], '', [])).resolves.toBe(false);
+
+    mocks.invoke.mockClear();
+    await expect(bridge.redoRetro('', 'r-1', [], '', [])).rejects.toThrow(
+      'Refused to send an invalid Retro redo request',
+    );
+    await expect(bridge.redoRetro('s1', '', [], '', [])).rejects.toThrow(
+      'Refused to send an invalid Retro redo request',
+    );
+    await expect(
+      bridge.redoRetro('s1', 'r-1', [7] as unknown as readonly string[], '', []),
+    ).rejects.toThrow('Refused to send an invalid Retro redo request');
+    await expect(
+      bridge.redoRetro('s1', 'r-1', [], 'remarks', [{ id: '' }] as never),
+    ).rejects.toThrow('Refused to send an invalid Retro redo request');
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 

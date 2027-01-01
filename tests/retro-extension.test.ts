@@ -13,6 +13,7 @@ import {
   RETRO_MAX_ITEMS,
   retroDismissedTranscriptRow,
   retroPendingTranscriptRow,
+  retroRedoneTranscriptRow,
   retroResultText,
   retroStaleTranscriptRow,
   retroToolDetails,
@@ -56,6 +57,14 @@ const INPUT = {
     { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
   ],
 };
+
+function fallbackFixItem(
+  title: string,
+  finding: string,
+  acceptedFix: string,
+): { readonly title: string; readonly finding: string; readonly acceptedFix: string } {
+  return { title, finding, acceptedFix };
+}
 
 function createToolContext(signal?: AbortSignal): ExtensionToolContext {
   return {
@@ -144,6 +153,7 @@ describe('retro tool', () => {
       'title',
       'finding',
       'recommendation',
+      'acceptedFix',
     ]);
 
     const guidance = guidanceText(tool);
@@ -152,6 +162,8 @@ describe('retro tool', () => {
     expect(guidance).toContain('recommendation');
     expect(guidance).toContain('subagent');
     expect(guidance).toContain('terminal tui');
+    expect(guidance).toContain('submit & redo');
+    expect(guidance).toContain('acceptedfix');
   });
 
   it('rejects invalid parameters without calling the backend or ctx.ui', async () => {
@@ -206,6 +218,66 @@ describe('retro tool', () => {
     expect(resultText(zeroItems)).toBe('A Retro needs at least one Retro Item.');
     expect(tooMany.isError).toBe(true);
     expect(resultText(tooMany)).toBe('A Retro can have at most 20 Retro Items.');
+  });
+
+  it('accepts a carried acceptedFix per item for a follow-up Retro', async () => {
+    let received: RetroInput | undefined;
+    const tool = createRetroTool({
+      requestRetro: (input) => {
+        received = input;
+        return Promise.resolve(DISMISSED_RECORD);
+      },
+    });
+
+    const result = await tool.execute(
+      'call-1',
+      {
+        items: [
+          {
+            title: 'Tighten the seam',
+            finding: 'Follow-up evidence.',
+            acceptedFix: '  Ship the seam  ',
+          },
+          { title: 'Drop dead copy', finding: 'Obsolete label.' },
+        ],
+      },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(received).toEqual({
+      items: [
+        fallbackFixItem('Tighten the seam', 'Follow-up evidence.', 'Ship the seam'),
+        { title: 'Drop dead copy', finding: 'Obsolete label.' },
+      ],
+    });
+  });
+
+  it('returns the redo prose and a quiet redo transcript row for a Redone record', async () => {
+    const redone: RetroRecord = {
+      id: 'r-redone',
+      status: 'Redone',
+      items: [
+        { title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' },
+        { title: 'Drop dead copy', finding: 'Evidence.' },
+      ],
+      additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      remarks: 'Please redo',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+    const tool = createRetroTool({ requestRetro: () => Promise.resolve(redone) });
+
+    const result = await tool.execute('call-1', INPUT, undefined, undefined, createToolContext());
+
+    expect(result.isError).toBeUndefined();
+    expect(resultText(result)).toBe(retroResultText(redone));
+    expect(resultText(result)).toContain('Check the rail');
+    expect(renderResultRows(tool, { content: [], details: retroToolDetails(redone) })).toEqual([
+      retroRedoneTranscriptRow(redone),
+    ]);
   });
 
   it('normalizes params, forwards the signal, and returns the outcome prose and details', async () => {
@@ -384,6 +456,12 @@ describe('retro pi extension', () => {
     expect(note).toContain('context');
     expect(note).toContain('feedback tab');
     expect(note).toContain('terminal tui');
+    expect(note).toContain('submit & redo');
+    expect(note).toContain('re-ask every retro item');
+    expect(note).toContain('acceptedfix');
+    expect(note).toContain('keep skipped items blank');
+    expect(note).toContain('drop only items the redo makes obsolete');
+    expect(note).toContain('re-present each retro addition as an ordinary retro item');
   });
 
   it('keeps the retro tool out of sandbox child extensions and subagent tool overrides', () => {

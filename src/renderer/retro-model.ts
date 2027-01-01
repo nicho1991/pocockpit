@@ -1,4 +1,9 @@
-import { orderRetros, retroAcceptedCount } from '../shared/retro';
+import {
+  RETRO_ADDITIONS_BLOCKING_HINT,
+  RETRO_EMPTY_ACCEPTED_HINT,
+  orderRetros,
+  retroAcceptedCount,
+} from '../shared/retro';
 import type { PendingRetro, RetroRecord, RetroStatus } from '../shared/retro';
 import { formatQuestionnaireTimestamp } from './questionnaire-model';
 
@@ -14,11 +19,38 @@ export const RETRO_COPY = {
   remarksLabel: 'Remarks',
   remarksPlaceholder: 'Anything else about this Retro (optional)…',
   dismiss: 'Dismiss',
+  redo: 'Submit & redo',
+  submit: 'Submit',
+  additionsHeading: 'Your additions — sent for investigation',
+  addItem: '+ Add item',
+  additionsHint:
+    'Retro Additions are never accepted here and never go into the handoff. Use Submit & redo to send them to the agent.',
+  additionsEmpty:
+    'No additions yet. Use Add item to ask the agent to investigate something on Submit & redo.',
+  additionTag: 'to investigate — not part of handoff',
+  additionRemove: 'Remove',
+  additionDescriptionLabel: 'Short description',
+  additionDescriptionPlaceholder: 'What should the agent look into?',
+  additionNoteLabel: 'Optional note',
+  additionNotePlaceholder: 'Context or constraint for the agent (optional)',
+  additionsBlockingHint: RETRO_ADDITIONS_BLOCKING_HINT,
+  emptyAcceptedHint: RETRO_EMPTY_ACCEPTED_HINT,
+  followUpPrefix: 'Open follow-up ',
   readOnlyPrefix: 'Read-only record · ',
+  redoneSuffix: ' · sent back with Submit & redo',
+  redoneFixLabel: 'Sent back fix',
+  redoneSkipped: 'Skipped — left blank and sent back as skipped.',
   noRecommendation: 'No recommendation given.',
   staleNote: 'Superseded — the Session ended while this Retro was pending.',
   dismissedNote: 'Dismissed — you skipped it without submitting.',
+  redoneNote:
+    'Redone — sent back to the agent with Submit & redo. No Retro Handoff was written; the follow-up Pending Retro carries your answers.',
 } as const;
+
+export interface RetroFollowUpLink {
+  readonly id: string;
+  readonly label: string;
+}
 
 export interface RetroEntry {
   readonly id: string;
@@ -28,6 +60,7 @@ export interface RetroEntry {
   readonly snippet: string;
   readonly itemCount: number;
   readonly meta: string;
+  readonly followUp?: RetroFollowUpLink;
   readonly pending?: PendingRetro;
   readonly record?: RetroRecord;
 }
@@ -60,6 +93,10 @@ function recordSummary(record: RetroRecord): string {
     return 'sent back for redo';
   }
   return `${String(retroAcceptedCount(record))} of ${String(record.items.length)} accepted`;
+}
+
+export function retroEntryLabel(entry: RetroEntry): string {
+  return entry.kind === 'pending' ? 'Pending Retro' : `${entry.status} Retro`;
 }
 
 export function buildRetroEntries(
@@ -96,7 +133,19 @@ export function buildRetroEntries(
       record,
     });
   }
-  return entries;
+  const followUpTarget = (id: string): RetroEntry | undefined =>
+    entries.find((entry) => entry.id === id);
+  return entries.map((entry) => {
+    const targetId = entry.record?.followUpId;
+    if (targetId === undefined) {
+      return entry;
+    }
+    const target = followUpTarget(targetId);
+    if (target === undefined) {
+      return entry;
+    }
+    return { ...entry, followUp: { id: target.id, label: retroEntryLabel(target) } };
+  });
 }
 
 export function resolveRetroSelection(

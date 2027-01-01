@@ -501,6 +501,93 @@ describe('Session Manager Retros', () => {
     expect(harness.notifyCount()).toBe(notifications + 1);
   });
 
+  it('sends Submit & redo to the agent, closes the record as Redone without a handoff, and links the follow-up', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-1', context: 'Context' }),
+    });
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    const additions = [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }];
+
+    expect(
+      harness.manager.redoRetro(
+        'a1',
+        'r-1',
+        ['  Ship the seam  ', ''],
+        '  Please redo  ',
+        additions,
+      ),
+    ).toBe(true);
+
+    expect(alpha?.sent.filter((message) => message.type === 'retro-resolve')).toEqual([
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: ['  Ship the seam  ', ''],
+        remarks: '  Please redo  ',
+        additions,
+      },
+    ]);
+    expect(harness.retros.snapshot('a1').records).toEqual([
+      {
+        id: 'r-1',
+        status: 'Redone',
+        context: 'Context',
+        items: [
+          {
+            title: 'Tighten the seam',
+            finding: 'Two modules own the same state.',
+            recommendation: 'Move ownership into the store.',
+            acceptedFix: 'Ship the seam',
+          },
+          { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+        ],
+        additions,
+        remarks: 'Please redo',
+        createdAt: RETRO_CREATED_AT,
+        resolvedAt: '2025-02-02T03:04:05.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro).toBeUndefined();
+    const persisted = readFileSync(harness.statePath, 'utf8');
+    expect(persisted).not.toContain('handoff');
+
+    harness.setNow('2025-02-02T03:05:00.000Z');
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-follow-up', createdAt: '2025-02-02T03:05:00.000Z' }),
+    });
+    expect(
+      harness.retros
+        .snapshot('a1')
+        .records.map((record) => [record.id, record.status, record.followUpId]),
+    ).toEqual([
+      ['r-follow-up', 'Pending', undefined],
+      ['r-1', 'Redone', 'r-follow-up'],
+    ]);
+  });
+
+  it('rejects Submit & redo without a matching active Pending Retro', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    expect(harness.manager.redoRetro('a1', 'r-1', [], '', [])).toBe(false);
+    expect(harness.manager.redoRetro('missing', 'r-1', [], '', [])).toBe(false);
+
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+    expect(harness.manager.redoRetro('a1', 'r-wrong', [], '', [])).toBe(false);
+    expect(harness.manager.redoRetro('b1', 'r-1', [], '', [])).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
+    expect(harness.retros.snapshot('a1').records).toEqual([pendingRetroRecordOf({ id: 'r-1' })]);
+  });
+
   it('rejects dismiss without a matching active Pending Retro', async () => {
     const harness = createHarness();
     await refreshHarness(harness);

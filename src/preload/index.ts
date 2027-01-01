@@ -37,6 +37,7 @@ import {
   parseQuestionnaireSubmitRequest,
   parseRemoveQueuedMessage,
   parseRetroDismissRequest,
+  parseRetroRedoRequest,
   parseRetroSnapshot,
   parseRetroSnapshotRequest,
   parseRenameProjectRequest,
@@ -88,6 +89,7 @@ import type {
   WindowState,
 } from '../shared/bridge';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
+import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
@@ -615,6 +617,24 @@ const bridge: PocockpitBridge = {
     }
     try {
       const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroDismiss, parsed);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  async redoRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+    additions: readonly RetroAddition[],
+  ): Promise<boolean> {
+    const parsed = parseRetroRedoRequest({ sessionId, id, fixes, remarks, additions });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro redo request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroRedo, parsed);
       return payload === true;
     } catch {
       return false;

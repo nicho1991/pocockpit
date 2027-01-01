@@ -176,6 +176,23 @@ describe('parseMainToWorkerMessage', () => {
     ).toEqual({ type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' });
     expect(
       parseMainToWorkerMessage({
+        type: 'retro-resolve',
+        id: 'r-2',
+        outcome: 'Redone',
+        fixes: ['Ship the seam', ''],
+        remarks: 'Please redo',
+        additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+      }),
+    ).toEqual({
+      type: 'retro-resolve',
+      id: 'r-2',
+      outcome: 'Redone',
+      fixes: ['Ship the seam', ''],
+      remarks: 'Please redo',
+      additions: [{ id: 'addition-1', description: 'Check the rail', note: 'Near the top' }],
+    });
+    expect(
+      parseMainToWorkerMessage({
         type: 'project-notes-response',
         requestId: 5,
         payload: '{"status":"ungrouped"}',
@@ -317,6 +334,40 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'retro-resolve', id: 'r-1', outcome: 'Submitted' },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', fixes: ['x'] },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', remarks: 'no' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Redone' },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: 'nope',
+        remarks: '',
+        additions: [],
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [7],
+        remarks: '',
+        additions: [],
+      },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Redone', fixes: [], remarks: 7, additions: [] },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: 'no',
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: [{ id: 'addition-1' }],
+      },
       { type: 'project-notes-response', payload: '{}' },
       { type: 'project-notes-response', requestId: 0, payload: '{}' },
       { type: 'project-notes-response', requestId: -1, payload: '{}' },

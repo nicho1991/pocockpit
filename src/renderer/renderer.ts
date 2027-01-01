@@ -838,6 +838,28 @@ async function dismissPendingRetro(sessionId: string, pending: PendingRetro): Pr
   render(false);
 }
 
+async function redoPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  const draft = retroDraftFor(pending);
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.redoRetro(
+      sessionId,
+      pending.id,
+      draft.fixes,
+      draft.remarks,
+      draft.additions,
+    );
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to send the Retro back for redo:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  showToast('Retro sent back for redo');
+  render(false);
+}
+
 function pruneResolvedQuestionnaireDrafts(snapshot: CatalogSnapshot): void {
   const pendingIds = new Set<string>();
   for (const session of snapshot.sessions) {
@@ -971,6 +993,9 @@ function renderQuestionsPaneForFocused(
     },
     dismissRetro: (entry: PendingRetro): void => {
       void dismissPendingRetro(focusedId, entry);
+    },
+    redoRetro: (entry: PendingRetro): void => {
+      void redoPendingRetro(focusedId, entry);
     },
   };
   const model: QuestionnairePaneModel = {
