@@ -1,304 +1,325 @@
 {
-  "proof": "Retro UI live proof v2 (Feedback Tab master-detail, variant A)",
-  "captured_at_utc": "2027-01-01T19:00Z-19:29Z (sandbox clock)",
-  "sandbox": {
-    "name": "workspace-8gawiv",
-    "nested_desktop": "1280x800",
-    "app_window": {
-      "x": 0,
-      "y": 4,
-      "width": 1280,
-      "height": 746
-    },
-    "outbox": "/home/nicholas/.cache/kde-sandbox/workspace-8gawiv/out"
+ "proof": "Retro UI live proof v2 recapture (Feedback Tab master-detail, variant A, HEAD 42713b6)",
+ "captured_at_utc": "2027-01-01T20:16Z-20:18Z (sandbox clock; single clean staged run)",
+ "sandbox": {
+  "name": "workspace-8gawiv",
+  "nested_desktop": "1280x800",
+  "app_window": {
+   "x": 0,
+   "y": 4,
+   "width": 1280,
+   "height": 746
   },
-  "repo": {
-    "worktree": "/home/nicholas/workspace/pocockpit/.worktrees/slate-lagos-otter",
-    "branch": "feat/slate-lagos-otter",
-    "head": "d582bbf929202847394bdcb610c13619f1163a6b",
-    "head_subject": "chore(proof): harden Retro UI staging fidelity",
-    "status_clean": true,
-    "host_path_in_container": "/work/pocockpit/.worktrees/slate-lagos-otter"
+  "outbox": "/home/nicholas/.cache/kde-sandbox/workspace-8gawiv/out"
+ },
+ "repo": {
+  "worktree": "/home/nicholas/workspace/pocockpit/.worktrees/slate-lagos-otter",
+  "branch": "feat/slate-lagos-otter",
+  "head": "42713b616dd7f3fa3199a4a6b470ec55e6aa1cb2",
+  "head_subject": "fix(feedback): remove visible accepted-fix label from pending Retro",
+  "status_clean": true,
+  "host_path_in_container": "/work/pocockpit/.worktrees/slate-lagos-otter"
+ },
+ "fixture": {
+  "path": "tools/kde-sandbox/proofs/retro-ui",
+  "staging_command": "python3 /work/pocockpit/.worktrees/slate-lagos-otter/tools/kde-sandbox/proofs/retro-ui/stage_proof.py --reset-state",
+  "build_command": "npm run build (host worktree, immediately before staging)",
+  "staged_dist_matches_source": true,
+  "dist_file_count": 11,
+  "state_window_seed": {
+   "width": 1280,
+   "height": 746
   },
-  "fixture": {
-    "path": "tools/kde-sandbox/proofs/retro-ui",
-    "staging_command": "python3 /work/pocockpit/.worktrees/slate-lagos-otter/tools/kde-sandbox/proofs/retro-ui/stage_proof.py --reset-state",
-    "build_command": "npm run build (host worktree, immediately before staging)",
-    "staged_dist_matches_source": true,
-    "dist_file_count": 11,
-    "dist_hashes_equal_across_stags": true,
-    "state_window_seed": {
-      "width": 1280,
-      "height": 746
-    },
-    "project_directory": "/work/pocockpit/.worktrees/slate-lagos-otter"
-  },
-  "build_info": {
-    "file": "build-info.json",
-    "repo": "/work/pocockpit/.worktrees/slate-lagos-otter",
-    "dist_files": [
-      {
-        "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
-        "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
-        "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "main/chunks/session-worker-protocol-CFbjvCSC.js",
-        "sha256": "c114a6031ca9b6fd93f18ab843c8887bf6e0db9636eccedab72d196d956e511d",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "main/index.js",
-        "sha256": "8e8c9008cfb76d0d712ce8f3da1704c8673385446f2e718d1588ad677cb43e2a",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "main/sandbox-child-extension.js",
-        "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "main/session-worker.js",
-        "sha256": "123a6f98888eed0bd7cf9b09fd1b3e56cc0f621c05cdf8280458acec1d5ca730",
-        "mtime": 1798830052.5343566,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "preload/index.js",
-        "sha256": "04e3c0898bd2bb6f4cbc5a4718dab39f674547531498ebd3a62ca3a705300ce9",
-        "mtime": 1798830052.708357,
-        "mtime_utc": "2027-01-01T19:00:52Z"
-      },
-      {
-        "path": "renderer/assets/index-BNSzsuXq.css",
-        "sha256": "ca33d07c813000140b3f4866678a17dc8d820d5a3bea68e5dd8d91005ad96936",
-        "mtime": 1798830053.8886273,
-        "mtime_utc": "2027-01-01T19:00:53Z"
-      },
-      {
-        "path": "renderer/assets/index-Dyp8B2hf.js",
-        "sha256": "9af9d0da048a6c3a14062c2c022af70dad05340e789022cdf3762c844191b1a5",
-        "mtime": 1798830053.8893611,
-        "mtime_utc": "2027-01-01T19:00:53Z"
-      },
-      {
-        "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
-        "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
-        "mtime": 1798830053.8886273,
-        "mtime_utc": "2027-01-01T19:00:53Z"
-      },
-      {
-        "path": "renderer/index.html",
-        "sha256": "04e37789ff5f5a0e4bbb12c583b3817fd40f3d6323cc6647ca17b0a5a730f10f",
-        "mtime": 1798830053.8886273,
-        "mtime_utc": "2027-01-01T19:00:53Z"
-      }
-    ],
-    "newest_source": {
-      "path": "src/renderer/renderer.ts",
-      "mtime": 1798829525.749522,
-      "mtime_utc": "2027-01-01T18:52:05Z"
-    },
-    "newest_dist": {
-      "path": "renderer/assets/index-Dyp8B2hf.js",
-      "mtime": 1798830053.8893611,
-      "mtime_utc": "2027-01-01T19:00:53Z"
-    },
-    "git_container_note": "git unavailable in container (git.available=false); host git verified clean at d582bbf",
-    "final_stage_build_info": "inspect/build-info-final.json"
-  },
-  "clips": [
-    {
-      "id": 1,
-      "file": "retro-clip1.webm",
-      "flow": "Pending Retro master-detail -> Use recommendation (Accepted badge; other items Skipped) -> scroll to Retro Additions -> + Add item -> type description and optional note -> gated hint/disabled Submit -> Submit & redo -> scroll top shows follow-up Pending Retro with carried fix, then scroll to re-presented addition item",
-      "duration_seconds": 23.6,
-      "fps": 10,
-      "frame_count": 236,
-      "resolution": "1280x800",
-      "codec": "vp9",
-      "bytes": 1485885,
-      "sha256": "a64c191be1580a7b616ac96b1062fff1e0269ff6b777196e3f6bdaf171a04da7",
-      "gif": {
-        "file": "retro-clip1.gif",
-        "bytes": 2547246,
-        "sha256": "963e95c1f228ccd395a1cff137b5e17d9397d871923d6f8418257ceef505fefc"
-      },
-      "contact_sheet": {
-        "file": "contact-clip1.png",
-        "bytes": 646097,
-        "sha256": "0ba1e2275b30756bad3b189457ac67da8d500c3408354883a9fe73360335e080",
-        "layout": "fps=1,scale=480:-1,tile=4x6 (clip1/2), 4x4 (clip3)"
-      }
-    },
-    {
-      "id": 2,
-      "file": "retro-clip2.webm",
-      "flow": "Follow-up Pending Retro -> Submit -> return to Terminal (submitted notice) -> Feedback tab -> select Submitted Retro in rail -> read-only Submitted record (Accepted Retro Items, Remarks, compact Retro Handoff bar) -> expand Show handoff file (document visible) -> Open fixing Draft Session -> Draft Session composer (Project Retro Proof, Working Directory locked to worktree, prefilled /implement prompt, header/tabs hidden) -> Cancel -> Discard Draft Session confirmation -> Discard -> return to Feedback Submitted record",
-      "duration_seconds": 21.6,
-      "fps": 10,
-      "frame_count": 216,
-      "resolution": "1280x800",
-      "codec": "vp9",
-      "bytes": 942274,
-      "sha256": "a2c67afc406c6b30c22b21e4852c1fe08dbff8169df394970bdaf862091575de",
-      "gif": {
-        "file": "retro-clip2.gif",
-        "bytes": 1747698,
-        "sha256": "347af44dd7e617c077baf97097321061f7f080e179ff1be8d3ab61ccf965ea57"
-      },
-      "contact_sheet": {
-        "file": "contact-clip2.png",
-        "bytes": 561815,
-        "sha256": "99e3b2aba07c2bf9beb0e18e27a7dd6a9037a51d3d0dbf2503aeba6075c8efb4",
-        "layout": "fps=1,scale=480:-1,tile=4x6 (clip1/2), 4x4 (clip3)"
-      }
-    },
-    {
-      "id": 3,
-      "file": "retro-clip3.webm",
-      "flow": "New Pending Retro raised via RETRO-DEMO in Terminal -> Feedback master-detail with rail history Pending/Submitted/Redone -> scroll to footer -> Dismiss -> read-only Dismissed summary (no handoff, no Draft Session action) and rail history Dismissed/Submitted/Redone",
-      "duration_seconds": 12.9,
-      "fps": 10,
-      "frame_count": 129,
-      "resolution": "1280x800",
-      "codec": "vp9",
-      "bytes": 994569,
-      "sha256": "3cae3527dff4df0147afd5dc838b98301d67fb1d96f5ad7efe9f7e137c1bd6e6",
-      "gif": {
-        "file": "retro-clip3.gif",
-        "bytes": 1810949,
-        "sha256": "3019489bfaf6332e5c8ac50a9c3b0e87dba0bcadd94d0d6f471c9d0b72e6bdde"
-      },
-      "contact_sheet": {
-        "file": "contact-clip3.png",
-        "bytes": 422144,
-        "sha256": "3e3c854e6eee05c451f18676a7703c675b000487fedb0a440f563b8d1ec64c06",
-        "layout": "fps=1,scale=480:-1,tile=4x6 (clip1/2), 4x4 (clip3)"
-      }
-    }
+  "project_directory": "/work/pocockpit/.worktrees/slate-lagos-otter",
+  "reproducibility": "Clips 1-3, final-state.json, handoff, mock log, build-info and a11y snapshots all captured in ONE clean staged run/app launch on commit 42713b6; no two-pass capture split."
+ },
+ "build_info": {
+  "file": "build-info.json",
+  "repo": "/work/pocockpit/.worktrees/slate-lagos-otter",
+  "dist_files": [
+   {
+    "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
+    "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
+    "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "main/chunks/session-worker-protocol-CFbjvCSC.js",
+    "sha256": "c114a6031ca9b6fd93f18ab843c8887bf6e0db9636eccedab72d196d956e511d",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "main/index.js",
+    "sha256": "8e8c9008cfb76d0d712ce8f3da1704c8673385446f2e718d1588ad677cb43e2a",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "main/sandbox-child-extension.js",
+    "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "main/session-worker.js",
+    "sha256": "123a6f98888eed0bd7cf9b09fd1b3e56cc0f621c05cdf8280458acec1d5ca730",
+    "mtime": 1798833548.605986,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "preload/index.js",
+    "sha256": "04e3c0898bd2bb6f4cbc5a4718dab39f674547531498ebd3a62ca3a705300ce9",
+    "mtime": 1798833548.7829874,
+    "mtime_utc": "2027-01-01T19:59:08Z"
+   },
+   {
+    "path": "renderer/assets/index-BNSzsuXq.css",
+    "sha256": "ca33d07c813000140b3f4866678a17dc8d820d5a3bea68e5dd8d91005ad96936",
+    "mtime": 1798833549.9619946,
+    "mtime_utc": "2027-01-01T19:59:09Z"
+   },
+   {
+    "path": "renderer/assets/index-DvsJvNrC.js",
+    "sha256": "001a6b260285667c691b64e1985af4b78ca827cfd98c7e3cd394dc2d140a9aaa",
+    "mtime": 1798833549.9629948,
+    "mtime_utc": "2027-01-01T19:59:09Z"
+   },
+   {
+    "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
+    "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
+    "mtime": 1798833549.9619946,
+    "mtime_utc": "2027-01-01T19:59:09Z"
+   },
+   {
+    "path": "renderer/index.html",
+    "sha256": "2624944f625c4985ed8afe4caf35ef3357890bcfd07dfcaf58148e4e1aaa7b92",
+    "mtime": 1798833549.9629948,
+    "mtime_utc": "2027-01-01T19:59:09Z"
+   }
   ],
-  "assertions": {
-    "file": "assertions.txt",
-    "state_snapshot": "final-state.json",
-    "handoff_copy": "retro-proof.md",
-    "mock_log": "inspect/llm-log.jsonl",
-    "summary": "Retros persisted Redone (followUpId=17f0b6b0-2212-4527-9a22-51b3ff655822) -> Submitted (handoffPath /tmp/pi-r-agent/handoffs/retro-proof.md, remarks \"Keep short\", handoffDocument) -> Dismissed (no handoff). Handoff first line exact /implement prompt; includes context, accepted item title/finding/final fix, Remarks; excludes skipped items and Retro Additions. Draft Session prompt/Project/locked worktree directory exact. Mock log shows 3 real retro tool calls. State JSONs captured for Pending, Follow-up, Submitted, Draft, Dismissed."
+  "newest_source": {
+   "path": "src/renderer/retro-model.ts",
+   "mtime": 1798833110.80322,
+   "mtime_utc": "2027-01-01T19:51:50Z"
   },
-  "geometry": {
-    "a11y_pending_settled": {
-      "window_screen_rect": {
-        "x": 0,
-        "y": 4,
-        "width": 1280,
-        "height": 746
-      },
-      "rail_landmark_Feedback": {
-        "x": 312,
-        "y": 118,
-        "width": 280,
-        "height": 638
-      },
-      "detail_container": {
-        "x": 592,
-        "y": 118,
-        "width": 704,
-        "height": 638
-      },
-      "detail_header": {
-        "x": 614,
-        "y": 136,
-        "width": 636,
-        "height": 46
-      },
-      "rail_pending_row": {
-        "x": 320,
-        "y": 230,
-        "width": 263,
-        "height": 81
-      },
-      "rail_right_edge": 592,
-      "detail_left_edge": 592,
-      "detail_text_left": 614,
-      "side_by_side": true,
-      "note": "a11y extents carry a 16px x-offset relative to screenshot pixels; both coordinate systems agree on 280px rail + 704px detail, same vertical band."
-    },
-    "screenshot_pixels_row_y300": {
-      "projects_rail": "0..55",
-      "session_list": "56..295",
-      "feedback_rail": "296..574",
-      "rail_border": 575,
-      "detail_pane": "576..1279",
-      "rail_width_px": 280,
-      "detail_width_px": 704
-    }
+  "newest_dist": {
+   "path": "renderer/assets/index-DvsJvNrC.js",
+   "mtime": 1798833549.9629948,
+   "mtime_utc": "2027-01-01T19:59:09Z"
   },
-  "visual_inspection": {
-    "frames_inspected": [
-      "inspect/final-pending.png",
-      "inspect/clip1/t3.png",
-      "inspect/clip1/t5.png",
-      "inspect/clip1/t11.png",
-      "inspect/clip1/t14.png",
-      "inspect/clip1/t16.png",
-      "inspect/clip1/t20.png",
-      "inspect/clip1/t22.png",
-      "contact-clip1.png",
-      "contact-clip2.png",
-      "contact-clip3.png",
-      "inspect/clip2/t10.png",
-      "inspect/clip2/t15.png",
-      "inspect/clip3/t10.png"
-    ],
-    "verdict": "Layout matches prototype variant A (classic master-detail). Left Feedback rail: FEEDBACK head + count, uppercase fold headers QUESTIONNAIRES with count 0 and RETROS with count/pending dot, rows with Pending/Submitted/Redone/Dismissed pills, timestamp, snippet, meta. Right detail column: Pending Retro item cards with 01/02/03 numbering, Accepted/Skipped badges, Recommendation card with Use recommendation, Retro Additions section card with \"to investigate \u2014 not part of handoff\" tag and inputs, Remarks, footer hint + Dismiss/Submit & redo/Submit gating. Submitted read-only record with Accepted Retro Items, FINAL FIX, skipped-excluded note, Remarks, compact Retro Handoff panel (Handoff file, Open fixing Draft Session, Show handoff file disclosure with document). Draft Session composer shows Project Retro Proof, locked worktree Working Directory, prefilled /implement prompt, hidden header/tabs. Dismissed summary read-only with no handoff/action. Dark theme tokens applied (#181820 app bg, #1b1e25 surface; prototype dark tokens). No stacked rail/detail, no duplicated RETROS headings, no large empty pane.",
-    "minor_divergences": [
-      "Feedback tab count reflects total entries (2 after submit, 3 after dismiss) rather than pending-only count described in the prototype brief.",
-      "Follow-up Pending Retro items do not render optional prototype chips (\"Carried from your previous answer\", \"Re-presented from your Retro Addition\") or a follow-up note box; they show the follow-up context note and prefilled carried fix / ordinary re-presented addition item.",
-      "Draft Session shows the real app Start a Sandbox now option with \"Cannot start a Sandbox: Harness is not reachable\" in the fixture Sandbox.",
-      "Clip 2 first ~1s shows the follow-up Pending Retro footer with the addition re-presented as \"Investigate: Handoff pat\" (final-run typed text truncated by harness input flake; skipped and excluded from Submitted record/handoff)."
-    ]
+  "git_container_note": "git unavailable in container (git.available=false); host git verified clean HEAD 42713b616dd7f3fa3199a4a6b470ec55e6aa1cb2",
+  "renderer_bundle": "renderer/assets/index-DvsJvNrC.js sha256 001a6b260285667c691b64e1985af4b78ca827cfd98c7e3cd394dc2d140a9aaa (changed from d582bbf index-Dyp8B2hf.js by label removal commit 42713b6)",
+  "renderer_css": "renderer/assets/index-BNSzsuXq.css sha256 ca33d07c813000140b3f4866678a17dc8d820d5a3bea68e5dd8d91005ad96936 (unchanged)"
+ },
+ "clips": [
+  {
+   "id": 1,
+   "file": "retro-clip1.webm",
+   "flow": "Pending Retro master-detail (no visible accepted-fix label; placeholder retained) -> Use recommendation (item 1 Accepted, others Skipped) -> scroll to Retro Additions -> + Add item -> type full description and note -> gated Hint/disabled Submit (Use Submit & redo to send your additions to the agent first.) -> Submit & redo -> scroll top shows follow-up Pending Retro with carried fix and re-presented addition item",
+   "duration_seconds": 22.5,
+   "fps": 10,
+   "frame_count": 225,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 1346987,
+   "sha256": "263de0d135a6467f071f58e2592538cf7b6ba2a9a4dca9ec20ef84c0962b8a6e",
+   "gif": {
+    "file": "retro-clip1.gif",
+    "bytes": 3123497,
+    "sha256": "38fecdae77a0698fdca626373c58446489f6152f304c9ecf23a78a6223d05387"
+   },
+   "contact_sheet": {
+    "file": "contact-clip1.png",
+    "bytes": 604045,
+    "sha256": "1f20eae21f0a87d42420469729f32fed2fbfa2646a582100a56b4773e80bd79f",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   }
   },
-  "limits": [
-    "Deterministic mock model mock-1; follow-up Retro scripted by fixture mock_llm.py; app, pi runtime, worker, retro tool extension, stores, handoff writer, IPC and renderer are real.",
-    "Terminal fixture noise visible: fd/ripgrep not found offline-mode warnings and model label mock-1.",
-    "Nested Desktop defaults to light appearance; app follows system theme, so gsettings color-scheme was set to prefer-dark live to exercise prototype dark tokens.",
-    "Harness type intermittently drops trailing characters. Clip 1 was captured in an earlier complete pass of the identical staged build/HEAD (dist hashes identical) and shows the full addition wording (\"Document the handoff file path\" / \"Keep it in the retro README\"); clips 2\u20133 and final-state/assertions come from the final fresh-staged run. In that run the addition description landed as \"Handoff pat\" (note empty), was skipped on the follow-up, and is absent from the Submitted record and handoff.",
-    "Handoff document inside the expanded <pre> scrolls in-panel; a11y does not expose pre content, so the document is evidenced by the extracted handoff file, state.handoffDocument, and clip 2 frames.",
-    "Expanded handoff document lower lines are below the fold at 1280x746.",
-    "App window 1280x746 fills the 1280x800 Nested Desktop work area above the KDE panel; dark app theme on light Plasma shell.",
-    "No questionnaires exist in the fixture, so Questionnaires section is 0/collapsed."
-  ],
-  "artifacts": {
-    "clips": [
-      "retro-clip1.webm",
-      "retro-clip1.gif",
-      "retro-clip2.webm",
-      "retro-clip2.gif",
-      "retro-clip3.webm",
-      "retro-clip3.gif"
-    ],
-    "contact_sheets": [
-      "contact-clip1.png",
-      "contact-clip2.png",
-      "contact-clip3.png"
-    ],
-    "text": [
-      "assertions.txt",
-      "manifest.json",
-      "retro-proof.md",
-      "final-state.json",
-      "build-info.json"
-    ],
-    "inspection_dir": "inspect/ (a11y JSONs, keyframes, contact probes, llm-log copy, discard dialog, windows.json)"
+  {
+   "id": 2,
+   "file": "retro-clip2.webm",
+   "flow": "Follow-up Pending Retro with Remarks Keep short -> Submit -> return to Terminal (submitted notice) -> Feedback tab -> select Submitted Retro in rail -> read-only Submitted record (Accepted Retro Items, FINAL FIX, 2 skipped excluded, Remarks, compact Retro Handoff panel) -> expand Show handoff file (document visible) -> Open fixing Draft Session -> Draft Session composer (Project Retro Proof, Working Directory locked to /work/pocockpit/.worktrees/slate-lagos-otter, prefilled /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md, header/tabs hidden) -> Cancel -> Discard Draft Session confirmation -> Discard -> return to Feedback Submitted record",
+   "duration_seconds": 21.2,
+   "fps": 10,
+   "frame_count": 212,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 895476,
+   "sha256": "cb8bf1e529665d6f606920626d8d37eec8c584bfb945b7557077bf88475f2e26",
+   "gif": {
+    "file": "retro-clip2.gif",
+    "bytes": 1845982,
+    "sha256": "3052ba55510767123412fd5b43c244987c6d453f10308e293efb7709299e12f1"
+   },
+   "contact_sheet": {
+    "file": "contact-clip2.png",
+    "bytes": 553647,
+    "sha256": "b938d3bdca3a3d87ace6faae96293c7842e51720f9bf6038d32c0b780dbf7c6d",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   }
+  },
+  {
+   "id": 3,
+   "file": "retro-clip3.webm",
+   "flow": "New Pending Retro raised via RETRO-DEMO in Terminal -> Feedback master-detail with rail history Pending/Submitted/Redone -> scroll to footer -> Dismiss -> read-only Dismissed summary (no handoff, no Draft Session action) and rail history Dismissed/Submitted/Redone",
+   "duration_seconds": 12.0,
+   "fps": 10,
+   "frame_count": 120,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 660673,
+   "sha256": "ed3a51a346228ace9a964bb72984fa67407256733c3c7d43e46aa09ef8b85429",
+   "gif": {
+    "file": "retro-clip3.gif",
+    "bytes": 2108509,
+    "sha256": "2f0e26a7454aaf27ee0831c3ab162d2fd992f617877a3436fdd52fa7d3cb75d3"
+   },
+   "contact_sheet": {
+    "file": "contact-clip3.png",
+    "bytes": 361531,
+    "sha256": "d51499f8634a2315d121c4ed99c1f349a2a4e553cd8fce24f926b8c921a33d24",
+    "layout": "fps=1,scale=480:-1,tile=4x3 (full duration)"
+   }
   }
+ ],
+ "label_gone_verification": {
+  "commit": "42713b6",
+  "change": "Removed visible `ACCEPTED FIX \u2014 LEAVE BLANK TO SKIP` label above pending Retro accepted-fix textareas (src/renderer/questions.ts fixLabel and src/renderer/retro-model.ts RETRO_COPY.fixLabel); placeholder and aria-label retained.",
+  "a11y_pending_snapshot": "inspect/a11y-state-pending.json",
+  "a11y_label_nodes_matching": 0,
+  "a11y_entries_aria_labels": [
+   "Accepted fix for Retro Item 1: Mock terminal palette",
+   "Accepted fix for Retro Item 2: Mock obsolete item",
+   "Accepted fix for Retro Item 3: Mock Retro flow docs"
+  ],
+  "built_bundle_placeholder_present": true,
+  "built_bundle_visible_label_string_absent": true,
+  "screenshot": "inspect/pending-retro.png",
+  "visual_note": "Empty textareas show placeholder \"Write the fix to accept this Retro Item, or leave blank to skip\u2026\" with no label above; Accepted/Skipped pills, Recommendation cards and Use recommendation buttons intact; matches Questionnaire design language / prototype Variant A."
+ },
+ "assertions": {
+  "file": "assertions.txt",
+  "state_snapshot": "final-state.json",
+  "handoff_copy": "retro-proof.md",
+  "mock_log": "inspect/llm-log.jsonl",
+  "summary": "58 automated assertions passed. Retros persisted Redone (followUpId=6344e0b8-7425-42b1-9d1e-bce36b71dc1a, additions full wording) -> Submitted (handoffPath /tmp/pi-r-agent/handoffs/retro-proof.md, remarks \"Keep short\", handoffDocument equal to file) -> Dismissed (no handoff). Handoff first line exact /implement prompt; includes context, accepted item title/finding/final fix, Remarks; excludes skipped items (Mock Retro flow docs, Investigate: Document the handoff file path) and Retro Additions. Draft Session prompt/Project/locked worktree directory exact, tabs hidden. Mock log shows 3 real retro tool calls; follow-up carries acceptedFix and re-presented addition."
+ },
+ "geometry": {
+  "a11y_pending": {
+   "window_screen_rect": {
+    "x": 0,
+    "y": 4,
+    "width": 1280,
+    "height": 746
+   },
+   "rail_landmark_Feedback": {
+    "x": 312,
+    "y": 118,
+    "width": 280,
+    "height": 638
+   },
+   "detail_container": {
+    "x": 592,
+    "y": 118,
+    "width": 704,
+    "height": 638
+   },
+   "detail_header": {
+    "x": 614,
+    "y": 136,
+    "width": 636,
+    "height": 46
+   },
+   "rail_right_edge": 592,
+   "detail_left_edge": 592,
+   "detail_text_left": 614,
+   "side_by_side": true,
+   "note": "a11y extents carry a 16px x-offset relative to screenshot pixels; both coordinate systems agree on 280px rail + 704px detail, same vertical band."
+  },
+  "screenshot_pixels_row_y200": {
+   "rail_surface": "#1d2026 (29,32,38) x=296..574",
+   "rail_dividers": "#2e333b (46,51,61) at x=295 and x=575",
+   "detail_surface": "#191b20 (25,27,32) x=576..1279",
+   "rail_width_px": 280,
+   "detail_width_px": 704
+  }
+ },
+ "visual_inspection": {
+  "frames_inspected": [
+   "inspect/pending-retro.png",
+   "inspect/final-pending.png",
+   "contact-clip1.png",
+   "contact-clip2.png",
+   "contact-clip3.png",
+   "inspect/clip1/t2.png",
+   "inspect/clip1/t5.png",
+   "inspect/clip1/t8.png",
+   "inspect/clip1/t12.png",
+   "inspect/clip1/t14.png",
+   "inspect/clip1/t16.png",
+   "inspect/clip1/t18.png",
+   "inspect/clip1/t21.png",
+   "inspect/clip2/t2.png",
+   "inspect/clip2/t5.png",
+   "inspect/clip2/t8.png",
+   "inspect/clip2/t10.png",
+   "inspect/clip2/t12.png",
+   "inspect/clip2/t14.png",
+   "inspect/clip2/t16.png",
+   "inspect/clip2/t18.png",
+   "inspect/clip2/t20.png",
+   "inspect/clip3/t2.png",
+   "inspect/clip3/t4.png",
+   "inspect/clip3/t8.png",
+   "inspect/clip3/t11.png"
+  ],
+  "verdict": "Layout matches prototype variant A (classic master-detail). Pending Retro detail shows NO visible accepted-fix label and keeps the empty-textarea placeholder, matching Questionnaire design language. Left Feedback rail: FEEDBACK head + count, fold headers QUESTIONNAIRES 0 / RETROS with pending dot, rows with Pending/Submitted/Redone/Dismissed pills, timestamp, snippet, meta. Right detail: Pending Retro cards 01/02/03 with Accepted/Skipped badges, Recommendation card + Use recommendation, Retro Additions card with tag and inputs, Remarks, gated footer hint + Dismiss/Submit & redo/Submit. Submitted read-only record with FINAL FIX, skipped-excluded note, Remarks, compact Retro Handoff panel; expanded handoff document visible. Draft Session composer shows Project Retro Proof, locked worktree Working Directory, prefilled /implement prompt, hidden header/tabs. Dismissed read-only summary with no handoff/action. Dark theme tokens applied (#1d2026 rail, #191b20 detail, #2e333b dividers). No stacked rail/detail, no duplicated RETROS headings, no large empty pane.",
+  "minor_divergences": [
+   "Feedback tab count reflects total entries (2 after submit, 3 after dismiss) rather than pending-only count described in the prototype brief.",
+   "Follow-up Pending Retro items do not render optional prototype chips (\"Carried from your previous answer\", \"Re-presented from your Retro Addition\") or a follow-up note box; they show the follow-up context note and prefilled carried fix / ordinary re-presented addition item.",
+   "Draft Session shows the real app Start a Sandbox now option with \"Cannot start a Sandbox: Harness is not reachable\" in the fixture Sandbox."
+  ]
+ },
+ "limits": [
+  "Deterministic mock model mock-1; follow-up Retro scripted by fixture mock_llm.py; app, pi runtime, worker, retro tool extension, stores, handoff writer, IPC and renderer are real.",
+  "Terminal fixture noise visible: fd/ripgrep not found offline-mode warnings and model label mock-1.",
+  "Nested Desktop defaults to light appearance; app follows system theme, so gsettings color-scheme was toggled default -> prefer-dark live after launch to exercise prototype dark tokens.",
+  "Nested Desktop launch does not auto-start the seeded Session Worker; clicking the seeded Retro Proof Session in the sidebar started it before RETRO-DEMO was sent.",
+  "Harness a11y reads clear text-input focus, so the capture driver clicks each field immediately before typing; typed values verified via a11y (SHORT DESCRIPTION, OPTIONAL NOTE, REMARKS) with no trailing-character loss in the final capture.",
+  "Handoff document inside the expanded <pre> scrolls in-panel; a11y does not expose pre content, so the document is evidenced by the extracted handoff file, state.handoffDocument, and clip 2 frames.",
+  "Expanded handoff document lower lines are below the fold at 1280x746.",
+  "App window 1280x746 fills the 1280x800 Nested Desktop work area above the KDE panel; dark app theme on light Plasma shell.",
+  "No questionnaires exist in the fixture, so Questionnaires section is 0/collapsed.",
+  "Contact sheets cover full clip duration: fps=1, scale=480, tile=4x6 for clips 1-2 (22.5s/21.2s) and tile=4x3 for clip 3 (12.0s)."
+ ],
+ "artifacts": {
+  "clips": [
+   "retro-clip1.webm",
+   "retro-clip1.gif",
+   "retro-clip2.webm",
+   "retro-clip2.gif",
+   "retro-clip3.webm",
+   "retro-clip3.gif"
+  ],
+  "contact_sheets": [
+   "contact-clip1.png",
+   "contact-clip2.png",
+   "contact-clip3.png"
+  ],
+  "text": [
+   "assertions.txt",
+   "manifest.json",
+   "retro-proof.md",
+   "final-state.json",
+   "build-info.json"
+  ],
+  "inspection_dir": "inspect/ (a11y JSONs, keyframes, llm-log copy, probe outputs, drive scripts, stage log)"
+ }
 }

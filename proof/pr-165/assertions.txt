@@ -1,239 +1,222 @@
-Retro UI live proof v2 — text assertions
-Captured in KDE Sandbox `workspace-8gawiv` (Nested Desktop 1280x800, app window 1280x746) on HEAD d582bbf (feat/slate-lagos-otter, worktree /work/pocockpit/.worktrees/slate-lagos-otter).
-Staging command (run through `./tools/kde-sandbox/kde-harness run --name workspace-8gawiv -- ...`):
+Retro UI live proof v2 recapture — text assertions
+Captured in KDE Sandbox `workspace-8gawiv` (Nested Desktop 1280x800, app window 1280x746) on HEAD 42713b6 (feat/slate-lagos-otter, worktree /work/pocockpit/.worktrees/slate-lagos-otter).
+Staging command (through `./tools/kde-sandbox/kde-harness run --name workspace-8gawiv -- ...`):
   npm run build   # host worktree, immediately before staging
   python3 /work/pocockpit/.worktrees/slate-lagos-otter/tools/kde-sandbox/proofs/retro-ui/stage_proof.py --reset-state
-Observed stage/build-info output: staged dist verified: 11 files match source hashes; staged_dist_matches_source=true; git.available=false in container (host verified `git status --porcelain` empty and `git rev-parse HEAD` = d582bbf929202847394bdcb610c13619f1163a6b); dist hashes identical across the clip-1 and final stags.
+Captured from one clean staged run/app launch (clips 1–3, final-state, handoff, mock log and all a11y snapshots).
 
-== 1. Window and master-detail geometry ==
-Command: ./tools/kde-sandbox/kde-harness windows --name workspace-8gawiv
-  windows[] app_id=plasmashell title='' rect={'x': 0, 'y': 0, 'width': 1280, 'height': 800}
-  windows[] app_id=plasmashell title='' rect={'x': 0, 'y': 738, 'width': 1280, 'height': 62}
-  windows[] app_id=pocockpit title='Pocockpit' rect={'x': 0, 'y': 4, 'width': 1280, 'height': 746}
-Command: ./tools/kde-sandbox/kde-harness a11y --name workspace-8gawiv --window pocockpit --max-chars 64000  (saved as inspect/a11y-state-pending.json; geometry from the settled Pending Retro frame)
-  rail landmark 'Feedback': landmark 'Feedback' text='FEEDBACK1￼￼' @312,118 280x638
-  detail container section: section '' text='￼￼￼￼￼￼￼￼' @592,118 704x638
-  detail header: header '' text='Pending RetroToday · 19:25￼' @614,136 636x46
-  rail pending row: toggle button 'Pending Today · 19:25 Mock terminal palette 3 items · awaiting your review' text='PendingToday · 19:25Mock terminal palette3 items · awaiting your review' @320,230 263x81
-  ASSERT rail width = 280px (expected 280px); rail right edge = 592 == detail left edge = 592; same vertical band y=118..756 (height 638) for rail and detail; detail header text x=614 > rail right edge 592 -> side-by-side master-detail, NOT stacked.
-  Screenshot pixel check (inspect/clip2/t10.png, row y=300, 1280x800 frame): left projects rail x=0..55, session list 56..295, Feedback rail surface #1b1e25 x=296..574, 1px border #2e333b at x=575, detail pane surface #181820 x=576..1279 (704px wide). Rail occupies exactly 280px to the left of the detail pane; no stacked rail-above-detail and no empty gray void.
+== 1. Build provenance and window ==
+  staged_dist_matches_source=True dist_file_count=11
+  newest_source=src/renderer/retro-model.ts @ 2027-01-01T19:51:50Z
+  newest_dist=renderer/assets/index-DvsJvNrC.js @ 2027-01-01T19:59:09Z
+  renderer/assets/index-BNSzsuXq.css sha256=ca33d07c813000140b3f4866678a17dc8d820d5a3bea68e5dd8d91005ad96936
+  renderer/assets/index-DvsJvNrC.js sha256=001a6b260285667c691b64e1985af4b78ca827cfd98c7e3cd394dc2d140a9aaa
+  container git: {'available': False, 'error': "Command '['git', '-C', '/work/pocockpit/.worktrees/slate-lagos-otter', 'rev-parse', 'HEAD']' returned non-zero exit status 128."} (host git verified clean HEAD 42713b616dd7f3fa3199a4a6b470ec55e6aa1cb2)
+  ASSERT staged_dist_matches_source is true: True
+  ASSERT newest dist built after newest source: True
+  Window (harness windows / a11y document): image 1280x800, app window Pocockpit rect x=0,y=4,width=1280,height=746; seed state.window={width:1280,height:746}
 
-== 2. Pending Retro (settled layout, a11y) ==
-  button 'QUESTIONNAIRES 0' text='QUESTIONNAIRES0' @320,162 263x31
-  static 'QUESTIONNAIRES' text='QUESTIONNAIRES' @345,170 104x15
-  button 'RETROS 1 pending 1' text='RETROS￼1' @320,199 263x31
-  static 'RETROS' text='RETROS' @345,207 45x15
-  toggle button 'Pending Today · 19:25 Mock terminal palette 3 items · awaiting your review' text='PendingToday · 19:25Mock terminal palette3 items · awaiting your review' @320,230 263x81
-  static 'Mock terminal palette' text='Mock terminal palette' @331,264 119x15
-  header '' text='Pending RetroToday · 19:25￼' @614,136 636x46
-  static 'Pending Retro' text='Pending Retro' @630,136 101x20
-  paragraph '' text='Retro UI live proof fixture context.' @614,163 636x19
-  static 'Retro UI live proof fixture context.' text='Retro UI live proof fixture context.' @614,163 199x17
-  paragraph '' text='Mock terminal palette' @614,230 636x21
-  static 'Mock terminal palette' text='Mock terminal palette' @614,231 146x19
-  button 'Use recommendation' text='Use recommendation' @1097,297 141x27
-  label '' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,350 636x14
-  static 'ACCEPTED FIX — LEAVE BLANK TO SKIP' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,349 212x15
-  entry 'Accepted fix for Retro Item 1: Mock terminal palette' text='' @614,374 636x61
-  paragraph '' text='Mock obsolete item' @614,485 636x21
-  static 'Mock obsolete item' text='Mock obsolete item' @614,486 130x19
-  button 'Use recommendation' text='Use recommendation' @1097,552 141x27
-  label '' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,605 636x14
-  static 'ACCEPTED FIX — LEAVE BLANK TO SKIP' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,604 212x15
-  entry 'Accepted fix for Retro Item 2: Mock obsolete item' text='' @614,629 636x61
-  paragraph '' text='Mock Retro flow docs' @614,740 636x21
-  static 'Mock Retro flow docs' text='Mock Retro flow docs' @614,741 141x19
-  button 'Use recommendation' text='Use recommendation' @1097,807 141x27
-  label '' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,860 636x14
-  static 'ACCEPTED FIX — LEAVE BLANK TO SKIP' text='ACCEPTED FIX — LEAVE BLANK TO SKIP' @614,859 212x15
-  entry 'Accepted fix for Retro Item 3: Mock Retro flow docs' text='' @614,884 636x61
+== 2. Pending Retro master-detail geometry ==
+  a11y rail landmark 'Feedback': @312,118 280x638
+  a11y detail container section: @592,118 704x638
+  a11y detail header: @614,136 636x46 text='Pending RetroToday · 20:16￼'
+  ASSERT rail width = 280px: True  [280]
+  ASSERT rail right edge == detail left edge: True  [592 == 592]
+  ASSERT same vertical band for rail and detail: True  [118,638]
+  ASSERT detail header right of rail right edge (side-by-side): True  [header x=614 > 592]
+  Screenshot pixel check (inspect/pending-retro.png, row y=200): rail surface #1d2026 (29,32,38) x=296..574, 1px dividers #2e333b (46,51,61) at x=295 and x=575, detail surface #191b20 (25,27,32) x=576..1279 (704px)
+  ASSERT pixel rail divider at x=575: True  [(46, 51, 61)]
+  ASSERT pixel detail surface starts x=576: True  [(25, 27, 32)]
+  ASSERT pixel rail surface x=574: True  [(29, 32, 38)]
+  ASSERT pixel detail width 704: True
 
-== 3. Follow-up Pending Retro after Submit & redo (a11y, inspect/r6-followup-with-remarks.json) ==
-  header '' text='Pending RetroToday · 19:26￼' @614,-371 636x46
-  static 'Pending Retro' text='Pending Retro' @630,-371 101x20
-  paragraph '' text='Follow-up Retro after Submit & redo.' @614,-344 636x19
-  static 'Follow-up Retro after Submit & redo.' text='Follow-up Retro after Submit & redo.' @614,-344 215x17
-  section '' text='￼Accepted￼￼RECOMMENDATION￼￼￼￼' @614,-312 636x256
-  static 'Accepted' text='Accepted' @1193,-295 49x15
-  paragraph '' text='Pin the terminal palette to theme tokens' @627,-194 461x19
-  static 'Pin the terminal palette to theme tokens' text='Pin the terminal palette to theme tokens' @627,-194 238x18
-  entry 'Accepted fix for Retro Item 1: Mock terminal palette' text='Pin the terminal palette to theme tokens' @614,-133 636x61
-  section '' text='￼Skipped￼￼RECOMMENDATION￼￼￼￼' @614,-57 636x256
-  static 'Skipped' text='Skipped' @1200,-40 42x15
-  paragraph '' text='Mock Retro flow docs' @614,-22 636x21
-  static 'Mock Retro flow docs' text='Mock Retro flow docs' @614,-21 141x19
-  entry 'Accepted fix for Retro Item 2: Mock Retro flow docs' text='' @614,122 636x61
-  section '' text='￼Skipped￼￼RECOMMENDATION￼￼￼￼' @614,198 636x256
-  static 'Skipped' text='Skipped' @1200,215 42x15
-  paragraph '' text='Investigate: Handoff pat' @614,233 636x21
-  static 'Investigate: Handoff pat' text='Investigate: Handoff pat' @614,234 161x19
-  paragraph '' text='Investigate and propose a concrete fix' @627,316 461x19
-  static 'Investigate and propose a concrete fix' text='Investigate and propose a concrete fix' @627,316 225x18
-  entry 'Accepted fix for Retro Item 3: Investigate: Handoff pat' text='' @614,377 636x61
-  entry 'REMARKS' text='Keep short' @614,616 636x60
-  footer '' text='1 accepted · 2 skipped — Submit writes the Retro Handoff.￼￼￼' @614,675 636x49
-  static '1 accepted · 2 skipped — Submit writes the Retro Handoff.' text='1 accepted · 2 skipped — Submit writes the Retro Handoff.' @614,691 265x32
-  (Note: a11y carries the same nodes while scrolled; the viewport-visible frames are clip1 t14–t22 and r6-followup-with-remarks.json.)
+== 3. CRITICAL — visible accepted-fix label removed, placeholder retained ==
+  Pending a11y entries: [('Accepted fix for Retro Item 1: Mock terminal palette', None), ('Accepted fix for Retro Item 2: Mock obsolete item', None), ('Accepted fix for Retro Item 3: Mock Retro flow docs', None), ('REMARKS', None)]
+  Pending a11y nodes matching 'leave blank' / 'accepted fix —': 0
+  a11y label nodes present: 0; a11y static 'ACCEPTED FIX — LEAVE BLANK TO SKIP': 0
+  entry 'Accepted fix for Retro Item 1: Mock terminal palette' text=None @614,352 636x61
+  entry 'Accepted fix for Retro Item 2: Mock obsolete item' text=None @614,585 636x61
+  entry 'Accepted fix for Retro Item 3: Mock Retro flow docs' text=None @614,818 636x61
+  ASSERT no visible label nodes in pending a11y tree: True
+  ASSERT accepted-fix textareas keep aria-label: True
+  Commit 42713b6 removed `fixLabel` from src/renderer/questions.ts and RETRO_COPY.fixLabel from src/renderer/retro-model.ts; placeholder (`RETRO_COPY.fixPlaceholder`) and aria-label (`fixAriaPrefix`) retained.
+  Built renderer bundle dist/renderer/assets/index-DvsJvNrC.js (sha256 001a6b26…): placeholder present=True, visible label string present=False
+  ASSERT placeholder retained in built renderer: True
+  ASSERT visible label string absent from built renderer: True
+  Visual inspection inspect/pending-retro.png (and clip 1 frames t3–t5 / contact-clip1.png row 1): each pending textarea shows the placeholder 'Write the fix to accept this Retro Item, or leave blank to skip…' with NO label above; Accepted/Skipped pills, Recommendation cards and Use recommendation buttons intact.
 
-== 4. Final state.json (/tmp/retro-ui-proof-v2/final-state.json; command: cp /home/sandbox/.config/pocockpit/state.json /out/final-state.json via harness run) ==
+== 4. Clip 1 — Retro Additions, gating, Submit & redo follow-up (a11y-clip1-footer.json) ==
+  entry 'Accepted fix for Retro Item 1: Mock terminal palette' = 'Pin the terminal palette to theme tokens'
+  entry 'Accepted fix for Retro Item 2: Mock obsolete item' = None
+  entry 'Accepted fix for Retro Item 3: Mock Retro flow docs' = None
+  entry 'SHORT DESCRIPTION' = 'Document the handoff file path'
+  entry 'OPTIONAL NOTE' = 'Keep it in the retro README'
+  entry 'REMARKS' = None
+  gating hint: ['Use Submit & redo to send your additions to the agent first.']
+  footer text: ['Use Submit & redo to send your additions to the agent first.￼￼￼']
+  ASSERT addition description entry exact: True  ['Document the handoff file path']
+  ASSERT addition optional note entry exact: True  ['Keep it in the retro README']
+  ASSERT Submit plain gated while additions pending: True  [['Use Submit & redo to send your additions to the agent first.￼￼￼']]
+  Frames: inspect/clip1/t8.png–t14.png / contact-clip1.png show the Retro Additions card (to investigate — not part of handoff) with full typed wording, disabled/greyed Submit and enabled Submit & redo; t16–t21 show the follow-up Pending Retro with carried fix on item 01 Accepted, items 02–03 Skipped, and item 03 "Investigate: Document the handoff file path".
+
+== 5. Final state.json (/tmp/retro-ui-proof-v2/final-state.json) ==
   window: {'width': 1280, 'height': 746}
   project: name='Retro Proof' directory='/work/pocockpit/.worktrees/slate-lagos-otter' branch='feat/slate-lagos-otter'
-  Retro Redone: id=9cf60e15-d021-4332-b8f8-af5ae4c10b55 followUpId=17f0b6b0-2212-4527-9a22-51b3ff655822 handoffPath=None remarks=None
-    item 1: title='Mock terminal palette' finding='Terminal palette drifts after a theme switch.' acceptedFix='Pin the terminal palette to theme tokens' recommendation='Pin the terminal palette to theme tokens'
-    item 2: title='Mock obsolete item' finding='Placeholder finding that the redo makes obsolete.' acceptedFix=None recommendation='Drop this item on redo'
-    item 3: title='Mock Retro flow docs' finding='The Retro flow is not documented.' acceptedFix=None recommendation='Add a short Retro flow note'
-    additions=[{'id': 'add-1', 'description': 'Handoff pat'}]
-  Retro Submitted: id=17f0b6b0-2212-4527-9a22-51b3ff655822 followUpId=None handoffPath=/tmp/pi-r-agent/handoffs/retro-proof.md remarks='Keep short'
-    item 1: title='Mock terminal palette' finding='Terminal palette drifts after a theme switch.' acceptedFix='Pin the terminal palette to theme tokens' recommendation='Pin the terminal palette to theme tokens'
-    item 2: title='Mock Retro flow docs' finding='The Retro flow is not documented.' acceptedFix=None recommendation='Add a short Retro flow note'
-    item 3: title='Investigate: Handoff pat' finding='Human Retro Addition: Handoff pat' acceptedFix=None recommendation='Investigate and propose a concrete fix'
-    handoffDocument present: 286 chars; document matches /tmp/pi-r-agent/handoffs/retro-proof.md
-  Retro Dismissed: id=e624a686-928f-4b9a-b400-afc2a765dfc7 followUpId=None handoffPath=None remarks=None
-    item 1: title='Mock terminal palette' finding='Terminal palette drifts after a theme switch.' acceptedFix=None recommendation='Pin the terminal palette to theme tokens'
-    item 2: title='Mock obsolete item' finding='Placeholder finding that the redo makes obsolete.' acceptedFix=None recommendation='Drop this item on redo'
-    item 3: title='Mock Retro flow docs' finding='The Retro flow is not documented.' acceptedFix=None recommendation='Add a short Retro flow note'
-  ASSERT: Redone (with followUpId) persisted -> follow-up id resolved as Submitted with handoffPath + remarks + handoffDocument -> new Pending resolved as Dismissed with no handoffPath/handoffDocument; Redone has no handoff.
+  Retro Redone: id=9154625c-6ba5-42d2-9ec5-7b566c3f8d96 followUpId=6344e0b8-7425-42b1-9d1e-bce36b71dc1a handoffPath=None additions=[{'id': 'add-1', 'description': 'Document the handoff file path', 'note': 'Keep it in the retro README'}]
+  Retro Submitted: id=6344e0b8-7425-42b1-9d1e-bce36b71dc1a followUpId=None handoffPath=/tmp/pi-r-agent/handoffs/retro-proof.md remarks='Keep short'
+  Retro Dismissed: id=ac0115af-e88f-4534-896e-b5d288587e8a handoffPath=None handoffDocument=None
+  ASSERT Redone follows to Submitted id: True
+  ASSERT Redone has no handoff: True
+  ASSERT Submitted has handoff path and no followUpId: True
+  ASSERT Submitted remarks = Keep short: True
+  ASSERT Submitted handoffDocument equals written file: True
+  ASSERT Dismissed has no handoff: True
+  ASSERT redone additions full wording: True  [[{'id': 'add-1', 'description': 'Document the handoff file path', 'note': 'Keep it in the retro README'}]]
+  Submitted items: [('Mock terminal palette', 'Pin the terminal palette to theme tokens'), ('Mock Retro flow docs', None), ('Investigate: Document the handoff file path', None)]
+  ASSERT Submitted items: 1 accepted, addition re-presented and skipped: True
 
-== 5. Handoff file (/tmp/pi-r-agent/handoffs/retro-proof.md; copied to retro-proof.md) ==
-Command: cat /tmp/pi-r-agent/handoffs/retro-proof.md (inside Sandbox)
-  | /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md
-  | 
-  | Context: Follow-up Retro after Submit & redo.
-  | 
-  | ## Retro Items
-  | 
-  | ### 1. Mock terminal palette
-  | 
-  | Finding: Terminal palette drifts after a theme switch.
-  | 
-  | Accepted fix: Pin the terminal palette to theme tokens
-  | 
-  | ## Remarks
-  | 
-  | Keep short
-  ASSERT first line == '/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md': True
+== 6. Handoff file (/tmp/pi-r-agent/handoffs/retro-proof.md; copied to retro-proof.md) ==
+   1| /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md
+   2| 
+   3| Context: Follow-up Retro after Submit & redo.
+   4| 
+   5| ## Retro Items
+   6| 
+   7| ### 1. Mock terminal palette
+   8| 
+   9| Finding: Terminal palette drifts after a theme switch.
+  10| 
+  11| Accepted fix: Pin the terminal palette to theme tokens
+  12| 
+  13| ## Remarks
+  14| 
+  15| Keep short
+  ASSERT first line exact: True  ['/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md']
   ASSERT includes Context: True
-  ASSERT includes accepted item title/finding/final fix: True
+  ASSERT includes accepted item title: True
+  ASSERT includes finding: True
+  ASSERT includes accepted fix: True
   ASSERT includes Remarks: True
-  ASSERT excludes skipped items: True
-  ASSERT excludes Retro Additions: True
+  ASSERT includes remark text: True
+  ASSERT excludes skipped item Mock Retro flow docs: True
+  ASSERT excludes skipped addition item: True
+  ASSERT excludes Human Retro Addition text: True
+  ASSERT excludes Retro Additions heading: True
+  ASSERT excludes addition note: True
 
-== 6. Submitted record + Retro Handoff panel + expanded document (a11y inspect/a11y-state-submitted.json, frames inspect/clip2/t10.png) ==
-  scroll pane 'Feedback' text='￼￼ACCEPTED RETRO ITEMS￼￼REMARKS￼￼' @312,118 984x638
-  toggle button 'Submitted Today · 19:27 Mock terminal palette 3 items · 1 accepted' text='SubmittedToday · 19:27Mock terminal palette3 items · 1 accepted' @320,230 263x81
-  static 'Submitted' text='Submitted' @339,242 58x14
-  static 'Mock terminal palette' text='Mock terminal palette' @331,264 119x15
-  toggle button 'Redone Today · 19:26 Mock terminal palette 3 items · sent back for redo' text='RedoneToday · 19:26Mock terminal palette3 items · sent back for redo' @320,318 263x82
-  static 'Mock terminal palette' text='Mock terminal palette' @331,352 119x16
-  header '' text='SubmittedRetroToday · 19:27￼￼￼' @614,136 636x146
-  static 'Submitted' text='Submitted' @622,139 58x14
-  paragraph '' text='READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED' @614,202 379x15
-  static 'READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED' text='READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED' @614,202 379x15
-  paragraph '' text='Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…' @614,226 636x56
-  static 'Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…' text='Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…' @626,236 562x35
-  list item '' text='￼￼FINAL FIX￼' @614,315 636x121
-  paragraph '' text='01 Mock terminal palette' @614,317 636x20
-  static 'Mock terminal palette' text='Mock terminal palette' @632,317 142x19
-  paragraph '' text='Finding: Terminal palette drifts after a theme switch.' @614,341 636x19
-  static 'Finding: Terminal palette drifts after a theme switch.' text='Finding: Terminal palette drifts after a theme switch.' @614,341 295x18
-  static 'FINAL FIX' text='FINAL FIX' @627,377 58x15
-  paragraph '' text='Pin the terminal palette to theme tokens' @627,395 612x19
-  static 'Pin the terminal palette to theme tokens' text='Pin the terminal palette to theme tokens' @627,395 238x18
-  paragraph '' text='2 skipped Retro Items excluded from the handoff.' @614,445 636x16
-  static '2 skipped Retro Items excluded from the handoff.' text='2 skipped Retro Items excluded from the handoff.' @614,445 251x16
-  static 'REMARKS' text='REMARKS' @614,487 55x15
-  paragraph '' text='Keep short' @614,506 636x20
-  static 'Keep short' text='Keep short' @614,506 64x18
-  landmark 'Retro Handoff' text='￼￼￼￼￼' @614,543 636x116
-  heading 'Retro Handoff' text='Retro Handoff' @628,555 350x19
-  static 'Retro Handoff' text='Retro Handoff' @628,555 92x19
-  static '' text='Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md' @628,601 350x13
-  static 'Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md' text='Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md' @628,601 350x13
-  button 'Open fixing Draft Session' text='Open fixing Draft Session' @1074,571 162x27
-  toggle button 'Show handoff file' text='Show handoff file' @615,626 634x32
-  static 'Show handoff file' text='Show handoff file' @639,634 95x16
-  ASSERT: Submitted read-only record shows accepted item + FINAL FIX + Remarks + compact Retro Handoff panel (Handoff file path, Open fixing Draft Session, closed Show handoff file); rail history shows Submitted then Redone; Redone row meta '3 items · sent back for redo'.
-  Expanded document: clip2 frames inspect/clip2/t10.png show Show handoff file expanded with '/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md', 'Context: Follow-up Retro after Submit & redo.' and '## Retro Items'; handoff-prompt document is scrolled inside the panel (a11y tree does not expose the <pre> contents, verified via frame + handoff file + state.handoffDocument).
+== 7. Submitted read-only record + Handoff panel (a11y-state-submitted.json, clip2/t10.png) ==
+  scroll pane: name='Feedback' text='￼￼ACCEPTED RETRO ITEMS￼￼REMARKS￼￼'
+  toggle button: name='Submitted Today · 20:18 Mock terminal palette 3 items · 1 accepted' text='SubmittedToday · 20:18Mock terminal palette3 items · 1 accepted'
+  toggle button: name='Redone Today · 20:17 Mock terminal palette 3 items · sent back for redo' text='RedoneToday · 20:17Mock terminal palette3 items · sent back for redo'
+  paragraph: name='' text='READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED'
+  static: name='READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED' text='READ-ONLY RECORD · 3 ITEMS · 1 ACCEPTED · 2 SKIPPED EXCLUDED'
+  paragraph: name='' text='Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…'
+  static: name='Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…' text='Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the h…'
+  static: name='FINAL FIX' text='FINAL FIX'
+  paragraph: name='' text='2 skipped Retro Items excluded from the handoff.'
+  static: name='2 skipped Retro Items excluded from the handoff.' text='2 skipped Retro Items excluded from the handoff.'
+  static: name='REMARKS' text='REMARKS'
+  paragraph: name='' text='Keep short'
+  static: name='Keep short' text='Keep short'
+  landmark: name='Retro Handoff' text='￼￼￼￼￼'
+  heading: name='Retro Handoff' text='Retro Handoff'
+  static: name='Retro Handoff' text='Retro Handoff'
+  static: name='' text='Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md'
+  static: name='Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md' text='Handoff file: /tmp/pi-r-agent/handoffs/retro-proof.md'
+  button: name='Open fixing Draft Session' text='Open fixing Draft Session'
+  toggle button: name='Show handoff file' text='Show handoff file'
+  static: name='Show handoff file' text='Show handoff file'
+  ASSERT submitted record read-only summary: True
+  ASSERT FINAL FIX shown: True
+  ASSERT 2 skipped items excluded note: True
+  ASSERT Remarks Keep short shown: True
+  ASSERT Retro Handoff panel with path: True
+  ASSERT Open fixing Draft Session button: True
+  ASSERT Show handoff file disclosure: True
+  ASSERT rail history Submitted + Redone: True
+  Expanded document frame inspect/clip2/t10.png shows /implement, read /tmp/pi-r-agent/handoffs/retro-proof.md, Context: Follow-up Retro after Submit & redo., ## Retro Items (a11y does not expose <pre>, evidenced by frame + written handoff + state.handoffDocument).
 
-== 7. Draft Session composer (a11y inspect/a11y-state-draft.json, frame inspect/clip2/t15.png) ==
-  toggle button 'Retro Proof' text='' @25,54 37x36
-  landmark 'Sessions in Retro Proof' text='￼￼￼￼￼' @72,46 240x710
-  heading 'Retro Proof' text='Retro Proof' @82,58 78x20
-  static 'Retro Proof' text='Retro Proof' @82,57 78x20
-  button 'Retro Proof Session, /work/pocockpit/.worktrees/slate-lagos-otter' text='Retro Proof Session￼' @86,140 91x33
-  static 'Retro Proof Session' text='Retro Proof Session' @105,139 68x17
-  section '' text='/work/pocockpit/.worktrees/slate-lagos-otter' @105,158 72x15
-  static '/work/pocockpit/.worktrees/slate-lagos-otter' text='/work/pocockpit/.worktrees/slate-lagos-otter' @105,159 67x12
-  button 'Session actions for Retro Proof Session' text='…' @277,138 24x24
-  landmark 'Draft Session' text='￼￼￼￼￼￼￼￼￼Choose a Working Directory and write a prompt to send. No Sandbox — you can start one later from a running Ses…' @312,46 984x710
-  heading 'Draft Session' text='Draft Session' @424,72 384x21
-  static 'Draft Session' text='Draft Session' @424,71 105x22
-  paragraph '' text='Choose a Project and Working Directory, then write the first prompt.' @424,96 384x19
-  static 'Choose a Project and Working Directory, then write the first prompt.' text='Choose a Project and Working Directory, then write the first prompt.' @424,96 384x18
-  button 'Cancel' text='Cancel' @1117,72 67x30
-  button 'PROJECT Retro Proof' text='￼' @424,151 249x35
-  section '' text='Retro Proof' @436,160 69x18
-  static 'Retro Proof' text='Retro Proof' @436,160 69x18
-  section '' text='WORKING DIRECTORY' @725,132 459x14
-  static 'WORKING DIRECTORY' text='WORKING DIRECTORY' @725,131 127x15
-  section 'WORKING DIRECTORY' text='￼Locked' @725,151 459x35
-  section '' text='/work/pocockpit/.worktrees/slate-lagos-otter' @759,162 359x14
-  static '/work/pocockpit/.worktrees/slate-lagos-otter' text='/work/pocockpit/.worktrees/slate-lagos-otter' @759,162 304x14
-  static 'Locked' text='Locked' @1134,161 39x16
-  entry 'Prompt' text='/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md' @425,204 758x169
-  button 'Send' text='Send' @1101,382 72x31
-  page tabs in a11y during Draft Session: [] (session header and main tab bar hidden)
-  ASSERT: Project='Retro Proof', Working Directory='/work/pocockpit/.worktrees/slate-lagos-otter', Locked label present, Prompt value exact '/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md'.
-  Discard confirmation (a11y inspect/a11y-state-discard-dialog.json): alert 'Discard Draft Session', heading 'Discard Draft Session?', static 'Discard Draft Session?', button 'Keep editing', button 'Discard'
-  After clicking Discard, Feedback tab and Submitted record return (clip2 frames t18–t21).
+== 8. Draft Session composer (a11y-state-draft.json, clip2/t14.png) ==
+  button: name='Retro Proof Session, /work/pocockpit/.worktrees/slate-lagos-otter' text='Retro Proof Session￼'
+  section: name='' text='/work/pocockpit/.worktrees/slate-lagos-otter'
+  static: name='/work/pocockpit/.worktrees/slate-lagos-otter' text='/work/pocockpit/.worktrees/slate-lagos-otter'
+  landmark: name='Draft Session' text='￼￼￼￼￼￼￼￼￼Choose a Working Directory and write a prompt to send. No Sandbox — you can start one later from a running Ses…'
+  heading: name='Draft Session' text='Draft Session'
+  static: name='Draft Session' text='Draft Session'
+  paragraph: name='' text='Choose a Project and Working Directory, then write the first prompt.'
+  static: name='Choose a Project and Working Directory, then write the first prompt.' text='Choose a Project and Working Directory, then write the first prompt.'
+  button: name='Cancel' text='Cancel'
+  button: name='PROJECT Retro Proof' text='￼'
+  section: name='' text='WORKING DIRECTORY'
+  static: name='WORKING DIRECTORY' text='WORKING DIRECTORY'
+  section: name='WORKING DIRECTORY' text='￼Locked'
+  section: name='' text='/work/pocockpit/.worktrees/slate-lagos-otter'
+  static: name='/work/pocockpit/.worktrees/slate-lagos-otter' text='/work/pocockpit/.worktrees/slate-lagos-otter'
+  static: name='Locked' text='Locked'
+  entry: name='Prompt' text='/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md'
+  static: name='Choose a Working Directory and write a prompt to send. No Sandbox — you can start one later from a running Session.' text='Choose a Working Directory and write a prompt to send. No Sandbox — you can start one later from a running Session.'
+  button: name='Send' text='Send'
+  static: name='Starts a Harness Sandbox immediately and links it when you send.' text='Starts a Harness Sandbox immediately and links it when you send.'
+  page tab nodes during Draft Session: []
+  ASSERT Draft Session heading: True
+  ASSERT Project Retro Proof selected: True
+  ASSERT Working Directory locked to worktree: True
+  ASSERT prompt prefilled exact: True  ['/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md']
+  ASSERT header/tabs hidden during Draft Session: True
+  Discard confirmation (a11y-state-discard-dialog.json): alert Discard Draft Session, heading Discard Draft Session?, buttons Keep editing + Discard; clip2/t16.png shows it; after clicking Discard, Feedback Submitted record returns (clip2/t18–t20.png).
+  ASSERT discard dialog heading/buttons present: True
 
-== 8. Dismissed summary and rail history (a11y inspect/a11y-state-dismissed.json, frame inspect/clip3/t10.png) ==
-  scroll pane 'Feedback' text='￼￼RETRO ITEMS (DISMISSED WITHOUT ANSWERS)￼' @312,118 984x638
-  toggle button 'Dismissed Today · 19:28 Mock terminal palette 3 items · skipped without handoff' text='DismissedToday · 19:28Mock terminal palette3 items · skipped without handoff' @320,230 263x81
-  static 'Dismissed' text='Dismissed' @339,242 56x14
-  static 'Mock terminal palette' text='Mock terminal palette' @331,264 119x15
-  static '3 items · skipped without handoff' text='3 items · skipped without handoff' @331,286 166x15
-  toggle button 'Submitted Today · 19:27 Mock terminal palette 3 items · 1 accepted' text='SubmittedToday · 19:27Mock terminal palette3 items · 1 accepted' @320,318 263x82
-  static 'Mock terminal palette' text='Mock terminal palette' @331,352 119x16
-  static '3 items · 1 accepted' text='3 items · 1 accepted' @331,375 98x15
-  toggle button 'Redone Today · 19:26 Mock terminal palette 3 items · sent back for redo' text='RedoneToday · 19:26Mock terminal palette3 items · sent back for redo' @320,407 263x82
-  static 'Mock terminal palette' text='Mock terminal palette' @331,441 119x16
-  static '3 items · sent back for redo' text='3 items · sent back for redo' @331,464 134x15
-  header '' text='DismissedRetroToday · 19:28￼￼￼' @614,136 636x128
-  static 'Dismissed' text='Dismissed' @622,139 56x14
-  paragraph '' text='READ-ONLY RECORD · 3 ITEMS · NO HANDOFF' @614,202 258x15
-  static 'READ-ONLY RECORD · 3 ITEMS · NO HANDOFF' text='READ-ONLY RECORD · 3 ITEMS · NO HANDOFF' @614,202 258x15
-  paragraph '' text='Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.' @614,226 636x38
-  static 'Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.' text='Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.' @626,236 496x18
-  static 'RETRO ITEMS (DISMISSED WITHOUT ANSWERS)' text='RETRO ITEMS (DISMISSED WITHOUT ANSWERS)' @614,277 271x15
-  paragraph '' text='01 Mock terminal palette' @614,299 636x21
-  static 'Mock terminal palette' text='Mock terminal palette' @632,299 142x19
-  paragraph '' text='02 Mock obsolete item' @614,368 636x21
-  static 'Mock obsolete item' text='Mock obsolete item' @632,368 126x19
-  paragraph '' text='03 Mock Retro flow docs' @614,437 636x21
-  static 'Mock Retro flow docs' text='Mock Retro flow docs' @632,437 137x19
-  ASSERT no handoff panel / no Draft Session action on Dismissed: landmark 'Retro Handoff' nodes=0; buttons Open fixing Draft Session/Show handoff file present=[]
+== 9. Dismissed summary and rail history (a11y-state-dismissed.json, clip3/t8.png) ==
+  scroll pane: name='Feedback' text='￼￼RETRO ITEMS (DISMISSED WITHOUT ANSWERS)￼'
+  toggle button: name='Dismissed Today · 20:18 Mock terminal palette 3 items · skipped without handoff' text='DismissedToday · 20:18Mock terminal palette3 items · skipped without handoff'
+  static: name='Dismissed' text='Dismissed'
+  toggle button: name='Submitted Today · 20:18 Mock terminal palette 3 items · 1 accepted' text='SubmittedToday · 20:18Mock terminal palette3 items · 1 accepted'
+  static: name='Submitted' text='Submitted'
+  toggle button: name='Redone Today · 20:17 Mock terminal palette 3 items · sent back for redo' text='RedoneToday · 20:17Mock terminal palette3 items · sent back for redo'
+  static: name='Redone' text='Redone'
+  static: name='Dismissed' text='Dismissed'
+  paragraph: name='' text='READ-ONLY RECORD · 3 ITEMS · NO HANDOFF'
+  static: name='READ-ONLY RECORD · 3 ITEMS · NO HANDOFF' text='READ-ONLY RECORD · 3 ITEMS · NO HANDOFF'
+  paragraph: name='' text='Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.'
+  static: name='Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.' text='Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.'
+  static: name='RETRO ITEMS (DISMISSED WITHOUT ANSWERS)' text='RETRO ITEMS (DISMISSED WITHOUT ANSWERS)'
+  ASSERT dismissed read-only no handoff summary: True
+  ASSERT dismissed item section: True
+  ASSERT rail history Dismissed/Submitted/Redone: True
+  Dismissed handoff nodes=0 draft/handoff action buttons=0
+  ASSERT no Retro Handoff panel / Draft Session action on Dismissed: True
 
-== 9. Mock model log (/tmp/pocockpit-r-mock-state/llm-log.jsonl) ==
-  entries=6
-  listening: 127.0.0.1:8898
-  request model=mock-1 stream=True plan=tool name=retro callId=call_mock_retro_2_1 context='Retro UI live proof fixture context.' items=[('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)]
-  request model=mock-1 stream=True plan=tool name=retro callId=call_mock_retro_2_2 context='Follow-up Retro after Submit & redo.' items=[('Mock terminal palette', 'Pin the terminal palette to theme tokens'), ('Mock Retro flow docs', None), ('Investigate: Handoff pat', None)]
-  request model=mock-1 stream=True plan=text text='Mock model: Retro submitted, the Retro Handoff is ready for the fixing Session.'
-  request model=mock-1 stream=True plan=tool name=retro callId=call_mock_retro_8_1 context='Retro UI live proof fixture context.' items=[('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)]
-  request model=mock-1 stream=True plan=text text='Mock model: Retro dismissed, no handoff was written.'
-  ASSERT: real `retro` tool calls occur three times (initial pending, follow-up carrying acceptedFix Pin the terminal palette to theme tokens + re-presented addition, new pending); mock model id mock-1.
-
-== 10. Limits / known divergences ==
-  - Deterministic mock model `mock-1` (fixture); follow-up Retro is scripted by the fixture mock, not agent reasoning. Real app, pi runtime, worker protocol, retro tool extension, stores, handoff writer, IPC and renderer are real.
-  - Terminal frames show fixture noise: 'Warning: fd not found. Offline mode enabled, skipping download.' and 'Warning: ripgrep not found. Offline mode enabled, skipping download.'; model label mock-1.
-  - Nested Desktop defaults to light appearance; app follows system theme, so the proof set gsettings org.gnome.desktop.interface color-scheme prefer-dark (live) to match prototype dark tokens.
-  - Harness `type` intermittently dropped trailing characters. In the final run the addition description was typed short ('Handoff pat', note empty) and is skipped; it is excluded from the Submitted record and handoff. Clip 1 was captured in an earlier complete pass of the identical staged build/HEAD and shows the full-addition wording ('Document the handoff file path' / 'Keep it in the retro README'); clips 2–3 and final state/assertions come from the final fresh-staged run (same dist hashes, same fixture/HEAD).
-  - Feedback tab badge shows total entries (2 after submit, 3 after dismiss) rather than pending-only count in prototype brief; follow-up pending items lack optional prototype chips ('Carried from your previous answer', 'Re-presented from your Retro Addition') and follow-up note box — content divergence, not layout.
-  - Draft Session shows real app's 'Start a Sandbox now' option with 'Cannot start a Sandbox: Harness is not reachable' (fixture runs inside a Sandbox).
-  - The real app's Draft Session read-only record and Handoff panel fit the 1280x746 window; expanded handoff document scrolls inside its <pre> and its lower lines are below the fold.
+== 10. Mock model log (inspect/llm-log.jsonl) ==
+  entries=6 model_requests=5 retro_tool_calls=3
+  listening 127.0.0.1:8898 at 2027-01-01T20:16:32Z
+  request model=mock-1 tool=retro callId=call_mock_retro_2_1 context='Retro UI live proof fixture context.' items=[('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)] at 2027-01-01T20:16:47Z
+  request model=mock-1 tool=retro callId=call_mock_retro_2_2 context='Follow-up Retro after Submit & redo.' items=[('Mock terminal palette', 'Pin the terminal palette to theme tokens'), ('Mock Retro flow docs', None), ('Investigate: Document the handoff file path', None)] at 2027-01-01T20:17:30Z
+  request model=mock-1 text='Mock model: Retro submitted, the Retro Handoff is ready for the fixing Session.' at 2027-01-01T20:18:02Z
+  request model=mock-1 tool=retro callId=call_mock_retro_8_1 context='Retro UI live proof fixture context.' items=[('Mock terminal palette', None), ('Mock obsolete item', None), ('Mock Retro flow docs', None)] at 2027-01-01T20:18:36Z
+  request model=mock-1 text='Mock model: Retro dismissed, no handoff was written.' at 2027-01-01T20:18:48Z
+  ASSERT three real retro tool calls: True
+  ASSERT follow-up carries accepted fix: True
+  ASSERT follow-up re-presents full addition wording: True
 
 == 11. Clip metadata ==
-  retro-clip1.webm: Pending -> Use recommendation -> + Add item (description/note) -> Submit & redo -> follow-up Pending Retro (carried fix + addition re-presented as ordinary item); sha256=a64c191be1580a7b616ac96b1062fff1e0269ff6b777196e3f6bdaf171a04da7 bytes=1485885
-  retro-clip2.webm: Submit follow-up -> return to Terminal -> Feedback -> Submitted record -> Show handoff file -> Open fixing Draft Session -> Cancel + discard confirmation -> back to Feedback; sha256=a2c67afc406c6b30c22b21e4852c1fe08dbff8169df394970bdaf862091575de bytes=942274
-  retro-clip3.webm: New Pending Retro -> Dismiss -> read-only Dismissed summary + rail history Submitted/Redone/Dismissed; sha256=3cae3527dff4df0147afd5dc838b98301d67fb1d96f5ad7efe9f7e137c1bd6e6 bytes=994569
+  retro-clip1.webm: duration=22.500000s frames=225 fps=10/1 1280x800 codec=vp9 bytes=1346987 sha256=263de0d135a6467f071f58e2592538cf7b6ba2a9a4dca9ec20ef84c0962b8a6e
+  retro-clip1.gif: bytes=3123497 sha256=38fecdae77a0698fdca626373c58446489f6152f304c9ecf23a78a6223d05387 (960x600, 10fps, palettegen/paletteuse)
+  contact-clip1.png: bytes=604045 sha256=1f20eae21f0a87d42420469729f32fed2fbfa2646a582100a56b4773e80bd79f (fps=1, scale=480:-1, tile=4x6)
+  retro-clip2.webm: duration=21.200000s frames=212 fps=10/1 1280x800 codec=vp9 bytes=895476 sha256=cb8bf1e529665d6f606920626d8d37eec8c584bfb945b7557077bf88475f2e26
+  retro-clip2.gif: bytes=1845982 sha256=3052ba55510767123412fd5b43c244987c6d453f10308e293efb7709299e12f1 (960x600, 10fps, palettegen/paletteuse)
+  contact-clip2.png: bytes=553647 sha256=b938d3bdca3a3d87ace6faae96293c7842e51720f9bf6038d32c0b780dbf7c6d (fps=1, scale=480:-1, tile=4x6)
+  retro-clip3.webm: duration=12.000000s frames=120 fps=10/1 1280x800 codec=vp9 bytes=660673 sha256=ed3a51a346228ace9a964bb72984fa67407256733c3c7d43e46aa09ef8b85429
+  retro-clip3.gif: bytes=2108509 sha256=2f0e26a7454aaf27ee0831c3ab162d2fd992f617877a3436fdd52fa7d3cb75d3 (960x600, 10fps, palettegen/paletteuse)
+  contact-clip3.png: bytes=361531 sha256=d51499f8634a2315d121c4ed99c1f349a2a4e553cd8fce24f926b8c921a33d24 (fps=1, scale=480:-1, tile=4x3)
+  Clips 1–3, final-state.json, handoff and a11y snapshots come from ONE clean staged run of the same build (HEAD 42713b6), no two-pass split.
+
+== 12. Limits / known divergences ==
+  - Deterministic mock model `mock-1`; follow-up Retro is scripted by fixture mock_llm.py; real app, pi runtime, worker protocol, retro tool extension, stores, handoff writer, IPC and renderer are real.
+  - Terminal frames show fixture noise: 'Warning: fd not found. Offline mode enabled, skipping download.' and 'Warning: ripgrep not found. Offline mode enabled, skipping download.'; model label mock-1.
+  - Nested Desktop defaults to light appearance; app follows system theme, so gsettings org.gnome.desktop.interface color-scheme prefer-dark was toggled live after launch to exercise prototype dark tokens (dark app on light Plasma shell).
+  - Nested Desktop launch did not auto-start the seeded Session Worker; clicking the seeded Retro Proof Session started it, then RETRO-DEMO was sent in Terminal.
+  - Harness pointer/keyboard quirks: an a11y read clears text-input focus, so the capture driver clicks each field immediately before typing; all typed values verified via a11y (SHORT DESCRIPTION, OPTIONAL NOTE, REMARKS). No trailing-character loss in final capture.
+  - Feedback tab badge shows total entries (2 after submit, 3 after dismiss) rather than pending-only count in prototype brief; follow-up pending items lack optional prototype chips ('Carried from your previous answer', 'Re-presented from your Retro Addition') and follow-up note box — content divergence, not layout.
+  - Draft Session shows real app's 'Start a Sandbox now' option with 'Cannot start a Sandbox: Harness is not reachable' (fixture runs inside a Sandbox).
+  - The expanded handoff document scrolls inside its <pre>; lower lines are below the fold at 1280x746; a11y does not expose <pre> content.
+  - Contact sheets cover full clip duration: 4x6 tiles for 22.5s clip 1 and 21.2s clip 2, 4x3 for 12.0s clip 3 (fps=1, scale=480).

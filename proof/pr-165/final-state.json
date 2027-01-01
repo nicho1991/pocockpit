@@ -33,7 +33,7 @@
     "sessions": {
       "seed-session-retro": [
         {
-          "id": "9cf60e15-d021-4332-b8f8-af5ae4c10b55",
+          "id": "9154625c-6ba5-42d2-9ec5-7b566c3f8d96",
           "status": "Redone",
           "context": "Retro UI live proof fixture context.",
           "items": [
@@ -57,15 +57,16 @@
           "additions": [
             {
               "id": "add-1",
-              "description": "Handoff pat"
+              "description": "Document the handoff file path",
+              "note": "Keep it in the retro README"
             }
           ],
-          "followUpId": "17f0b6b0-2212-4527-9a22-51b3ff655822",
-          "createdAt": "2027-01-01T19:25:27.337Z",
-          "resolvedAt": "2027-01-01T19:26:54.998Z"
+          "followUpId": "6344e0b8-7425-42b1-9d1e-bce36b71dc1a",
+          "createdAt": "2027-01-01T20:16:47.566Z",
+          "resolvedAt": "2027-01-01T20:17:30.180Z"
         },
         {
-          "id": "17f0b6b0-2212-4527-9a22-51b3ff655822",
+          "id": "6344e0b8-7425-42b1-9d1e-bce36b71dc1a",
           "status": "Submitted",
           "context": "Follow-up Retro after Submit & redo.",
           "items": [
@@ -81,19 +82,19 @@
               "recommendation": "Add a short Retro flow note"
             },
             {
-              "title": "Investigate: Handoff pat",
-              "finding": "Human Retro Addition: Handoff pat",
+              "title": "Investigate: Document the handoff file path",
+              "finding": "Human Retro Addition: Document the handoff file path (note: Keep it in the retro README)",
               "recommendation": "Investigate and propose a concrete fix"
             }
           ],
           "remarks": "Keep short",
           "handoffPath": "/tmp/pi-r-agent/handoffs/retro-proof.md",
           "handoffDocument": "/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md\n\nContext: Follow-up Retro after Submit & redo.\n\n## Retro Items\n\n### 1. Mock terminal palette\n\nFinding: Terminal palette drifts after a theme switch.\n\nAccepted fix: Pin the terminal palette to theme tokens\n\n## Remarks\n\nKeep short\n",
-          "createdAt": "2027-01-01T19:26:55.016Z",
-          "resolvedAt": "2027-01-01T19:27:41.721Z"
+          "createdAt": "2027-01-01T20:17:30.202Z",
+          "resolvedAt": "2027-01-01T20:18:02.589Z"
         },
         {
-          "id": "e624a686-928f-4b9a-b400-afc2a765dfc7",
+          "id": "ac0115af-e88f-4534-896e-b5d288587e8a",
           "status": "Dismissed",
           "context": "Retro UI live proof fixture context.",
           "items": [
@@ -113,8 +114,8 @@
               "recommendation": "Add a short Retro flow note"
             }
           ],
-          "createdAt": "2027-01-01T19:28:15.469Z",
-          "resolvedAt": "2027-01-01T19:28:50.519Z"
+          "createdAt": "2027-01-01T20:18:36.165Z",
+          "resolvedAt": "2027-01-01T20:18:48.859Z"
         }
       ]
     }
