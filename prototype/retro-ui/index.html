@@ -346,14 +346,12 @@ h1, h2, h3, p { margin: 0; }
 .btn:hover { background: var(--hover); }
 .btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
 .btn-primary:hover { background: var(--accent-hover); }
-.btn-redo { border-color: rgba(198, 120, 221, 0.55); background: rgba(198, 120, 221, 0.14); color: #e6c7f5; }
-.btn-redo:hover { background: rgba(198, 120, 221, 0.24); }
 .btn:disabled { opacity: 0.45; cursor: default; }
 .btn:disabled:hover { background: var(--surface-2); }
 .btn-primary:disabled:hover { background: var(--accent); }
 .btn-small { height: 26px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; }
 
-/* ---------- Questions tab shared ---------- */
+/* ---------- Reviews tab shared ---------- */
 .questions-pane { display: flex; min-width: 0; min-height: 0; background: var(--app-bg); }
 
 .fold-section { margin-bottom: 6px; }
@@ -410,7 +408,7 @@ h1, h2, h3, p { margin: 0; }
 .questionnaire-status.pending { border-color: rgba(61, 174, 233, 0.5); background: rgba(61, 174, 233, 0.14); color: var(--accent); }
 .questionnaire-status.answered,
 .questionnaire-status.submitted { border-color: rgba(152, 195, 121, 0.42); background: rgba(152, 195, 121, 0.12); color: var(--green); }
-.questionnaire-status.redone { border-color: rgba(198, 120, 221, 0.5); background: rgba(198, 120, 221, 0.13); color: var(--term-magenta); }
+.questionnaire-status.redone { border-color: var(--border-strong); background: var(--surface-2); color: var(--text-muted); }
 .questionnaire-status.stale { border-color: rgba(229, 192, 123, 0.42); background: rgba(229, 192, 123, 0.12); color: var(--amber); }
 .questionnaire-status.dismissed { border-color: var(--border-strong); background: var(--surface-2); color: var(--text-muted); }
 .variant-b .b-banner .questionnaire-status { height: 22px; padding: 0 9px; font-size: 11.5px; }
@@ -452,10 +450,9 @@ h1, h2, h3, p { margin: 0; }
   font-size: 12px;
   line-height: 1.45;
 }
-.questionnaire-record-note.submitted { border-color: rgba(152, 195, 121, 0.35); color: #bfe0b1; }
-.questionnaire-record-note.redone { border-color: rgba(198, 120, 221, 0.35); color: #e6c7f5; }
-.questionnaire-record-note.stale { border-color: rgba(229, 192, 123, 0.35); color: #efd6a8; }
-.questionnaire-record-note.dismissed { color: var(--text-muted); }
+.questionnaire-record-note.submitted { border-color: rgba(152, 195, 121, 0.35); color: var(--green); }
+.questionnaire-record-note.redone, .questionnaire-record-note.dismissed { color: var(--text-muted); }
+.questionnaire-record-note.stale { border-color: rgba(229, 192, 123, 0.35); color: var(--amber); }
 
 .questionnaire-question { padding: 14px 0 16px; border-top: 1px solid var(--border); }
 .questionnaire-question-number { margin: 0 0 6px; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
@@ -574,9 +571,9 @@ h1, h2, h3, p { margin: 0; }
 .record-addition {
   margin-top: 8px;
   padding: 9px 11px;
-  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(229, 192, 123, 0.05);
+  background: var(--surface);
 }
 .record-addition-desc { font-size: 12.5px; font-weight: 600; color: var(--text); }
 .record-addition-note { margin-top: 3px; color: var(--text-muted); font-size: 12px; }
@@ -660,10 +657,10 @@ h1, h2, h3, p { margin: 0; }
   gap: 5px;
   margin: 8px 0 0;
   padding: 2px 7px;
-  border: 1px solid rgba(61, 174, 233, 0.32);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  background: rgba(61, 174, 233, 0.08);
-  color: var(--accent);
+  background: var(--surface-2);
+  color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -672,9 +669,10 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   margin: 8px 0 0;
   padding: 2px 7px;
-  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  color: var(--amber);
+  background: var(--surface-2);
+  color: var(--text-muted);
   font-size: 10.5px;
   font-weight: 600;
 }
@@ -682,14 +680,14 @@ h1, h2, h3, p { margin: 0; }
 .followup-note {
   margin-top: 10px;
   padding: 8px 10px;
-  border: 1px solid rgba(198, 120, 221, 0.35);
+  border: 1px solid var(--border);
   border-radius: 6px;
-  background: rgba(198, 120, 221, 0.07);
+  background: var(--surface);
   color: var(--text-muted);
   font-size: 11.5px;
   line-height: 1.5;
 }
-.followup-note strong { color: #e6c7f5; }
+.followup-note strong { color: var(--text); }
 .followup-note ul { margin: 4px 0 0; padding-left: 16px; }
 .followup-note li { margin-top: 2px; }
 .submit-hint { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
@@ -718,13 +716,13 @@ h1, h2, h3, p { margin: 0; }
 .additions-section {
   margin-top: 18px;
   padding: 12px;
-  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border: 1px solid var(--border);
   border-radius: 8px;
-  background: rgba(229, 192, 123, 0.05);
+  background: var(--surface);
 }
 .additions-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .additions-head-text { min-width: 0; }
-.additions-title { color: var(--amber); font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+.additions-title { color: var(--text); font-size: 12.5px; font-weight: 700; line-height: 1.4; }
 .additions-sub { margin-top: 4px; color: var(--text-muted); font-size: 11.5px; line-height: 1.45; }
 .additions-head .btn { flex: 0 0 auto; }
 .additions-empty { margin-top: 10px; color: var(--text-muted); font-size: 12px; font-style: italic; }
@@ -735,9 +733,10 @@ h1, h2, h3, p { margin: 0; }
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border: 1px dashed rgba(229, 192, 123, 0.5);
+  border: 1px solid var(--border);
   border-radius: 999px;
-  color: var(--amber);
+  background: var(--surface-2);
+  color: var(--text-muted);
   font-family: var(--mono);
   font-size: 9.5px;
   font-weight: 600;
@@ -745,8 +744,6 @@ h1, h2, h3, p { margin: 0; }
 }
 .addition-card .field-label { margin-top: 6px; }
 .addition-card .text-input { margin-top: 4px; }
-.add-item-btn { border-color: rgba(229, 192, 123, 0.5); color: var(--amber); }
-.add-item-btn:hover { background: rgba(229, 192, 123, 0.1); }
 
 /* handoff panel */
 .handoff-panel {
@@ -795,12 +792,13 @@ h1, h2, h3, p { margin: 0; }
   word-break: break-word;
 }
 .handoff-context, .handoff-remarks { color: var(--text); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.handoff-file { margin: 0; }
+.handoff-file code { color: var(--text); font-family: var(--mono); font-size: 11px; user-select: all; word-break: break-all; }
 .handoff-items { margin: 0; padding-left: 18px; }
 .handoff-item { margin-top: 7px; }
 .handoff-item:first-child { margin-top: 0; }
 .handoff-item-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
 .handoff-item-finding, .handoff-item-fix { margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-.handoff-item-fix { color: var(--text); }
 
 /* ---------- Variant B: task / inbox triage ---------- */
 .variant-b .b-rail {
@@ -843,7 +841,7 @@ h1, h2, h3, p { margin: 0; }
 .b-row:hover { background: var(--hover); }
 .b-row.status-pending { border-left-color: var(--accent); }
 .b-row.status-answered, .b-row.status-submitted { border-left-color: var(--green); }
-.b-row.status-redone { border-left-color: var(--term-magenta); }
+.b-row.status-redone { border-left-color: var(--border-strong); }
 .b-row.status-stale { border-left-color: var(--amber); }
 .b-row.status-dismissed { border-left-color: var(--border-strong); }
 .b-row.selected { border-color: rgba(61, 174, 233, 0.55); border-left-color: var(--accent); background: var(--selected); }
@@ -861,9 +859,9 @@ h1, h2, h3, p { margin: 0; }
 .b-progress-top { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; }
 .b-progress-count.accepted { color: var(--green); font-weight: 700; }
 .b-progress-count.skipped { color: var(--text-muted); font-weight: 600; }
-.b-progress-count.additions { color: var(--amber); font-weight: 700; }
+.b-progress-count.additions { color: var(--text); font-weight: 700; }
 .b-progress-track { height: 6px; margin-top: 6px; overflow: hidden; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
-.b-progress-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 0.15s ease; }
+.b-progress-fill { display: block; height: 100%; background: var(--accent); transition: width 0.15s ease; }
 .b-cards { display: flex; flex-direction: column; gap: 10px; }
 .b-card { overflow: hidden; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
 .b-card.accepted { border-left-color: var(--green); }
@@ -943,7 +941,7 @@ h1, h2, h3, p { margin: 0; }
 .c-row-dot { flex: 0 0 6px; width: 6px; height: 6px; margin-top: 5px; border-radius: 50%; background: var(--border-strong); }
 .c-row.status-pending .c-row-dot { background: var(--accent); }
 .c-row.status-answered .c-row-dot, .c-row.status-submitted .c-row-dot { background: var(--green); }
-.c-row.status-redone .c-row-dot { background: var(--term-magenta); }
+.c-row.status-redone .c-row-dot { background: var(--border-strong); }
 .c-row.status-stale .c-row-dot { background: var(--amber); }
 .c-row-main { flex: 1; min-width: 0; }
 .c-row-top { display: flex; align-items: center; gap: 5px; }
@@ -1010,7 +1008,7 @@ h1, h2, h3, p { margin: 0; }
 .c-stat span { color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
 .c-stat.accepted strong { color: var(--green); }
 .c-stat.skipped strong { color: var(--text-muted); }
-.c-stat.additions strong { color: var(--amber); }
+.c-stat.additions strong { color: var(--text); }
 .c-stat.remarks strong { color: var(--text); }
 .c-preview-section { min-width: 0; }
 .c-preview-label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
@@ -1047,6 +1045,7 @@ h1, h2, h3, p { margin: 0; }
 .c-preview .handoff-doc { padding: 10px; gap: 10px; }
 .c-preview .handoff-prompt { max-height: 190px; font-size: 10px; }
 .c-preview .handoff-items { padding-left: 16px; }
+.c-preview .handoff-file code { font-size: 10px; }
 .c-preview .handoff-item-title { font-size: 12px; }
 .c-preview .handoff-item-finding, .c-preview .handoff-item-fix { font-size: 11px; }
 
@@ -1268,7 +1267,7 @@ h1, h2, h3, p { margin: 0; }
       <div class="session-row focused">
         <div class="row-glyph"><span class="attention-dot" id="session-attention"></span></div>
         <div class="row-main">
-          <div class="row-title">Questions tab — Retro form</div>
+          <div class="row-title">Reviews tab — Retro form</div>
           <div class="row-meta">pi · focused</div>
         </div>
       </div>
@@ -1282,7 +1281,7 @@ h1, h2, h3, p { margin: 0; }
       <div class="session-row">
         <div class="row-glyph"><span class="plain-dot"></span></div>
         <div class="row-main">
-          <div class="row-title">Questions list polish</div>
+          <div class="row-title">Reviews list polish</div>
           <div class="row-meta">pi · idle</div>
         </div>
       </div>
@@ -1292,7 +1291,7 @@ h1, h2, h3, p { margin: 0; }
     <header class="session-header">
       <div class="session-header-meta">
         <span class="project-pill"><span class="pill-dot"></span><span class="pill-label">Retro UI</span></span>
-        <div class="session-title-row"><h2 class="session-title">Questions tab — Retro form</h2></div>
+        <div class="session-title-row"><h2 class="session-title">Reviews tab — Retro form</h2></div>
         <span class="header-branch">feat/slate-lagos-otter</span>
         <span class="workdir-inline"><code>/home/nicholas/workspace/pocockpit</code></span>
       </div>
@@ -1300,7 +1299,7 @@ h1, h2, h3, p { margin: 0; }
     <div class="main-tab-bar" role="tablist" aria-label="Main pane view" id="main-tabs">
       <button class="main-tab" type="button" role="tab" data-tab="project" aria-selected="false">Project</button>
       <button class="main-tab" type="button" role="tab" data-tab="terminal" aria-selected="false">Terminal</button>
-      <button class="main-tab active" type="button" role="tab" data-tab="questions" aria-selected="true">Questions <span class="tab-count" id="questions-tab-count">0</span></button>
+      <button class="main-tab active" type="button" role="tab" data-tab="questions" aria-selected="true">Reviews <span class="tab-count" id="questions-tab-count">0</span></button>
       <button class="main-tab" type="button" role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
       <button class="main-tab" type="button" role="tab" data-tab="sandboxes" aria-selected="false">Sandboxes</button>
     </div>
@@ -1324,6 +1323,7 @@ h1, h2, h3, p { margin: 0; }
     branch: 'feat/slate-lagos-otter',
     directory: '/home/nicholas/workspace/pocockpit',
   };
+  const HANDOFF_FILE = '~/.pi/agent/handoffs/pocockpit-retro-ui.md';
 
   const VARIANTS = {
     A: { key: 'A', name: 'Classic master-detail' },
@@ -1431,24 +1431,28 @@ h1, h2, h3, p { margin: 0; }
       }
     });
     const skippedCount = items.length - accepted.length;
+    const trimmedContext = String(context || '').trim().replace(/\s+/g, ' ');
     const trimmedRemarks = String(remarks || '').trim();
-    const lines = [];
-    lines.push(`You are the fixing Session for Project "${PROJECT.name}" on branch ${PROJECT.branch}.`);
-    lines.push('');
-    lines.push('Apply the accepted Retro Items below and continue the work.');
-    lines.push('');
-    lines.push(`Context note: ${context || '(none)'}`);
-    lines.push('');
-    lines.push('Accepted Retro Items:');
+    const resumePrompt = `/implement, read ${HANDOFF_FILE}`;
+    const lines = [
+      `<!-- handoff file: ${HANDOFF_FILE} -->`,
+      resumePrompt,
+      '',
+    ];
+    if (trimmedContext) lines.push(`Context: ${trimmedContext}`);
     accepted.forEach((item, index) => {
-      lines.push(`${index + 1}. ${item.title}`);
-      lines.push(`   Finding: ${item.finding}`);
-      lines.push(`   Final fix: ${item.finalFix}`);
+      lines.push(`${index + 1}. ${item.title} — fix: ${item.finalFix} (finding: ${item.finding})`);
     });
-    lines.push('');
-    lines.push('Remarks from the human:');
-    lines.push(trimmedRemarks.length > 0 ? trimmedRemarks : '(none)');
-    return { resumePrompt: lines.join('\n'), accepted, acceptedCount: accepted.length, skippedCount };
+    if (trimmedRemarks) lines.push(`Remarks: ${trimmedRemarks}`);
+    lines.push('Use /to-spec first only if this spans multiple sessions.');
+    return {
+      file: HANDOFF_FILE,
+      resumePrompt,
+      document: lines.join('\n'),
+      accepted,
+      acceptedCount: accepted.length,
+      skippedCount,
+    };
   }
 
   function makeSubmittedRecord({ id, createdAt, resolvedAt, context, items, draft, followUpOf }) {
@@ -1521,13 +1525,13 @@ h1, h2, h3, p { margin: 0; }
         status: 'Answered',
         createdAt: 'Today · 09:10',
         resolvedAt: 'Today · 09:12',
-        context: 'Two quick calls before I wire the Questions Tab master-detail layout.',
+        context: 'Two quick calls before I wire the Reviews Tab master-detail layout.',
         questions: [
           {
             id: 'qa-1',
-            prompt: 'Should Retros share the Questions Tab with Questionnaires, or get their own tab?',
-            recommendation: 'Keep both in the Questions Tab as two foldable sections.',
-            answer: 'Two foldable sections in the existing Questions Tab.',
+            prompt: 'Should Retros share the Reviews Tab with Questionnaires, or get their own tab?',
+            recommendation: 'Keep both in the Reviews Tab as two foldable sections.',
+            answer: 'Two foldable sections in the existing Reviews Tab.',
           },
           {
             id: 'qa-2',
@@ -1536,14 +1540,14 @@ h1, h2, h3, p { margin: 0; }
             answer: 'Submitted, Redone, Dismissed, Stale — plus Pending for the open one.',
           },
         ],
-        remarks: 'Keep the tab label as Questions.',
+        remarks: 'Keep the tab label as Reviews.',
       },
       {
         id: 'questionnaire-stale',
         status: 'Stale',
         createdAt: 'Today · 08:50',
         resolvedAt: 'Today · 08:55',
-        context: 'Question about the old flat Questions list before it was replaced.',
+        context: 'Question about the old flat Reviews list before it was replaced.',
         questions: [
           {
             id: 'qs-1',
@@ -1562,7 +1566,7 @@ h1, h2, h3, p { margin: 0; }
       id: 'questionnaire-pending',
       status: 'Pending',
       createdAt: 'Today · 10:36',
-      context: 'Before I touch the Questions Tab list, two quick calls on how Retros should sit beside Questionnaires.',
+      context: 'Before I touch the Reviews Tab list, two quick calls on how Retros should sit beside Questionnaires.',
       questions: [
         {
           id: 'qp-1',
@@ -1584,12 +1588,12 @@ h1, h2, h3, p { margin: 0; }
       id: 'retro-pending',
       status: 'Pending',
       createdAt: 'Today · 10:42',
-      context: 'Quick retro on the Questions Tab master-detail pass before we cut the slice PR — focus on the foldable sections, the pending form, and the handoff.',
+      context: 'Quick retro on the Reviews Tab master-detail pass before we cut the slice PR — focus on the foldable sections, the pending form, and the handoff.',
       items: [
         {
           id: 'fresh-i1',
           title: 'Pending section auto-expand fights the user',
-          finding: 'Expanding the pending section on every store refresh collapses a section the human just opened to inspect history. Reproduced on the Questions Tab after Submit & redo.',
+          finding: 'Expanding the pending section on every store refresh collapses a section the human just opened to inspect history. Reproduced on the Reviews Tab after Submit & redo.',
           recommendation: 'Track expansion as UI state keyed by section, and auto-expand only when the pending item id changes, not on every render.',
         },
         {
@@ -1621,7 +1625,7 @@ h1, h2, h3, p { margin: 0; }
       {
         id: 'submitted-i1',
         title: 'Split the rail into two foldable sections',
-        finding: 'Follow-up to your redo: the Questions Tab needs two foldable headers with counts, and the section holding the pending item should open by default.',
+        finding: 'Follow-up to your redo: the Reviews Tab needs two foldable headers with counts, and the section holding the pending item should open by default.',
         recommendation: 'Add Questionnaires and Retros headers with counts and auto-expand the pending section.',
       },
       {
@@ -1666,7 +1670,7 @@ h1, h2, h3, p { margin: 0; }
     const redoneItems = [
       {
         id: 'redone-i1',
-        title: 'Questions and Retros share one flat list',
+        title: 'Reviews and Retros share one flat list',
         finding: 'The rail mixes Questionnaires and Retros with no grouping, so history records scroll the pending form off-screen.',
         recommendation: 'Split the rail into two foldable sections with counts for Questionnaires and Retros.',
       },
@@ -1695,7 +1699,7 @@ h1, h2, h3, p { margin: 0; }
       id: 'retro-redone-seed',
       createdAt: 'Today · 09:44',
       resolvedAt: 'Today · 09:52',
-      context: 'First pass on the Questions Tab before the foldable sections landed. Tell me what to fix in the list and the handoff.',
+      context: 'First pass on the Reviews Tab before the foldable sections landed. Tell me what to fix in the list and the handoff.',
       items: redoneItems,
       draft: redoneDraft,
     });
@@ -1716,7 +1720,7 @@ h1, h2, h3, p { margin: 0; }
         },
         {
           id: 'dismissed-i2',
-          title: 'Open Questions button is duplicated',
+          title: 'Open Reviews button is duplicated',
           finding: 'The banner and the tab bar both expose the same action.',
           recommendation: 'Keep only the banner button.',
         },
@@ -1747,7 +1751,7 @@ h1, h2, h3, p { margin: 0; }
       'pi session · Retro UI · /home/nicholas/workspace/pocockpit',
       'branch feat/slate-lagos-otter',
       '',
-      'assistant  Questions Tab pass is ready for review. Retro items are in the Questions tab.',
+      'assistant  Reviews Tab pass is ready for review. Retro items are in the Reviews tab.',
       'assistant  Asking for a Retro before we cut the slice PR.',
       '',
     ];
@@ -2252,29 +2256,32 @@ h1, h2, h3, p { margin: 0; }
 
   function buildHandoffFields(record) {
     const handoff = record.handoff;
+    const remarks = record.remarks ? record.remarks.trim() : '';
     return h('div', { class: 'handoff-doc' },
       h('div', { class: 'handoff-field' },
+        h('span', { class: 'handoff-label', text: 'File' }),
+        h('p', { class: 'handoff-file' }, h('code', { text: handoff.file })),
+      ),
+      h('div', { class: 'handoff-field' },
         h('span', { class: 'handoff-label', text: 'Resume prompt' }),
-        h('pre', { class: 'handoff-prompt', text: handoff.resumePrompt }),
+        h('pre', { class: 'handoff-prompt', text: handoff.document }),
       ),
       h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'Context note' }),
-        h('p', { class: 'handoff-context', text: record.context || '(none)' }),
-      ),
-      h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'Accepted Retro Items' }),
+        h('span', { class: 'handoff-label', text: 'Accepted' }),
         h('ol', { class: 'handoff-items' },
           handoff.accepted.map((item) => h('li', { class: 'handoff-item' },
             h('p', { class: 'handoff-item-title', text: item.title }),
             h('p', { class: 'handoff-item-finding', text: `Finding: ${item.finding}` }),
-            h('p', { class: 'handoff-item-fix', text: `Final fix: ${item.finalFix}` }),
+            h('p', { class: 'handoff-item-fix', text: `Fix: ${item.finalFix}` }),
           )),
         ),
       ),
-      h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'Remarks' }),
-        h('p', { class: 'handoff-remarks', text: record.remarks && record.remarks.trim() ? record.remarks.trim() : 'No Remarks.' }),
-      ),
+      remarks
+        ? h('div', { class: 'handoff-field' },
+            h('span', { class: 'handoff-label', text: 'Remarks' }),
+            h('p', { class: 'handoff-remarks', text: remarks }),
+          )
+        : null,
     );
   }
 
@@ -2284,7 +2291,7 @@ h1, h2, h3, p { margin: 0; }
       h('div', { class: 'handoff-head' },
         h('div', { class: 'handoff-head-text' },
           h('h3', { class: 'handoff-title', text: 'Retro Handoff' }),
-          h('p', { class: 'handoff-meta', text: `Generated for a fresh fixing Draft Session · ${handoff.acceptedCount} accepted ${plural(handoff.acceptedCount, 'item')} · ${handoff.skippedCount} skipped excluded` }),
+          h('p', { class: 'handoff-meta', text: `${handoff.acceptedCount} accepted · ${handoff.skippedCount} skipped excluded` }),
         ),
         h('button', {
           class: 'btn btn-primary btn-small open-draft-btn',
@@ -2402,9 +2409,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsA() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'questions-rail', 'aria-label': 'Questions' },
+    const rail = h('aside', { class: 'questions-rail', 'aria-label': 'Reviews' },
       h('div', { class: 'questions-rail-head' },
-        h('span', { class: 'questions-rail-label', text: 'Questions' }),
+        h('span', { class: 'questions-rail-label', text: 'Reviews' }),
         h('span', { class: 'questions-rail-count', text: String(qEntries.length + rEntries.length) }),
       ),
       h('div', { class: 'questions-rail-scroll' },
@@ -2476,9 +2483,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsB() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'b-rail', 'aria-label': 'Questions inbox' },
+    const rail = h('aside', { class: 'b-rail', 'aria-label': 'Reviews inbox' },
       h('div', { class: 'b-rail-head' },
-        h('span', { class: 'b-rail-kicker', text: 'Questions tab' }),
+        h('span', { class: 'b-rail-kicker', text: 'Reviews tab' }),
         h('div', { class: 'b-rail-title', text: 'Triage inbox' }),
         h('div', { class: 'b-rail-sub', text: `${qEntries.length + rEntries.length} records · pending first` }),
       ),
@@ -2670,9 +2677,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsC() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'c-rail', 'aria-label': 'Questions timeline' },
+    const rail = h('aside', { class: 'c-rail', 'aria-label': 'Reviews timeline' },
       h('div', { class: 'c-rail-head' },
-        h('span', { class: 'c-rail-label', text: 'Questions timeline' }),
+        h('span', { class: 'c-rail-label', text: 'Reviews timeline' }),
         h('span', { class: 'c-rail-count', text: String(qEntries.length + rEntries.length) }),
       ),
       h('div', { class: 'c-rail-scroll' },
@@ -2759,7 +2766,7 @@ h1, h2, h3, p { margin: 0; }
 
   function buildCPreviewContent(pending) {
     const counts = retroCounts(pending);
-    const previewPrompt = buildHandoffData(pending.context, pending.items, pending.draft.answers, pending.draft.remarks).resumePrompt;
+    const previewPrompt = buildHandoffData(pending.context, pending.items, pending.draft.answers, pending.draft.remarks).document;
     const warnings = [];
     if (counts.additions > 0) {
       warnings.push(`${counts.additions} Retro ${plural(counts.additions, 'Addition')} present — not part of the handoff; Submit & redo sends ${counts.additions === 1 ? 'it' : 'them'} to the agent first.`);
@@ -2772,6 +2779,10 @@ h1, h2, h3, p { margin: 0; }
       ),
       h('div', { class: 'c-preview-scroll' },
         buildCStats(counts),
+        h('div', { class: 'c-preview-section' },
+          h('span', { class: 'c-preview-label', text: 'Handoff file' }),
+          h('p', { class: 'handoff-file' }, h('code', { text: HANDOFF_FILE })),
+        ),
         h('div', { class: 'c-preview-section' },
           h('span', { class: 'c-preview-label', text: 'Resume prompt (live)' }),
           h('pre', { class: 'c-prompt-preview', text: previewPrompt }),
@@ -3132,10 +3143,10 @@ h1, h2, h3, p { margin: 0; }
     state.selectedId = record.id;
     state.expanded.retros = true;
     state.activeTab = 'terminal';
-    state.terminalNotice = 'Retro Handoff written — open Questions to review the Submitted Retro.';
+    state.terminalNotice = 'Retro Handoff written — open Reviews to review the Submitted Retro.';
     state.terminalLines.push(`[retro] Submitted Retro — ${record.handoff.acceptedCount} accepted, ${record.handoff.skippedCount} skipped (excluded)`);
     state.terminalLines.push(`[retro] Retro Handoff written for fixing Draft Session — Project ${PROJECT.name} · ${PROJECT.branch}`);
-    state.terminalLines.push('[retro] Resume prompt ready — open Questions to review the Submitted Retro');
+    state.terminalLines.push('[retro] Resume prompt ready — open Reviews to review the Submitted Retro');
     return record;
   }
 
@@ -3228,7 +3239,7 @@ h1, h2, h3, p { margin: 0; }
     state.expanded.retros = true;
     state.activeTab = 'questions';
     const acceptedCount = redone.answers.filter((answer) => String(answer || '').trim().length > 0).length;
-    state.terminalNotice = 'Retro sent back with Submit & redo — follow-up Pending Retro received in Questions.';
+    state.terminalNotice = 'Retro sent back with Submit & redo — follow-up Pending Retro received in Reviews.';
     state.terminalLines.push(`[retro] Submit & redo — ${acceptedCount} accepted ${plural(acceptedCount, 'fix')}, ${redone.items.length - acceptedCount} skipped, ${redone.additions.length} ${plural(redone.additions.length, 'addition')} sent back`);
     state.terminalLines.push('[retro] Follow-up Pending Retro received (no Retro Handoff written)');
     return { redone, followUp };
@@ -3244,7 +3255,7 @@ h1, h2, h3, p { margin: 0; }
     }
     state.scenario = null;
     submitRetroRecord(pending);
-    toast('Retro submitted — Retro Handoff written. Pane returned to Terminal; open Questions to review it.');
+    toast('Retro submitted — Retro Handoff written. Pane returned to Terminal; open Reviews to review it.');
     render();
   }
 
@@ -3594,6 +3605,7 @@ h1, h2, h3, p { margin: 0; }
     }
     const record = state.overlay.record;
     const prompt = record.handoff ? record.handoff.resumePrompt : '';
+    const handoffFile = record.handoff ? record.handoff.file : '';
     const panel = h('div', {
       class: 'draft-session-panel',
       role: 'dialog',
@@ -3614,6 +3626,7 @@ h1, h2, h3, p { margin: 0; }
         draftMetaItem('Project', PROJECT.name, false),
         draftMetaItem('Project Branch', PROJECT.branch, true),
         draftMetaItem('Working Directory', PROJECT.directory, true),
+        draftMetaItem('Handoff File', handoffFile, true),
       ),
       h('div', { class: 'draft-prompt' },
         h('label', { class: 'draft-prompt-label', for: 'draft-prompt-input', text: 'Prompt' }),
@@ -3672,7 +3685,7 @@ h1, h2, h3, p { margin: 0; }
         h('button', {
           class: 'btn btn-primary btn-small',
           type: 'button',
-          text: 'Open Questions',
+          text: 'Open Reviews',
           on: { click: () => { state.activeTab = 'questions'; render(); } },
         }),
       ));
@@ -3688,9 +3701,9 @@ h1, h2, h3, p { margin: 0; }
 
   function renderPlaceholderPane(tab) {
     const descriptions = {
-      project: 'The Project Overview is frame dressing for this prototype — the exploration lives in the Questions tab.',
-      artifacts: 'Artifacts is not part of this prototype — the exploration lives in the Questions tab.',
-      sandboxes: 'Sandboxes is not part of this prototype — the exploration lives in the Questions tab.',
+      project: 'The Project Overview is frame dressing for this prototype — the exploration lives in the Reviews tab.',
+      artifacts: 'Artifacts is not part of this prototype — the exploration lives in the Reviews tab.',
+      sandboxes: 'Sandboxes is not part of this prototype — the exploration lives in the Reviews tab.',
     };
     const titles = { project: 'Project', artifacts: 'Artifacts', sandboxes: 'Sandboxes' };
     return h('div', { class: 'placeholder-pane' },
