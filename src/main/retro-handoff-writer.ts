@@ -20,6 +20,7 @@ export interface RetroHandoffFileSystem {
   ensureDir(directory: string): void;
   exists(path: string): boolean;
   writeNew(path: string, content: string): void;
+  remove?(path: string): void;
 }
 
 export interface RetroHandoffWriterOptions {
@@ -41,6 +42,7 @@ export type RetroHandoffWriteResult =
 
 export interface RetroHandoffWriter {
   write(request: RetroHandoffWriteRequest): RetroHandoffWriteResult;
+  remove(path: string): void;
 }
 
 export function resolvePiAgentDir(
@@ -79,6 +81,9 @@ function defaultFileSystem(now: () => string): RetroHandoffFileSystem {
       } finally {
         rmSync(temp, { force: true });
       }
+    },
+    remove(path) {
+      rmSync(path, { force: true });
     },
   };
 }
@@ -123,6 +128,13 @@ export function createRetroHandoffWriter(options: RetroHandoffWriterOptions): Re
         return { ok: true, path, document };
       }
       return { ok: false, error: 'Could not find a free Retro Handoff filename.' };
+    },
+    remove(path) {
+      if (fileSystem.remove !== undefined) {
+        fileSystem.remove(path);
+        return;
+      }
+      rmSync(path, { force: true });
     },
   };
 }

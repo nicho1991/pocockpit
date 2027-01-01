@@ -14,8 +14,9 @@ describe('Retro main-process wiring', () => {
 
   it('constructs the Retro Handoff writer under the pi agent dir and shares it with SessionManager', () => {
     expect(indexSource).toMatch(
-      /createRetroHandoffWriter\(\{\s*handoffsDir:\s*join\(piAgentDir,\s*RETRO_HANDOFFS_DIR_NAME\),/,
+      /createRetroHandoffWriter\(\{\s*handoffsDir:\s*resolveRetroHandoffsDir\(\),/,
     );
+    expect(indexSource).toContain('const piAgentDir = resolvePiAgentDir();');
     expect(indexSource).toMatch(/createSessionManager\(\{[\s\S]*?retroHandoffWriter,/);
   });
 

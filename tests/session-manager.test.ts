@@ -53,6 +53,7 @@ interface FakeWorker extends SessionWorker {
   autoExitOnStop: boolean;
   failRenamePost: boolean;
   failQuestionnairePost: boolean;
+  failRetroSubmitPost: boolean;
   emit(message: WorkerToMainMessage): void;
   emitExit(code: number): void;
 }
@@ -87,11 +88,19 @@ class FakeWorkers {
       autoExitOnStop: this.autoExitOnStop,
       failRenamePost: false,
       failQuestionnairePost: false,
+      failRetroSubmitPost: false,
       postMessage(message) {
         if (worker.failRenamePost && message.type === 'rename') {
           throw new Error('worker channel is closed');
         }
         if (worker.failQuestionnairePost && message.type === 'questionnaire-resolve') {
+          throw new Error('worker channel is closed');
+        }
+        if (
+          worker.failRetroSubmitPost &&
+          message.type === 'retro-resolve' &&
+          message.outcome === 'Submitted'
+        ) {
           throw new Error('worker channel is closed');
         }
         sent.push(message);
@@ -714,6 +723,27 @@ describe('Session Manager Retros', () => {
     expect(sessionOf(harness, 'a1')?.pendingRetro?.id).toBe('r-1');
     expect(alpha?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
     expect(existsSync(path.join(harness.handoffsDir, 'alpha-work.md'))).toBe(false);
+  });
+
+  it('removes the written handoff and keeps the Pending Retro when the Submit post fails', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+    if (alpha !== undefined) {
+      alpha.failRetroSubmitPost = true;
+    }
+    const handoffPath = path.join(harness.handoffsDir, 'alpha-work.md');
+
+    expect(harness.manager.submitRetro('a1', 'r-1', ['Ship the seam', ''], '')).toEqual({
+      ok: false,
+      error: 'This Retro is no longer pending in this Session.',
+    });
+
+    expect(existsSync(handoffPath)).toBe(false);
+    expect(harness.retros.snapshot('a1').records).toEqual([pendingRetroRecordOf({ id: 'r-1' })]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro?.id).toBe('r-1');
   });
 
   it('rejects Submit & redo without a matching active Pending Retro', async () => {

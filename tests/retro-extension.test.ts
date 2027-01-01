@@ -10,6 +10,7 @@ import {
   createRetroTool,
 } from '../src/main/retro-extension';
 import {
+  RETRO_FIX_MAX_LENGTH,
   RETRO_MAX_ITEMS,
   retroDismissedTranscriptRow,
   retroPendingTranscriptRow,
@@ -155,6 +156,9 @@ describe('retro tool', () => {
       'recommendation',
       'acceptedFix',
     ]);
+    expect(schema.properties.items.items.properties['acceptedFix']).toMatchObject({
+      maxLength: RETRO_FIX_MAX_LENGTH,
+    });
 
     const guidance = guidanceText(tool);
     expect(guidance).toContain('retro');
@@ -218,6 +222,36 @@ describe('retro tool', () => {
     expect(resultText(zeroItems)).toBe('A Retro needs at least one Retro Item.');
     expect(tooMany.isError).toBe(true);
     expect(resultText(tooMany)).toBe('A Retro can have at most 20 Retro Items.');
+  });
+
+  it('rejects an over-limit carried acceptedFix without calling the backend', async () => {
+    let calls = 0;
+    const tool = createRetroTool({
+      requestRetro: () => {
+        calls += 1;
+        return Promise.resolve(DISMISSED_RECORD);
+      },
+    });
+
+    const result = await tool.execute(
+      'call-1',
+      {
+        items: [
+          {
+            title: 'Tighten the seam',
+            finding: 'Follow-up evidence.',
+            acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+          },
+        ],
+      },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(resultText(result)).toContain(`at most ${String(RETRO_FIX_MAX_LENGTH)} characters`);
+    expect(calls).toBe(0);
   });
 
   it('accepts a carried acceptedFix per item for a follow-up Retro', async () => {

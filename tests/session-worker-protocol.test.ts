@@ -5,6 +5,11 @@ import {
   parseWorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
+import {
+  RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_REMARKS_MAX_LENGTH,
+} from '../src/shared/retro';
 
 const PENDING_QUESTIONNAIRE = {
   id: 'q-1',
@@ -399,6 +404,30 @@ describe('parseMainToWorkerMessage', () => {
         remarks: '',
         additions: [{ id: 'addition-1' }],
       },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: ['x'.repeat(RETRO_FIX_MAX_LENGTH + 1)],
+        remarks: '',
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: ['Ship the seam'],
+        remarks: 'x'.repeat(RETRO_REMARKS_MAX_LENGTH + 1),
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Redone',
+        fixes: [],
+        remarks: '',
+        additions: [
+          { id: 'addition-1', description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH + 1) },
+        ],
+      },
       { type: 'project-notes-response', payload: '{}' },
       { type: 'project-notes-response', requestId: 0, payload: '{}' },
       { type: 'project-notes-response', requestId: -1, payload: '{}' },
@@ -678,6 +707,19 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [] } },
       { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [{ title: 'x' }] } },
       { type: 'retro-pending', pending: { ...PENDING_RETRO, context: '   ' } },
+      {
+        type: 'retro-pending',
+        pending: {
+          ...PENDING_RETRO,
+          items: [
+            {
+              title: 'Tighten the seam',
+              finding: 'Evidence.',
+              acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+            },
+          ],
+        },
+      },
       { type: 'retro-stale' },
       { type: 'retro-stale', id: '' },
       { type: 'retro-stale', id: 7 },

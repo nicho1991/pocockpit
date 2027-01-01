@@ -19,7 +19,11 @@ import { registerQuestionnaireBridge } from './questionnaire-bridge';
 import { createQuestionnaireStore } from './questionnaire-store';
 import { registerRetroBridge } from './retro-bridge';
 import { createRetroStore } from './retro-store';
-import { createRetroHandoffWriter, RETRO_HANDOFFS_DIR_NAME } from './retro-handoff-writer';
+import {
+  createRetroHandoffWriter,
+  resolvePiAgentDir,
+  resolveRetroHandoffsDir,
+} from './retro-handoff-writer';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -113,16 +117,14 @@ if (!hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const home = homedir();
-    const configuredPiAgentDir = process.env['PI_CODING_AGENT_DIR']?.trim() ?? '';
-    const piAgentDir =
-      configuredPiAgentDir.length > 0 ? configuredPiAgentDir : join(home, '.pi', 'agent');
+    const piAgentDir = resolvePiAgentDir();
     const statePath = join(app.getPath('userData'), APP_STATE_FILENAME);
     const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
     const retros = createRetroStore({ appState: stateStore });
     const retroHandoffWriter = createRetroHandoffWriter({
-      handoffsDir: join(piAgentDir, RETRO_HANDOFFS_DIR_NAME),
+      handoffsDir: resolveRetroHandoffsDir(),
     });
     const sessionStore = createSessionStore({
       appState: stateStore,

@@ -6,6 +6,7 @@ export const RETRO_FINDING_MAX_LENGTH = 4000;
 export const RETRO_RECOMMENDATION_MAX_LENGTH = 2000;
 export const RETRO_CONTEXT_MAX_LENGTH = 500;
 export const RETRO_FIX_MAX_LENGTH = 4000;
+export const RETRO_REMARKS_MAX_LENGTH = 2000;
 export const RETRO_ADDITION_DESCRIPTION_MAX_LENGTH = 200;
 export const RETRO_ADDITION_NOTE_MAX_LENGTH = 500;
 export const RETROS_STATE_VERSION = 1;
@@ -254,6 +255,11 @@ function nonEmptyText(value: unknown): string | undefined {
   return value;
 }
 
+function boundedTrimmedText(value: unknown, maxLength: number): string | undefined {
+  const trimmed = optionalTrimmedText(value);
+  return trimmed !== undefined && trimmed.length <= maxLength ? trimmed : undefined;
+}
+
 function parseRetroItem(value: unknown): RetroItem | null {
   if (!isRecord(value)) {
     return null;
@@ -264,7 +270,7 @@ function parseRetroItem(value: unknown): RetroItem | null {
     return null;
   }
   const recommendation = optionalTrimmedText(value['recommendation']);
-  const acceptedFix = optionalTrimmedText(value['acceptedFix']);
+  const acceptedFix = boundedTrimmedText(value['acceptedFix'], RETRO_FIX_MAX_LENGTH);
   return {
     title,
     finding,
@@ -295,6 +301,9 @@ function parsePendingRetroItem(value: unknown): RetroItemInput | null {
     recommendation = trimmed;
   }
   const acceptedFix = optionalTrimmedText(value['acceptedFix']);
+  if (acceptedFix !== undefined && acceptedFix.length > RETRO_FIX_MAX_LENGTH) {
+    return null;
+  }
   return {
     title,
     finding,
@@ -312,10 +321,16 @@ export function parseRetroAddition(value: unknown): RetroAddition | null {
     return null;
   }
   const description = value['description'];
-  if (typeof description !== 'string') {
+  if (
+    typeof description !== 'string' ||
+    description.length > RETRO_ADDITION_DESCRIPTION_MAX_LENGTH
+  ) {
     return null;
   }
   const note = optionalTrimmedText(value['note']);
+  if (note !== undefined && note.length > RETRO_ADDITION_NOTE_MAX_LENGTH) {
+    return null;
+  }
   return { id, description, ...(note !== undefined ? { note } : {}) };
 }
 
@@ -428,7 +443,7 @@ export function parseRetroRecord(value: unknown): RetroRecord | null {
     return null;
   }
   const context = optionalTrimmedText(value['context']);
-  const remarks = optionalTrimmedText(value['remarks']);
+  const remarks = boundedTrimmedText(value['remarks'], RETRO_REMARKS_MAX_LENGTH);
   const followUpId = nonEmptyText(value['followUpId']);
   const handoff = parseRetroHandoff(value);
   const resolvedAt = nonEmptyText(value['resolvedAt']);

@@ -4,13 +4,14 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
-import type { Component } from '@earendil-works/pi-tui';
 import { Type } from 'typebox';
 import type { Static } from 'typebox';
 
 import { errorMessage } from './error-message';
+import { transcriptRow } from './quiet-transcript-row';
 import { isRecord } from '../shared/record';
 import {
+  RETRO_FIX_MAX_LENGTH,
   isRetroStatus,
   retroDismissedTranscriptRow,
   retroPendingTranscriptRow,
@@ -48,6 +49,7 @@ const RETRO_PARAMETERS = Type.Object({
         Type.String({
           description:
             'Follow-up only: the prior accepted fix the human wrote for this Retro Item, pre-filled in the fix field; omit for skipped items',
+          maxLength: RETRO_FIX_MAX_LENGTH,
         }),
       ),
     }),
@@ -70,36 +72,6 @@ interface RetroExtensionOptions {
 }
 
 const RETRO_ERROR_ROW = '[retro] error';
-
-class RetroTranscriptRow implements Component {
-  readonly #text: string;
-  #cachedLines: readonly string[] | null = null;
-  #cachedWidth = 0;
-
-  constructor(text: string) {
-    this.#text = text;
-  }
-
-  render(width: number): readonly string[] {
-    if (this.#cachedLines !== null && this.#cachedWidth === width) {
-      return this.#cachedLines;
-    }
-    const line =
-      !Number.isFinite(width) || width <= 0 ? this.#text : this.#text.slice(0, Math.floor(width));
-    this.#cachedWidth = width;
-    this.#cachedLines = [line];
-    return this.#cachedLines;
-  }
-
-  invalidate(): void {
-    this.#cachedLines = null;
-    this.#cachedWidth = 0;
-  }
-}
-
-function transcriptRow(text: string): Component {
-  return new RetroTranscriptRow(text);
-}
 
 function transcriptRecordFromDetails(details: unknown): RetroRecord | null {
   if (!isRecord(details)) {

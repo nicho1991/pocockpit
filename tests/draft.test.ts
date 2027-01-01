@@ -384,6 +384,23 @@ describe('Retro fixing Draft prefill', () => {
       prompt,
     });
   });
+
+  it('falls back to the last Working Directory so an Ungrouped fixing Draft is sendable', () => {
+    const draft = draftForTargetProjectWithPrompt(null, prompt, projects, '/work/last');
+
+    expect(draft).toEqual({
+      workingDirectory: '/work/last',
+      targetProjectId: null,
+      prompt,
+    });
+    expect(projectDraft(draft, projects)).toMatchObject({
+      targetProjectId: null,
+      targetLabel: 'Ungrouped',
+      effectiveWorkingDirectory: '/work/last',
+      workingDirectory: '/work/last',
+      canSend: true,
+    });
+  });
 });
 
 describe('Draft Session targets with Archived Projects', () => {

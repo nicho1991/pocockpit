@@ -5,6 +5,7 @@ import {
   orderRetros,
   pendingRetroOf,
   resolveRetroRecord,
+  retroAcceptedCount,
   serializeRetrosState,
   staleRetroRecord,
 } from '../shared/retro';
@@ -115,7 +116,6 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
       if (existing !== undefined) {
         return existing;
       }
-      // A new Pending Retro supersedes any older Pending Retro for the same Session.
       const timestamp = now();
       const superseded = records.map((record) =>
         record.status === 'Pending' ? staleRetroRecord(record, timestamp) : record,
@@ -136,6 +136,18 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
       if (current === undefined) {
         return null;
       }
+      if (outcome === 'Submitted') {
+        if ((current.additions?.length ?? 0) > 0 || (additions?.length ?? 0) > 0) {
+          return null;
+        }
+        if (
+          handoff === undefined ||
+          handoff.path.trim().length === 0 ||
+          handoff.document.trim().length === 0
+        ) {
+          return null;
+        }
+      }
       const resolution: RetroResolution = {
         outcome,
         ...(fixes !== undefined ? { fixes } : {}),
@@ -144,6 +156,9 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
         ...(handoff !== undefined ? { handoff } : {}),
       };
       const resolved = resolveRetroRecord(current, resolution, now());
+      if (outcome === 'Submitted' && retroAcceptedCount(resolved) === 0) {
+        return null;
+      }
       const nextRecords = [...records];
       nextRecords[index] = resolved;
       replaceSessionRecords(sessionId, nextRecords);

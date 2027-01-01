@@ -5,6 +5,11 @@ import { registerRetroBridge } from '../src/main/retro-bridge';
 import type { RetroBridgeController } from '../src/main/retro-bridge';
 import { EMPTY_RETRO_SNAPSHOT, IPC_CHANNELS, parseRetroSnapshot } from '../src/shared/bridge';
 import type { RetroSnapshot, RetroSubmitResult } from '../src/shared/bridge';
+import {
+  RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_REMARKS_MAX_LENGTH,
+} from '../src/shared/retro';
 import type { RetroAddition, RetroRecord } from '../src/shared/retro';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
@@ -264,6 +269,29 @@ describe('retro bridge', () => {
       { sessionId: 's1', id: 'r-pending', fixes: [], remarks: 7, additions: [] },
       { sessionId: 's1', id: 'r-pending', fixes: [], remarks: '', additions: 'nope' },
       { sessionId: 's1', id: 'r-pending', fixes: [], remarks: '', additions: [{ id: '' }] },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: ['x'.repeat(RETRO_FIX_MAX_LENGTH + 1)],
+        remarks: '',
+        additions: [],
+      },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: [],
+        remarks: 'x'.repeat(RETRO_REMARKS_MAX_LENGTH + 1),
+        additions: [],
+      },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: [],
+        remarks: '',
+        additions: [
+          { id: 'addition-1', description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH + 1) },
+        ],
+      },
       { sessionId: '', id: 'r-pending', fixes: [], remarks: '', additions: [] },
     ]) {
       expect(await harness.redoHandler(event, payload)).toBe(false);
@@ -279,6 +307,34 @@ describe('retro bridge', () => {
       { sessionId: 's1', id: 'r-pending', fixes: 'nope', remarks: '' },
       { sessionId: 's1', id: 'r-pending', fixes: [7], remarks: '' },
       { sessionId: 's1', id: 'r-pending', fixes: [], remarks: 7 },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: ['x'.repeat(RETRO_FIX_MAX_LENGTH + 1)],
+        remarks: '',
+      },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: [],
+        remarks: 'x'.repeat(RETRO_REMARKS_MAX_LENGTH + 1),
+      },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: [],
+        remarks: '',
+        additions: [
+          { id: 'addition-1', description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH + 1) },
+        ],
+      },
+      {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: [],
+        remarks: '',
+        additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      },
       { sessionId: '', id: 'r-pending', fixes: [], remarks: '' },
     ]) {
       expect(await harness.submitHandler(event, payload)).toEqual({

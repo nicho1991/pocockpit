@@ -1088,7 +1088,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     );
     const blocked = retroSubmitBlockedReason(
       candidate.items.map((item) => item.acceptedFix ?? ''),
-      [],
+      pending.additions ?? [],
     );
     if (blocked !== undefined) {
       return { ok: false, error: blocked };
@@ -1100,6 +1100,13 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     if (!written.ok) {
       return { ok: false, error: written.error };
     }
+    const removeHandoffFile = (): void => {
+      try {
+        retroHandoffWriter.remove(written.path);
+      } catch {
+        // Cleanup is best effort; the Submit already failed.
+      }
+    };
     try {
       runtime.worker.postMessage({
         type: 'retro-resolve',
@@ -1109,6 +1116,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         remarks,
       });
     } catch {
+      removeHandoffFile();
       return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
     }
     const resolved = retros.resolve(sessionId, id, 'Submitted', fixes, remarks, undefined, {
@@ -1116,6 +1124,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       document: written.document,
     });
     if (resolved === null) {
+      removeHandoffFile();
       return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
     }
     notifyCatalog();

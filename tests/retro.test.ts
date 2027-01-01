@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   RETRO_ADDITIONS_BLOCKING_HINT,
+  RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
+  RETRO_ADDITION_NOTE_MAX_LENGTH,
   RETRO_CONTEXT_MAX_LENGTH,
   RETRO_EMPTY_ACCEPTED_HINT,
+  RETRO_FIX_MAX_LENGTH,
   RETRO_MAX_ITEMS,
   RETRO_REDO_GUIDANCE,
+  RETRO_REMARKS_MAX_LENGTH,
   RETROS_STATE_VERSION,
   addRetroDraftAddition,
   createRetroDraft,
@@ -15,6 +19,7 @@ import {
   normalizeRetroAdditions,
   orderRetros,
   parsePendingRetro,
+  parseRetroAddition,
   parseRetroRecord,
   parseRetrosState,
   pendingRetroOf,
@@ -641,5 +646,105 @@ describe('Retro redo message', () => {
     expect(retroRedoneTranscriptRow(redone)).toBe(
       '[retro] sent back for redo · 1 of 2 items accepted',
     );
+  });
+});
+
+describe('Retro length validation', () => {
+  it('enforces the acceptedFix limit in validateRetroParams', () => {
+    const over = validateRetroParams({
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Evidence.',
+          acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+        },
+      ],
+    });
+    expect(over.ok).toBe(false);
+    if (!over.ok) {
+      expect(over.error).toBe(
+        `Retro Item 1 acceptedFix must be at most ${String(RETRO_FIX_MAX_LENGTH)} characters.`,
+      );
+    }
+    expect(
+      validateRetroParams({
+        items: [
+          {
+            title: 'Tighten the seam',
+            finding: 'Evidence.',
+            acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH),
+          },
+        ],
+      }).ok,
+    ).toBe(true);
+  });
+
+  it('rejects over-limit Retro Additions at parseRetroAddition', () => {
+    expect(
+      parseRetroAddition({
+        id: 'addition-1',
+        description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH),
+      }),
+    ).not.toBeNull();
+    expect(
+      parseRetroAddition({
+        id: 'addition-1',
+        description: 'x'.repeat(RETRO_ADDITION_DESCRIPTION_MAX_LENGTH + 1),
+      }),
+    ).toBeNull();
+    expect(
+      parseRetroAddition({
+        id: 'addition-1',
+        description: 'Check the rail',
+        note: 'x'.repeat(RETRO_ADDITION_NOTE_MAX_LENGTH),
+      }),
+    ).not.toBeNull();
+    expect(
+      parseRetroAddition({
+        id: 'addition-1',
+        description: 'Check the rail',
+        note: 'x'.repeat(RETRO_ADDITION_NOTE_MAX_LENGTH + 1),
+      }),
+    ).toBeNull();
+  });
+
+  it('rejects an over-limit carried acceptedFix in parsePendingRetro', () => {
+    expect(
+      parsePendingRetro({
+        id: 'r-follow-up',
+        createdAt: RESOLVED_AT,
+        items: [
+          {
+            title: 'Tighten the seam',
+            finding: 'Evidence.',
+            acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it('tolerates over-limit accepted fixes and Remarks when hydrating persisted records', () => {
+    const record: RetroRecord = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Evidence.',
+          acceptedFix: 'x'.repeat(RETRO_FIX_MAX_LENGTH + 1),
+        },
+      ],
+      remarks: 'x'.repeat(RETRO_REMARKS_MAX_LENGTH + 1),
+      handoffPath: '/tmp/handoffs/pocockpit.md',
+      handoffDocument: '/implement, read /tmp/handoffs/pocockpit.md\n',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+
+    const parsed = parseRetroRecord(record);
+
+    expect(parsed?.items).toEqual([{ title: 'Tighten the seam', finding: 'Evidence.' }]);
+    expect(parsed?.remarks).toBeUndefined();
   });
 });

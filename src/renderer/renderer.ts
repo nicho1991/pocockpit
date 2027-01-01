@@ -1934,13 +1934,20 @@ function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): v
   }
 }
 
-function openNewSessionDraft(targetProjectId?: string | null, prefillPrompt?: string): void {
+function openNewSessionDraft(
+  targetProjectId?: string | null,
+  prefillPrompt?: string,
+  mainTab?: MainTab,
+): void {
   if (draftUi.discardOpen) {
     return;
   }
   archiveView = null;
   newProjectPage = null;
   settingsPageOpen = false;
+  if (mainTab !== undefined) {
+    activeMainTab = mainTab;
+  }
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
   const nextDraft =
@@ -1951,7 +1958,12 @@ function openNewSessionDraft(targetProjectId?: string | null, prefillPrompt?: st
           catalog.lastWorkingDirectory,
           catalog.projects,
         )
-      : draftForTargetProjectWithPrompt(requestedTarget, prefillPrompt, catalog.projects);
+      : draftForTargetProjectWithPrompt(
+          requestedTarget,
+          prefillPrompt,
+          catalog.projects,
+          catalog.lastWorkingDirectory,
+        );
   showDraft(nextDraft, previousDraft);
 }
 
@@ -1995,8 +2007,7 @@ function openRetroFixingDraft(sessionId: string, record: RetroRecord): void {
   const session = catalog.sessions.find((entry) => entry.id === sessionId);
   const prompt = retroHandoffResumePrompt(handoffPath);
   leaveDraftThen(() => {
-    activeMainTab = 'questions';
-    openNewSessionDraft(session?.projectId ?? null, prompt);
+    openNewSessionDraft(session?.projectId ?? null, prompt, 'questions');
   });
 }
 

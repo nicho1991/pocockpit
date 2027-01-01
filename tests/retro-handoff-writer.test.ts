@@ -185,6 +185,19 @@ describe('Retro Handoff writer', () => {
     });
   });
 
+  it('removes a written handoff file when a Submit fails after the write', () => {
+    const handoffsDir = tempHandoffsDir();
+    const writer = createRetroHandoffWriter({ handoffsDir, now: () => NOW });
+    const result = writer.write({ record: SUBMITTED, slug: { projectName: 'Pocockpit' } });
+    if (!result.ok) {
+      throw new Error(result.error);
+    }
+
+    writer.remove(result.path);
+
+    expect(existsSync(result.path)).toBe(false);
+  });
+
   it('passes the multi-Session /to-spec option through to the document', () => {
     const handoffsDir = tempHandoffsDir();
     const writer = createRetroHandoffWriter({ handoffsDir, now: () => NOW });

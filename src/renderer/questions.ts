@@ -2,6 +2,8 @@ import { fillDraftRecommendation, setDraftAnswer, setDraftRemarks } from '../sha
 import {
   RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
   RETRO_ADDITION_NOTE_MAX_LENGTH,
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_REMARKS_MAX_LENGTH,
   addRetroDraftAddition,
   fillRetroDraftRecommendation,
   isRetroItemAccepted,
@@ -541,6 +543,7 @@ function buildPendingRetroDetail(
     fixInput.id = fixId;
     fixInput.rows = 2;
     fixInput.placeholder = RETRO_COPY.fixPlaceholder;
+    fixInput.maxLength = RETRO_FIX_MAX_LENGTH;
     fixInput.value = value;
     const badge = createElement('span', 'retro-item-badge');
     syncRetroBadge(badge, value);
@@ -583,6 +586,7 @@ function buildPendingRetroDetail(
   remarksInput.id = remarksId;
   remarksInput.rows = 2;
   remarksInput.placeholder = RETRO_COPY.remarksPlaceholder;
+  remarksInput.maxLength = RETRO_REMARKS_MAX_LENGTH;
   remarksInput.value = draft.remarks;
   remarksInput.addEventListener('input', () => {
     actions.storeRetroDraft(

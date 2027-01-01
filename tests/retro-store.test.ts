@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { APP_STATE_FILENAME, createStateStore } from '../src/main/app-state';
+import type { AppStateStore } from '../src/main/app-state';
 import { createRetroStore } from '../src/main/retro-store';
 import type { RetroStore } from '../src/main/retro-store';
 import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
@@ -247,6 +248,72 @@ describe('Retro store', () => {
       version: RETROS_STATE_VERSION,
       sessions: { a1: [resolved] },
     });
+  });
+
+  it('rejects a Submitted resolution without an accepted item or a usable handoff', () => {
+    const harness = createHarness({ now: RESOLVED_AT });
+    harness.store.recordPending('a1', pendingRetro({ id: 'r-1' }));
+    const handoff = {
+      path: '/tmp/handoffs/pocockpit.md',
+      document: '/implement, read /tmp/handoffs/pocockpit.md\n',
+    };
+
+    expect(
+      harness.store.resolve('a1', 'r-1', 'Submitted', ['  ', ''], '', undefined, handoff),
+    ).toBeNull();
+    expect(harness.store.resolve('a1', 'r-1', 'Submitted', ['Ship the seam', ''], '')).toBeNull();
+    expect(
+      harness.store.resolve('a1', 'r-1', 'Submitted', ['Ship the seam', ''], '', undefined, {
+        path: '   ',
+        document: handoff.document,
+      }),
+    ).toBeNull();
+    expect(
+      harness.store.resolve('a1', 'r-1', 'Submitted', ['Ship the seam', ''], '', undefined, {
+        path: handoff.path,
+        document: '   ',
+      }),
+    ).toBeNull();
+    expect(
+      harness.store.resolve(
+        'a1',
+        'r-1',
+        'Submitted',
+        ['Ship the seam', ''],
+        '',
+        [{ id: 'addition-1', description: 'Check the rail' }],
+        handoff,
+      ),
+    ).toBeNull();
+    expect(harness.store.snapshot('a1').records).toEqual([pendingRecordOf({ id: 'r-1' })]);
+    expect(
+      harness.store.resolve('a1', 'r-1', 'Submitted', ['Ship the seam', ''], '', undefined, handoff)
+        ?.status,
+    ).toBe('Submitted');
+  });
+
+  it('rejects submitting a Pending record that unexpectedly carries Retro Additions', () => {
+    const pending: RetroRecord = {
+      ...pendingRecordOf({ id: 'r-1' }),
+      additions: [{ id: 'addition-1', description: 'Check the rail' }],
+    };
+    const appState = {
+      getRetros: () => ({ version: RETROS_STATE_VERSION, sessions: { a1: [pending] } }),
+      saveRetros: () => true,
+    } as unknown as AppStateStore;
+    const store = createRetroStore({
+      appState,
+      now: () => RESOLVED_AT,
+      logError: () => undefined,
+    });
+
+    expect(
+      store.resolve('a1', 'r-1', 'Submitted', ['Ship the seam', ''], '', undefined, {
+        path: '/tmp/handoffs/pocockpit.md',
+        document: '/implement, read /tmp/handoffs/pocockpit.md\n',
+      }),
+    ).toBeNull();
+    expect(store.snapshot('a1').records).toEqual([pending]);
   });
 
   it('links a Redone record to the follow-up Pending Retro recorded next', () => {

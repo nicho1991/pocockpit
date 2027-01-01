@@ -289,6 +289,12 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(detail).toContain('actions.dismissRetro(pending)');
   });
 
+  it('caps the Retro fix and Remarks inputs at their Retro limits', () => {
+    const detail = functionBody(questionsSource, 'buildPendingRetroDetail');
+    expect(detail).toContain('fixInput.maxLength = RETRO_FIX_MAX_LENGTH');
+    expect(detail).toContain('remarksInput.maxLength = RETRO_REMARKS_MAX_LENGTH');
+  });
+
   it('renders Retro Additions with the settled copy, neutral actions and removal', () => {
     const section = functionBody(questionsSource, 'buildRetroAdditionsSection');
     for (const key of [
@@ -320,7 +326,7 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(styleSource).toContain('border: 1px solid var(--border);');
   });
 
-  it('wires Submit to the handoff action and keeps the fixing Draft Session unavailable', () => {
+  it('wires Submit to the handoff action and renders the fixing Draft Session action', () => {
     const detail = functionBody(questionsSource, 'buildPendingRetroDetail');
     expect(detail).toContain('actions.submitRetro(pending)');
     expect(detail).toContain('submit.disabled = !counts.canSubmit');
@@ -449,8 +455,10 @@ describe('Feedback Tab Retro wiring', () => {
     expect(openFixing).toContain('session?.projectId');
     expect(openFixing).toContain('retroHandoffResumePrompt(');
     expect(openFixing).toContain('leaveDraftThen(');
-    expect(openFixing).toContain('openNewSessionDraft(session?.projectId ?? null, prompt)');
-    expect(openFixing).toContain("activeMainTab = 'questions'");
+    expect(openFixing).toContain(
+      "openNewSessionDraft(session?.projectId ?? null, prompt, 'questions')",
+    );
+    expect(openFixing).not.toContain('activeMainTab');
     expect(openFixing).not.toContain('sendDraftFromUi');
     const leaveDraftThen = functionBody(rendererSource, 'leaveDraftThen');
     expect(leaveDraftThen).toContain('shouldConfirmDiscard(draftUi.draft)');
@@ -458,7 +466,14 @@ describe('Feedback Tab Retro wiring', () => {
     const openDraft = functionBody(rendererSource, 'openNewSessionDraft');
     expect(openDraft).toContain('draftForNewSession(');
     expect(openDraft).toContain('draftForTargetProjectWithPrompt(');
+    expect(openDraft).toContain('catalog.lastWorkingDirectory');
     expect(openDraft).toContain('showDraft(');
+    expect(openDraft.indexOf('if (draftUi.discardOpen)')).toBeLessThan(
+      openDraft.indexOf('activeMainTab = mainTab'),
+    );
+    expect(openDraft.indexOf('activeMainTab = mainTab')).toBeLessThan(
+      openDraft.indexOf('showDraft('),
+    );
     const renderPane = functionBody(rendererSource, 'renderQuestionsPaneForFocused');
     expect(renderPane).toContain('openFixingDraft:');
     expect(renderPane).toContain('openRetroFixingDraft(focusedId, record)');

@@ -7,7 +7,13 @@ import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
 import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
-import { RETRO_MAX_ITEMS, parsePendingRetro, parseRetroAddition } from './retro';
+import {
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_MAX_ITEMS,
+  RETRO_REMARKS_MAX_LENGTH,
+  parsePendingRetro,
+  parseRetroAddition,
+} from './retro';
 import type { PendingRetro, RetroAddition } from './retro';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
@@ -347,13 +353,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     if (
       !Array.isArray(rawFixes) ||
       rawFixes.length > RETRO_MAX_ITEMS ||
-      typeof rawRemarks !== 'string'
+      typeof rawRemarks !== 'string' ||
+      rawRemarks.length > RETRO_REMARKS_MAX_LENGTH
     ) {
       return null;
     }
     const fixes: string[] = [];
     for (const entry of rawFixes) {
-      if (typeof entry !== 'string') {
+      if (typeof entry !== 'string' || entry.length > RETRO_FIX_MAX_LENGTH) {
         return null;
       }
       fixes.push(entry);

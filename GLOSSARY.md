@@ -81,7 +81,7 @@ An unanswered **Questionnaire** the human explicitly closes via Dismiss without 
 _Avoid_: cancelled questionnaire
 
 **Remarks**:
-Optional free text the human attaches to a whole **Questionnaire**, alongside the per-**Question** answers.
+Optional free text the human attaches to a whole **Questionnaire** or **Retro**, alongside the per-**Question** answers or per-**Retro Item** accepted fixes.
 _Avoid_: additional context, notes
 
 **Feedback Tab**:
@@ -109,7 +109,7 @@ An unresolved **Retro** awaiting the human's Submit, Submit & redo, or Dismiss.
 _Avoid_: open retro, waiting retro
 
 **Submitted Retro**:
-A **Retro** the human submitted with at least one accepted **Retro Item**; Pocockpit writes its **Retro Handoff**, and the record stays in history with the handoff and a pre-filled fixing **Draft Session**.
+A **Retro** the human submitted with at least one accepted **Retro Item**; Pocockpit writes its **Retro Handoff**, and the record stays in history with its **Retro Handoff** and an `Open fixing Draft Session` action that opens a pre-filled fixing **Draft Session**.
 _Avoid_: completed retro, finished retro, answered retro
 
 **Redone Retro**:

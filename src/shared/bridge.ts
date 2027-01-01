@@ -37,7 +37,14 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
-import { RETRO_MAX_ITEMS, parsePendingRetro, parseRetroAddition, parseRetroRecord } from './retro';
+import {
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_MAX_ITEMS,
+  RETRO_REMARKS_MAX_LENGTH,
+  parsePendingRetro,
+  parseRetroAddition,
+  parseRetroRecord,
+} from './retro';
 import type { PendingRetro, RetroAddition, RetroRecord } from './retro';
 
 export {
@@ -1712,7 +1719,7 @@ export function parseRetroRedoRequest(value: unknown): RetroRedoRequest | null {
     !Array.isArray(rawFixes) ||
     rawFixes.length > RETRO_MAX_ITEMS ||
     typeof remarks !== 'string' ||
-    remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH ||
+    remarks.length > RETRO_REMARKS_MAX_LENGTH ||
     !Array.isArray(rawAdditions) ||
     rawAdditions.length > RETRO_MAX_ITEMS
   ) {
@@ -1720,7 +1727,7 @@ export function parseRetroRedoRequest(value: unknown): RetroRedoRequest | null {
   }
   const fixes: string[] = [];
   for (const entry of rawFixes) {
-    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+    if (typeof entry !== 'string' || entry.length > RETRO_FIX_MAX_LENGTH) {
       return null;
     }
     fixes.push(entry);
@@ -1744,19 +1751,21 @@ export function parseRetroSubmitRequest(value: unknown): RetroSubmitRequest | nu
   const id = value['id'];
   const rawFixes = value['fixes'];
   const remarks = value['remarks'];
+  const additions = value['additions'];
   if (
     !isNonEmptyString(sessionId) ||
     !isNonEmptyString(id) ||
     !Array.isArray(rawFixes) ||
     rawFixes.length > RETRO_MAX_ITEMS ||
     typeof remarks !== 'string' ||
-    remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH
+    remarks.length > RETRO_REMARKS_MAX_LENGTH ||
+    (additions !== undefined && (!Array.isArray(additions) || additions.length > 0))
   ) {
     return null;
   }
   const fixes: string[] = [];
   for (const entry of rawFixes) {
-    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+    if (typeof entry !== 'string' || entry.length > RETRO_FIX_MAX_LENGTH) {
       return null;
     }
     fixes.push(entry);
