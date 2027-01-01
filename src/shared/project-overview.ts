@@ -1,4 +1,6 @@
 import { projectNoteAriaLabel } from './project-note';
+import { projectTldrView } from './project-tldr';
+import type { ProjectTldrView } from './project-tldr';
 import { normalizeProjectDirectory } from './project';
 import type { ProjectRecord } from './project';
 import { pullRequestStatus } from './project-repos';
@@ -155,6 +157,7 @@ export interface ProjectOverviewRepositories {
 export interface ProjectOverviewView {
   readonly legacy: boolean;
   readonly identity: ProjectOverviewIdentity;
+  readonly tldr: ProjectTldrView;
   readonly note: ProjectOverviewNote;
   readonly repositories: ProjectOverviewRepositories | null;
 }
@@ -298,6 +301,7 @@ export function projectOverviewView(
   return {
     legacy,
     identity,
+    tldr: projectTldrView(project.tldr, project.tldrUpdating === true),
     note,
     repositories: legacy ? null : buildRepositories(snapshot, branch, now),
   };

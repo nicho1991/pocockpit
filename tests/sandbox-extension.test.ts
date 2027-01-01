@@ -769,6 +769,8 @@ describe('subagent sharing', () => {
     expect(childTools.has('current_project')).toBe(false);
     expect(childTools.has('all_projects')).toBe(false);
     expect(childTools.has('project_notes')).toBe(false);
+    expect(childTools.has('project_tldr')).toBe(false);
+    expect(childTools.has('refresh_project_tldr')).toBe(false);
     expect(parent.tools.size).toBe(14);
 
     const childStatus = childTools.get('sandbox_status');

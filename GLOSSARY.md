@@ -25,7 +25,7 @@ A pull request for one slice of a **Project**'s work that targets the **Project 
 _Avoid_: child PR, sub-PR, feature PR
 
 **Project Overview**:
-The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**; the editable **Project Note**; the **Project Timeline**; and **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** list; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
+The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the read-only **Project TLDR**, then the **Category** list showing each **Category**'s **Session** count, latest activity, and derived **Current** highlight with spawn controls, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** list; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
@@ -36,49 +36,21 @@ _Avoid_: notes tab, overview tab
 Free-form text written by the human against one **Project** over its lifetime, independent of its **Sessions** and not part of any **Session**'s context unless an agent asks for it. Written on the **Project Overview** or while creating the **Project** on the **New Project** page.
 _Avoid_: scratchpad, memo, project description
 
+**Project TLDR**:
+A short, AI-written, read-only summary of one **Project** shown at the top of its **Project Overview** so the human can catch up quickly. Not part of any **Session**'s context unless an agent explicitly asks for it.
+_Avoid_: project summary, project status, project description
+
 **New Project**:
 The full main-pane page that creates a **Project**, opened from the project rail `+`: its name, **Project Directory** with a directory picker and repos-found hint, generated **Project Branch** with a reroll action, and an optional **Project Note**. It follows the **Draft Session** full-page design language, with `New Project` as the heading on the left and Cancel on the right.
 _Avoid_: project creation dialog, new project modal, project wizard, inline project creation
 
-**Workflow**:
-The fixed five-stage path a **Project** follows — **Explore & decide**, **Prototype**, **Spec & tickets**, **Implement**, **Retro** — walked one stage at a time as one or more **Rounds**, with re-entry into earlier stages allowed.
-_Avoid_: pipeline, guided workflow, process
-
-**Workflow Stage**:
-One of the five fixed stages of the **Workflow**: **Explore & decide**, **Prototype**, **Spec & tickets**, **Implement**, and **Retro**, each carried out by **Sessions** running its skills. **Explore & decide** covers `grill-with-docs` (default) and `wayfinder` (a mode, not a sixth stage), **Spec & tickets** covers `to-spec` and `to-tickets`, and cross-cutting skills such as `handoff` belong to no stage.
-_Avoid_: phase, step, macro stage, skill
-
-**Stage Entry**:
-One occurrence of a **Workflow Stage** in a **Round**, holding its status (upcoming, active, completed, or skipped), its linked **Stage Sessions**, **Stage Work Items**, and **Stage Evidence**. A combined **Stage Session** is linked to the adjacent **Stage Entries** it covers, and an explicitly skipped stage is marked skipped on its entry. An explicitly recorded **Stage Entry** is authoritative; one recovered from **Stage Evidence** during backfill is marked inferred.
-_Avoid_: stage record, stage row, stage instance
-
-**Round**:
-One forward sequence through the **Workflow** starting at a **Workflow Stage** and continuing through the later stages, containing that round's ordered **Stage Entries**. Forward work and repeated runs of the same stage stay in the current **Round**; re-entering an earlier stage after a later stage was reached, or explicitly starting fresh, begins a new **Round** while earlier rounds stay as read-only history.
-_Avoid_: cycle, iteration, pass
-
-**Project Timeline**:
-The ordered record of a **Project**'s **Rounds** and their **Stage Entries**, shown on the **Project Overview**, with each entry's status, linked **Stage Sessions**, **Stage Work Item** counts, **Stage Evidence**, and the action that starts the next stage.
-_Avoid_: workflow board, progress bar, pipeline
-
-**Stage Session**:
-A **Session** linked to a **Stage Entry**; one combined **Stage Session** may cover adjacent **Stage Entries**. Any **Session** in a **Project** not linked to a **Stage Entry** is a **Side Session**.
-_Avoid_: workflow session, staged session, stage-aware session
-
-**Side Session**:
-A **Session** in a **Project** that belongs to no **Stage Entry** — one-off fixes, exploration, or work outside the **Workflow** — grouped in the **Sidebar**'s Side sessions bucket. A legacy **Session** whose stage could not be inferred is an **Uncategorised Session**.
-_Avoid_: misc session, loose session
+**Category**:
+One of the five fixed buckets a **Project**'s **Sessions** can be grouped under: **Explore**, **Prototype**, **Spec**, **Implement**, and **Retro**. Each **Category** has a default skill used to pre-fill a **Draft Session** spawned in it: **Explore** ← `grill-with-docs`, **Prototype** ← `prototype`, **Spec** ← `to-spec`, **Implement** ← `implement-spec`, and **Retro** ← `retro`. A **Session** belongs to at most one **Category**; membership is set when spawned in a **Category** or changed by the user from the **Sidebar**, never inferred. On the **Project Overview**, the **Category** of the **Project**'s most recently active **Session** is highlighted as **Current**.
+_Avoid_: workflow stage, stage, phase, label, tag
 
 **Uncategorised Session**:
-A **Side Session** whose stage could not be inferred, typically a legacy **Session**, shown marked Uncategorised in the **Sidebar** until the user links it to a **Stage Entry**.
-_Avoid_: unknown session, unsorted session
-
-**Stage Work Item**:
-A planned unit of work inside one **Stage Entry**, usually carried out by a **Stage Session** (for example one ticket on a Wayfinder map) and counted as pending, active, or done; a stage's items may be known up front ("7 Wayfinder sessions pending") or added as it runs, coming either from a linked Wayfinder map's issues or from the user.
-_Avoid_: todo, task, ticket count
-
-**Stage Evidence**:
-The concrete output a **Stage Entry** references to show what the stage did or produced: a handoff, a GLOSSARY or ADR write, a resolved grilling or Wayfinder issue, a prototype branch with its settled interactions, a published prototype, a spec issue or created tickets, a pull request or commits on the **Project Branch**, or retro notes. Evidence is explicit when recorded by the user or launcher and inferred when detected from a **Session**.
-_Avoid_: stage artifact, stage signal, proof
+A **Session** in a **Project** that belongs to no **Category**, shown in the **Sidebar**'s `Other` bucket. A **Session** starts uncategorised when not spawned in a **Category** (including legacy and existing **Sessions**), until the user assigns one.
+_Avoid_: side session, misc session, loose session, unsorted session
 
 **Working Directory**:
 The filesystem directory a **Session**'s pi runtime runs in (`cwd`), fixed for the **Session**'s lifetime; relative **Artifact** paths resolve against it. A **Session** in a **Project** has that **Project**'s **Project Directory** as its **Working Directory**, except grandfathered legacy **Sessions** that keep their earlier **Working Directory**; an Ungrouped **Session** chooses its **Working Directory** freely.
@@ -99,6 +71,10 @@ _Avoid_: attachment, output, deliverable, asset
 **Questionnaire**:
 A set of two or more **Questions** an agent puts to the human in one round, shown as a form in the **Questions Tab** of the **Session**. It may carry one short optional context note from the agent, has one free-text answer field per **Question** (showing that **Question**'s optional recommendation), a **Remarks** field for the whole **Questionnaire**, and one Submit that submits every answer simultaneously. Submitted answers return to the **Session** as one message.
 _Avoid_: interview form, survey, question batch
+
+**Pending Questionnaire**:
+An unanswered **Questionnaire** awaiting the human's answer, before it is submitted, explicitly closed (**Dismissed Questionnaire**), or closed without answers (**Stale Questionnaire**).
+_Avoid_: open questionnaire, waiting questionnaire
 
 **Question**:
 One question on a **Questionnaire**, with its own free-text answer field and optional recommendation. Single questions asked in chat are not a **Questionnaire**.
@@ -121,7 +97,7 @@ The main-pane tab next to **Artifacts** where a **Session**'s **Questionnaires**
 _Avoid_: interview tab, questions panel
 
 **Draft Session**:
-An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
+An unsent new-session composer holding a prompt, a **Working Directory**, an optional target **Project**, and an optional **Category**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
 
 **Focused Session**:
@@ -157,12 +133,20 @@ The main-pane page for one **Archived Project**, opened from the **Archived Proj
 _Avoid_: archive view, archived project modal
 
 **Sidebar**:
-The left rail that groups **Sessions** under their **Projects** — within a **Project**, under the **Workflow Stage** of their **Stage Entry**, plus a Side sessions bucket for **Side Sessions** — alongside a virtual **Ungrouped** section, and is the primary place to start, focus, or archive them.
+The left rail that groups **Sessions** under their **Projects** — within a **Project**, under their **Category** plus an `Other` bucket for **Uncategorised Sessions** — alongside a virtual **Ungrouped** section, and is the primary place to start, focus, or archive them. A **Session**'s **Category** can be changed from its menu.
 _Avoid_: explorer, panel, nav
 
 **Settings**:
-The modal area opened from the project rail for app-wide preferences. Currently a placeholder shell with General, Appearance, and Skills sections; selection lives in memory only.
-_Avoid_: settings panel
+The full main-pane page opened from the project rail gear for app-wide preferences, with its own tab bar styled like the main tabs (`General | Appearance | Skills | Footprint`) and a Close action that returns to the previous view.
+_Avoid_: settings modal, settings dialog, settings panel
+
+**Footprint**:
+The files, sandbox data, temp scratch, and git worktrees and branches that Pocockpit and its **Sessions** leave on the computer.
+_Avoid_: workspace health, computer health
+
+**Footprint Tab**:
+The **Settings** tab showing the **Footprint** grouped into App data, Sandboxes, Temp & agent scratch, and Repos, with a Refresh action and cleanup actions for stale or orphan items.
+_Avoid_: health tab, storage tab, cleanup tab
 
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.

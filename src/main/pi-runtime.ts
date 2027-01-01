@@ -10,7 +10,11 @@ import type {
 import type { Terminal } from '@earendil-works/pi-tui';
 
 import { ARTIFACT_HARNESS_NOTE, createArtifactExtension } from './artifact-extension';
-import { createProjectExtension } from './project-extension';
+import {
+  PROJECT_TLDR_HARNESS_NOTE,
+  PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT,
+  createProjectExtension,
+} from './project-extension';
 import {
   QUESTIONNAIRE_HARNESS_NOTE,
   QUESTIONNAIRE_UNAVAILABLE_TEXT,
@@ -21,6 +25,7 @@ import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
@@ -50,10 +55,12 @@ export type PiSessionEvent =
       readonly type: 'session';
       readonly sessionId: string;
       readonly sessionFile: string | undefined;
+      readonly agentTempDir?: string;
     }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'generating'; readonly generating: boolean }
+  | { readonly type: 'turn-complete' }
   | {
       readonly type: 'queue';
       readonly steering: readonly string[];
@@ -74,6 +81,9 @@ export interface StartPiSessionOptions {
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
+  readonly requestProjectTldr?: () => Promise<string>;
+  readonly markProjectTldrRefresh?: (brief?: string) => void;
+  readonly onAgentTempDir?: (dir: string) => void;
 }
 
 export interface PiSessionHandle {
@@ -113,6 +123,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   } catch (error) {
     console.error('[pocockpit] Sandbox subagent tool planning is unavailable:', error);
   }
+  if (sandboxAgentDir !== null) {
+    options.onAgentTempDir?.(sandboxAgentDir.path);
+  }
   const childExtensionPath = resolveSandboxChildExtensionPath();
   const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
   const requestQuestionnaire =
@@ -147,6 +160,14 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             requestProjectNotes:
               options.requestProjectNotes ??
               (() => Promise.reject(new Error(PROJECT_NOTES_UNAVAILABLE_TEXT))),
+            requestProjectTldr:
+              options.requestProjectTldr ??
+              (() => Promise.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT))),
+            markProjectTldrRefresh:
+              options.markProjectTldrRefresh ??
+              (() => {
+                throw new Error(PROJECT_TLDR_REFRESH_UNAVAILABLE_TEXT);
+              }),
           }),
           createQuestionnaireExtension({ requestQuestionnaire }),
           createSandboxExtension({
@@ -154,7 +175,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
           }),
         ],
-        appendSystemPrompt: [ARTIFACT_HARNESS_NOTE, QUESTIONNAIRE_HARNESS_NOTE],
+        appendSystemPrompt: [
+          ARTIFACT_HARNESS_NOTE,
+          QUESTIONNAIRE_HARNESS_NOTE,
+          PROJECT_TLDR_HARNESS_NOTE,
+        ],
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
       },
     });
@@ -192,7 +217,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       console.error('[pocockpit] failed to dispose pi runtime:', error);
     }
   };
-  const unsubscribeSessionEvents = subscribePiSessionEvents(runtime, options.onEvent);
+  const unsubscribeSessionEvents = subscribePiSessionEvents(
+    runtime,
+    options.onEvent,
+    sandboxAgentDir?.path,
+  );
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
@@ -448,6 +477,7 @@ interface SessionQueueApi extends SessionEventSource {
 function subscribePiSessionEvents(
   runtime: unknown,
   onEvent: ((event: PiSessionEvent) => void) | undefined,
+  agentTempDir: string | undefined,
 ): () => void {
   if (onEvent === undefined) {
     return () => undefined;
@@ -467,6 +497,7 @@ function subscribePiSessionEvents(
       type: 'session',
       sessionId: sessionIdOf(session),
       sessionFile,
+      ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     });
   };
   reportSession();
@@ -485,6 +516,7 @@ function subscribePiSessionEvents(
       }
       if (event.type === 'agent_settled') {
         onEvent({ type: 'generating', generating: false });
+        onEvent({ type: 'turn-complete' });
         return;
       }
       if (event.type === 'queue_update') {

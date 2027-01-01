@@ -350,6 +350,92 @@ describe('Project Overview empty and unavailable states', () => {
   });
 });
 
+describe('Project Overview Project TLDR state', () => {
+  const PARAGRAPH =
+    'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
+
+  it('places the Project TLDR view between identity and Project Note', () => {
+    const view = projectOverviewView(project, snapshot(NORMAL_REPOS), { now: NOW });
+    expect(Object.keys(view)).toEqual(['legacy', 'identity', 'tldr', 'note', 'repositories']);
+    expect(view.tldr).toEqual({
+      state: 'missing',
+      heading: 'TL;DR',
+      paragraph: null,
+      placeholder: 'No TL;DR yet.',
+      status: null,
+      statusLabel: null,
+      showBand: true,
+    });
+  });
+
+  it('projects ready, failed-with-prior, updating and first-update states from the Project record', () => {
+    const ready: ProjectRecord = {
+      ...project,
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+    };
+    expect(projectOverviewView(ready, null, { now: NOW }).tldr).toEqual({
+      state: 'ready',
+      heading: 'TL;DR',
+      paragraph: PARAGRAPH,
+      placeholder: null,
+      status: null,
+      statusLabel: null,
+      showBand: true,
+    });
+
+    const failed: ProjectRecord = {
+      ...project,
+      tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+    };
+    expect(projectOverviewView(failed, null, { now: NOW }).tldr).toEqual({
+      state: 'failedPrior',
+      heading: 'TL;DR',
+      paragraph: PARAGRAPH,
+      placeholder: null,
+      status: 'failed',
+      statusLabel: "Couldn't update TLDR",
+      showBand: true,
+    });
+
+    const updating: ProjectRecord = { ...ready, tldrUpdating: true };
+    expect(projectOverviewView(updating, null, { now: NOW }).tldr).toEqual({
+      state: 'updating',
+      heading: 'TL;DR',
+      paragraph: PARAGRAPH,
+      placeholder: null,
+      status: 'updating',
+      statusLabel: 'Updating TLDR…',
+      showBand: true,
+    });
+
+    const firstUpdate: ProjectRecord = { ...project, tldrUpdating: true };
+    expect(projectOverviewView(firstUpdate, null, { now: NOW }).tldr).toEqual({
+      state: 'firstUpdate',
+      heading: 'TL;DR',
+      paragraph: null,
+      placeholder: null,
+      status: 'updating',
+      statusLabel: 'Updating TLDR…',
+      showBand: false,
+    });
+  });
+
+  it('collapses a failed attempt with no prior paragraph into missing', () => {
+    const failedFirst: ProjectRecord = {
+      ...project,
+      tldr: { paragraph: null, lastAttempt: 'failed' },
+    };
+    expect(projectOverviewView(failedFirst, null, { now: NOW }).tldr).toMatchObject({
+      state: 'missing',
+      paragraph: null,
+      placeholder: 'No TL;DR yet.',
+      status: null,
+      statusLabel: null,
+      showBand: true,
+    });
+  });
+});
+
 describe('Project Overview legacy set-directory state', () => {
   const legacyProject: ProjectRecord = {
     id: 'p_legacy',

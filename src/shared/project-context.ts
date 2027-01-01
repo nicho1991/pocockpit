@@ -1,4 +1,5 @@
 import type { ProjectRecord, ProjectSummary } from './project';
+import { normalizeProjectTldrParagraph } from './project-tldr';
 import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
@@ -7,6 +8,9 @@ export const PROJECT_STATE_UNAVAILABLE_TEXT = 'Current Project state is unavaila
 export const PROJECT_NOTES_UNAVAILABLE_TEXT = 'Current Project notes are unavailable.';
 export const PROJECT_NOTES_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there are no Project notes.';
+export const PROJECT_TLDR_UNAVAILABLE_TEXT = 'Current Project TLDR is unavailable.';
+export const PROJECT_TLDR_UNGROUPED_TEXT =
+  'This Session is not in a Project (Ungrouped); there is no Project TLDR.';
 export const CURRENT_PROJECT_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there is no current Project. Call all_projects to read all Projects and Sessions.';
 
@@ -62,12 +66,25 @@ export type ProjectNotesPayload =
     }
   | { readonly status: 'ungrouped' };
 
-export interface ProjectNotesCatalog {
+export interface ProjectCatalog {
   readonly projects: readonly ProjectRecord[];
   readonly sessions: readonly SessionSummary[];
 }
 
-export function buildProjectNotesPayload(catalog: ProjectNotesCatalog, sessionId: string): string {
+export interface ProjectTldrProject {
+  readonly id: string;
+  readonly name: string;
+}
+
+export type ProjectTldrPayload =
+  | {
+      readonly status: 'project';
+      readonly project: ProjectTldrProject;
+      readonly paragraph: string | null;
+    }
+  | { readonly status: 'ungrouped' };
+
+export function buildProjectNotesPayload(catalog: ProjectCatalog, sessionId: string): string {
   const session = catalog.sessions.find((entry) => entry.id === sessionId);
   const projectId = session?.projectId ?? null;
   const project =
@@ -129,6 +146,76 @@ export function projectNotesText(payload: ProjectNotesPayload): string {
     return `Project "${payload.project.name}" has no notes.`;
   }
   return `Project: ${payload.project.name}\nNotes:\n${payload.notes}`;
+}
+
+export function buildProjectTldrPayload(catalog: ProjectCatalog, sessionId: string): string {
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  const projectId = session?.projectId ?? null;
+  const project =
+    projectId === null ? undefined : catalog.projects.find((entry) => entry.id === projectId);
+  let payload: ProjectTldrPayload;
+  if (project === undefined) {
+    payload = { status: 'ungrouped' };
+  } else {
+    payload = {
+      status: 'project',
+      project: { id: project.id, name: project.name },
+      paragraph: normalizeProjectTldrParagraph(project.tldr?.paragraph),
+    };
+  }
+  return JSON.stringify(payload);
+}
+
+export function parseProjectTldrPayload(text: string): ProjectTldrPayload | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const status = record['status'];
+  if (status === 'ungrouped') {
+    return { status: 'ungrouped' };
+  }
+  if (status !== 'project') {
+    return null;
+  }
+  const project = record['project'];
+  const paragraph = record['paragraph'];
+  if (typeof project !== 'object' || project === null || Array.isArray(project)) {
+    return null;
+  }
+  if (!(paragraph === null || typeof paragraph === 'string')) {
+    return null;
+  }
+  const projectRecord = project as Record<string, unknown>;
+  const id = projectRecord['id'];
+  const name = projectRecord['name'];
+  if (typeof id !== 'string' || id.trim().length === 0) {
+    return null;
+  }
+  if (typeof name !== 'string' || name.trim().length === 0) {
+    return null;
+  }
+  return {
+    status: 'project',
+    project: { id, name },
+    paragraph: normalizeProjectTldrParagraph(paragraph),
+  };
+}
+
+export function projectTldrText(payload: ProjectTldrPayload): string {
+  if (payload.status === 'ungrouped') {
+    return PROJECT_TLDR_UNGROUPED_TEXT;
+  }
+  if (payload.paragraph === null) {
+    return `Project "${payload.project.name}" has no TL;DR yet.`;
+  }
+  return `Project: ${payload.project.name}\nTL;DR:\n${payload.paragraph}`;
 }
 
 export const PROJECT_BRANCH_WORKFLOW_RULE =

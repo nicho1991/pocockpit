@@ -28,8 +28,15 @@ import {
   suggestProjectBranch as suggestBranchName,
 } from '../shared/project-branch';
 import type { ProjectReposSnapshot } from '../shared/project-repos';
-import type { ProjectSummary } from '../shared/project';
-import { buildProjectNotesPayload, buildProjectStatePayload } from '../shared/project-context';
+import type { ProjectRecord, ProjectSummary } from '../shared/project';
+import {
+  buildProjectNotesPayload,
+  buildProjectStatePayload,
+  buildProjectTldrPayload,
+} from '../shared/project-context';
+import { createProjectTldrCoordinator } from './project-tldr-coordinator';
+import type { ProjectTldrWriterRunner } from './project-tldr-coordinator';
+import { defaultProjectTldrWriterRunner } from './project-tldr-writer-host';
 import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
@@ -104,6 +111,8 @@ export interface SessionManagerOptions {
   readonly questionnaires?: QuestionnaireStore;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
+  readonly writerRunner?: ProjectTldrWriterRunner;
+  readonly projectTldrTimeoutMs?: number;
 }
 
 export interface SessionManager {
@@ -136,6 +145,7 @@ export interface SessionManager {
   notifyThemeChanged(mode: ThemeMode): void;
   refreshSandboxSnapshots(): void;
   hasGeneratingSessions(): boolean;
+  runningAgentTempDirs(): readonly string[];
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
@@ -170,6 +180,7 @@ interface SessionRuntime {
   readonly rejectCommands: (error: Error) => void;
   readySettled: boolean;
   commandsSettled: boolean;
+  agentTempDir: string | null;
   draft: boolean;
   commands: readonly DraftCommand[];
   generating: boolean;
@@ -296,9 +307,20 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     };
   };
 
+  const tldrUpdatingProjectIds = new Set<string>();
+
+  const overlayProject = (project: ProjectRecord): ProjectRecord => ({
+    ...project,
+    tldrUpdating: tldrUpdatingProjectIds.has(project.id),
+  });
+
   const snapshot = (): SessionCatalog => {
     const catalog = store.snapshot();
-    return { ...catalog, sessions: catalog.sessions.map(overlay) };
+    return {
+      ...catalog,
+      projects: catalog.projects.map(overlayProject),
+      sessions: catalog.sessions.map(overlay),
+    };
   };
 
   const notifyCatalog = (): void => {
@@ -308,6 +330,27 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     syncProjectContexts();
   };
+
+  const projectTldr = createProjectTldrCoordinator({
+    getProject: (projectId) =>
+      store.snapshot().projects.find((project) => project.id === projectId),
+    setTldrRecord: (projectId, record) => {
+      store.setProjectTldr(projectId, record);
+    },
+    onTransition: (projectId, updating) => {
+      if (updating) {
+        tldrUpdatingProjectIds.add(projectId);
+      } else {
+        tldrUpdatingProjectIds.delete(projectId);
+      }
+      notifyCatalog();
+    },
+    readRepos: (project) => readProjectRepos(project, repoDeps),
+    runWriter: options.writerRunner ?? defaultProjectTldrWriterRunner,
+    ...(options.projectTldrTimeoutMs !== undefined
+      ? { timeoutMs: options.projectTldrTimeoutMs }
+      : {}),
+  });
 
   const emitOutput = (event: TerminalOutputEvent): void => {
     for (const listener of outputListeners) {
@@ -418,7 +461,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'agent-temp') {
+        runtime.agentTempDir = message.agentTempDir;
+        return;
+      }
       if (message.type === 'ready') {
+        if (message.agentTempDir !== undefined) {
+          runtime.agentTempDir = message.agentTempDir;
+        }
         if (isCurrent() && message.sessionFile !== undefined && !runtime.readySettled) {
           runtime.readySettled = true;
           runtime.resolveReady(message.sessionFile);
@@ -511,6 +561,45 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           runtime.worker.postMessage({
             type: 'project-notes-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'turn-complete') {
+        if (!isCurrent() || runtime.draft) {
+          return;
+        }
+        const session = store.snapshot().sessions.find((entry) => entry.id === sessionId);
+        const projectId = session?.projectId ?? null;
+        if (projectId !== null) {
+          projectTldr.handleTurnComplete(projectId, {
+            materialChange: message.materialChange,
+            ...(message.brief !== undefined ? { brief: message.brief } : {}),
+          });
+        }
+        return;
+      }
+      if (message.type === 'project-tldr-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        const catalog = snapshot();
+        let payload: string;
+        try {
+          payload = buildProjectTldrPayload(
+            { projects: catalog.projects, sessions: catalog.sessions },
+            sessionId,
+          );
+        } catch {
+          return;
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'project-tldr-response',
             requestId: message.requestId,
             payload,
           });
@@ -620,6 +709,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       rejectCommands,
       readySettled: false,
       commandsSettled: false,
+      agentTempDir: null,
       draft,
       commands: EMPTY_DRAFT_COMMANDS,
       generating: false,
@@ -937,6 +1027,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       errors.delete(session.id);
       attachments.detachSandbox(session.id);
     }
+    projectTldr.cancel(projectId);
     store.archiveProject(projectId);
     notifyCatalog();
     return true;
@@ -1302,6 +1393,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (!before.projects.some((project) => project.id === projectId)) {
         return false;
       }
+      projectTldr.cancel(projectId);
       const next = store.deleteProject(projectId);
       if (next !== before) {
         notifyCatalog();
@@ -1421,11 +1513,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       return false;
     },
+    runningAgentTempDirs(): readonly string[] {
+      const directories = new Set<string>();
+      for (const runtime of runtimes.values()) {
+        if (!runtime.exited && runtime.agentTempDir !== null) {
+          directories.add(runtime.agentTempDir);
+        }
+      }
+      return [...directories];
+    },
     async shutdown(): Promise<void> {
       if (shuttingDown) {
         return;
       }
       shuttingDown = true;
+      projectTldr.cancelAll();
       clearDraftIdleTimer();
       draftRuntime = null;
       const stopping = [...runtimes.entries()].map(([sessionId, runtime]) =>
