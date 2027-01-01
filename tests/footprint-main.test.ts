@@ -501,6 +501,27 @@ describe('Footprint main scanner: App data rules', () => {
     });
   });
 
+  it('classifies Retro Handoffs as durable App-owned data outside temp cleanup', async () => {
+    const { home, paths } = setupHome();
+    const handoffsDir = path.join(home, '.pi', 'agent', 'handoffs');
+    writeFile(path.join(handoffsDir, 'pocockpit.md'), 240);
+
+    const report = await scanReport({ paths });
+
+    const item = itemById(report, 'pi-handoffs');
+    expect(item).toEqual({
+      id: 'pi-handoffs',
+      path: '~/.pi/agent/handoffs',
+      meta: 'Retro Handoffs — durable user data, never pruned',
+      size: 240,
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
+    expect(item?.command).toBeUndefined();
+    expect(tempItems(report)).toEqual([]);
+    expect(appData(report).every((entry) => entry.status !== 'safe')).toBe(true);
+  });
+
   it('omits absent App data paths and tolerates failing directory reads', async () => {
     const { home, paths } = setupHome();
     const absent = await scanReport({ paths });

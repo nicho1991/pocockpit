@@ -177,6 +177,21 @@ describe('parseMainToWorkerMessage', () => {
     expect(
       parseMainToWorkerMessage({
         type: 'retro-resolve',
+        id: 'r-3',
+        outcome: 'Submitted',
+        fixes: ['Ship the seam', ''],
+        remarks: 'About to ship',
+      }),
+    ).toEqual({
+      type: 'retro-resolve',
+      id: 'r-3',
+      outcome: 'Submitted',
+      fixes: ['Ship the seam', ''],
+      remarks: 'About to ship',
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'retro-resolve',
         id: 'r-2',
         outcome: 'Redone',
         fixes: ['Ship the seam', ''],
@@ -332,6 +347,22 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'retro-resolve', id: 7, outcome: 'Dismissed' },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Pending' },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Submitted' },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: [],
+        remarks: '',
+        additions: [],
+      },
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: [],
+        remarks: '',
+        additions: [{ id: 'addition-1', description: 'Check the rail' }],
+      },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', fixes: ['x'] },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', remarks: 'no' },
       { type: 'retro-resolve', id: 'r-1', outcome: 'Redone' },

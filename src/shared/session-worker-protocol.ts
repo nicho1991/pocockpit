@@ -73,6 +73,13 @@ export type MainToWorkerMessage =
   | {
       readonly type: 'retro-resolve';
       readonly id: string;
+      readonly outcome: 'Submitted';
+      readonly fixes: readonly string[];
+      readonly remarks: string;
+    }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
       readonly outcome: 'Redone';
       readonly fixes: readonly string[];
       readonly remarks: string;
@@ -332,17 +339,15 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       }
       return { type: 'retro-resolve', id, outcome: 'Dismissed' };
     }
-    if (outcome !== 'Redone') {
+    if (outcome !== 'Redone' && outcome !== 'Submitted') {
       return null;
     }
     const rawFixes = value['fixes'];
     const rawRemarks = value['remarks'];
-    const rawAdditions = value['additions'];
     if (
       !Array.isArray(rawFixes) ||
       rawFixes.length > RETRO_MAX_ITEMS ||
-      typeof rawRemarks !== 'string' ||
-      !Array.isArray(rawAdditions)
+      typeof rawRemarks !== 'string'
     ) {
       return null;
     }
@@ -352,6 +357,16 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
         return null;
       }
       fixes.push(entry);
+    }
+    if (outcome === 'Submitted') {
+      if (value['additions'] !== undefined) {
+        return null;
+      }
+      return { type: 'retro-resolve', id, outcome: 'Submitted', fixes, remarks: rawRemarks };
+    }
+    const rawAdditions = value['additions'];
+    if (!Array.isArray(rawAdditions)) {
+      return null;
     }
     const additions: RetroAddition[] = [];
     for (const entry of rawAdditions) {

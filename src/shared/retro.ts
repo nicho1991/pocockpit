@@ -13,6 +13,7 @@ export const RETROS_STATE_VERSION = 1;
 export const RETRO_ADDITIONS_BLOCKING_HINT =
   'Use Submit & redo to send your additions to the agent first.';
 export const RETRO_EMPTY_ACCEPTED_HINT = 'Accept at least one Retro Item to submit.';
+export const RETRO_SUBMIT_UNAVAILABLE_ERROR = 'This Retro is no longer pending in this Session.';
 export const RETRO_REDO_GUIDANCE =
   'Follow-up: raise a new Retro with the retro tool. Re-ask every Retro Item, carry the prior accepted fix on each item the human answered by setting acceptedFix on that item, keep skipped items blank, drop only items this redo makes obsolete, and re-present each Retro Addition as an ordinary Retro Item with finding and recommendation.';
 
@@ -45,6 +46,11 @@ export interface RetroItem {
   readonly acceptedFix?: string;
 }
 
+export interface RetroHandoffRecord {
+  readonly path: string;
+  readonly document: string;
+}
+
 export interface RetroRecord {
   readonly id: string;
   readonly status: RetroStatus;
@@ -53,6 +59,8 @@ export interface RetroRecord {
   readonly additions?: readonly RetroAddition[];
   readonly remarks?: string;
   readonly followUpId?: string;
+  readonly handoffPath?: string;
+  readonly handoffDocument?: string;
   readonly createdAt: string;
   readonly resolvedAt?: string;
 }
@@ -80,6 +88,7 @@ export interface RetroResolution {
   readonly fixes?: readonly string[];
   readonly remarks?: string;
   readonly additions?: readonly RetroAddition[];
+  readonly handoff?: RetroHandoffRecord;
 }
 
 export interface RetroDraftCounts {
@@ -377,6 +386,15 @@ export function parsePendingRetro(value: unknown): PendingRetro | null {
   };
 }
 
+function parseRetroHandoff(value: Record<string, unknown>): RetroHandoffRecord | null {
+  const path = nonEmptyText(value['handoffPath']);
+  const document = nonEmptyText(value['handoffDocument']);
+  if (path === undefined || document === undefined) {
+    return null;
+  }
+  return { path, document };
+}
+
 export function parseRetroRecord(value: unknown): RetroRecord | null {
   if (!isRecord(value)) {
     return null;
@@ -412,6 +430,7 @@ export function parseRetroRecord(value: unknown): RetroRecord | null {
   const context = optionalTrimmedText(value['context']);
   const remarks = optionalTrimmedText(value['remarks']);
   const followUpId = nonEmptyText(value['followUpId']);
+  const handoff = parseRetroHandoff(value);
   const resolvedAt = nonEmptyText(value['resolvedAt']);
   return {
     id,
@@ -423,6 +442,7 @@ export function parseRetroRecord(value: unknown): RetroRecord | null {
       : {}),
     ...(remarks !== undefined ? { remarks } : {}),
     ...(followUpId !== undefined ? { followUpId } : {}),
+    ...(handoff !== null ? { handoffPath: handoff.path, handoffDocument: handoff.document } : {}),
     createdAt,
     ...(resolvedAt !== undefined ? { resolvedAt } : {}),
   };
@@ -493,6 +513,8 @@ function plainRecord(record: RetroRecord): RetroRecord {
       : {}),
     ...(record.remarks !== undefined ? { remarks: record.remarks } : {}),
     ...(record.followUpId !== undefined ? { followUpId: record.followUpId } : {}),
+    ...(record.handoffPath !== undefined ? { handoffPath: record.handoffPath } : {}),
+    ...(record.handoffDocument !== undefined ? { handoffDocument: record.handoffDocument } : {}),
     createdAt: record.createdAt,
     ...(record.resolvedAt !== undefined ? { resolvedAt: record.resolvedAt } : {}),
   };
@@ -542,6 +564,7 @@ export function resolveRetroRecord(
   const remarks = (resolution.remarks ?? '').trim();
   const additions =
     resolution.outcome === 'Redone' ? normalizeRetroAdditions(resolution.additions ?? []) : [];
+  const handoff = resolution.outcome === 'Submitted' ? resolution.handoff : undefined;
   return {
     id: record.id,
     status: resolution.outcome,
@@ -549,6 +572,9 @@ export function resolveRetroRecord(
     items,
     ...(additions.length > 0 ? { additions } : {}),
     ...(remarks.length > 0 ? { remarks } : {}),
+    ...(handoff !== undefined
+      ? { handoffPath: handoff.path, handoffDocument: handoff.document }
+      : {}),
     createdAt: record.createdAt,
     resolvedAt: now,
   };
@@ -815,6 +841,17 @@ export function removeRetroDraftAddition(draft: RetroDraft, id: string): RetroDr
     return draft;
   }
   return { ...draft, additions: draft.additions.filter((addition) => addition.id !== id) };
+}
+
+export function retroSubmitBlockedReason(
+  fixes: readonly string[],
+  additions: readonly RetroAddition[],
+): string | undefined {
+  if (additions.length > 0) {
+    return RETRO_ADDITIONS_BLOCKING_HINT;
+  }
+  const accepted = fixes.some((fix) => isRetroItemAccepted(fix));
+  return accepted ? undefined : RETRO_EMPTY_ACCEPTED_HINT;
 }
 
 export function retroDraftCounts(retro: PendingRetro, draft: RetroDraft): RetroDraftCounts {

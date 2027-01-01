@@ -13,6 +13,7 @@ import type {
   CatalogSnapshot,
   QuestionnaireSnapshot,
   RetroSnapshot,
+  RetroSubmitResult,
   SessionArtifact,
   SessionTerminalOutput,
   WindowState,
@@ -129,7 +130,7 @@ import {
 } from './feedback-model';
 import type { FeedbackSectionsState } from './feedback-model';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
-import { buildRetroEntries, updateRetroSelection } from './retro-model';
+import { RETRO_COPY, buildRetroEntries, updateRetroSelection } from './retro-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -246,6 +247,7 @@ const questionnaireDrafts = new Map<string, QuestionnaireDraft>();
 const questionnaireSnapshotRequested = new Set<string>();
 const sessionRetros = new Map<string, readonly RetroRecord[]>();
 const retroDrafts = new Map<string, RetroDraft>();
+const retroSubmitErrors = new Map<string, string>();
 const retroSnapshotRequested = new Set<string>();
 let selectedQuestionnaireId: string | null = null;
 let selectedQuestionnairePendingId: string | null = null;
@@ -801,6 +803,7 @@ function applyRetroSnapshot(snapshot: RetroSnapshot): void {
   for (const record of snapshot.records) {
     if (record.status !== 'Pending') {
       retroDrafts.delete(record.id);
+      retroSubmitErrors.delete(record.id);
     }
   }
   if (snapshot.sessionId === catalog.focusedSessionId) {
@@ -819,6 +822,11 @@ function pruneResolvedRetroDrafts(snapshot: CatalogSnapshot): void {
   for (const id of [...retroDrafts.keys()]) {
     if (!pendingIds.has(id)) {
       retroDrafts.delete(id);
+    }
+  }
+  for (const id of [...retroSubmitErrors.keys()]) {
+    if (!pendingIds.has(id)) {
+      retroSubmitErrors.delete(id);
     }
   }
 }
@@ -858,6 +866,27 @@ async function redoPendingRetro(sessionId: string, pending: PendingRetro): Promi
   retroDrafts.delete(pending.id);
   showToast('Retro sent back for redo');
   render(false);
+}
+
+async function submitPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  const draft = retroDraftFor(pending);
+  retroSubmitErrors.delete(pending.id);
+  let result: RetroSubmitResult = { ok: false, error: RETRO_COPY.submitUnavailable };
+  try {
+    result = await window.pocockpit.submitRetro(sessionId, pending.id, draft.fixes, draft.remarks);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to submit the Retro:', error);
+  }
+  if (!result.ok) {
+    retroSubmitErrors.set(pending.id, result.error);
+    render(false);
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  retroSubmitErrors.delete(pending.id);
+  showToast('Retro submitted');
+  activeMainTab = 'terminal';
+  render(true);
 }
 
 function pruneResolvedQuestionnaireDrafts(snapshot: CatalogSnapshot): void {
@@ -990,12 +1019,16 @@ function renderQuestionsPaneForFocused(
     retroDraftFor,
     storeRetroDraft: (entry: PendingRetro, draft: RetroDraft): void => {
       retroDrafts.set(entry.id, draft);
+      retroSubmitErrors.delete(entry.id);
     },
     dismissRetro: (entry: PendingRetro): void => {
       void dismissPendingRetro(focusedId, entry);
     },
     redoRetro: (entry: PendingRetro): void => {
       void redoPendingRetro(focusedId, entry);
+    },
+    submitRetro: (entry: PendingRetro): void => {
+      void submitPendingRetro(focusedId, entry);
     },
   };
   const model: QuestionnairePaneModel = {
@@ -1006,6 +1039,8 @@ function renderQuestionsPaneForFocused(
     retroPending,
     retroRecords,
     retroSelectedId: selectedRetroId,
+    retroSubmitError:
+      retroPending === null ? null : (retroSubmitErrors.get(retroPending.id) ?? null),
     actions,
   };
   renderQuestionsPane(questionsPane, model);

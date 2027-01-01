@@ -209,6 +209,46 @@ describe('Retro store', () => {
     });
   });
 
+  it('resolves a Pending Retro as Submitted with its handoff path and document', () => {
+    const harness = createHarness({ now: RESOLVED_AT });
+    harness.store.recordPending('a1', pendingRetro({ id: 'r-1', context: 'Context' }));
+
+    const resolved = harness.store.resolve(
+      'a1',
+      'r-1',
+      'Submitted',
+      ['  Ship the seam  ', ''],
+      '  About to ship  ',
+      undefined,
+      { path: '/tmp/handoffs/pocockpit.md', document: '/implement, read /tmp/pocockpit.md\n' },
+    );
+
+    expect(resolved).toEqual({
+      id: 'r-1',
+      status: 'Submitted',
+      context: 'Context',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+          acceptedFix: 'Ship the seam',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+      remarks: 'About to ship',
+      handoffPath: '/tmp/handoffs/pocockpit.md',
+      handoffDocument: '/implement, read /tmp/pocockpit.md\n',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    });
+    expect(harness.store.pendingRecord('a1')).toBeNull();
+    expect(readRawState(harness.statePath)['retros']).toEqual({
+      version: RETROS_STATE_VERSION,
+      sessions: { a1: [resolved] },
+    });
+  });
+
   it('links a Redone record to the follow-up Pending Retro recorded next', () => {
     const harness = createHarness({ now: RESOLVED_AT });
     harness.store.recordPending('a1', pendingRetro({ id: 'r-1' }));
@@ -313,6 +353,57 @@ describe('Retro store reload normalization', () => {
       redone,
       { ...pending, status: 'Stale', resolvedAt: CREATED_AT },
     ]);
+  });
+
+  it('keeps a stored Submitted Retro handoff path and document across reload', () => {
+    const submitted: RetroRecord = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      items: [
+        { title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' },
+        { title: 'Drop dead copy', finding: 'Evidence.' },
+      ],
+      handoffPath: '/home/tester/.pi/agent/handoffs/pocockpit.md',
+      handoffDocument: '/implement, read /home/tester/.pi/agent/handoffs/pocockpit.md\n',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+    const harness = createHarness({
+      seed: (statePath) => {
+        seedStateFile(statePath, {
+          retros: { version: RETROS_STATE_VERSION, sessions: { a1: [submitted] } },
+        });
+      },
+    });
+
+    expect(harness.store.snapshot('a1').records).toEqual([submitted]);
+    expect(harness.store.snapshot('a1').records[0]?.handoffPath).toBe(submitted.handoffPath);
+    expect(harness.store.snapshot('a1').records[0]?.handoffDocument).toBe(
+      submitted.handoffDocument,
+    );
+  });
+
+  it('ignores a Submitted Retro handoff when only half of it was persisted', () => {
+    const submitted = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' }],
+      handoffPath: '/home/tester/.pi/agent/handoffs/pocockpit.md',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+    const harness = createHarness({
+      seed: (statePath) => {
+        seedStateFile(statePath, {
+          retros: { version: RETROS_STATE_VERSION, sessions: { a1: [submitted] } },
+        });
+      },
+    });
+
+    const records = harness.store.snapshot('a1').records;
+    expect(records).toHaveLength(1);
+    expect(records[0]?.handoffPath).toBeUndefined();
+    expect(records[0]?.handoffDocument).toBeUndefined();
   });
 
   it('ignores malformed retro state while keeping stored Questionnaires intact', () => {

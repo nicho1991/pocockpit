@@ -10,6 +10,7 @@ import type {
   ProjectDirectoryInspection,
   QuestionnaireSnapshot,
   RetroSnapshot,
+  RetroSubmitResult,
   SessionArtifact,
   TerminalSize,
 } from '../shared/bridge';
@@ -43,7 +44,12 @@ import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
 import type { ThemeMode } from '../shared/theme';
 import { toPendingQuestionnaire } from '../shared/questionnaire';
-import { toPendingRetro } from '../shared/retro';
+import {
+  RETRO_SUBMIT_UNAVAILABLE_ERROR,
+  resolveRetroRecord,
+  retroSubmitBlockedReason,
+  toPendingRetro,
+} from '../shared/retro';
 import type { RetroAddition } from '../shared/retro';
 import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
@@ -54,6 +60,8 @@ import { createQuestionnaireStore } from './questionnaire-store';
 import type { QuestionnaireStore } from './questionnaire-store';
 import { createRetroStore } from './retro-store';
 import type { RetroStore } from './retro-store';
+import { createRetroHandoffWriter } from './retro-handoff-writer';
+import type { RetroHandoffWriter } from './retro-handoff-writer';
 import { discoverRepos } from './repo-discovery';
 import { collectTakenBranches, readProjectRepos } from './project-repos';
 import type { ProjectRepoDeps } from './project-repos';
@@ -114,6 +122,7 @@ export interface SessionManagerOptions {
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   readonly questionnaires?: QuestionnaireStore;
   readonly retros?: RetroStore;
+  readonly retroHandoffWriter?: RetroHandoffWriter;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
 }
@@ -172,6 +181,12 @@ export interface SessionManager {
     remarks: string,
     additions: readonly RetroAddition[],
   ): boolean;
+  submitRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): RetroSubmitResult;
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
 }
 
@@ -239,6 +254,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const questionnaires =
     options.questionnaires ?? createQuestionnaireStore({ now: () => now().toISOString() });
   const retros = options.retros ?? createRetroStore({ now: () => now().toISOString() });
+  const retroHandoffWriter =
+    options.retroHandoffWriter ?? createRetroHandoffWriter({ now: () => now().toISOString() });
   const confirmArchive = options.confirmArchive ?? (() => Promise.resolve(true));
   const confirmArchiveProject = options.confirmArchiveProject ?? (() => Promise.resolve(true));
   const promoteDraftSandbox =
@@ -1031,6 +1048,80 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const retroHandoffSlugSource = (
+    sessionId: string,
+  ): { readonly projectName?: string | null; readonly sessionTitle?: string | null } => {
+    const catalog = store.snapshot();
+    const session = catalog.sessions.find((entry) => entry.id === sessionId);
+    if (session === undefined) {
+      return {};
+    }
+    const project =
+      session.projectId === null
+        ? undefined
+        : catalog.projects.find((entry) => entry.id === session.projectId);
+    return {
+      ...(project !== undefined ? { projectName: project.name } : {}),
+      sessionTitle: session.title,
+    };
+  };
+
+  const submitRetro = (
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): RetroSubmitResult => {
+    const runtime = runtimes.get(sessionId);
+    if (runtime === undefined || runtime.exited || runtime.stopping || runtime.draft) {
+      return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
+    }
+    const pending = retros.pendingRecord(sessionId);
+    if (pending?.id !== id) {
+      return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
+    }
+    const timestamp = now().toISOString();
+    const candidate = resolveRetroRecord(
+      pending,
+      { outcome: 'Submitted', fixes, remarks },
+      timestamp,
+    );
+    const blocked = retroSubmitBlockedReason(
+      candidate.items.map((item) => item.acceptedFix ?? ''),
+      [],
+    );
+    if (blocked !== undefined) {
+      return { ok: false, error: blocked };
+    }
+    const written = retroHandoffWriter.write({
+      record: candidate,
+      slug: retroHandoffSlugSource(sessionId),
+    });
+    if (!written.ok) {
+      return { ok: false, error: written.error };
+    }
+    try {
+      runtime.worker.postMessage({
+        type: 'retro-resolve',
+        id,
+        outcome: 'Submitted',
+        fixes,
+        remarks,
+      });
+    } catch {
+      return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
+    }
+    const resolved = retros.resolve(sessionId, id, 'Submitted', fixes, remarks, undefined, {
+      path: written.path,
+      document: written.document,
+    });
+    if (resolved === null) {
+      return { ok: false, error: RETRO_SUBMIT_UNAVAILABLE_ERROR };
+    }
+    notifyCatalog();
+    return { ok: true };
+  };
+
   const archiveSession = async (sessionId: string): Promise<boolean> => {
     if (pendingArchives.has(sessionId)) {
       return false;
@@ -1665,6 +1756,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
     dismissRetro,
     redoRetro,
+    submitRetro,
     onRetroChanged(listener) {
       return retros.onChanged(listener);
     },

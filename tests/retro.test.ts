@@ -25,6 +25,7 @@ import {
   retroRedoneTranscriptRow,
   retroResultText,
   retroStaleTranscriptRow,
+  retroSubmitBlockedReason,
   retroSubmittedTranscriptRow,
   retroToolDetails,
   removeRetroDraftAddition,
@@ -410,6 +411,36 @@ describe('Retro Additions', () => {
     expect(blocked.canSubmit).toBe(false);
     expect(blocked.blockedReason).toBe(RETRO_ADDITIONS_BLOCKING_HINT);
     expect(blocked.counterHint).toBe('1 accepted · 1 skipped — Submit writes the Retro Handoff.');
+  });
+
+  it('rejects gated Submit requests at the shared model level', () => {
+    expect(retroSubmitBlockedReason(['', '   '], [])).toBe(RETRO_EMPTY_ACCEPTED_HINT);
+    expect(retroSubmitBlockedReason([], [])).toBe(RETRO_EMPTY_ACCEPTED_HINT);
+    expect(
+      retroSubmitBlockedReason(['Ship it'], [{ id: 'addition-1', description: 'Check the rail' }]),
+    ).toBe(RETRO_ADDITIONS_BLOCKING_HINT);
+    expect(retroSubmitBlockedReason(['Ship it', ''], [])).toBeUndefined();
+  });
+
+  it('round-trips a Submitted Retro handoff path and document through parse and serialize', () => {
+    const submitted: RetroRecord = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      context: 'Wrap-up findings',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship the seam' }],
+      remarks: 'About to ship',
+      handoffPath: '/home/tester/.pi/agent/handoffs/pocockpit.md',
+      handoffDocument: '/implement, read /home/tester/.pi/agent/handoffs/pocockpit.md\n',
+      createdAt: CREATED_AT,
+      resolvedAt: RESOLVED_AT,
+    };
+    const state: RetrosState = {
+      version: RETROS_STATE_VERSION,
+      sessions: { a1: [submitted] },
+    };
+
+    expect(serializeRetrosState(state)).toEqual(state);
+    expect(parseRetrosState(serializeRetrosState(state))).toEqual(state);
   });
 
   it('normalizes Retro Additions before they are stored or sent back', () => {

@@ -40,6 +40,8 @@ import {
   parseRetroRedoRequest,
   parseRetroSnapshot,
   parseRetroSnapshotRequest,
+  parseRetroSubmitRequest,
+  parseRetroSubmitResult,
   parseRenameProjectRequest,
   parseSandboxSnapshot,
   parseSandboxStartRequest,
@@ -82,6 +84,7 @@ import type {
   ProjectReposSnapshot,
   QuestionnaireSnapshot,
   RetroSnapshot,
+  RetroSubmitResult,
   SandboxStartResult,
   SandboxTerminateRequest,
   SandboxTerminateResult,
@@ -638,6 +641,25 @@ const bridge: PocockpitBridge = {
       return payload === true;
     } catch {
       return false;
+    }
+  },
+  async submitRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): Promise<RetroSubmitResult> {
+    const parsed = parseRetroSubmitRequest({ sessionId, id, fixes, remarks });
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Retro submit request');
+    }
+    const fallback: RetroSubmitResult = { ok: false, error: 'Retro submit failed.' };
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.retroSubmit, parsed);
+      return parseRetroSubmitResult(payload) ?? fallback;
+    } catch (error: unknown) {
+      console.error('[pocockpit] failed to submit the Retro:', error);
+      return fallback;
     }
   },
   onRetroChanged(listener): void {

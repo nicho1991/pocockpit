@@ -11,6 +11,7 @@ import {
 import type {
   PendingRetro,
   RetroAddition,
+  RetroHandoffRecord,
   RetroRecord,
   RetroResolution,
   RetrosState,
@@ -36,6 +37,7 @@ export interface RetroStore {
     fixes?: readonly string[],
     remarks?: string,
     additions?: readonly RetroAddition[],
+    handoff?: RetroHandoffRecord,
   ): RetroRecord | null;
   markStale(sessionId: string, id?: string): RetroRecord[];
   onChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
@@ -124,7 +126,7 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
       emit(sessionId);
       return record;
     },
-    resolve(sessionId, id, outcome, fixes, remarks, additions) {
+    resolve(sessionId, id, outcome, fixes, remarks, additions, handoff) {
       const records = recordsFor(sessionId);
       const index = records.findIndex((record) => record.id === id && record.status === 'Pending');
       if (index === -1) {
@@ -139,6 +141,7 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
         ...(fixes !== undefined ? { fixes } : {}),
         ...(remarks !== undefined ? { remarks } : {}),
         ...(additions !== undefined ? { additions } : {}),
+        ...(handoff !== undefined ? { handoff } : {}),
       };
       const resolved = resolveRetroRecord(current, resolution, now());
       const nextRecords = [...records];

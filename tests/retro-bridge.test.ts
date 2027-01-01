@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { registerRetroBridge } from '../src/main/retro-bridge';
 import type { RetroBridgeController } from '../src/main/retro-bridge';
 import { EMPTY_RETRO_SNAPSHOT, IPC_CHANNELS, parseRetroSnapshot } from '../src/shared/bridge';
-import type { RetroSnapshot } from '../src/shared/bridge';
+import type { RetroSnapshot, RetroSubmitResult } from '../src/shared/bridge';
 import type { RetroAddition, RetroRecord } from '../src/shared/retro';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
@@ -80,6 +80,14 @@ interface Harness {
     readonly remarks: string;
     readonly additions: readonly RetroAddition[];
   }[];
+  readonly submitHandler: EventListener;
+  readonly submitRequests: {
+    readonly sessionId: string;
+    readonly id: string;
+    readonly fixes: readonly string[];
+    readonly remarks: string;
+  }[];
+  readonly setSubmitResult: (value: RetroSubmitResult) => void;
   readonly emitChange: (snapshot: RetroSnapshot) => void;
   readonly changeListenerCount: () => number;
   readonly setDismissResult: (value: boolean) => void;
@@ -104,8 +112,15 @@ function createHarness(): Harness {
     readonly remarks: string;
     readonly additions: readonly RetroAddition[];
   }[] = [];
+  const submitRequests: {
+    readonly sessionId: string;
+    readonly id: string;
+    readonly fixes: readonly string[];
+    readonly remarks: string;
+  }[] = [];
   let dismissResult = true;
   let redoResult = true;
+  let submitResult: RetroSubmitResult = { ok: true };
   const changeListeners = new Set<(snapshot: RetroSnapshot) => void>();
   const controller: RetroBridgeController = {
     getRetroSnapshot(sessionId) {
@@ -119,6 +134,10 @@ function createHarness(): Harness {
     redoRetro(sessionId, id, fixes, remarks, additions) {
       redoRequests.push({ sessionId, id, fixes, remarks, additions });
       return redoResult;
+    },
+    submitRetro(sessionId, id, fixes, remarks) {
+      submitRequests.push({ sessionId, id, fixes, remarks });
+      return submitResult;
     },
     onRetroChanged(listener) {
       changeListeners.add(listener);
@@ -152,6 +171,8 @@ function createHarness(): Harness {
     snapshotHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroSnapshot),
     dismissHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroDismiss),
     redoHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroRedo),
+    submitHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroSubmit),
+    submitRequests,
     snapshotRequests,
     dismissRequests,
     redoRequests,
@@ -166,6 +187,9 @@ function createHarness(): Harness {
     },
     setRedoResult(value) {
       redoResult = value;
+    },
+    setSubmitResult(value) {
+      submitResult = value;
     },
     dispose() {
       bridge.dispose();
@@ -191,9 +215,19 @@ describe('retro bridge', () => {
       }),
     ).toBe(false);
 
+    expect(
+      await harness.submitHandler(event, {
+        sessionId: 's1',
+        id: 'r-pending',
+        fixes: ['Ship it'],
+        remarks: '',
+      }),
+    ).toEqual({ ok: false, error: 'Refused an invalid Retro submit request.' });
+
     expect(harness.snapshotRequests).toEqual([]);
     expect(harness.dismissRequests).toEqual([]);
     expect(harness.redoRequests).toEqual([]);
+    expect(harness.submitRequests).toEqual([]);
   });
 
   it('returns safe defaults for invalid payloads without calling the controller', async () => {
@@ -235,9 +269,28 @@ describe('retro bridge', () => {
       expect(await harness.redoHandler(event, payload)).toBe(false);
     }
 
+    for (const payload of [
+      undefined,
+      null,
+      'submit',
+      [],
+      {},
+      { sessionId: 's1', id: 'r-pending' },
+      { sessionId: 's1', id: 'r-pending', fixes: 'nope', remarks: '' },
+      { sessionId: 's1', id: 'r-pending', fixes: [7], remarks: '' },
+      { sessionId: 's1', id: 'r-pending', fixes: [], remarks: 7 },
+      { sessionId: '', id: 'r-pending', fixes: [], remarks: '' },
+    ]) {
+      expect(await harness.submitHandler(event, payload)).toEqual({
+        ok: false,
+        error: 'Refused an invalid Retro submit request.',
+      });
+    }
+
     expect(harness.snapshotRequests).toEqual([]);
     expect(harness.dismissRequests).toEqual([]);
     expect(harness.redoRequests).toEqual([]);
+    expect(harness.submitRequests).toEqual([]);
   });
 
   it('returns the controller snapshot for the main window', async () => {
@@ -281,6 +334,24 @@ describe('retro bridge', () => {
     expect(harness.redoRequests).toEqual([request, request]);
   });
 
+  it('forwards exact submit arguments and returns the controller result', async () => {
+    const harness = createHarness();
+    const event = { sender: harness.sender };
+    const request = {
+      sessionId: 's1',
+      id: 'r-pending',
+      fixes: ['Ship the seam', ''],
+      remarks: 'About to ship',
+    };
+
+    expect(await harness.submitHandler(event, request)).toEqual({ ok: true });
+    expect(harness.submitRequests).toEqual([request]);
+
+    harness.setSubmitResult({ ok: false, error: 'disk full' });
+    expect(await harness.submitHandler(event, request)).toEqual({ ok: false, error: 'disk full' });
+    expect(harness.submitRequests).toEqual([request, request]);
+  });
+
   it('pushes controller changes to the main window and unsubscribes on dispose', () => {
     const harness = createHarness();
 
@@ -300,6 +371,7 @@ describe('retro bridge', () => {
         IPC_CHANNELS.retroSnapshot,
         IPC_CHANNELS.retroDismiss,
         IPC_CHANNELS.retroRedo,
+        IPC_CHANNELS.retroSubmit,
       ]),
     );
     harness.sender.sent.length = 0;

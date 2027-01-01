@@ -6,8 +6,10 @@ import {
   parseRetroDismissRequest,
   parseRetroRedoRequest,
   parseRetroSnapshotRequest,
+  parseRetroSubmitRequest,
+  parseRetroSubmitResult,
 } from '../shared/bridge';
-import type { RetroSnapshot } from '../shared/bridge';
+import type { RetroSnapshot, RetroSubmitResult } from '../shared/bridge';
 import type { RetroAddition } from '../shared/retro';
 import { isFromWindow, sendToWindow } from './ipc-window';
 
@@ -21,6 +23,12 @@ export interface RetroBridgeController {
     remarks: string,
     additions: readonly RetroAddition[],
   ): boolean;
+  submitRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): RetroSubmitResult;
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): () => void;
 }
 
@@ -72,12 +80,30 @@ export function registerRetroBridge(
     );
   });
 
+  ipc.handle(IPC_CHANNELS.retroSubmit, (event, payload: unknown): RetroSubmitResult => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return { ok: false, error: 'Refused an invalid Retro submit request.' };
+    }
+    const request = parseRetroSubmitRequest(payload);
+    if (request === null) {
+      return { ok: false, error: 'Refused an invalid Retro submit request.' };
+    }
+    const result = controller.submitRetro(
+      request.sessionId,
+      request.id,
+      request.fixes,
+      request.remarks,
+    );
+    return parseRetroSubmitResult(result) ?? { ok: false, error: 'Retro submit failed.' };
+  });
+
   return {
     dispose(): void {
       unsubscribe();
       ipc.removeHandler(IPC_CHANNELS.retroSnapshot);
       ipc.removeHandler(IPC_CHANNELS.retroDismiss);
       ipc.removeHandler(IPC_CHANNELS.retroRedo);
+      ipc.removeHandler(IPC_CHANNELS.retroSubmit);
     },
   };
 }

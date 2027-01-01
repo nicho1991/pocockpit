@@ -1279,6 +1279,58 @@ describe('Session Worker wrapper', () => {
     expect((await followUpPromise).status).toBe('Dismissed');
   });
 
+  it('resolves a pending Retro as Submitted with fixes and Remarks for the agent', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestRetro = sessions[0]?.options.requestRetro;
+    if (requestRetro === undefined) {
+      throw new Error('worker did not pass a Retro requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestRetro({
+      context: 'Wrap-up findings',
+      items: [
+        { title: 'Tighten the seam', finding: 'Two modules own the same state.' },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'retro-pending');
+    if (pendingMessage?.type !== 'retro-pending') {
+      throw new Error('worker did not post the pending Retro');
+    }
+
+    port.emit({
+      type: 'retro-resolve',
+      id: pendingMessage.pending.id,
+      outcome: 'Submitted',
+      fixes: ['  Ship the seam  ', ''],
+      remarks: '  About to ship  ',
+    });
+    const record = await pendingPromise;
+
+    expect(record).toEqual({
+      id: pendingMessage.pending.id,
+      status: 'Submitted',
+      context: 'Wrap-up findings',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          acceptedFix: 'Ship the seam',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+      remarks: 'About to ship',
+      createdAt: pendingMessage.pending.createdAt,
+      resolvedAt: record.resolvedAt,
+    });
+    expect(port.sent.filter((message) => message.type === 'retro-pending')).toHaveLength(1);
+  });
+
   it('settles a pending Retro as Stale and posts retro-stale on abort and stop', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();

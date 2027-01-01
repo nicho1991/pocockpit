@@ -55,6 +55,7 @@ describe('Retro preload bridge', () => {
     expect(IPC_CHANNELS.retroChanged).toBe('retro:changed');
     expect(IPC_CHANNELS.retroDismiss).toBe('retro:dismiss');
     expect(IPC_CHANNELS.retroRedo).toBe('retro:redo');
+    expect(IPC_CHANNELS.retroSubmit).toBe('retro:submit');
   });
 
   it('fetches validated snapshots and falls back to an empty Session snapshot', async () => {
@@ -145,6 +146,49 @@ describe('Retro preload bridge', () => {
     await expect(
       bridge.redoRetro('s1', 'r-1', [], 'remarks', [{ id: '' }] as never),
     ).rejects.toThrow('Refused to send an invalid Retro redo request');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('validates and submits Retros, parsing the submit result', async () => {
+    mocks.invoke.mockResolvedValueOnce({ ok: true });
+    await expect(
+      bridge.submitRetro('s1', 'r-1', ['Ship the seam', ''], 'About to ship'),
+    ).resolves.toEqual({ ok: true });
+    expect(mocks.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.retroSubmit, {
+      sessionId: 's1',
+      id: 'r-1',
+      fixes: ['Ship the seam', ''],
+      remarks: 'About to ship',
+    });
+
+    mocks.invoke.mockResolvedValueOnce({ ok: false, error: 'disk full' });
+    await expect(bridge.submitRetro('s1', 'r-1', [], '')).resolves.toEqual({
+      ok: false,
+      error: 'disk full',
+    });
+
+    mocks.invoke.mockResolvedValueOnce({ ok: false });
+    await expect(bridge.submitRetro('s1', 'r-1', [], '')).resolves.toEqual({
+      ok: false,
+      error: 'Retro submit failed.',
+    });
+
+    mocks.invoke.mockRejectedValueOnce(new Error('ipc failed'));
+    await expect(bridge.submitRetro('s1', 'r-1', [], '')).resolves.toEqual({
+      ok: false,
+      error: 'Retro submit failed.',
+    });
+
+    mocks.invoke.mockClear();
+    await expect(bridge.submitRetro('', 'r-1', [], '')).rejects.toThrow(
+      'Refused to send an invalid Retro submit request',
+    );
+    await expect(bridge.submitRetro('s1', '', [], '')).rejects.toThrow(
+      'Refused to send an invalid Retro submit request',
+    );
+    await expect(
+      bridge.submitRetro('s1', 'r-1', [7] as unknown as readonly string[], ''),
+    ).rejects.toThrow('Refused to send an invalid Retro submit request');
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 

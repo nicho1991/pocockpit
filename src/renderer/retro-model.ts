@@ -45,7 +45,16 @@ export const RETRO_COPY = {
   dismissedNote: 'Dismissed — you skipped it without submitting.',
   redoneNote:
     'Redone — sent back to the agent with Submit & redo. No Retro Handoff was written; the follow-up Pending Retro carries your answers.',
+  retroHandoffTitle: 'Retro Handoff',
+  handoffFilePrefix: 'Handoff file: ',
+  openFixingDraftSession: 'Open fixing Draft Session',
+  showHandoffFile: 'Show handoff file',
+  submitUnavailable: 'Could not submit the Retro.',
 } as const;
+
+export function retroHandoffFileLine(path: string): string {
+  return `${RETRO_COPY.handoffFilePrefix}${path}`;
+}
 
 export interface RetroFollowUpLink {
   readonly id: string;

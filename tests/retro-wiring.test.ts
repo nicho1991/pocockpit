@@ -12,6 +12,13 @@ describe('Retro main-process wiring', () => {
     expect(indexSource).toMatch(/createSessionManager\(\{[\s\S]*?retros,/);
   });
 
+  it('constructs the Retro Handoff writer under the pi agent dir and shares it with SessionManager', () => {
+    expect(indexSource).toMatch(
+      /createRetroHandoffWriter\(\{\s*handoffsDir:\s*join\(piAgentDir,\s*RETRO_HANDOFFS_DIR_NAME\),/,
+    );
+    expect(indexSource).toMatch(/createSessionManager\(\{[\s\S]*?retroHandoffWriter,/);
+  });
+
   it('registers the Retro bridge for the main window and disposes it on shutdown', () => {
     expect(indexSource).toMatch(
       /registerRetroBridge\(ipcMain,\s*\(\)\s*=>\s*mainWindow,\s*manager\)/,

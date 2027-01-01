@@ -14,6 +14,7 @@ import {
   RETRO_COPY,
   buildRetroEntries,
   retroEntryLabel,
+  retroHandoffFileLine,
   resolveRetroSelection,
   retroStatusClass,
   updateRetroSelection,
@@ -98,6 +99,13 @@ describe('Retro settled copy', () => {
     );
     expect(RETRO_COPY.emptyAcceptedHint).toBe('Accept at least one Retro Item to submit.');
     expect(RETRO_COPY.followUpPrefix).toBe('Open follow-up ');
+    expect(RETRO_COPY.retroHandoffTitle).toBe('Retro Handoff');
+    expect(RETRO_COPY.handoffFilePrefix).toBe('Handoff file: ');
+    expect(RETRO_COPY.openFixingDraftSession).toBe('Open fixing Draft Session');
+    expect(RETRO_COPY.showHandoffFile).toBe('Show handoff file');
+    expect(retroHandoffFileLine('/home/user/.pi/agent/handoffs/pocockpit.md')).toBe(
+      'Handoff file: /home/user/.pi/agent/handoffs/pocockpit.md',
+    );
   });
 });
 
@@ -280,14 +288,35 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(styleSource).toContain('border: 1px solid var(--border);');
   });
 
-  it('keeps the handoff actions unwired in this slice', () => {
-    const combined = `${questionsSource}\n${rendererSource}`;
-    for (const forbidden of ['Open fixing Draft Session', 'Show handoff file']) {
-      expect(combined).not.toContain(forbidden);
-    }
+  it('wires Submit to the handoff action and keeps the fixing Draft Session unavailable', () => {
     const detail = functionBody(questionsSource, 'buildPendingRetroDetail');
-    expect(detail).not.toContain('RETRO_COPY.openFixingDraftSession');
+    expect(detail).toContain('actions.submitRetro(pending)');
+    expect(detail).toContain('submit.disabled = !counts.canSubmit');
     expect(detail).toContain("submit.dataset['submitGating']");
+    expect(detail).toContain('retro-submit-error');
+    expect(detail).toContain('submitError');
+    const bar = functionBody(questionsSource, 'buildRetroHandoffBar');
+    expect(bar).toContain('RETRO_COPY.retroHandoffTitle');
+    expect(bar).toContain('retroHandoffFileLine(path)');
+    expect(bar).toContain('RETRO_COPY.openFixingDraftSession');
+    expect(bar).toContain('openDraft.disabled = true');
+    expect(bar).toContain('RETRO_COPY.showHandoffFile');
+    expect(bar).toContain('document.hidden = true');
+    expect(bar).toContain('record.handoffDocument');
+  });
+
+  it('renders the Submitted Retro handoff bar and collapsed disclosure', () => {
+    const detail = functionBody(questionsSource, 'buildRetroRecordDetail');
+    expect(detail).toContain("record.status === 'Submitted'");
+    expect(detail).toContain('record.handoffPath');
+    expect(detail).toContain('buildRetroHandoffBar(record)');
+    expect(detail).toContain('isRetroItemAccepted(item.acceptedFix)');
+    expect(detail).toContain('listedItems.forEach');
+    const bar = functionBody(questionsSource, 'buildRetroHandoffBar');
+    expect(bar).toContain("toggle.setAttribute('aria-expanded', 'false')");
+    expect(bar).toContain("toggle.dataset['handoffDisclosure'] = 'closed'");
+    expect(bar).toContain('let open = false');
+    expect(bar).toContain("document.textContent = record.handoffDocument ?? ''");
   });
 
   it('renders the Redone record read-only with a follow-up link to its follow-up Retro', () => {
@@ -357,6 +386,27 @@ describe('Feedback Tab Retro wiring', () => {
     expect(redo).toContain('if (!accepted)');
     expect(redo).toContain('retroDrafts.delete(pending.id)');
     expect(redo).toContain('render(false)');
+  });
+
+  it('submits a Retro, returns to Terminal on success and shows an inline error on failure', () => {
+    expect(rendererSource).toContain('const retroSubmitErrors = new Map<string, string>();');
+    const submit = functionBody(rendererSource, 'submitPendingRetro');
+    expect(submit).toContain('window.pocockpit.submitRetro(');
+    expect(submit).toContain('draft.fixes');
+    expect(submit).toContain('draft.remarks');
+    expect(submit).toContain('if (!result.ok)');
+    expect(submit).toContain('retroSubmitErrors.set(pending.id, result.error)');
+    expect(submit).toContain('retroSubmitErrors.delete(pending.id)');
+    expect(submit).toContain("activeMainTab = 'terminal'");
+    expect(submit).toContain('render(true)');
+    const renderPane = functionBody(rendererSource, 'renderQuestionsPaneForFocused');
+    expect(renderPane).toContain('submitRetro:');
+    expect(renderPane).toContain('void submitPendingRetro(focusedId, entry)');
+    expect(renderPane).toContain('retroSubmitError:');
+    expect(renderPane).toContain('retroSubmitErrors.delete(entry.id)');
+    expect(styleSource).toContain('.retro-submit-error');
+    expect(styleSource).toContain('.retro-handoff-bar');
+    expect(styleSource).toContain('.retro-handoff-document');
   });
 
   it('counts Retros and pending Retros on the Feedback tab and auto-expands the Retros section', () => {

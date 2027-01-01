@@ -39,6 +39,7 @@ import {
   RETRO_COPY,
   buildRetroEntries,
   resolveRetroSelection,
+  retroHandoffFileLine,
   retroStatusClass,
 } from './retro-model';
 import type { RetroEntry, RetroFollowUpLink } from './retro-model';
@@ -55,6 +56,7 @@ export interface QuestionnairePaneActions {
   readonly storeRetroDraft: (pending: PendingRetro, draft: RetroDraft) => void;
   readonly dismissRetro: (pending: PendingRetro) => void;
   readonly redoRetro: (pending: PendingRetro) => void;
+  readonly submitRetro: (pending: PendingRetro) => void;
 }
 
 export interface QuestionnairePaneModel {
@@ -65,6 +67,7 @@ export interface QuestionnairePaneModel {
   readonly retroPending: PendingRetro | null;
   readonly retroRecords: readonly RetroRecord[];
   readonly retroSelectedId: string | null;
+  readonly retroSubmitError: string | null;
   readonly actions: QuestionnairePaneActions;
 }
 
@@ -470,6 +473,7 @@ function buildPendingRetroDetail(
   pending: PendingRetro,
   draft: RetroDraft,
   actions: QuestionnairePaneActions,
+  submitError: string | null,
 ): HTMLElement {
   const detail = createElement('div', 'questionnaire-detail retro-detail');
   const head = createElement('header', 'questionnaire-detail-head');
@@ -503,7 +507,8 @@ function buildPendingRetroDetail(
     hint.textContent = counts.counterHint;
     blockedHint.textContent = counts.blockedReason ?? '';
     blockedHint.hidden = counts.blockedReason === undefined;
-    submit.dataset['submitGating'] = counts.canSubmit ? 'handoff-unwired' : 'blocked';
+    submit.disabled = !counts.canSubmit;
+    submit.dataset['submitGating'] = counts.canSubmit ? 'handoff' : 'blocked';
   };
 
   pending.items.forEach((item, index) => {
@@ -586,6 +591,11 @@ function buildPendingRetroDetail(
   remarks.append(remarksLabel, remarksInput);
   detail.append(remarks);
 
+  const error = createElement('p', 'retro-submit-error');
+  error.hidden = submitError === null;
+  error.textContent = submitError ?? '';
+  detail.append(error);
+
   const footer = createElement('footer', 'questionnaire-detail-footer retro-footer');
   const dismiss = createButton(RETRO_COPY.dismiss, 'btn questionnaire-dismiss retro-dismiss');
   dismiss.addEventListener('click', () => {
@@ -594,6 +604,13 @@ function buildPendingRetroDetail(
   const redo = createButton(RETRO_COPY.redo, 'btn btn-redo retro-redo');
   redo.addEventListener('click', () => {
     actions.redoRetro(pending);
+  });
+  submit.addEventListener('click', () => {
+    const counts = retroDraftCounts(pending, actions.retroDraftFor(pending));
+    if (!counts.canSubmit) {
+      return;
+    }
+    actions.submitRetro(pending);
   });
   footer.append(hint, blockedHint, dismiss, redo, submit);
   detail.append(footer);
@@ -634,12 +651,49 @@ function buildRetroRecordAddition(addition: RetroAddition): HTMLElement {
   return entry;
 }
 
+function buildRetroHandoffBar(record: RetroRecord): HTMLElement {
+  const bar = createElement('section', 'retro-handoff-bar');
+  const head = createElement('div', 'retro-handoff-head');
+  head.append(createElement('span', 'retro-handoff-title', RETRO_COPY.retroHandoffTitle));
+  const path = record.handoffPath ?? '';
+  head.append(createElement('span', 'retro-handoff-path', retroHandoffFileLine(path)));
+  const openDraft = createButton(
+    RETRO_COPY.openFixingDraftSession,
+    'btn btn-small retro-open-fixing-draft',
+  );
+  openDraft.disabled = true;
+  openDraft.dataset['handoffAction'] = 'unavailable';
+  bar.append(head, openDraft);
+
+  const disclosure = createElement('div', 'retro-handoff-disclosure');
+  const toggle = createButton(RETRO_COPY.showHandoffFile, 'btn btn-small retro-handoff-toggle');
+  toggle.dataset['handoffDisclosure'] = 'closed';
+  toggle.setAttribute('aria-expanded', 'false');
+  const document = createElement('pre', 'retro-handoff-document');
+  document.textContent = record.handoffDocument ?? '';
+  document.hidden = true;
+  let open = false;
+  toggle.addEventListener('click', () => {
+    open = !open;
+    document.hidden = !open;
+    toggle.dataset['handoffDisclosure'] = open ? 'open' : 'closed';
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+  disclosure.append(toggle, document);
+  bar.append(disclosure);
+  return bar;
+}
+
 function buildRetroRecordDetail(
   record: RetroRecord,
   followUp: RetroFollowUpLink | undefined,
   actions: QuestionnairePaneActions,
 ): HTMLElement {
   const detail = createElement('div', 'questionnaire-detail questionnaire-record retro-record');
+  const listedItems =
+    record.status === 'Submitted'
+      ? record.items.filter((item) => isRetroItemAccepted(item.acceptedFix))
+      : record.items;
   const head = createElement('header', 'questionnaire-detail-head');
   const title = createElement('div', 'questionnaire-detail-title');
   title.append(
@@ -658,7 +712,7 @@ function buildRetroRecordDetail(
     createElement(
       'p',
       'questionnaire-readonly-flag',
-      `${RETRO_COPY.readOnlyPrefix}${String(record.items.length)} ${record.items.length === 1 ? 'item' : 'items'}${record.status === 'Redone' ? RETRO_COPY.redoneSuffix : ''}`,
+      `${RETRO_COPY.readOnlyPrefix}${String(listedItems.length)} ${listedItems.length === 1 ? 'item' : 'items'}${record.status === 'Redone' ? RETRO_COPY.redoneSuffix : ''}`,
     ),
   );
   if (record.status === 'Stale') {
@@ -678,7 +732,7 @@ function buildRetroRecordDetail(
   }
 
   const list = createElement('ol', 'questionnaire-record-list');
-  record.items.forEach((item) => {
+  listedItems.forEach((item) => {
     const entry = createElement('li', 'questionnaire-record-item retro-record-item');
     entry.append(
       createElement('p', 'questionnaire-record-prompt', item.title),
@@ -731,6 +785,9 @@ function buildRetroRecordDetail(
     );
     detail.append(remarks);
   }
+  if (record.status === 'Submitted' && record.handoffPath !== undefined) {
+    detail.append(buildRetroHandoffBar(record));
+  }
   return detail;
 }
 
@@ -770,6 +827,7 @@ function buildRetrosContent(
           selected.pending,
           model.actions.retroDraftFor(selected.pending),
           model.actions,
+          model.retroSubmitError,
         ),
       );
     } else if (selected.record !== undefined) {

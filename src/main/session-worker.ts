@@ -365,7 +365,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
             remarks: message.remarks,
             additions: message.additions,
           }
-        : { outcome: 'Dismissed' };
+        : message.outcome === 'Submitted'
+          ? { outcome: 'Submitted', fixes: message.fixes, remarks: message.remarks }
+          : { outcome: 'Dismissed' };
     current.resolve(resolveRetroRecord(current.record, resolution, new Date().toISOString()));
   };
 

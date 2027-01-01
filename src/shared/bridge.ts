@@ -109,6 +109,7 @@ export const IPC_CHANNELS = {
   retroChanged: 'retro:changed',
   retroDismiss: 'retro:dismiss',
   retroRedo: 'retro:redo',
+  retroSubmit: 'retro:submit',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
 } as const;
@@ -324,6 +325,16 @@ export interface RetroRedoRequest {
   readonly additions: readonly RetroAddition[];
 }
 
+export interface RetroSubmitRequest {
+  readonly sessionId: string;
+  readonly id: string;
+  readonly fixes: readonly string[];
+  readonly remarks: string;
+}
+
+export type RetroSubmitResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   projects: [],
   sessions: [],
@@ -401,6 +412,12 @@ export interface PocockpitBridge {
     remarks: string,
     additions: readonly RetroAddition[],
   ): Promise<boolean>;
+  submitRetro(
+    sessionId: string,
+    id: string,
+    fixes: readonly string[],
+    remarks: string,
+  ): Promise<RetroSubmitResult>;
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
@@ -1717,6 +1734,49 @@ export function parseRetroRedoRequest(value: unknown): RetroRedoRequest | null {
     additions.push(addition);
   }
   return { sessionId, id, fixes, remarks, additions };
+}
+
+export function parseRetroSubmitRequest(value: unknown): RetroSubmitRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const id = value['id'];
+  const rawFixes = value['fixes'];
+  const remarks = value['remarks'];
+  if (
+    !isNonEmptyString(sessionId) ||
+    !isNonEmptyString(id) ||
+    !Array.isArray(rawFixes) ||
+    rawFixes.length > RETRO_MAX_ITEMS ||
+    typeof remarks !== 'string' ||
+    remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH
+  ) {
+    return null;
+  }
+  const fixes: string[] = [];
+  for (const entry of rawFixes) {
+    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+      return null;
+    }
+    fixes.push(entry);
+  }
+  return { sessionId, id, fixes, remarks };
+}
+
+export function parseRetroSubmitResult(value: unknown): RetroSubmitResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const ok = value['ok'];
+  if (ok === true) {
+    return { ok: true };
+  }
+  if (ok === false) {
+    const error = value['error'];
+    return isNonEmptyString(error) ? { ok: false, error } : null;
+  }
+  return null;
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

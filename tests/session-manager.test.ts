@@ -11,6 +11,8 @@ import { createQuestionnaireStore } from '../src/main/questionnaire-store';
 import type { QuestionnaireStore } from '../src/main/questionnaire-store';
 import { createRetroStore } from '../src/main/retro-store';
 import type { RetroStore } from '../src/main/retro-store';
+import { createRetroHandoffWriter } from '../src/main/retro-handoff-writer';
+import type { RetroHandoffWriter } from '../src/main/retro-handoff-writer';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -139,6 +141,7 @@ interface Harness {
   readonly retros: RetroStore;
   readonly statePath: string;
   readonly attachments: AttachmentStore;
+  readonly handoffsDir: string;
   setNow(value: string): void;
   readonly catalogs: number;
   readonly outputs: TerminalOutputEvent[];
@@ -197,9 +200,11 @@ function createHarness(
     readonly now?: string;
     readonly repoDeps?: ProjectRepoDeps;
     readonly random?: () => number;
+    readonly retroHandoffWriter?: (handoffsDir: string, now: () => string) => RetroHandoffWriter;
   } = {},
 ): Harness {
   const directory = tempDirectory();
+  const handoffsDir = path.join(tempDirectory(), 'handoffs');
   const statePath = path.join(directory, APP_STATE_FILENAME);
   options.seedState?.(statePath);
   const appState = createStateStore(statePath, () => undefined);
@@ -215,6 +220,9 @@ function createHarness(
     now: () => currentNow,
     logError: () => undefined,
   });
+  const retroHandoffWriter = options.retroHandoffWriter
+    ? options.retroHandoffWriter(handoffsDir, () => currentNow)
+    : createRetroHandoffWriter({ handoffsDir, now: () => currentNow });
   const store = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
@@ -236,6 +244,7 @@ function createHarness(
     retros,
     statePath,
     attachments,
+    handoffsDir,
     setNow(value) {
       currentNow = value;
     },
@@ -260,6 +269,7 @@ function createHarness(
     attachments,
     questionnaires,
     retros,
+    retroHandoffWriter,
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
@@ -570,6 +580,140 @@ describe('Session Manager Retros', () => {
       ['r-follow-up', 'Pending', undefined],
       ['r-1', 'Redone', 'r-follow-up'],
     ]);
+  });
+
+  it('writes the Retro Handoff on Submit, stores path and document, and tells the agent the human submitted', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-1', context: 'Context' }),
+    });
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    const notifications = harness.notifyCount();
+
+    const result = harness.manager.submitRetro(
+      'a1',
+      'r-1',
+      ['  Ship the seam  ', ''],
+      '  About to ship  ',
+    );
+
+    expect(result).toEqual({ ok: true });
+    const expectedPath = path.join(harness.handoffsDir, 'alpha-work.md');
+    const records = harness.retros.snapshot('a1').records;
+    expect(records).toHaveLength(1);
+    const record = records[0];
+    expect(record?.status).toBe('Submitted');
+    expect(record?.handoffPath).toBe(expectedPath);
+    expect(record?.remarks).toBe('About to ship');
+    expect(record?.items[0]?.acceptedFix).toBe('Ship the seam');
+    expect(record?.items[1]?.acceptedFix).toBeUndefined();
+    expect(existsSync(expectedPath)).toBe(true);
+    const document = readFileSync(expectedPath, 'utf8');
+    expect(record?.handoffDocument).toBe(document);
+    expect(document.split('\n')[0]).toBe(`/implement, read ${expectedPath}`);
+    expect(document).toContain('## Remarks');
+    expect(document).not.toContain('Drop dead copy');
+    expect(alpha?.sent.filter((message) => message.type === 'retro-resolve')).toEqual([
+      {
+        type: 'retro-resolve',
+        id: 'r-1',
+        outcome: 'Submitted',
+        fixes: ['  Ship the seam  ', ''],
+        remarks: '  About to ship  ',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+  });
+
+  it('slugs the Retro Handoff from the Project name when the Session belongs to a Project', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    const project = await createProjectFixture(harness, 'Pocockpit');
+    harness.manager.moveSession('a1', project.id);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+
+    const first = harness.manager.submitRetro('a1', 'r-1', ['Ship the seam', ''], '');
+    expect(first).toEqual({ ok: true });
+    const firstPath = harness.retros.snapshot('a1').records[0]?.handoffPath;
+    expect(firstPath).toBe(path.join(harness.handoffsDir, 'pocockpit.md'));
+
+    harness.setNow('2025-02-02T04:00:00.000Z');
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-2' }) });
+    const second = harness.manager.submitRetro('a1', 'r-2', ['Ship the seam', ''], '');
+    expect(second).toEqual({ ok: true });
+    const records = harness.retros.snapshot('a1').records;
+    expect(records.find((record) => record.id === 'r-2')?.handoffPath).toBe(
+      path.join(harness.handoffsDir, 'pocockpit-2.md'),
+    );
+  });
+
+  it('rejects a gated Submit without writing a handoff, resolving the Retro, or messaging the agent', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+
+    expect(harness.manager.submitRetro('a1', 'r-1', ['', '   '], 'About to ship')).toEqual({
+      ok: false,
+      error: 'Accept at least one Retro Item to submit.',
+    });
+    expect(harness.manager.submitRetro('a1', 'wrong', ['Ship the seam', ''], '')).toEqual({
+      ok: false,
+      error: 'This Retro is no longer pending in this Session.',
+    });
+    expect(harness.manager.submitRetro('missing', 'r-1', ['Ship the seam', ''], '')).toEqual({
+      ok: false,
+      error: 'This Retro is no longer pending in this Session.',
+    });
+
+    expect(harness.retros.snapshot('a1').records).toHaveLength(1);
+    expect(harness.retros.snapshot('a1').records[0]?.status).toBe('Pending');
+    expect(harness.retros.snapshot('a1').records[0]?.handoffPath).toBeUndefined();
+    expect(alpha?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
+    expect(existsSync(harness.handoffsDir)).toBe(false);
+  });
+
+  it('keeps the Pending Retro actionable and returns the error when the handoff write fails', async () => {
+    const harness = createHarness({
+      retroHandoffWriter: (handoffsDir, now) =>
+        createRetroHandoffWriter({
+          handoffsDir,
+          now,
+          fileSystem: {
+            ensureDir() {
+              return undefined;
+            },
+            exists() {
+              return false;
+            },
+            writeNew() {
+              throw new Error('disk full');
+            },
+          },
+        }),
+    });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+
+    expect(harness.manager.submitRetro('a1', 'r-1', ['Ship the seam', ''], '')).toEqual({
+      ok: false,
+      error: 'disk full',
+    });
+
+    expect(harness.retros.snapshot('a1').records).toEqual([pendingRetroRecordOf({ id: 'r-1' })]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro?.id).toBe('r-1');
+    expect(alpha?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
+    expect(existsSync(path.join(harness.handoffsDir, 'alpha-work.md'))).toBe(false);
   });
 
   it('rejects Submit & redo without a matching active Pending Retro', async () => {
