@@ -15,6 +15,8 @@ import type { ProjectRecord } from '../shared/project';
 import { parseProjectTldrRecord } from '../shared/project-tldr';
 import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
+import { parseRetrosState } from '../shared/retro';
+import type { RetrosState } from '../shared/retro';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
@@ -45,6 +47,7 @@ export interface AppState {
   readonly attachments?: AttachmentsState;
   readonly questionnaires?: QuestionnairesState;
   readonly conversations?: ConversationsState;
+  readonly retros?: RetrosState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -56,11 +59,13 @@ export interface AppStateStore {
   getAttachments(): AttachmentsState | null;
   getQuestionnaires(): QuestionnairesState | null;
   getConversations(): ConversationsState | null;
+  getRetros(): RetrosState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
   saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
   saveConversations(conversations: ConversationsState): boolean;
+  saveRetros(retros: RetrosState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -276,6 +281,7 @@ export function parseAppState(value: unknown): AppState | null {
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
     conversations?: ConversationsState;
+    retros?: RetrosState;
   } = {};
 
   const geometry = parseWindowGeometry(value['window']);
@@ -301,6 +307,10 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedConversations = parseConversationsState(value['conversations']);
   if (parsedConversations !== null) {
     state.conversations = parsedConversations;
+  }
+  const parsedRetros = parseRetrosState(value['retros']);
+  if (parsedRetros !== null) {
+    state.retros = parsedRetros;
   }
 
   return state;
@@ -369,6 +379,7 @@ export function mergeAppState(
     readonly attachments?: AttachmentsState;
     readonly questionnaires?: QuestionnairesState;
     readonly conversations?: ConversationsState;
+    readonly retros?: RetrosState;
   },
 ): AppState {
   const window = patch.window ?? current?.window;
@@ -376,12 +387,14 @@ export function mergeAppState(
   const attachments = patch.attachments ?? current?.attachments;
   const questionnaires = patch.questionnaires ?? current?.questionnaires;
   const conversations = patch.conversations ?? current?.conversations;
+  const retros = patch.retros ?? current?.retros;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
     conversations?: ConversationsState;
+    retros?: RetrosState;
   } = {};
   if (window !== undefined) {
     next.window = window;
@@ -397,6 +410,9 @@ export function mergeAppState(
   }
   if (conversations !== undefined) {
     next.conversations = conversations;
+  }
+  if (retros !== undefined) {
+    next.retros = retros;
   }
   return next;
 }
@@ -424,6 +440,9 @@ export function createStateStore(
     getConversations() {
       return readState()?.conversations ?? null;
     },
+    getRetros() {
+      return readState()?.retros ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
@@ -438,6 +457,9 @@ export function createStateStore(
     },
     saveConversations(conversations) {
       return writeAppState(statePath, mergeAppState(readState(), { conversations }), logError);
+    },
+    saveRetros(retros) {
+      return writeAppState(statePath, mergeAppState(readState(), { retros }), logError);
     },
   };
 }

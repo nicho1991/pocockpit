@@ -19,6 +19,13 @@ import { createWorkingDirectoryPicker } from './project-picker';
 import { runCommand } from './project-repos';
 import { registerQuestionnaireBridge } from './questionnaire-bridge';
 import { createQuestionnaireStore } from './questionnaire-store';
+import { registerRetroBridge } from './retro-bridge';
+import { createRetroStore } from './retro-store';
+import {
+  createRetroHandoffWriter,
+  resolvePiAgentDir,
+  resolveRetroHandoffsDir,
+} from './retro-handoff-writer';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
@@ -112,11 +119,16 @@ if (!hasSingleInstanceLock) {
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
     const home = homedir();
+    const piAgentDir = resolvePiAgentDir();
     const statePath = join(app.getPath('userData'), APP_STATE_FILENAME);
     const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
     const conversations = createConversationStore({ appState: stateStore, questionnaires });
+    const retros = createRetroStore({ appState: stateStore });
+    const retroHandoffWriter = createRetroHandoffWriter({
+      handoffsDir: resolveRetroHandoffsDir(),
+    });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
@@ -134,6 +146,8 @@ if (!hasSingleInstanceLock) {
       attachments,
       questionnaires,
       conversations,
+      retros,
+      retroHandoffWriter,
       spawnWorker: createUtilityProcessWorkerFactory(),
       sandboxSnapshotFor: (sessionId) =>
         workerSandboxSnapshotFor(
@@ -184,6 +198,7 @@ if (!hasSingleInstanceLock) {
     });
     const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
     const conversationBridge = registerConversationBridge(ipcMain, () => mainWindow, manager);
+    const retroBridge = registerRetroBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
@@ -238,9 +253,6 @@ if (!hasSingleInstanceLock) {
         ? join(runtimeDir, 'pocockpit-sandbox-snapshots')
         : join(home, '.cache', 'pocockpit', 'pocockpit-sandbox-snapshots');
     const systemTemp = tmpdir();
-    const configuredPiAgentDir = process.env['PI_CODING_AGENT_DIR']?.trim() ?? '';
-    const piAgentDir =
-      configuredPiAgentDir.length > 0 ? configuredPiAgentDir : join(home, '.pi', 'agent');
     const footprintScanner = createFootprintScanner({
       paths: {
         appConfigDir: userDataDir,
@@ -338,6 +350,7 @@ if (!hasSingleInstanceLock) {
     registerShutdownHook(() => {
       questionnaireBridge.dispose();
       conversationBridge.dispose();
+      retroBridge.dispose();
       themeBridge.dispose();
       footprintBridge.dispose();
       sandboxCoordinator.dispose();

@@ -33,6 +33,8 @@ import type {
   QuestionnaireRecord,
   QuestionnaireResolution,
 } from '../shared/questionnaire';
+import { resolveRetroRecord, staleRetroRecord, toPendingRetro } from '../shared/retro';
+import type { PendingRetro, RetroInput, RetroRecord, RetroResolution } from '../shared/retro';
 import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
@@ -55,12 +57,20 @@ const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = n
   // The last Conversation messages (including the silent-turn safety net) may settle as a turn ends.
   'conversation-message',
   'conversation-stats',
+  'retro-stale',
 ]);
 
 interface PendingQuestionnaireState {
   readonly id: string;
   readonly record: QuestionnaireRecord;
   readonly resolve: (record: QuestionnaireRecord) => void;
+  readonly cleanup: () => void;
+}
+
+interface PendingRetroState {
+  readonly id: string;
+  readonly record: RetroRecord;
+  readonly resolve: (record: RetroRecord) => void;
   readonly cleanup: () => void;
 }
 
@@ -116,6 +126,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
   let turnActive = false;
   let turnHadAgentMessage = false;
+  let pendingRetro: PendingRetroState | null = null;
   const pendingProjectStates = new Map<number, PendingPayloadRequest>();
   const pendingProjectNotes = new Map<number, PendingPayloadRequest>();
   const pendingProjectTldrs = new Map<number, PendingPayloadRequest>();
@@ -328,6 +339,87 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     });
   };
 
+  const settlePendingRetroStale = (): void => {
+    const current = pendingRetro;
+    if (current === null) {
+      return;
+    }
+    pendingRetro = null;
+    current.cleanup();
+    const staleRecord = staleRetroRecord(current.record, new Date().toISOString());
+    post({ type: 'retro-stale', id: current.id });
+    current.resolve(staleRecord);
+  };
+
+  const requestRetro = (input: RetroInput, signal?: AbortSignal): Promise<RetroRecord> => {
+    const record: RetroRecord = {
+      id: randomUUID(),
+      status: 'Pending',
+      ...(input.context !== undefined ? { context: input.context } : {}),
+      items: input.items.map((item) => ({
+        title: item.title,
+        finding: item.finding,
+        ...(item.recommendation !== undefined ? { recommendation: item.recommendation } : {}),
+        ...(item.acceptedFix !== undefined ? { acceptedFix: item.acceptedFix } : {}),
+      })),
+      createdAt: new Date().toISOString(),
+    };
+    if (finished || stopRequested) {
+      return Promise.resolve(staleRetroRecord(record, new Date().toISOString()));
+    }
+    if (pendingRetro !== null) {
+      return Promise.reject(new Error('A Retro is already pending in this Session.'));
+    }
+    if (signal?.aborted === true) {
+      return Promise.resolve(staleRetroRecord(record, new Date().toISOString()));
+    }
+    const pending: PendingRetro | null = toPendingRetro(record);
+    if (pending === null || !post({ type: 'retro-pending', pending })) {
+      return Promise.resolve(staleRetroRecord(record, new Date().toISOString()));
+    }
+    return new Promise<RetroRecord>((resolve) => {
+      const onAbort = (): void => {
+        if (pendingRetro?.id !== record.id) {
+          return;
+        }
+        settlePendingRetroStale();
+      };
+      const cleanup = (): void => {
+        signal?.removeEventListener('abort', onAbort);
+      };
+      pendingRetro = { id: record.id, record, resolve, cleanup };
+      if (signal !== undefined) {
+        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) {
+          onAbort();
+        }
+      }
+    });
+  };
+
+  const resolvePendingRetro = (
+    message: Extract<MainToWorkerMessage, { readonly type: 'retro-resolve' }>,
+  ): void => {
+    const current = pendingRetro;
+    if (current?.id !== message.id) {
+      return;
+    }
+    pendingRetro = null;
+    current.cleanup();
+    const resolution: RetroResolution =
+      message.outcome === 'Redone'
+        ? {
+            outcome: 'Redone',
+            fixes: message.fixes,
+            remarks: message.remarks,
+            additions: message.additions,
+          }
+        : message.outcome === 'Submitted'
+          ? { outcome: 'Submitted', fixes: message.fixes, remarks: message.remarks }
+          : { outcome: 'Dismissed' };
+    current.resolve(resolveRetroRecord(current.record, resolution, new Date().toISOString()));
+  };
+
   const resolvePendingQuestionnaire = (
     message: Extract<MainToWorkerMessage, { readonly type: 'questionnaire-resolve' }>,
   ): void => {
@@ -397,6 +489,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     finished = true;
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
+    settlePendingRetroStale();
     failPendingProjectNotes();
     failPendingProjectTldrs();
     failPendingSetProjectTldrs();
@@ -544,6 +637,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     failPendingProjectStates();
     maybePostSilentTurn();
     settlePendingQuestionnaireStale();
+    settlePendingRetroStale();
     failPendingProjectNotes();
     failPendingProjectTldrs();
     failPendingSetProjectTldrs();
@@ -583,6 +677,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestProjectState,
           requestQuestionnaire,
           requestConversationMessage,
+          requestRetro,
           requestProjectNotes,
           requestProjectTldr,
           requestSetProjectTldr,
@@ -719,6 +814,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'questionnaire-resolve':
         resolvePendingQuestionnaire(message);
+        return;
+      case 'retro-resolve':
+        resolvePendingRetro(message);
         return;
       case 'stop':
         void stopHandle();

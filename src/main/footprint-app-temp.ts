@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
 import type { FootprintItem } from '../shared/footprint';
 import type { FootprintFileSystem, FootprintPaths } from './footprint';
+import { RETRO_HANDOFFS_DIR_NAME } from './retro-handoff-writer';
 import {
   directorySizeExcluding,
   displayPath,
@@ -158,6 +159,17 @@ function appDataItems(scan: FootprintAppTempScanOptions): readonly FootprintItem
       status: 'report',
       statusLabel: FOOTPRINT_REPORT_STATUS_LABEL,
       command: `rm -r ${shellQuote(sessionsDir)}`,
+    });
+  }
+  const handoffsDir = join(appTemp.piAgentDir, RETRO_HANDOFFS_DIR_NAME);
+  if (isDirectory(fileSystem, handoffsDir)) {
+    items.push({
+      id: 'pi-handoffs',
+      path: displayPath(handoffsDir, paths.home),
+      meta: 'Retro Handoffs — durable user data, never pruned',
+      size: sizeOf(fileSystem, handoffsDir),
+      status: 'info',
+      statusLabel: 'App-owned',
     });
   }
   return items;

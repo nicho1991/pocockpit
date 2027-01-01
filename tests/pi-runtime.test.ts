@@ -17,6 +17,13 @@ import {
 } from '../src/main/questionnaire-extension';
 import { TALK_HARNESS_NOTE, TALK_TOOL_NAME } from '../src/main/conversation-extension';
 import type { ConversationMeter } from '../src/shared/conversation';
+import {
+  RETRO_HARNESS_NOTE,
+  RETRO_UNAVAILABLE_TEXT,
+  createRetroExtension,
+  RETRO_TOOL_NAME,
+} from '../src/main/retro-extension';
+import type { RetroInput, RetroRecord } from '../src/shared/retro';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
@@ -513,6 +520,7 @@ describe('startPiSession', () => {
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
       TALK_HARNESS_NOTE,
+      RETRO_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const artifactFactory = artifactExtensionFactory();
@@ -549,6 +557,7 @@ describe('startPiSession', () => {
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
       TALK_HARNESS_NOTE,
+      RETRO_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const fake = createFakeExtensionApi();
@@ -624,6 +633,7 @@ describe('startPiSession', () => {
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
       TALK_HARNESS_NOTE,
+      RETRO_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const fake = createFakeExtensionApi();
@@ -643,6 +653,96 @@ describe('startPiSession', () => {
     expect(result.isError).toBe(false);
     expect(messages).toEqual(['Working on it.']);
     await session.stop();
+  });
+
+  it('registers the Retro extension and harness note in the resource loader', async () => {
+    const inputs: RetroInput[] = [];
+    const record: RetroRecord = {
+      id: 'r-1',
+      status: 'Dismissed',
+      context: 'Wrap-up findings',
+      items: [{ title: 'Tighten the seam', finding: 'Two modules own the same state.' }],
+      createdAt: '2026-12-30T10:00:00.000Z',
+      resolvedAt: '2026-12-30T10:05:00.000Z',
+    };
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      requestRetro: (input) => {
+        inputs.push(input);
+        return Promise.resolve(record);
+      },
+    });
+    activeSessions.push(session);
+
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
+      ARTIFACT_HARNESS_NOTE,
+      QUESTIONNAIRE_HARNESS_NOTE,
+      TALK_HARNESS_NOTE,
+      RETRO_HARNESS_NOTE,
+      PROJECT_TLDR_HARNESS_NOTE,
+    ]);
+    const retroFactory = piState.resourceLoaderOptions?.extensionFactories?.find(
+      (candidate) => typeof candidate === 'function' && candidate.name === 'retroExtension',
+    );
+    if (retroFactory === undefined) {
+      throw new Error('retro extension factory was not registered');
+    }
+    const fake = createFakeExtensionApi();
+    await (retroFactory as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([RETRO_TOOL_NAME]);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('retro tool was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      { items: [{ title: 'Tighten the seam', finding: 'Two modules own the same state.' }] },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(inputs).toEqual([
+      { items: [{ title: 'Tighten the seam', finding: 'Two modules own the same state.' }] },
+    ]);
+    expect(result.isError).toBeUndefined();
+    expect(result.details).toMatchObject({ id: 'r-1', status: 'Dismissed' });
+    await session.stop();
+  });
+
+  it('rejects retro calls with a clear error when no worker requester is passed', async () => {
+    const session = await startSession();
+    const fake = createFakeExtensionApi();
+    await createRetroExtension({
+      requestRetro: () => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)),
+    })(fake.api);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('retro tool was not registered');
+    }
+
+    const result = await tool.execute(
+      'call-1',
+      { items: [{ title: 'Tighten the seam', finding: 'Two modules own the same state.' }] },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+
+    expect(result.isError).toBe(true);
+    expect(
+      result.content.map((entry) => (entry.type === 'text' ? entry.text : '')).join(''),
+    ).toContain('unavailable');
+    await session.stop();
+  });
+
+  it('appends a Retro harness note covering the tool and the severity-order rule', () => {
+    const note = RETRO_HARNESS_NOTE.toLowerCase();
+    expect(RETRO_HARNESS_NOTE).toContain(RETRO_TOOL_NAME);
+    expect(note).toContain('retro items stay in the order you present them');
+    expect(note).toContain('severity order');
+    expect(note).toContain('subagent');
+    expect(note).toContain('recommendation');
   });
 
   it('registers the Project extension with live prompt context, current_project, all_projects, project_notes, set_project_tldr and project_tldr tools', async () => {
@@ -699,6 +799,7 @@ describe('startPiSession', () => {
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
       TALK_HARNESS_NOTE,
+      RETRO_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const event = {

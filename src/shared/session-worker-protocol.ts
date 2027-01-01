@@ -9,6 +9,14 @@ import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
 import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
+import {
+  RETRO_FIX_MAX_LENGTH,
+  RETRO_MAX_ITEMS,
+  RETRO_REMARKS_MAX_LENGTH,
+  parsePendingRetro,
+  parseRetroAddition,
+} from './retro';
+import type { PendingRetro, RetroAddition } from './retro';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
 
@@ -65,6 +73,26 @@ export type MainToWorkerMessage =
       readonly answers?: readonly string[];
       readonly remarks?: string;
     }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
+      readonly outcome: 'Dismissed';
+    }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
+      readonly outcome: 'Submitted';
+      readonly fixes: readonly string[];
+      readonly remarks: string;
+    }
+  | {
+      readonly type: 'retro-resolve';
+      readonly id: string;
+      readonly outcome: 'Redone';
+      readonly fixes: readonly string[];
+      readonly remarks: string;
+      readonly additions: readonly RetroAddition[];
+    }
   | { readonly type: 'stop' };
 
 export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: 'start' }>;
@@ -85,6 +113,8 @@ export type WorkerToMainMessage =
   | { readonly type: 'questionnaire-stale'; readonly id: string }
   | { readonly type: 'conversation-message'; readonly record: ConversationRecord }
   | { readonly type: 'conversation-stats'; readonly meter: ConversationMeter }
+  | { readonly type: 'retro-pending'; readonly pending: PendingRetro }
+  | { readonly type: 'retro-stale'; readonly id: string }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
   | {
@@ -310,6 +340,62 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     }
     return null;
   }
+  if (type === 'retro-resolve') {
+    const id = value['id'];
+    const outcome = value['outcome'];
+    if (!isNonEmptyString(id)) {
+      return null;
+    }
+    if (outcome === 'Dismissed') {
+      if (
+        value['fixes'] !== undefined ||
+        value['remarks'] !== undefined ||
+        value['additions'] !== undefined
+      ) {
+        return null;
+      }
+      return { type: 'retro-resolve', id, outcome: 'Dismissed' };
+    }
+    if (outcome !== 'Redone' && outcome !== 'Submitted') {
+      return null;
+    }
+    const rawFixes = value['fixes'];
+    const rawRemarks = value['remarks'];
+    if (
+      !Array.isArray(rawFixes) ||
+      rawFixes.length > RETRO_MAX_ITEMS ||
+      typeof rawRemarks !== 'string' ||
+      rawRemarks.length > RETRO_REMARKS_MAX_LENGTH
+    ) {
+      return null;
+    }
+    const fixes: string[] = [];
+    for (const entry of rawFixes) {
+      if (typeof entry !== 'string' || entry.length > RETRO_FIX_MAX_LENGTH) {
+        return null;
+      }
+      fixes.push(entry);
+    }
+    if (outcome === 'Submitted') {
+      if (value['additions'] !== undefined) {
+        return null;
+      }
+      return { type: 'retro-resolve', id, outcome: 'Submitted', fixes, remarks: rawRemarks };
+    }
+    const rawAdditions = value['additions'];
+    if (!Array.isArray(rawAdditions)) {
+      return null;
+    }
+    const additions: RetroAddition[] = [];
+    for (const entry of rawAdditions) {
+      const addition = parseRetroAddition(entry);
+      if (addition === null) {
+        return null;
+      }
+      additions.push(addition);
+    }
+    return { type: 'retro-resolve', id, outcome: 'Redone', fixes, remarks: rawRemarks, additions };
+  }
   if (type === 'stop') {
     return { type: 'stop' };
   }
@@ -410,6 +496,14 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'conversation-stats') {
     const meter = parseConversationMeter(value['meter']);
     return meter === null ? null : { type: 'conversation-stats', meter };
+  }
+  if (type === 'retro-pending') {
+    const pending = parsePendingRetro(value['pending']);
+    return pending === null ? null : { type: 'retro-pending', pending };
+  }
+  if (type === 'retro-stale') {
+    const id = value['id'];
+    return isNonEmptyString(id) ? { type: 'retro-stale', id } : null;
   }
   if (type === 'error') {
     const message = value['message'];

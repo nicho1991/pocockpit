@@ -20,6 +20,12 @@ import { TALK_HARNESS_NOTE, createConversationExtension } from './conversation-e
 import { metersEqual } from '../shared/conversation';
 import type { ConversationMeter } from '../shared/conversation';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
+import {
+  RETRO_HARNESS_NOTE,
+  RETRO_UNAVAILABLE_TEXT,
+  createRetroExtension,
+} from './retro-extension';
+import type { RetroInput, RetroRecord } from '../shared/retro';
 import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
@@ -81,6 +87,7 @@ export interface StartPiSessionOptions {
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
   readonly requestConversationMessage?: (text: string) => void;
+  readonly requestRetro?: (input: RetroInput, signal?: AbortSignal) => Promise<RetroRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
   readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
@@ -133,6 +140,8 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     options.requestQuestionnaire ??
     (() => Promise.reject(new Error(QUESTIONNAIRE_UNAVAILABLE_TEXT)));
   const requestConversationMessage = options.requestConversationMessage ?? ((): void => undefined);
+  const requestRetro =
+    options.requestRetro ?? (() => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)));
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -174,6 +183,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             requestMessage: requestConversationMessage,
             requestQuestionnaire,
           }),
+          createRetroExtension({ requestRetro }),
           createSandboxExtension({
             readSnapshot: readSandboxSnapshot,
             ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
@@ -183,6 +193,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
           ARTIFACT_HARNESS_NOTE,
           QUESTIONNAIRE_HARNESS_NOTE,
           TALK_HARNESS_NOTE,
+          RETRO_HARNESS_NOTE,
           PROJECT_TLDR_HARNESS_NOTE,
         ],
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),

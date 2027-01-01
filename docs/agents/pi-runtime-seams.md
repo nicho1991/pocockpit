@@ -276,6 +276,39 @@ remarks? }`. `questionnaire-stale { id }` closes a pending Questionnaire when
   extension and harness note in the resource loader", plus the fail-closed
   default requester).
 
+## Retro tool, harness note, and pending-Retro settle
+
+- `createRetroExtension` is registered beside the Questionnaire extension in
+  `createRuntime`'s `extensionFactories`, so the `retro` tool is Session-scoped
+  and subagents and Sandbox children do not receive it.
+  `RETRO_HARNESS_NOTE` is appended after `QUESTIONNAIRE_HARNESS_NOTE` and
+  describes the tool plus the rule that Retro Items stay in the agent's severity
+  order.
+- The tool takes an optional context note and an ordered list of Retro Items
+  (title, finding/evidence, optional recommendation, plus an optional per-item
+  `acceptedFix` on follow-up Retros carrying the prior accepted fix), calls
+  `requestRetro(input, signal)`, and returns the settled record. A missing
+  requester fails closed with `RETRO_UNAVAILABLE_TEXT`.
+- One Retro is pending per Session at a time: the worker rejects a second
+  concurrent request, posts `retro-pending` to main, and settles `Dismissed` from
+  the correlated `retro-resolve { id, outcome: 'Dismissed' }`. `retro-stale { id }`
+  closes a pending Retro when the Session aborts, stops, exits or the worker
+  runtime is disposed. The Session Manager records the Pending Retro in the
+  Retro store, overlays it on the Session summary, and marks it Stale on Session
+  end, worker exit, archive, stop, or replacement; a new Pending Retro supersedes
+  an older Pending Retro for the same Session.
+- Source: `src/main/retro-extension.ts`, `src/shared/retro.ts`,
+  `src/shared/retro-handoff.ts`, `src/main/retro-handoff-writer.ts`,
+  `src/main/retro-store.ts`, `src/main/retro-bridge.ts`,
+  `src/main/session-worker.ts`, `src/main/session-manager.ts`,
+  `src/main/pi-runtime.ts`, `src/shared/session-worker-protocol.ts`.
+- Tests: `tests/retro-extension.test.ts`, `tests/retro.test.ts`,
+  `tests/retro-handoff.test.ts`, `tests/retro-handoff-writer.test.ts`,
+  `tests/retro-store.test.ts`, `tests/retro-bridge.test.ts`,
+  `tests/retro-preload.test.ts`, `tests/session-worker.test.ts`,
+  `tests/session-worker-protocol.test.ts`, `tests/session-manager.test.ts`,
+  `tests/pi-runtime.test.ts`, `tests/renderer-retros.test.ts`.
+
 ## All `sandbox_*` tools are registered per Session and fail closed
 
 - Every Session worker's pi runtime registers `sandbox_status` plus the thirteen
