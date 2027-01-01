@@ -11,6 +11,7 @@ import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
   PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../shared/project-context';
 import type { ProjectStateFilter } from '../shared/project-context';
@@ -61,6 +62,7 @@ interface PendingPayloadRequest {
 export const DEFAULT_PROJECT_STATE_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_NOTES_TIMEOUT_MS = 5000;
 export const DEFAULT_PROJECT_TLDR_TIMEOUT_MS = 5000;
+export const DEFAULT_SET_PROJECT_TLDR_TIMEOUT_MS = 5000;
 
 export type SessionStarter = (options: StartPiSessionOptions) => Promise<PiSessionHandle>;
 
@@ -71,6 +73,7 @@ export interface SessionWorkerOptions {
   readonly projectStateTimeoutMs?: number;
   readonly projectNotesTimeoutMs?: number;
   readonly projectTldrTimeoutMs?: number;
+  readonly setProjectTldrTimeoutMs?: number;
 }
 
 export interface SessionWorkerRuntime {
@@ -98,12 +101,14 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let nextProjectStateRequestId = 1;
   let nextProjectNotesRequestId = 1;
   let nextProjectTldrRequestId = 1;
+  let nextSetProjectTldrRequestId = 1;
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
   let pendingTldrRefresh: { readonly brief: string | null } | null = null;
   const pendingProjectStates = new Map<number, PendingPayloadRequest>();
   const pendingProjectNotes = new Map<number, PendingPayloadRequest>();
   const pendingProjectTldrs = new Map<number, PendingPayloadRequest>();
+  const pendingSetProjectTldrs = new Map<number, PendingPayloadRequest>();
 
   const post = (message: WorkerToMainMessage): boolean => {
     if (finished && !DELIVERABLE_AFTER_EXIT_TYPES.has(message.type)) {
@@ -139,6 +144,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
 
   const failPendingProjectTldrs = (): void => {
     failPendingPayloads(pendingProjectTldrs, PROJECT_TLDR_UNAVAILABLE_TEXT);
+  };
+
+  const failPendingSetProjectTldrs = (): void => {
+    failPendingPayloads(pendingSetProjectTldrs, PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT);
   };
 
   const requestProjectPayload = (
@@ -319,6 +328,19 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       (requestId) => ({ type: 'project-tldr-request', requestId }),
     );
 
+  const requestSetProjectTldr = (paragraph: string): Promise<string> =>
+    requestProjectPayload(
+      pendingSetProjectTldrs,
+      () => {
+        const requestId = nextSetProjectTldrRequestId;
+        nextSetProjectTldrRequestId += 1;
+        return requestId;
+      },
+      PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
+      options.setProjectTldrTimeoutMs ?? DEFAULT_SET_PROJECT_TLDR_TIMEOUT_MS,
+      (requestId) => ({ type: 'set-project-tldr-request', requestId, paragraph }),
+    );
+
   const markProjectTldrRefresh = (brief?: string): void => {
     if (finished || stopRequested) {
       return;
@@ -337,6 +359,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
     failPendingProjectTldrs();
+    failPendingSetProjectTldrs();
     post({ type: 'exited', code });
     terminal?.close();
     exitProcess(code);
@@ -462,6 +485,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
     failPendingProjectTldrs();
+    failPendingSetProjectTldrs();
     await queueOps;
     await renameOps;
     stopping = true;
@@ -499,6 +523,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestQuestionnaire,
           requestProjectNotes,
           requestProjectTldr,
+          requestSetProjectTldr,
           markProjectTldrRefresh,
           onAgentTempDir: (dir) => {
             post({ type: 'agent-temp', agentTempDir: dir });
@@ -560,6 +585,16 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
             .get(record.requestId)
             ?.reject(new Error(PROJECT_TLDR_UNAVAILABLE_TEXT));
         }
+        if (
+          record.type === 'set-project-tldr-response' &&
+          typeof record.requestId === 'number' &&
+          Number.isInteger(record.requestId) &&
+          record.requestId > 0
+        ) {
+          pendingSetProjectTldrs
+            .get(record.requestId)
+            ?.reject(new Error(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT));
+        }
       }
       return;
     }
@@ -601,6 +636,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       }
       case 'project-tldr-response': {
         const pending = pendingProjectTldrs.get(message.requestId);
+        if (pending !== undefined) {
+          pending.resolve(message.payload);
+        }
+        return;
+      }
+      case 'set-project-tldr-response': {
+        const pending = pendingSetProjectTldrs.get(message.requestId);
         if (pending !== undefined) {
           pending.resolve(message.payload);
         }

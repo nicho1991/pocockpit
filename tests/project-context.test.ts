@@ -8,8 +8,10 @@ import {
   buildProjectNotesPayload,
   buildProjectStatePayload,
   buildProjectTldrPayload,
+  buildProjectTldrSavePayload,
   parseProjectNotesPayload,
   parseProjectTldrPayload,
+  parseProjectTldrSavePayload,
   projectNotesText,
   projectPromptContext,
   projectTldrText,
@@ -649,6 +651,31 @@ describe('Project TLDR tool payload, parser and text', () => {
       }),
     ).toBe('Project "Empty" has no TL;DR yet.');
     expect(projectTldrText({ status: 'ungrouped' })).toBe(PROJECT_TLDR_UNGROUPED_TEXT);
+  });
+});
+
+describe('Project TLDR save payload', () => {
+  it('round-trips saved, ungrouped and failed statuses', () => {
+    for (const status of ['saved', 'ungrouped', 'failed'] as const) {
+      const payload = buildProjectTldrSavePayload(status);
+      expect(JSON.parse(payload)).toEqual({ status });
+      expect(parseProjectTldrSavePayload(payload)).toBe(status);
+    }
+  });
+
+  it('rejects malformed save payloads', () => {
+    for (const text of [
+      '',
+      'not json',
+      '{}',
+      '[]',
+      'null',
+      '{"status":"unknown"}',
+      '{"status":7}',
+      '{"status":true}',
+    ]) {
+      expect(parseProjectTldrSavePayload(text)).toBeNull();
+    }
   });
 });
 

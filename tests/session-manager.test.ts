@@ -3973,6 +3973,24 @@ describe('Session Manager project_tldr requests', () => {
     return JSON.parse(response.payload) as ProjectTldrLike;
   }
 
+  function setProjectTldrRequest(
+    worker: FakeWorker | undefined,
+    requestId: number,
+    paragraph: string,
+  ): { readonly status: string } {
+    if (worker === undefined) {
+      throw new Error('expected a worker');
+    }
+    worker.emit({ type: 'set-project-tldr-request', requestId, paragraph });
+    const response = worker.sent.find(
+      (message) => message.type === 'set-project-tldr-response' && message.requestId === requestId,
+    );
+    if (response?.type !== 'set-project-tldr-response') {
+      throw new Error('expected a set-project-tldr response');
+    }
+    return JSON.parse(response.payload) as { readonly status: string };
+  }
+
   function seedTldrState(statePath: string): void {
     writeFileSync(
       statePath,
@@ -4131,6 +4149,97 @@ describe('Session Manager project_tldr requests', () => {
     expect(
       alpha?.sent.some(
         (message) => message.type === 'project-tldr-response' && message.requestId === 5,
+      ),
+    ).toBe(false);
+  });
+
+  it('saves set-project-tldr paragraphs into the live catalog, state.json and a catalog broadcast', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_plain');
+    const before = harness.notifyCount();
+    const paragraph =
+      'Ledger sync ships payout reconciliation and monthly close reporting across teams.';
+
+    expect(setProjectTldrRequest(alpha, 20, `  ${paragraph}  `)).toEqual({ status: 'saved' });
+
+    expect(harness.notifyCount()).toBe(before + 1);
+    expect(
+      harness.manager.snapshot().projects.find((project) => project.id === 'p_plain')?.tldr,
+    ).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    expect(
+      readAppState(harness.statePath, () => undefined)?.catalog?.projects.find(
+        (project) => project.id === 'p_plain',
+      )?.tldr,
+    ).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    expect(projectTldrRequest(alpha, 21)).toEqual({
+      status: 'project',
+      project: { id: 'p_plain', name: 'Plain' },
+      paragraph,
+    });
+  });
+
+  it('rejects an invalid set-project-tldr paragraph without saving or broadcasting', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_plain');
+    const before = harness.notifyCount();
+    const tooLong = Array.from({ length: 41 }, (_value, index) => `word${String(index + 1)}`).join(
+      ' ',
+    );
+
+    expect(setProjectTldrRequest(alpha, 22, tooLong)).toEqual({ status: 'failed' });
+    expect(setProjectTldrRequest(alpha, 23, 'TL;DR: Ships the ledger sync.')).toEqual({
+      status: 'failed',
+    });
+    expect(harness.notifyCount()).toBe(before);
+    expect(
+      harness.manager.snapshot().projects.find((project) => project.id === 'p_plain')?.tldr,
+    ).toBeUndefined();
+  });
+
+  it('answers ungrouped set-project-tldr requests without saving or broadcasting', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const before = harness.notifyCount();
+
+    expect(
+      setProjectTldrRequest(alpha, 24, 'Ledger sync ships payout reconciliation across teams.'),
+    ).toEqual({ status: 'ungrouped' });
+    expect(harness.notifyCount()).toBe(before);
+    expect(
+      harness.manager.snapshot().projects.find((project) => project.id === 'p_tldr')?.tldr,
+    ).toEqual({ paragraph: PARAGRAPH, lastAttempt: 'succeeded' });
+  });
+
+  it('ignores non-positive set-project-tldr request ids and does not answer after the worker exits', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_tldr');
+    alpha?.emit({
+      type: 'set-project-tldr-request',
+      requestId: 0,
+      paragraph: 'Ledger sync ships payout reconciliation across teams.',
+    });
+    expect(alpha?.sent.some((message) => message.type === 'set-project-tldr-response')).toBe(false);
+
+    alpha?.emitExit(1);
+    alpha?.emit({
+      type: 'set-project-tldr-request',
+      requestId: 25,
+      paragraph: 'Ledger sync ships payout reconciliation across teams.',
+    });
+    expect(
+      alpha?.sent.some(
+        (message) => message.type === 'set-project-tldr-response' && message.requestId === 25,
       ),
     ).toBe(false);
   });

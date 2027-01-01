@@ -33,7 +33,9 @@ import {
   buildProjectNotesPayload,
   buildProjectStatePayload,
   buildProjectTldrPayload,
+  buildProjectTldrSavePayload,
 } from '../shared/project-context';
+import { validateProjectTldrParagraph } from '../shared/project-tldr';
 import { createProjectTldrCoordinator } from './project-tldr-coordinator';
 import type { ProjectTldrWriterRunner } from './project-tldr-coordinator';
 import { defaultProjectTldrWriterRunner } from './project-tldr-writer-host';
@@ -600,6 +602,45 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         try {
           runtime.worker.postMessage({
             type: 'project-tldr-response',
+            requestId: message.requestId,
+            payload,
+          });
+        } catch {
+          // The worker channel may already be closed.
+        }
+        return;
+      }
+      if (message.type === 'set-project-tldr-request') {
+        if (message.requestId <= 0) {
+          return;
+        }
+        let payload: string;
+        try {
+          const catalog = snapshot();
+          const session = catalog.sessions.find((entry) => entry.id === sessionId);
+          const projectId = session?.projectId ?? null;
+          const project =
+            projectId === null
+              ? undefined
+              : catalog.projects.find((entry) => entry.id === projectId);
+          if (project === undefined) {
+            payload = buildProjectTldrSavePayload('ungrouped');
+          } else {
+            const paragraph = validateProjectTldrParagraph(message.paragraph);
+            if (paragraph === null) {
+              payload = buildProjectTldrSavePayload('failed');
+            } else {
+              store.setProjectTldr(project.id, { paragraph, lastAttempt: 'succeeded' });
+              notifyCatalog();
+              payload = buildProjectTldrSavePayload('saved');
+            }
+          }
+        } catch {
+          payload = buildProjectTldrSavePayload('failed');
+        }
+        try {
+          runtime.worker.postMessage({
+            type: 'set-project-tldr-response',
             requestId: message.requestId,
             payload,
           });

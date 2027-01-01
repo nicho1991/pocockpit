@@ -7,6 +7,7 @@ import type { PiSessionEvent, PiSessionHandle } from '../src/main/pi-runtime';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
   PROJECT_STATE_UNAVAILABLE_TEXT,
+  PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
   PROJECT_TLDR_UNAVAILABLE_TEXT,
 } from '../src/shared/project-context';
 import type { ProjectSummary } from '../src/shared/project';
@@ -57,6 +58,7 @@ interface FakeSession {
     ) => Promise<QuestionnaireRecord>;
     readonly requestProjectNotes?: () => Promise<string>;
     readonly requestProjectTldr?: () => Promise<string>;
+    readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
     readonly markProjectTldrRefresh?: (brief?: string) => void;
     readonly onAgentTempDir?: (dir: string) => void;
   };
@@ -1520,6 +1522,142 @@ describe('Session Worker wrapper', () => {
       PROJECT_TLDR_UNAVAILABLE_TEXT,
     );
     expect(port.sent.filter((message) => message.type === 'project-tldr-request')).toEqual([]);
+  });
+
+  it('round-trips a correlated set-project-tldr request and response payload', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const requestSetProjectTldr = sessions[0]?.options.requestSetProjectTldr;
+    if (requestSetProjectTldr === undefined) {
+      throw new Error('worker did not pass a set_project_tldr requester to pi');
+    }
+
+    const first = requestSetProjectTldr('Ledger sync ships reconciliations.');
+    const second = requestSetProjectTldr('Marker CLI renders board snapshots.');
+    const requests = port.sent.flatMap((message) =>
+      message.type === 'set-project-tldr-request' ? [message] : [],
+    );
+    expect(requests).toHaveLength(2);
+    const [firstRequest, secondRequest] = requests;
+    if (firstRequest === undefined || secondRequest === undefined) {
+      throw new Error('expected set-project-tldr requests');
+    }
+    expect(firstRequest.requestId).toBeGreaterThan(0);
+    expect(secondRequest.requestId).toBeGreaterThan(firstRequest.requestId);
+    expect(firstRequest.paragraph).toBe('Ledger sync ships reconciliations.');
+    expect(secondRequest.paragraph).toBe('Marker CLI renders board snapshots.');
+
+    port.emit({
+      type: 'set-project-tldr-response',
+      requestId: secondRequest.requestId,
+      payload: '{"status":"saved"}',
+    });
+    await expect(second).resolves.toBe('{"status":"saved"}');
+
+    port.emit({
+      type: 'set-project-tldr-response',
+      requestId: firstRequest.requestId,
+      payload: '{"status":"failed"}',
+    });
+    await expect(first).resolves.toBe('{"status":"failed"}');
+  });
+
+  it('rejects a set-project-tldr request on a bounded timeout', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({
+      port,
+      startSession,
+      exitProcess: () => undefined,
+      setProjectTldrTimeoutMs: 5,
+    });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestSetProjectTldr?.(
+      'Ledger sync ships reconciliations.',
+    );
+
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT);
+    expect(port.sent.filter((message) => message.type === 'set-project-tldr-request')).toHaveLength(
+      1,
+    );
+  });
+
+  it('rejects a pending set-project-tldr request on a malformed response', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+    const pending = sessions[0]?.options.requestSetProjectTldr?.(
+      'Ledger sync ships reconciliations.',
+    );
+    const request = port.sent.find((message) => message.type === 'set-project-tldr-request');
+    if (request?.type !== 'set-project-tldr-request') {
+      throw new Error('expected a set-project-tldr request');
+    }
+
+    port.emit({
+      type: 'set-project-tldr-response',
+      requestId: request.requestId,
+      payload: '',
+    } as unknown as MainToWorkerMessage);
+
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT);
+  });
+
+  it('rejects pending and later set-project-tldr requests after the worker stops or exits', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const requestSetProjectTldr = sessions[0]?.options.requestSetProjectTldr;
+    if (requestSetProjectTldr === undefined) {
+      throw new Error('worker did not pass a set_project_tldr requester to pi');
+    }
+    const pending = requestSetProjectTldr('Ledger sync ships reconciliations.');
+    const request = port.sent.find((message) => message.type === 'set-project-tldr-request');
+    if (request?.type !== 'set-project-tldr-request') {
+      throw new Error('expected a set-project-tldr request');
+    }
+    port.emit({
+      type: 'set-project-tldr-response',
+      requestId: request.requestId + 1,
+      payload: '{"status":"saved"}',
+    });
+
+    port.emit({ type: 'stop' });
+    await expect(pending).rejects.toThrow(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT);
+    await tick();
+    expect(exits).toEqual([0]);
+
+    await expect(requestSetProjectTldr('Ledger sync ships reconciliations.')).rejects.toThrow(
+      PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT,
+    );
+  });
+
+  it('rejects a set-project-tldr request when the worker has already exited', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    sessions[0]?.resolveDone();
+    await tick();
+    port.sent.length = 0;
+
+    await expect(
+      sessions[0]?.options.requestSetProjectTldr?.('Ledger sync ships reconciliations.'),
+    ).rejects.toThrow(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT);
+    expect(port.sent.filter((message) => message.type === 'set-project-tldr-request')).toEqual([]);
   });
 
   it('reports one turn-complete per settled main-agent turn with any material-change mark and brief', async () => {

@@ -162,6 +162,51 @@ describe('Project TLDR persistence', () => {
     ]);
   });
 
+  it('persists a set_project_tldr save as a succeeded record and reloads it', async () => {
+    const statePath = tempStatePath();
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        catalog: {
+          version: 4,
+          projects: [
+            {
+              id: 'p_one',
+              name: 'Payout reconciliation',
+              notes: '',
+              archived: false,
+              directory: '/work/payout',
+              branch: 'feat/teal-kyoto-otter',
+              initialRepoPaths: [],
+            },
+          ],
+          sessions: [],
+        },
+      }),
+    );
+    const store = createSessionStore({
+      appState: createStateStore(statePath, () => undefined),
+      discover,
+    });
+    const paragraph = 'Ledger sync ships payout reconciliation for live Stripe payouts.';
+    const catalog = await store.refresh();
+    expect(catalog.projects[0]?.tldr).toBeUndefined();
+
+    const updated = store.setProjectTldr('p_one', { paragraph, lastAttempt: 'succeeded' });
+    expect(updated.projects[0]?.tldr).toEqual({ paragraph, lastAttempt: 'succeeded' });
+    expect(readAppState(statePath, () => undefined)?.catalog?.projects[0]?.tldr).toEqual({
+      paragraph,
+      lastAttempt: 'succeeded',
+    });
+
+    const reloaded = createSessionStore({
+      appState: createStateStore(statePath, () => undefined),
+      discover,
+    });
+    const next = await reloaded.refresh();
+    expect(next.projects[0]?.tldr).toEqual({ paragraph, lastAttempt: 'succeeded' });
+  });
+
   it('never persists live updating state and ignores a stray updating field on load', async () => {
     const statePath = tempStatePath();
     writeFileSync(

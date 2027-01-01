@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { prepareSandboxAgentDir } from '../src/main/sandbox-agent-dir';
+import { PROJECT_TLDR_AGENT_MARKDOWN } from '../src/main/project-tldr-agent';
 import { SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
 
 const cleanups: (() => void)[] = [];
@@ -40,7 +41,13 @@ function writeAgent(directory: string, fileName: string, contents: string): void
 
 interface DiscoveredAgentLike {
   readonly name: string;
+  readonly description?: string;
   readonly tools?: readonly string[];
+  readonly systemPromptMode?: string;
+  readonly inheritProjectContext?: boolean;
+  readonly inheritSkills?: boolean;
+  readonly systemPrompt?: string;
+  readonly thinking?: string | boolean;
 }
 
 interface AgentsModule {
@@ -378,5 +385,143 @@ describe('Sandbox subagent agent-dir overlay', () => {
     overlay.dispose();
     expect(process.env['PI_CODING_AGENT_DIR']).toBe(previousAgentDir);
     expect(() => readFileSync(path.join(overlayPath, 'settings.json'), 'utf8')).toThrow();
+  });
+
+  it('writes the bundled project-tldr agent into a real overlay agents dir and symlinks user agents', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    const projectDir = tempDir('pocockpit-agent-project-');
+    const userAgentSource =
+      '---\nname: user-listing-agent\ndescription: Lists things\ntools: read\n---\nUser agent.\n';
+    const shadowedSource = '---\nname: project-tldr\ntools: read\n---\nUser copy.\n';
+    writeAgent(sourceAgentDir, 'agents/user-listing-agent.md', userAgentSource);
+    writeAgent(sourceAgentDir, 'agents/project-tldr.md', shadowedSource);
+    const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
+    cleanups.push(() => {
+      if (previousAgentDir === undefined) {
+        delete process.env['PI_CODING_AGENT_DIR'];
+      } else {
+        process.env['PI_CODING_AGENT_DIR'] = previousAgentDir;
+      }
+    });
+
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: projectDir,
+      overlayRoot,
+      packageRoot,
+    });
+    cleanups.push(() => {
+      overlay.dispose();
+    });
+
+    const overlayAgents = path.join(overlay.path, 'agents');
+    expect(lstatSync(overlayAgents).isDirectory()).toBe(true);
+    expect(lstatSync(overlayAgents).isSymbolicLink()).toBe(false);
+    expect(lstatSync(path.join(overlayAgents, 'user-listing-agent.md')).isSymbolicLink()).toBe(
+      true,
+    );
+    expect(readFileSync(path.join(overlayAgents, 'user-listing-agent.md'), 'utf8')).toBe(
+      userAgentSource,
+    );
+    expect(readFileSync(path.join(overlayAgents, 'project-tldr.md'), 'utf8')).toBe(
+      PROJECT_TLDR_AGENT_MARKDOWN,
+    );
+    expect(readFileSync(path.join(sourceAgentDir, 'agents/project-tldr.md'), 'utf8')).toBe(
+      shadowedSource,
+    );
+    const settings = JSON.parse(readFileSync(path.join(overlay.path, 'settings.json'), 'utf8')) as {
+      readonly subagents: {
+        readonly agentOverrides: Record<string, { readonly tools?: readonly string[] }>;
+      };
+    };
+    expect(settings.subagents.agentOverrides['project-tldr']?.tools).toEqual([
+      'read',
+      'grep',
+      'find',
+      'ls',
+      'bash',
+      ...SANDBOX_TOOL_NAMES,
+    ]);
+  });
+
+  it('creates the overlay agents dir without creating a real user agents dir', () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
+    cleanups.push(() => {
+      if (previousAgentDir === undefined) {
+        delete process.env['PI_CODING_AGENT_DIR'];
+      } else {
+        process.env['PI_CODING_AGENT_DIR'] = previousAgentDir;
+      }
+    });
+
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: tempDir('pocockpit-agent-project-'),
+      overlayRoot,
+      packageRoot,
+    });
+    cleanups.push(() => {
+      overlay.dispose();
+    });
+
+    expect(lstatSync(path.join(overlay.path, 'agents')).isDirectory()).toBe(true);
+    expect(readFileSync(path.join(overlay.path, 'agents/project-tldr.md'), 'utf8')).toBe(
+      PROJECT_TLDR_AGENT_MARKDOWN,
+    );
+    expect(() => readdirSync(path.join(sourceAgentDir, 'agents'))).toThrow();
+  });
+
+  it('discovers the bundled project-tldr agent with overridden Sandbox tools through the overlay', async () => {
+    const sourceAgentDir = tempDir('pocockpit-agent-src-');
+    const overlayRoot = tempDir('pocockpit-agent-overlay-');
+    const projectDir = tempDir('pocockpit-agent-project-');
+    writeAgent(
+      sourceAgentDir,
+      'agents/user-listing-agent.md',
+      '---\nname: user-listing-agent\ndescription: Lists things\ntools: read\n---\nUser agent.\n',
+    );
+    const previousAgentDir = process.env['PI_CODING_AGENT_DIR'];
+    cleanups.push(() => {
+      if (previousAgentDir === undefined) {
+        delete process.env['PI_CODING_AGENT_DIR'];
+      } else {
+        process.env['PI_CODING_AGENT_DIR'] = previousAgentDir;
+      }
+    });
+
+    const overlay = prepareSandboxAgentDir({
+      sourceAgentDir,
+      cwd: projectDir,
+      overlayRoot,
+      packageRoot,
+    });
+    cleanups.push(() => {
+      overlay.dispose();
+    });
+
+    const agentsModule = await importPiSubagentsAgents();
+    try {
+      agentsModule.clearAgentDiscoveryCache();
+      const discovered = agentsModule.discoverAgents(projectDir, 'user');
+      const projectTldr = discovered.agents.find((agent) => agent.name === 'project-tldr');
+      expect(projectTldr).toBeDefined();
+      expect(projectTldr?.description).toContain('what a Pocockpit Project is');
+      expect(projectTldr?.tools).toEqual(
+        expect.arrayContaining(['read', 'grep', 'find', 'ls', 'bash', ...SANDBOX_TOOL_NAMES]),
+      );
+      expect(projectTldr?.tools).not.toContain('edit');
+      expect(projectTldr?.tools).not.toContain('write');
+      expect(projectTldr?.systemPromptMode).toBe('replace');
+      expect(projectTldr?.thinking).toBe('low');
+      expect(projectTldr?.inheritProjectContext).toBe(false);
+      expect(projectTldr?.inheritSkills).toBe(false);
+      expect(projectTldr?.systemPrompt).toContain('Never mention issues, pull requests');
+      expect(discovered.agents.some((agent) => agent.name === 'user-listing-agent')).toBe(true);
+    } finally {
+      agentsModule.clearAgentDiscoveryCache();
+    }
   });
 });
