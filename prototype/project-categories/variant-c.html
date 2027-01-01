@@ -1,0 +1,1290 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit Project Categories — Variant C (Category cards + two-column body)</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --muted: #9aa3b2;
+        --hover: rgba(255, 255, 255, 0.06);
+        --selected: rgba(61, 174, 233, 0.16);
+        --accent: #3daee9;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --titlebar: #181b22;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      }
+      * {
+        box-sizing: border-box;
+        scrollbar-width: thin;
+        scrollbar-color: #2f3542 transparent;
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        font: 13px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        overflow: hidden;
+      }
+      button,
+      textarea,
+      input {
+        font: inherit;
+        color: inherit;
+      }
+      button {
+        cursor: pointer;
+      }
+      ::-webkit-scrollbar {
+        width: 9px;
+        height: 9px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #2f3542;
+        border-radius: 999px;
+        border: 2px solid transparent;
+        background-clip: padding-box;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+
+      .app {
+        height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+      .titlebar {
+        flex: 0 0 36px;
+        height: 36px;
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        background: var(--titlebar);
+        border-bottom: 1px solid var(--border);
+        user-select: none;
+      }
+      .app-icon {
+        justify-self: start;
+        margin-left: 10px;
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+        display: grid;
+        place-items: center;
+        background: var(--accent);
+        color: var(--accent-fg);
+        font-size: 10px;
+        font-weight: 800;
+      }
+      .window-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .window-controls {
+        justify-self: end;
+        display: flex;
+        align-items: stretch;
+        height: 100%;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .window-control {
+        width: 38px;
+        display: grid;
+        place-items: center;
+      }
+      .app-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+      }
+      .rail {
+        width: 56px;
+        flex: 0 0 56px;
+        background: var(--titlebar);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 10px 0 12px;
+        gap: 10px;
+      }
+      .rail-avatar {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: var(--accent);
+        color: var(--accent-fg);
+        display: grid;
+        place-items: center;
+        font-weight: 800;
+        font-size: 13px;
+        box-shadow: 0 0 0 2px var(--titlebar), 0 0 0 3.5px var(--accent);
+      }
+      .rail-add {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        border: 1px dashed var(--border-strong);
+        background: transparent;
+        color: var(--muted);
+        display: grid;
+        place-items: center;
+        font-size: 16px;
+        line-height: 1;
+      }
+      .rail-bottom {
+        margin-top: auto;
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        color: var(--muted);
+      }
+      .rail-bottom svg {
+        width: 17px;
+        height: 17px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.4;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ---------------- Sidebar ---------------- */
+      .sidebar {
+        width: 240px;
+        flex: 0 0 240px;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+        overflow-y: auto;
+        padding: 10px 8px 68px;
+      }
+      .sidebar-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 6px 10px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.05em;
+      }
+      .count-pill {
+        font-size: 10.5px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font-weight: 600;
+        letter-spacing: 0;
+      }
+      .cat-group {
+        margin-bottom: 12px;
+        padding: 0 2px;
+      }
+      .cat-group-head-wrap {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 2px 5px;
+        flex-wrap: wrap;
+      }
+      .cat-group-head {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+      }
+      .cat-group-name {
+        font-size: 11.5px;
+        font-weight: 650;
+        color: var(--text);
+      }
+      .cat-group-count {
+        font-size: 10px;
+        font-weight: 650;
+        color: var(--muted);
+        background: rgba(255, 255, 255, 0.06);
+        border-radius: 999px;
+        padding: 1px 5px;
+        line-height: 1.2;
+      }
+      .group-sublabel {
+        margin: -1px 2px 5px 4px;
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .side-list {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        padding-left: 4px;
+      }
+      .side-empty {
+        padding: 5px 8px 7px;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .session-row {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        border-radius: 6px;
+      }
+      .session-row:hover {
+        background: var(--hover);
+      }
+      .session-row.active {
+        background: var(--selected);
+      }
+      .session-focus {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        padding: 6px 4px 6px 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        text-align: left;
+        color: var(--text);
+      }
+      .session-title {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+      .session-time {
+        color: var(--muted);
+        font-size: 10.5px;
+      }
+      .session-menu {
+        flex: 0 0 24px;
+        width: 24px;
+        height: 26px;
+        align-self: center;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1;
+      }
+      .session-menu:hover {
+        background: rgba(255, 255, 255, 0.1);
+        color: var(--text);
+      }
+
+      /* ---------------- Main ---------------- */
+      .main {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--bg);
+      }
+      .main-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+      }
+      .session-header {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 16px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        min-width: 0;
+      }
+      .session-head-title {
+        font-size: 13.5px;
+        font-weight: 650;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .session-path {
+        margin-left: auto;
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .tabbar {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        padding: 0 12px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--border);
+        overflow-x: auto;
+      }
+      .tab {
+        height: 34px;
+        padding: 0 10px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12.5px;
+        white-space: nowrap;
+        cursor: default;
+      }
+      .tab.active {
+        color: var(--text);
+        font-weight: 600;
+        border-bottom-color: var(--accent);
+      }
+
+      /* ---------------- Buttons / pills / cards ---------------- */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        height: 29px;
+        padding: 0 11px;
+        border-radius: 6px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      .btn:hover {
+        background: #232833;
+      }
+      .btn:focus-visible,
+      .cat-chip:focus-visible,
+      .session-focus:focus-visible,
+      .session-menu:focus-visible,
+      .popover-item:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 1px;
+      }
+      .btn-sm {
+        height: 26px;
+        padding: 0 9px;
+        font-size: 12px;
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-fg);
+        border-color: transparent;
+        font-weight: 650;
+      }
+      .btn-primary:hover {
+        background: var(--accent);
+        filter: brightness(1.08);
+      }
+      .btn-primary:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+        filter: none;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        font-size: 10.5px;
+        line-height: 1;
+        padding: 3px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .current-pill {
+        color: var(--accent);
+        border-color: rgba(61, 174, 233, 0.38);
+        background: var(--selected);
+        font-weight: 650;
+      }
+      .branch-pill {
+        display: inline-flex;
+        align-items: center;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        padding: 3px 8px;
+        border-radius: 999px;
+        border: 1px solid var(--border-strong);
+        background: var(--surface-2);
+        color: var(--text);
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        font-size: 10.5px;
+        padding: 2px 7px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .badge-draft {
+        color: var(--amber);
+        border-color: rgba(229, 192, 123, 0.35);
+        background: rgba(229, 192, 123, 0.12);
+      }
+      .badge-pr {
+        color: var(--accent);
+        border-color: rgba(61, 174, 233, 0.35);
+        background: var(--selected);
+      }
+      .mono {
+        font-family: var(--mono);
+      }
+
+      /* ---------------- Full-width overview ---------------- */
+      .overview {
+        width: 100%;
+        padding: 22px 24px 64px;
+      }
+      .identity-strip {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        padding: 14px 16px;
+        margin-bottom: 20px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .identity-strip h1 {
+        margin: 0 6px 0 0;
+        font-size: 21px;
+        line-height: 1.2;
+        font-weight: 680;
+        letter-spacing: -0.01em;
+      }
+      .identity-dir {
+        margin-left: auto;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .section-heading {
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        font-weight: 650;
+        color: var(--text);
+      }
+      .cat-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(178px, 1fr));
+        gap: 10px;
+      }
+      .cat-card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 12px 13px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .cat-card.is-current {
+        border-color: rgba(61, 174, 233, 0.55);
+        background: linear-gradient(180deg, var(--selected), var(--surface) 58%);
+        box-shadow: inset 0 0 0 1px rgba(61, 174, 233, 0.18);
+      }
+      .cat-card-title-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .cat-card-name {
+        font-size: 13.5px;
+        font-weight: 650;
+      }
+      .cat-card-count {
+        display: flex;
+        align-items: baseline;
+        gap: 5px;
+        line-height: 1;
+      }
+      .cat-card-count .num {
+        font-size: 24px;
+        font-weight: 680;
+      }
+      .cat-card-count .unit {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .cat-card-latest {
+        color: var(--muted);
+        font-size: 11.5px;
+        min-height: 16px;
+      }
+      .cat-card .btn {
+        width: 100%;
+        margin-top: 2px;
+      }
+      .two-col {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        gap: 16px;
+        margin-top: 22px;
+        align-items: start;
+      }
+      .body-col .section + .section {
+        margin-top: 18px;
+      }
+      .card-pad {
+        padding: 12px 14px;
+      }
+      .tldr {
+        margin: 0;
+        line-height: 1.5;
+      }
+      .note-input {
+        width: 100%;
+        min-height: 76px;
+        resize: vertical;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 9px 11px;
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 12px;
+        line-height: 1.45;
+        outline: none;
+      }
+      .note-input:focus,
+      .prompt-input:focus {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px rgba(61, 174, 233, 0.18);
+      }
+      .repo-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border-top: 1px solid var(--border);
+      }
+      .repo-row:first-child {
+        border-top: 0;
+      }
+      .repo-name {
+        min-width: 86px;
+        font-weight: 650;
+        font-size: 12.5px;
+      }
+      .repo-right {
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      @media (max-width: 900px) {
+        .two-col {
+          grid-template-columns: 1fr;
+        }
+        .identity-dir {
+          margin-left: 0;
+          width: 100%;
+        }
+      }
+
+      /* ---------------- Draft Session ---------------- */
+      .draft-wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        padding: 26px 24px 64px;
+      }
+      .draft-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 14px;
+      }
+      .draft-title {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 680;
+      }
+      .draft-fields {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .meta-chip,
+      .cat-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-height: 29px;
+        padding: 5px 9px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+      .meta-label {
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .meta-value {
+        font-size: 12px;
+        color: var(--text);
+      }
+      .cat-chip {
+        border-color: rgba(61, 174, 233, 0.42);
+        background: var(--selected);
+      }
+      .cat-chip:hover {
+        border-color: var(--accent);
+      }
+      .cat-chip-value {
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .chip-change {
+        margin-left: 2px;
+        color: var(--accent);
+        font-size: 11.5px;
+      }
+      .composer-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 12px;
+      }
+      .composer-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-start;
+        gap: 8px;
+        padding-bottom: 10px;
+        margin-bottom: 10px;
+        border-bottom: 1px solid var(--border);
+      }
+      .prompt-input {
+        width: 100%;
+        min-height: 150px;
+        resize: vertical;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        padding: 10px 12px;
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 12.5px;
+        line-height: 1.45;
+        outline: none;
+      }
+      .draft-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 10px;
+      }
+      .draft-hint {
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .sandbox-optin {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        margin-top: 12px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        cursor: pointer;
+      }
+      .sandbox-optin.checked {
+        border-color: rgba(61, 174, 233, 0.4);
+        background: var(--selected);
+      }
+      .sandbox-optin input {
+        margin: 2px 0 0;
+        width: 14px;
+        height: 14px;
+        accent-color: var(--accent);
+      }
+      .optin-text {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .optin-title {
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+      .optin-sub {
+        font-size: 11.5px;
+        color: var(--muted);
+      }
+
+      /* ---------------- Popover menus ---------------- */
+      .popover {
+        position: fixed;
+        z-index: 1000;
+        min-width: 184px;
+        padding: 5px;
+        background: var(--surface-2);
+        border: 1px solid var(--border-strong);
+        border-radius: 9px;
+        box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+      }
+      .popover-heading {
+        padding: 5px 8px 6px;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 650;
+      }
+      .popover-item {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 14px;
+        padding: 6px 8px;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12.5px;
+        text-align: left;
+      }
+      .popover-item:hover {
+        background: var(--hover);
+      }
+      .popover-item.is-current {
+        color: var(--accent);
+      }
+      .popover-check {
+        color: var(--accent);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="titlebar">
+        <div class="app-icon" aria-hidden="true">P</div>
+        <div class="window-title">Pocock workflow in Projects — Pocockpit</div>
+        <div class="window-controls" aria-hidden="true">
+          <span class="window-control">–</span>
+          <span class="window-control">□</span>
+          <span class="window-control">×</span>
+        </div>
+      </header>
+      <div class="app-body">
+        <nav class="rail" aria-label="Projects (decoration)">
+          <div class="rail-avatar" title="Pocock workflow in Projects">P</div>
+          <div class="rail-add" aria-hidden="true">+</div>
+          <div class="rail-bottom" aria-hidden="true">
+            <svg viewBox="0 0 24 24">
+              <path d="M4 7.5h16v12H4z" />
+              <path d="M3 4.5h18v3H3z" />
+              <path d="M9.5 11.5h5" />
+            </svg>
+          </div>
+        </nav>
+        <aside class="sidebar" id="sidebar" aria-label="Sessions grouped by Category"></aside>
+        <main class="main" id="main"></main>
+      </div>
+    </div>
+    <script>
+      const CATEGORIES = [
+        { id: "explore", name: "Explore", skill: "grill-with-docs" },
+        { id: "prototype", name: "Prototype", skill: "prototype" },
+        { id: "spec", name: "Spec", skill: "to-spec" },
+        { id: "implement", name: "Implement", skill: "implement-spec" },
+        { id: "retro", name: "Retro", skill: "retro" }
+      ];
+      const CATEGORY_IDS = CATEGORIES.map((category) => category.id);
+      const PROJECT = {
+        name: "Pocock workflow in Projects",
+        branch: "feat/coral-oslo-lynx",
+        directory: "/home/nicholas/workspace",
+        tldr: "Planning a simple guided Pocock workflow inside Pocockpit Projects: five fixed Categories, a Project Overview that spawns Category Sessions, and a Category-grouped Sidebar.",
+        note: "/skill:wayfinder map #140 is the source of truth. V1 drops stages, evidence, rounds, and the timeline."
+      };
+      const SEED_SESSIONS = [
+        { id: "s1", title: "Grilling: Simplify guided workflow to simple Categories v1", category: "explore", minutes: 240, time: "4h ago" },
+        { id: "s2", title: "Research: Harness observation surfaces", category: "explore", minutes: 1440, time: "Yesterday" },
+        { id: "s3", title: "Research: Project notes", category: "explore", minutes: 4320, time: "3d ago" },
+        { id: "s4", title: "Prototype: Simple Category overview, spawn, and grouped Sidebar", category: "prototype", minutes: 35, time: "35m ago" },
+        { id: "s5", title: "Prototype: Project overview UI", category: "prototype", minutes: 2880, time: "2d ago" },
+        { id: "s6", title: "Grilling: Assemble simple Categories implementation spec", category: "spec", minutes: 1440, time: "1d ago" },
+        { id: "s7", title: "Implement: Project TLDR refresh", category: "implement", minutes: 7200, time: "5d ago" },
+        { id: "s8", title: "Session: Investigate build flake", category: "other", minutes: 8640, time: "6d ago" },
+        { id: "s9", title: "Session: Update README", category: "other", minutes: 20160, time: "2w ago" }
+      ];
+
+      const sidebarEl = document.getElementById("sidebar");
+      const mainEl = document.getElementById("main");
+      let popoverEl = null;
+
+      function esc(value) {
+        return String(value).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+      }
+      function categoryById(id) {
+        return CATEGORIES.find((category) => category.id === id) || null;
+      }
+      function skillPrompt(categoryId) {
+        return `/skill:${categoryById(categoryId).skill}`;
+      }
+      function createInitialState(scenario) {
+        const sessions = scenario === "empty" ? [] : SEED_SESSIONS.map((session) => ({ ...session }));
+        const state = {
+          sessions,
+          focusedId: scenario === "empty" || scenario === "mainpane" ? null : "s4",
+          note: PROJECT.note,
+          draft: null
+        };
+        if (scenario === "spawn") {
+          state.draft = { category: "explore", prompt: skillPrompt("explore"), sandboxChecked: false };
+        }
+        return state;
+      }
+      const scenario = new URLSearchParams(location.search).get("screen") || "overview";
+      const state = createInitialState(scenario);
+
+      function sessionsIn(categoryId) {
+        return state.sessions
+          .filter((session) => session.category === categoryId)
+          .sort((a, b) => a.minutes - b.minutes);
+      }
+      function countIn(categoryId) {
+        return sessionsIn(categoryId).length;
+      }
+      function latestIn(categoryId) {
+        const sorted = sessionsIn(categoryId);
+        return sorted.length ? sorted[0].time : "No Sessions yet";
+      }
+      function currentCategory() {
+        const inCategories = state.sessions.filter((session) => CATEGORY_IDS.includes(session.category));
+        if (inCategories.length === 0) return null;
+        return inCategories.reduce((latest, session) => (session.minutes < latest.minutes ? session : latest)).category;
+      }
+      function countLabel(count) {
+        return `${count} ${count === 1 ? "Session" : "Sessions"}`;
+      }
+
+      function closePopover() {
+        if (popoverEl) {
+          popoverEl.remove();
+          popoverEl = null;
+        }
+      }
+      function openPopover(anchor, owner, kind, heading, items, current, onPick) {
+        const wasOpen = popoverEl && popoverEl.dataset.owner === owner && popoverEl.dataset.kind === kind;
+        closePopover();
+        if (wasOpen) return;
+        const menu = document.createElement("div");
+        menu.className = "popover";
+        menu.dataset.owner = owner;
+        menu.dataset.kind = kind;
+        menu.setAttribute("role", "menu");
+        const head = document.createElement("div");
+        head.className = "popover-heading";
+        head.textContent = heading;
+        menu.appendChild(head);
+        for (const item of items) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "popover-item" + (item.id === current ? " is-current" : "");
+          button.setAttribute("role", "menuitemradio");
+          button.setAttribute("aria-checked", String(item.id === current));
+          const label = document.createElement("span");
+          label.textContent = item.label;
+          button.appendChild(label);
+          if (item.id === current) {
+            const check = document.createElement("span");
+            check.className = "popover-check";
+            check.textContent = "✓";
+            check.setAttribute("aria-hidden", "true");
+            button.appendChild(check);
+          }
+          button.addEventListener("click", () => {
+            closePopover();
+            onPick(item.id);
+          });
+          menu.appendChild(button);
+        }
+        menu.style.visibility = "hidden";
+        document.body.appendChild(menu);
+        const rect = anchor.getBoundingClientRect();
+        const width = menu.offsetWidth;
+        const height = menu.offsetHeight;
+        const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+        let top = rect.bottom + 4;
+        if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 4);
+        menu.style.left = `${left}px`;
+        menu.style.top = `${top}px`;
+        menu.style.visibility = "visible";
+        popoverEl = menu;
+      }
+      function openMoveMenu(anchor, sessionId) {
+        const session = state.sessions.find((item) => item.id === sessionId);
+        if (!session) return;
+        const items = [...CATEGORIES.map((category) => ({ id: category.id, label: category.name })), { id: "other", label: "Other" }];
+        openPopover(anchor, `session:${sessionId}`, "move", "Move to Category", items, session.category, (categoryId) => {
+          session.category = categoryId;
+          render();
+        });
+      }
+      function openCategoryMenu(anchor) {
+        if (!state.draft) return;
+        const items = CATEGORIES.map((category) => ({ id: category.id, label: category.name }));
+        openPopover(anchor, "category-chip", "category", "Change Category", items, state.draft.category, (categoryId) => {
+          setDraftCategory(categoryId);
+        });
+      }
+
+      function spawn(categoryId) {
+        state.draft = { category: categoryId, prompt: skillPrompt(categoryId), sandboxChecked: false };
+        closePopover();
+        render();
+      }
+      function cancelDraft() {
+        state.draft = null;
+        closePopover();
+        render();
+      }
+      function sendDraft() {
+        const draft = state.draft;
+        if (!draft) return;
+        const prompt = draft.prompt.trim();
+        if (!prompt) return;
+        const session = {
+          id: `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          title: prompt,
+          category: draft.category,
+          minutes: 0,
+          time: "Just now"
+        };
+        state.sessions.unshift(session);
+        state.focusedId = session.id;
+        state.draft = null;
+        closePopover();
+        render();
+      }
+      function setDraftCategory(categoryId) {
+        const draft = state.draft;
+        if (!draft || draft.category === categoryId) return;
+        const wasDefault = draft.prompt.trim() === skillPrompt(draft.category);
+        draft.category = categoryId;
+        if (wasDefault) draft.prompt = skillPrompt(categoryId);
+        closePopover();
+        render();
+      }
+      function focusSession(sessionId) {
+        state.focusedId = sessionId;
+        state.draft = null;
+        closePopover();
+        render();
+      }
+
+      function renderSessionRow(session) {
+        const active = state.focusedId === session.id && state.draft === null;
+        return `<div class="session-row${active ? " active" : ""}">
+          <button type="button" class="session-focus" data-session-id="${esc(session.id)}" title="${esc(session.title)}">
+            <span class="session-title">${esc(session.title)}</span>
+            <span class="session-time">${esc(session.time)}</span>
+          </button>
+          <button type="button" class="session-menu" data-menu-session="${esc(session.id)}" aria-haspopup="menu" aria-label="Move ${esc(session.title)}">⋯</button>
+        </div>`;
+      }
+      function renderSidebar() {
+        let html = `<div class="sidebar-head"><span>Sessions</span><span class="count-pill">${state.sessions.length}</span></div>`;
+        for (const category of CATEGORIES) {
+          const sessions = sessionsIn(category.id);
+          html += `<section class="cat-group">
+            <div class="cat-group-head-wrap">
+              <span class="cat-group-head"><span class="cat-group-name">${category.name}</span><span class="cat-group-count">${sessions.length}</span></span>
+            </div>
+            <div class="side-list">${sessions.length ? sessions.map(renderSessionRow).join("") : `<div class="side-empty">No Sessions yet</div>`}</div>
+          </section>`;
+        }
+        const otherSessions = sessionsIn("other");
+        html += `<section class="cat-group">
+          <div class="cat-group-head-wrap">
+            <span class="cat-group-head"><span class="cat-group-name">Other</span><span class="cat-group-count">${otherSessions.length}</span></span>
+          </div>
+          <div class="group-sublabel">Uncategorised</div>
+          <div class="side-list">${otherSessions.length ? otherSessions.map(renderSessionRow).join("") : `<div class="side-empty">No Sessions yet</div>`}</div>
+        </section>`;
+        sidebarEl.innerHTML = html;
+      }
+
+      function renderSessionChrome(session) {
+        return `<div class="session-header">
+            <div class="session-head-title">${esc(session.title)}</div>
+            <div class="session-path">${esc(PROJECT.directory)}</div>
+          </div>
+          <div class="tabbar" role="tablist" aria-label="Session tabs">
+            <button type="button" class="tab active" role="tab" aria-selected="true">Project</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Terminal</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Questions</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Artifacts</button>
+            <button type="button" class="tab" role="tab" aria-selected="false">Sandboxes</button>
+          </div>`;
+      }
+      function renderRepositories() {
+        return `<div class="card">
+          <div class="repo-row">
+            <span class="repo-name">pocockpit</span>
+            <span class="badge badge-draft">Draft</span>
+            <span class="repo-right"><span class="badge badge-pr">Pull Request #149</span></span>
+          </div>
+          <div class="repo-row">
+            <span class="repo-name">workspace</span>
+            <span class="branch-pill">${esc(PROJECT.branch)}</span>
+            <span class="repo-right"><span class="badge">No Pull Request</span></span>
+          </div>
+        </div>`;
+      }
+      function renderOverview() {
+        const current = currentCategory();
+        const cards = CATEGORIES.map((category) => {
+          const count = countIn(category.id);
+          const latest = latestIn(category.id);
+          const isCurrent = current === category.id;
+          return `<div class="cat-card${isCurrent ? " is-current" : ""}">
+            <div class="cat-card-title-row">
+              <span class="cat-card-name">${category.name}</span>
+              ${isCurrent ? `<span class="pill current-pill">Current</span>` : ""}
+            </div>
+            <div class="cat-card-count"><span class="num">${count}</span><span class="unit">${count === 1 ? "Session" : "Sessions"}</span></div>
+            <div class="cat-card-latest">${count > 0 ? `Latest ${esc(latest)}` : esc(latest)}</div>
+            <button type="button" class="btn btn-sm" data-spawn="${category.id}">Start ${category.name} Session</button>
+          </div>`;
+        }).join("");
+        return `<div class="overview">
+          <header class="identity-strip">
+            <h1>${esc(PROJECT.name)}</h1>
+            <span class="branch-pill">${esc(PROJECT.branch)}</span>
+            <button type="button" class="btn btn-sm" data-copy-branch>Copy</button>
+            <span class="identity-dir">${esc(PROJECT.directory)}</span>
+          </header>
+          <section>
+            <h2 class="section-heading">Categories</h2>
+            <div class="cat-grid">${cards}</div>
+          </section>
+          <div class="two-col">
+            <div class="body-col">
+              <section class="section">
+                <h2 class="section-heading">Project TLDR</h2>
+                <div class="card card-pad"><p class="tldr">${esc(PROJECT.tldr)}</p></div>
+              </section>
+              <section class="section">
+                <h2 class="section-heading">Project Note</h2>
+                <textarea id="project-note" class="note-input" rows="3" aria-label="Project Note">${esc(state.note)}</textarea>
+              </section>
+            </div>
+            <div class="body-col">
+              <section class="section">
+                <h2 class="section-heading">Repositories</h2>
+                ${renderRepositories()}
+              </section>
+            </div>
+          </div>
+        </div>`;
+      }
+      function renderLockedChips() {
+        return `<div class="meta-chip"><span class="meta-label">Project</span><span class="meta-value">${esc(PROJECT.name)}</span></div>
+          <div class="meta-chip"><span class="meta-label">Working Directory</span><span class="meta-value mono">${esc(PROJECT.directory)}</span></div>`;
+      }
+      function renderCategoryChip(category) {
+        return `<button type="button" class="cat-chip" data-cat-chip aria-haspopup="menu">
+          <span class="meta-label">Category</span>
+          <span class="cat-chip-value">${category.name}</span>
+          <span class="chip-change">Change</span>
+        </button>`;
+      }
+      function renderDraft() {
+        const draft = state.draft;
+        const category = categoryById(draft.category);
+        const disabled = draft.prompt.trim() === "";
+        return `<div class="draft-wrap">
+          <div class="draft-head">
+            <h2 class="draft-title">Draft Session</h2>
+            <button type="button" class="btn" data-cancel-draft>Cancel</button>
+          </div>
+          <div class="draft-fields">${renderLockedChips()}</div>
+          <div class="composer-card">
+            <div class="composer-topbar">${renderCategoryChip(category)}</div>
+            <textarea id="draft-prompt" class="prompt-input" rows="7" aria-label="Prompt" placeholder="Describe what pi should do…">${esc(draft.prompt)}</textarea>
+            <div class="draft-actions">
+              <span class="draft-hint">Pre-filled with the ${category.name} skill. Edit before sending.</span>
+              <button type="button" class="btn btn-primary" data-send ${disabled ? "disabled" : ""}>Send</button>
+            </div>
+          </div>
+          <label class="sandbox-optin${draft.sandboxChecked ? " checked" : ""}">
+            <input type="checkbox" id="sandbox-optin" ${draft.sandboxChecked ? "checked" : ""} />
+            <span class="optin-text">
+              <span class="optin-title">Start a Sandbox now</span>
+              <span class="optin-sub">Starts a Harness Sandbox immediately and links it when you send.</span>
+            </span>
+          </label>
+        </div>`;
+      }
+      function renderMain() {
+        const focused = state.sessions.find((session) => session.id === state.focusedId) || null;
+        if (state.draft) {
+          mainEl.innerHTML = `<div class="main-scroll">${renderDraft()}</div>`;
+          return;
+        }
+        const chrome = focused ? renderSessionChrome(focused) : "";
+        mainEl.innerHTML = `${chrome}<div class="main-scroll">${renderOverview()}</div>`;
+      }
+      function render() {
+        renderSidebar();
+        renderMain();
+      }
+
+      sidebarEl.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const menuButton = target.closest("[data-menu-session]");
+        if (menuButton) {
+          event.stopPropagation();
+          openMoveMenu(menuButton, menuButton.dataset.menuSession);
+          return;
+        }
+        const focusButton = target.closest("[data-session-id]");
+        if (focusButton) {
+          focusSession(focusButton.dataset.sessionId);
+        }
+      });
+      mainEl.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        const spawnButton = target.closest("[data-spawn]");
+        if (spawnButton) {
+          event.stopPropagation();
+          spawn(spawnButton.dataset.spawn);
+          return;
+        }
+        if (target.closest("[data-cancel-draft]")) {
+          cancelDraft();
+          return;
+        }
+        if (target.closest("[data-send]")) {
+          sendDraft();
+          return;
+        }
+        const catChip = target.closest("[data-cat-chip]");
+        if (catChip) {
+          event.stopPropagation();
+          openCategoryMenu(catChip);
+          return;
+        }
+        const copyButton = target.closest("[data-copy-branch]");
+        if (copyButton) {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(PROJECT.branch).catch(() => {});
+          }
+          copyButton.textContent = "Copied";
+          clearTimeout(copyButton._copyTimer);
+          copyButton._copyTimer = setTimeout(() => {
+            if (copyButton.isConnected) copyButton.textContent = "Copy";
+          }, 1200);
+        }
+      });
+      mainEl.addEventListener("input", (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) return;
+        if (target.id === "project-note") {
+          state.note = target.value;
+        } else if (target.id === "draft-prompt" && state.draft) {
+          state.draft.prompt = target.value;
+          const sendButton = mainEl.querySelector("[data-send]");
+          if (sendButton) sendButton.disabled = target.value.trim() === "";
+        }
+      });
+      mainEl.addEventListener("change", (event) => {
+        const target = event.target;
+        if (!(target instanceof HTMLInputElement)) return;
+        if (target.id === "sandbox-optin" && state.draft) {
+          state.draft.sandboxChecked = target.checked;
+          const row = target.closest(".sandbox-optin");
+          if (row) row.classList.toggle("checked", target.checked);
+        }
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!popoverEl) return;
+        if (event.target instanceof Node && popoverEl.contains(event.target)) return;
+        closePopover();
+      });
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && popoverEl) {
+          closePopover();
+          event.preventDefault();
+          return;
+        }
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.tagName === "SELECT" ||
+            target.isContentEditable ||
+            target.closest("[contenteditable='true']") !== null)
+        ) {
+          return;
+        }
+        if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+          event.preventDefault();
+          window.parent.postMessage({ type: "prototype-key", key: event.key }, "*");
+        }
+      });
+      window.addEventListener("scroll", () => closePopover(), true);
+      window.addEventListener("resize", () => closePopover());
+
+      render();
+    </script>
+  </body>
+</html>

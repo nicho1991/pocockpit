@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pocockpit Project Categories — Throwaway Prototype</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #0f1115;
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #12141a;
+      }
+      .switcher {
+        position: fixed;
+        left: 50%;
+        bottom: 16px;
+        transform: translateX(-50%);
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 42px;
+        padding: 0 8px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-radius: 999px;
+        background: #14171f;
+        color: #f2f4f8;
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+        font: 600 12.5px/1 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        user-select: none;
+        white-space: nowrap;
+      }
+      .switcher button {
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, 0.1);
+        color: inherit;
+        font: 700 15px/1 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .switcher button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      .switcher-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 248px;
+        justify-content: center;
+        letter-spacing: 0.01em;
+      }
+      .switcher-tag {
+        padding: 3px 7px;
+        border-radius: 999px;
+        background: rgba(255, 200, 90, 0.18);
+        color: #ffd27a;
+        font-size: 9.5px;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+      }
+      .divider {
+        width: 1px;
+        height: 20px;
+        background: rgba(255, 255, 255, 0.18);
+      }
+      .switcher select {
+        height: 28px;
+        max-width: 150px;
+        padding: 0 8px;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        border-radius: 999px;
+        background: #1b1f27;
+        color: #f2f4f8;
+        font: 600 12px/1 system-ui, sans-serif;
+        outline: none;
+        cursor: pointer;
+      }
+      .switcher select:focus-visible,
+      .switcher button:focus-visible {
+        outline: 2px solid #3daee9;
+        outline-offset: 1px;
+      }
+    </style>
+  </head>
+  <body>
+    <iframe id="frame" title="Project categories prototype variant"></iframe>
+    <div class="switcher" aria-label="Prototype variant switcher">
+      <button id="prev" type="button" aria-label="Previous variant">←</button>
+      <div class="switcher-label">
+        <span id="label"></span>
+        <span class="switcher-tag">prototype</span>
+      </div>
+      <button id="next" type="button" aria-label="Next variant">→</button>
+      <span class="divider" aria-hidden="true"></span>
+      <select id="screen" aria-label="Scenario">
+        <option value="overview">Overview</option>
+        <option value="spawn">Draft Session</option>
+        <option value="empty">Empty Project</option>
+        <option value="mainpane">Project pane</option>
+      </select>
+    </div>
+    <script>
+      const variants = [
+        { key: "a", label: "A", name: "Document column + grouped ledger", file: "variant-a.html" },
+        { key: "b", label: "B", name: "Split summary + category panels", file: "variant-b.html" },
+        { key: "c", label: "C", name: "Category cards + two-column body", file: "variant-c.html" }
+      ];
+      const scenarios = ["overview", "spawn", "empty", "mainpane"];
+      const frame = document.getElementById("frame");
+      const label = document.getElementById("label");
+      const screenSelect = document.getElementById("screen");
+      let index = 0;
+      let screen = "overview";
+
+      function readUrl() {
+        const params = new URLSearchParams(location.search);
+        const key = (params.get("variant") || "a").toLowerCase();
+        const found = variants.findIndex((v) => v.key === key);
+        index = found === -1 ? 0 : found;
+        const requestedScreen = params.get("screen") || "overview";
+        screen = scenarios.includes(requestedScreen) ? requestedScreen : "overview";
+      }
+
+      function show() {
+        const variant = variants[index];
+        label.textContent = `${variant.label} — ${variant.name}`;
+        frame.src = `${variant.file}?screen=${encodeURIComponent(screen)}`;
+        frame.title = `Pocockpit Project Categories — Variant ${variant.label} (${variant.name})`;
+        screenSelect.value = screen;
+        document.title = `Pocockpit Project Categories — Variant ${variant.label} (${variant.name}) — ${screen}`;
+        const url = new URL(location.href);
+        url.searchParams.set("variant", variant.key);
+        url.searchParams.set("screen", screen);
+        history.replaceState(null, "", url);
+      }
+
+      function step(delta) {
+        index = (index + delta + variants.length) % variants.length;
+        show();
+      }
+
+      function isEditableTarget(target) {
+        if (!(target instanceof Element)) return false;
+        const tag = target.tagName;
+        return (
+          tag === "INPUT" ||
+          tag === "TEXTAREA" ||
+          tag === "SELECT" ||
+          target.isContentEditable ||
+          target.closest("[contenteditable='true']") !== null
+        );
+      }
+
+      document.getElementById("prev").addEventListener("click", () => step(-1));
+      document.getElementById("next").addEventListener("click", () => step(1));
+      screenSelect.addEventListener("change", () => {
+        screen = screenSelect.value;
+        show();
+      });
+
+      window.addEventListener("keydown", (event) => {
+        if (isEditableTarget(event.target)) return;
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          step(-1);
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          step(1);
+        }
+      });
+
+      window.addEventListener("message", (event) => {
+        if (event.source !== frame.contentWindow) return;
+        const data = event.data;
+        if (!data || data.type !== "prototype-key") return;
+        if (data.key === "ArrowLeft") step(-1);
+        else if (data.key === "ArrowRight") step(1);
+      });
+
+      readUrl();
+      show();
+    </script>
+  </body>
+</html>
