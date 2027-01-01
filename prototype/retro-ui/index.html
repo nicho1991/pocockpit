@@ -351,7 +351,7 @@ h1, h2, h3, p { margin: 0; }
 .btn-primary:disabled:hover { background: var(--accent); }
 .btn-small { height: 26px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; }
 
-/* ---------- Reviews tab shared ---------- */
+/* ---------- Feedback tab shared ---------- */
 .questions-pane { display: flex; min-width: 0; min-height: 0; background: var(--app-bg); }
 
 .fold-section { margin-bottom: 6px; }
@@ -759,26 +759,20 @@ h1, h2, h3, p { margin: 0; }
   justify-content: space-between;
   gap: 10px;
   padding: 11px 13px;
-  border-bottom: 1px solid var(--border);
   background: var(--surface-2);
 }
 .handoff-head-text { min-width: 0; }
 .handoff-title { font-size: 13px; font-weight: 700; }
 .handoff-meta { margin-top: 3px; color: var(--text-muted); font-size: 11px; line-height: 1.4; }
 .handoff-head .btn { flex: 0 0 auto; }
-.handoff-doc { display: flex; flex-direction: column; gap: 12px; padding: 12px 13px 14px; }
-.handoff-field { min-width: 0; }
-.handoff-label {
-  display: block;
-  margin-bottom: 5px;
-  color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
+.handoff-file { margin: 5px 0 0; }
+.handoff-file code { color: var(--text); font-family: var(--mono); font-size: 11px; user-select: all; word-break: break-all; }
+.handoff-details { border-top: 1px solid var(--border); }
+.handoff-details summary { padding: 8px 13px; color: var(--text-muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.handoff-details summary:hover { color: var(--text); }
 .handoff-prompt {
-  margin: 0;
+  margin: 0 13px 13px;
+  max-height: 240px;
   padding: 10px 11px;
   overflow: auto;
   border: 1px solid var(--border);
@@ -791,14 +785,6 @@ h1, h2, h3, p { margin: 0; }
   white-space: pre-wrap;
   word-break: break-word;
 }
-.handoff-context, .handoff-remarks { color: var(--text); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
-.handoff-file { margin: 0; }
-.handoff-file code { color: var(--text); font-family: var(--mono); font-size: 11px; user-select: all; word-break: break-all; }
-.handoff-items { margin: 0; padding-left: 18px; }
-.handoff-item { margin-top: 7px; }
-.handoff-item:first-child { margin-top: 0; }
-.handoff-item-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
-.handoff-item-finding, .handoff-item-fix { margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
 
 /* ---------- Variant B: task / inbox triage ---------- */
 .variant-b .b-rail {
@@ -1041,13 +1027,12 @@ h1, h2, h3, p { margin: 0; }
 .c-action-row .btn { flex: 1; }
 .c-submit-btn { width: 100%; }
 .c-preview .handoff-panel { margin-top: 0; }
-.c-preview .handoff-head { padding: 9px 10px; }
-.c-preview .handoff-doc { padding: 10px; gap: 10px; }
-.c-preview .handoff-prompt { max-height: 190px; font-size: 10px; }
-.c-preview .handoff-items { padding-left: 16px; }
+.c-preview .handoff-head { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 10px; }
+.c-preview .handoff-head .btn { width: 100%; }
 .c-preview .handoff-file code { font-size: 10px; }
-.c-preview .handoff-item-title { font-size: 12px; }
-.c-preview .handoff-item-finding, .c-preview .handoff-item-fix { font-size: 11px; }
+.c-preview-section .handoff-file { margin: 0; }
+.c-preview .handoff-details summary { padding: 7px 10px; font-size: 10px; }
+.c-preview .handoff-prompt { margin: 0 10px 10px; max-height: 190px; font-size: 10px; }
 
 /* ---------- Mock terminal / other tabs ---------- */
 .terminal-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0d0f14; }
@@ -1168,63 +1153,133 @@ h1, h2, h3, p { margin: 0; }
   line-height: 1.4;
 }
 
-/* draft session mock overlay */
-.proto-overlay { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; padding: 24px; }
-.proto-overlay-scrim { position: absolute; inset: 0; background: var(--scrim); }
-.draft-session-panel {
-  position: relative;
+/* draft session main-pane view */
+.draft-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 26px 28px 30px;
+  background: var(--app-bg);
+}
+.draft-inner {
   display: flex;
   flex-direction: column;
+  gap: 18px;
+  max-width: 760px;
+  margin: 0 auto;
+}
+.draft-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.draft-head-text { min-width: 0; }
+.draft-title { margin: 0; color: var(--text); font-size: 16px; font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; }
+.draft-sub { margin: 4px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.draft-fields {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.85fr) minmax(240px, 1.35fr);
   gap: 12px;
-  width: min(760px, 100%);
-  max-height: min(780px, 100%);
-  overflow: auto;
-  padding: 16px 18px;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  background: var(--surface);
-  box-shadow: 0 24px 60px var(--shadow);
+  align-items: start;
 }
-.draft-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.draft-panel-title-row { display: flex; align-items: center; gap: 8px; }
-.draft-panel-title { font-size: 15px; font-weight: 700; }
-.proto-mock-tag {
-  display: inline-flex;
+.draft-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.draft-field .field-label { margin-top: 0; font-size: 10.5px; }
+.project-select { display: flex; gap: 6px; min-width: 0; }
+.picker-btn {
+  display: flex;
+  flex: 1 1 auto;
   align-items: center;
-  padding: 1px 6px;
-  border: 1px dashed var(--proto-border);
-  border-radius: 999px;
-  color: #e9c7ff;
-  font-family: var(--mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-.draft-panel-sub { margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
-.draft-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font-size: 11.5px; }
-.draft-meta-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.draft-meta-label { color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
-.draft-meta-value { color: var(--text); overflow-wrap: anywhere; }
-.draft-meta-value code { color: var(--term-cyan); font-family: var(--mono); font-size: 11px; }
-.draft-prompt-label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
-.draft-prompt-input {
-  display: block;
-  width: 100%;
-  min-height: 240px;
-  padding: 11px 12px;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 9px 0 11px;
   border: 1px solid var(--border-strong);
   border-radius: 7px;
-  background: var(--app-bg);
+  background: var(--surface);
   color: var(--text);
+  font-size: 12.5px;
+  text-align: left;
+}
+.picker-btn:hover { border-color: var(--accent); background: var(--hover); }
+.picker-value { overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.picker-chev { display: inline-flex; flex: 0 0 auto; color: var(--text-muted); }
+.picker-clear {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
+}
+.picker-clear:disabled { opacity: 0.4; cursor: default; }
+.dir-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  height: 34px;
+  padding: 0 10px 0 11px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.dir-chip.dir-chip-locked { cursor: default; }
+.dir-chip-locked > .folder-icon { flex: 0 0 auto; color: var(--text-muted); }
+.dir-path {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
   font-family: var(--mono);
   font-size: 11.5px;
-  line-height: 1.55;
-  resize: vertical;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.draft-prompt-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--accent); }
-.draft-panel-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
-.draft-panel-note { margin-right: auto; color: var(--text-muted); font-size: 11px; }
+.dir-chip-locked .dir-path { color: var(--text); }
+.dir-locked {
+  flex: 0 0 auto;
+  padding-left: 8px;
+  border-left: 1px solid var(--border);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.draft-composer {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.draft-composer:focus-within { border-color: var(--accent); }
+.draft-prompt {
+  display: block;
+  width: 100%;
+  min-height: 168px;
+  padding: 13px 14px;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  resize: vertical;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.draft-prompt:focus, .draft-prompt:focus-visible { outline: none; border-color: transparent; }
+.draft-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px 9px 14px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.draft-hint { color: var(--text-muted); font-size: 11.5px; line-height: 1.35; }
+.draft-actions .btn-primary { flex: 0 0 auto; min-width: 72px; }
 </style>
 </head>
 <body>
@@ -1267,7 +1322,7 @@ h1, h2, h3, p { margin: 0; }
       <div class="session-row focused">
         <div class="row-glyph"><span class="attention-dot" id="session-attention"></span></div>
         <div class="row-main">
-          <div class="row-title">Reviews tab — Retro form</div>
+          <div class="row-title">Feedback tab — Retro form</div>
           <div class="row-meta">pi · focused</div>
         </div>
       </div>
@@ -1281,7 +1336,7 @@ h1, h2, h3, p { margin: 0; }
       <div class="session-row">
         <div class="row-glyph"><span class="plain-dot"></span></div>
         <div class="row-main">
-          <div class="row-title">Reviews list polish</div>
+          <div class="row-title">Feedback list polish</div>
           <div class="row-meta">pi · idle</div>
         </div>
       </div>
@@ -1291,7 +1346,7 @@ h1, h2, h3, p { margin: 0; }
     <header class="session-header">
       <div class="session-header-meta">
         <span class="project-pill"><span class="pill-dot"></span><span class="pill-label">Retro UI</span></span>
-        <div class="session-title-row"><h2 class="session-title">Reviews tab — Retro form</h2></div>
+        <div class="session-title-row"><h2 class="session-title">Feedback tab — Retro form</h2></div>
         <span class="header-branch">feat/slate-lagos-otter</span>
         <span class="workdir-inline"><code>/home/nicholas/workspace/pocockpit</code></span>
       </div>
@@ -1299,14 +1354,13 @@ h1, h2, h3, p { margin: 0; }
     <div class="main-tab-bar" role="tablist" aria-label="Main pane view" id="main-tabs">
       <button class="main-tab" type="button" role="tab" data-tab="project" aria-selected="false">Project</button>
       <button class="main-tab" type="button" role="tab" data-tab="terminal" aria-selected="false">Terminal</button>
-      <button class="main-tab active" type="button" role="tab" data-tab="questions" aria-selected="true">Reviews <span class="tab-count" id="questions-tab-count">0</span></button>
+      <button class="main-tab active" type="button" role="tab" data-tab="questions" aria-selected="true">Feedback <span class="tab-count" id="questions-tab-count">0</span></button>
       <button class="main-tab" type="button" role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
       <button class="main-tab" type="button" role="tab" data-tab="sandboxes" aria-selected="false">Sandboxes</button>
     </div>
     <div id="main-content" class="main-content" role="tabpanel" aria-label="Main pane"></div>
   </main>
 </div>
-<div id="overlay-root"></div>
 <div id="proto-state" class="proto-state-panel" aria-label="Prototype state"></div>
 <div class="proto-switcher" role="group" aria-label="Prototype variant switcher">
   <button type="button" id="variant-prev" aria-label="Previous variant">‹</button>
@@ -1357,7 +1411,7 @@ h1, h2, h3, p { margin: 0; }
     retros: { pending: null, records: [] },
     terminalLines: [],
     terminalNotice: null,
-    overlay: null,
+    draftSession: null,
     ui: { closedBItems: new Set() },
   };
 
@@ -1525,13 +1579,13 @@ h1, h2, h3, p { margin: 0; }
         status: 'Answered',
         createdAt: 'Today · 09:10',
         resolvedAt: 'Today · 09:12',
-        context: 'Two quick calls before I wire the Reviews Tab master-detail layout.',
+        context: 'Two quick calls before I wire the Feedback Tab master-detail layout.',
         questions: [
           {
             id: 'qa-1',
-            prompt: 'Should Retros share the Reviews Tab with Questionnaires, or get their own tab?',
-            recommendation: 'Keep both in the Reviews Tab as two foldable sections.',
-            answer: 'Two foldable sections in the existing Reviews Tab.',
+            prompt: 'Should Retros share the Feedback Tab with Questionnaires, or get their own tab?',
+            recommendation: 'Keep both in the Feedback Tab as two foldable sections.',
+            answer: 'Two foldable sections in the existing Feedback Tab.',
           },
           {
             id: 'qa-2',
@@ -1540,14 +1594,14 @@ h1, h2, h3, p { margin: 0; }
             answer: 'Submitted, Redone, Dismissed, Stale — plus Pending for the open one.',
           },
         ],
-        remarks: 'Keep the tab label as Reviews.',
+        remarks: 'Keep the tab label as Feedback.',
       },
       {
         id: 'questionnaire-stale',
         status: 'Stale',
         createdAt: 'Today · 08:50',
         resolvedAt: 'Today · 08:55',
-        context: 'Question about the old flat Reviews list before it was replaced.',
+        context: 'Question about the old flat Feedback list before it was replaced.',
         questions: [
           {
             id: 'qs-1',
@@ -1566,7 +1620,7 @@ h1, h2, h3, p { margin: 0; }
       id: 'questionnaire-pending',
       status: 'Pending',
       createdAt: 'Today · 10:36',
-      context: 'Before I touch the Reviews Tab list, two quick calls on how Retros should sit beside Questionnaires.',
+      context: 'Before I touch the Feedback Tab list, two quick calls on how Retros should sit beside Questionnaires.',
       questions: [
         {
           id: 'qp-1',
@@ -1588,12 +1642,12 @@ h1, h2, h3, p { margin: 0; }
       id: 'retro-pending',
       status: 'Pending',
       createdAt: 'Today · 10:42',
-      context: 'Quick retro on the Reviews Tab master-detail pass before we cut the slice PR — focus on the foldable sections, the pending form, and the handoff.',
+      context: 'Quick retro on the Feedback Tab master-detail pass before we cut the slice PR — focus on the foldable sections, the pending form, and the handoff.',
       items: [
         {
           id: 'fresh-i1',
           title: 'Pending section auto-expand fights the user',
-          finding: 'Expanding the pending section on every store refresh collapses a section the human just opened to inspect history. Reproduced on the Reviews Tab after Submit & redo.',
+          finding: 'Expanding the pending section on every store refresh collapses a section the human just opened to inspect history. Reproduced on the Feedback Tab after Submit & redo.',
           recommendation: 'Track expansion as UI state keyed by section, and auto-expand only when the pending item id changes, not on every render.',
         },
         {
@@ -1625,7 +1679,7 @@ h1, h2, h3, p { margin: 0; }
       {
         id: 'submitted-i1',
         title: 'Split the rail into two foldable sections',
-        finding: 'Follow-up to your redo: the Reviews Tab needs two foldable headers with counts, and the section holding the pending item should open by default.',
+        finding: 'Follow-up to your redo: the Feedback Tab needs two foldable headers with counts, and the section holding the pending item should open by default.',
         recommendation: 'Add Questionnaires and Retros headers with counts and auto-expand the pending section.',
       },
       {
@@ -1670,7 +1724,7 @@ h1, h2, h3, p { margin: 0; }
     const redoneItems = [
       {
         id: 'redone-i1',
-        title: 'Reviews and Retros share one flat list',
+        title: 'Feedback and Retros share one flat list',
         finding: 'The rail mixes Questionnaires and Retros with no grouping, so history records scroll the pending form off-screen.',
         recommendation: 'Split the rail into two foldable sections with counts for Questionnaires and Retros.',
       },
@@ -1699,7 +1753,7 @@ h1, h2, h3, p { margin: 0; }
       id: 'retro-redone-seed',
       createdAt: 'Today · 09:44',
       resolvedAt: 'Today · 09:52',
-      context: 'First pass on the Reviews Tab before the foldable sections landed. Tell me what to fix in the list and the handoff.',
+      context: 'First pass on the Feedback Tab before the foldable sections landed. Tell me what to fix in the list and the handoff.',
       items: redoneItems,
       draft: redoneDraft,
     });
@@ -1720,7 +1774,7 @@ h1, h2, h3, p { margin: 0; }
         },
         {
           id: 'dismissed-i2',
-          title: 'Open Reviews button is duplicated',
+          title: 'Open Feedback button is duplicated',
           finding: 'The banner and the tab bar both expose the same action.',
           recommendation: 'Keep only the banner button.',
         },
@@ -1751,7 +1805,7 @@ h1, h2, h3, p { margin: 0; }
       'pi session · Retro UI · /home/nicholas/workspace/pocockpit',
       'branch feat/slate-lagos-otter',
       '',
-      'assistant  Reviews Tab pass is ready for review. Retro items are in the Reviews tab.',
+      'assistant  Feedback Tab pass is ready for review. Retro items are in the Feedback tab.',
       'assistant  Asking for a Retro before we cut the slice PR.',
       '',
     ];
@@ -2254,37 +2308,6 @@ h1, h2, h3, p { margin: 0; }
     );
   }
 
-  function buildHandoffFields(record) {
-    const handoff = record.handoff;
-    const remarks = record.remarks ? record.remarks.trim() : '';
-    return h('div', { class: 'handoff-doc' },
-      h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'File' }),
-        h('p', { class: 'handoff-file' }, h('code', { text: handoff.file })),
-      ),
-      h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'Resume prompt' }),
-        h('pre', { class: 'handoff-prompt', text: handoff.document }),
-      ),
-      h('div', { class: 'handoff-field' },
-        h('span', { class: 'handoff-label', text: 'Accepted' }),
-        h('ol', { class: 'handoff-items' },
-          handoff.accepted.map((item) => h('li', { class: 'handoff-item' },
-            h('p', { class: 'handoff-item-title', text: item.title }),
-            h('p', { class: 'handoff-item-finding', text: `Finding: ${item.finding}` }),
-            h('p', { class: 'handoff-item-fix', text: `Fix: ${item.finalFix}` }),
-          )),
-        ),
-      ),
-      remarks
-        ? h('div', { class: 'handoff-field' },
-            h('span', { class: 'handoff-label', text: 'Remarks' }),
-            h('p', { class: 'handoff-remarks', text: remarks }),
-          )
-        : null,
-    );
-  }
-
   function buildHandoffPanel(record) {
     const handoff = record.handoff;
     return h('section', { class: 'handoff-panel', 'aria-label': 'Retro Handoff' },
@@ -2292,15 +2315,19 @@ h1, h2, h3, p { margin: 0; }
         h('div', { class: 'handoff-head-text' },
           h('h3', { class: 'handoff-title', text: 'Retro Handoff' }),
           h('p', { class: 'handoff-meta', text: `${handoff.acceptedCount} accepted · ${handoff.skippedCount} skipped excluded` }),
+          h('p', { class: 'handoff-file' }, h('code', { text: handoff.file })),
         ),
         h('button', {
           class: 'btn btn-primary btn-small open-draft-btn',
           type: 'button',
           text: 'Open fixing Draft Session',
-          on: { click: () => openDraftSessionOverlay(record) },
+          on: { click: () => openDraftSession(record) },
         }),
       ),
-      buildHandoffFields(record),
+      h('details', { class: 'handoff-details' },
+        h('summary', { text: 'Show handoff file' }),
+        h('pre', { class: 'handoff-prompt', text: handoff.document }),
+      ),
     );
   }
 
@@ -2409,9 +2436,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsA() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'questions-rail', 'aria-label': 'Reviews' },
+    const rail = h('aside', { class: 'questions-rail', 'aria-label': 'Feedback' },
       h('div', { class: 'questions-rail-head' },
-        h('span', { class: 'questions-rail-label', text: 'Reviews' }),
+        h('span', { class: 'questions-rail-label', text: 'Feedback' }),
         h('span', { class: 'questions-rail-count', text: String(qEntries.length + rEntries.length) }),
       ),
       h('div', { class: 'questions-rail-scroll' },
@@ -2483,9 +2510,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsB() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'b-rail', 'aria-label': 'Reviews inbox' },
+    const rail = h('aside', { class: 'b-rail', 'aria-label': 'Feedback inbox' },
       h('div', { class: 'b-rail-head' },
-        h('span', { class: 'b-rail-kicker', text: 'Reviews tab' }),
+        h('span', { class: 'b-rail-kicker', text: 'Feedback tab' }),
         h('div', { class: 'b-rail-title', text: 'Triage inbox' }),
         h('div', { class: 'b-rail-sub', text: `${qEntries.length + rEntries.length} records · pending first` }),
       ),
@@ -2646,13 +2673,7 @@ h1, h2, h3, p { margin: 0; }
         scroll.append(h('p', { class: 'record-empty-remarks', text: 'No Remarks.' }));
       }
       scroll.append(buildHandoffPanel(record));
-      const footer = h('footer', { class: 'b-footer' },
-        h('span', { class: 'submit-hint', text: `Retro Handoff ready · ${record.handoff.acceptedCount} accepted ${plural(record.handoff.acceptedCount, 'item')} · ${PROJECT.branch}` }),
-        h('div', { class: 'b-footer-actions' },
-          h('button', { class: 'btn btn-primary', type: 'button', text: 'Open fixing Draft Session', on: { click: () => openDraftSessionOverlay(record) } }),
-        ),
-      );
-      return h('div', { class: 'b-main' }, scroll, footer);
+      return h('div', { class: 'b-main' }, scroll);
     }
     if (record.status === 'Redone') {
       scroll.append(buildRedoneReadOnly(record));
@@ -2677,9 +2698,9 @@ h1, h2, h3, p { margin: 0; }
   function renderQuestionsC() {
     const qEntries = questionnaireEntries();
     const rEntries = retroEntries();
-    const rail = h('aside', { class: 'c-rail', 'aria-label': 'Reviews timeline' },
+    const rail = h('aside', { class: 'c-rail', 'aria-label': 'Feedback timeline' },
       h('div', { class: 'c-rail-head' },
-        h('span', { class: 'c-rail-label', text: 'Reviews timeline' }),
+        h('span', { class: 'c-rail-label', text: 'Feedback timeline' }),
         h('span', { class: 'c-rail-count', text: String(qEntries.length + rEntries.length) }),
       ),
       h('div', { class: 'c-rail-scroll' },
@@ -2933,10 +2954,10 @@ h1, h2, h3, p { margin: 0; }
             additions: 0,
             remarksLen: 0,
           };
-    const title = record.status === 'Submitted' ? 'Retro Handoff' : `${record.status} Retro state`;
+    const title = `${record.status} Retro state`;
     const scrollChildren = [buildCStats(stats)];
     if (record.status === 'Submitted') {
-      scrollChildren.push(buildHandoffFields(record));
+      scrollChildren.push(buildHandoffPanel(record));
       scrollChildren.push(h('p', { class: 'c-preview-ok', text: `Written for Project ${PROJECT.name} · ${PROJECT.branch}.` }));
     } else if (record.status === 'Redone') {
       scrollChildren.push(h('p', { class: 'c-preview-warning', text: 'No Retro Handoff was written — this record was sent back to the agent with Submit & redo.' }));
@@ -2945,14 +2966,7 @@ h1, h2, h3, p { margin: 0; }
     }
     let actionNodes;
     if (record.status === 'Submitted') {
-      actionNodes = [
-        h('button', {
-          class: 'btn btn-primary c-submit-btn',
-          type: 'button',
-          text: 'Open fixing Draft Session',
-          on: { click: () => openDraftSessionOverlay(record) },
-        }),
-      ];
+      actionNodes = [];
     } else if (record.status === 'Redone') {
       const target = record.followUpId ? findEntryById(record.followUpId) : null;
       actionNodes = target
@@ -2975,7 +2989,7 @@ h1, h2, h3, p { margin: 0; }
         h('h3', { class: 'c-preview-title', text: title }),
       ),
       h('div', { class: 'c-preview-scroll' }, scrollChildren),
-      h('div', { class: 'c-preview-actions' }, actionNodes),
+      actionNodes.length > 0 ? h('div', { class: 'c-preview-actions' }, actionNodes) : null,
     );
   }
 
@@ -3143,10 +3157,10 @@ h1, h2, h3, p { margin: 0; }
     state.selectedId = record.id;
     state.expanded.retros = true;
     state.activeTab = 'terminal';
-    state.terminalNotice = 'Retro Handoff written — open Reviews to review the Submitted Retro.';
+    state.terminalNotice = 'Retro Handoff written — open Feedback to review the Submitted Retro.';
     state.terminalLines.push(`[retro] Submitted Retro — ${record.handoff.acceptedCount} accepted, ${record.handoff.skippedCount} skipped (excluded)`);
     state.terminalLines.push(`[retro] Retro Handoff written for fixing Draft Session — Project ${PROJECT.name} · ${PROJECT.branch}`);
-    state.terminalLines.push('[retro] Resume prompt ready — open Reviews to review the Submitted Retro');
+    state.terminalLines.push('[retro] Resume prompt ready — open Feedback to review the Submitted Retro');
     return record;
   }
 
@@ -3239,7 +3253,7 @@ h1, h2, h3, p { margin: 0; }
     state.expanded.retros = true;
     state.activeTab = 'questions';
     const acceptedCount = redone.answers.filter((answer) => String(answer || '').trim().length > 0).length;
-    state.terminalNotice = 'Retro sent back with Submit & redo — follow-up Pending Retro received in Reviews.';
+    state.terminalNotice = 'Retro sent back with Submit & redo — follow-up Pending Retro received in Feedback.';
     state.terminalLines.push(`[retro] Submit & redo — ${acceptedCount} accepted ${plural(acceptedCount, 'fix')}, ${redone.items.length - acceptedCount} skipped, ${redone.additions.length} ${plural(redone.additions.length, 'addition')} sent back`);
     state.terminalLines.push('[retro] Follow-up Pending Retro received (no Retro Handoff written)');
     return { redone, followUp };
@@ -3255,7 +3269,7 @@ h1, h2, h3, p { margin: 0; }
     }
     state.scenario = null;
     submitRetroRecord(pending);
-    toast('Retro submitted — Retro Handoff written. Pane returned to Terminal; open Reviews to review it.');
+    toast('Retro submitted — Retro Handoff written. Pane returned to Terminal; open Feedback to review it.');
     render();
   }
 
@@ -3396,7 +3410,7 @@ h1, h2, h3, p { margin: 0; }
 
   function applyScenario(key) {
     state.scenario = key;
-    state.overlay = null;
+    state.draftSession = null;
     window.clearTimeout(toastTimer);
     const toastNode = document.getElementById('toast');
     if (toastNode) toastNode.hidden = true;
@@ -3577,91 +3591,141 @@ h1, h2, h3, p { margin: 0; }
     toastTimer = window.setTimeout(() => { node.hidden = true; }, 3600);
   }
 
-  // ---------- draft session mock overlay ----------
+  // ---------- draft session (main-pane view) ----------
 
-  function openDraftSessionOverlay(record) {
-    state.overlay = { record };
-    renderOverlay();
-  }
-
-  function closeOverlay() {
-    if (!state.overlay) return;
-    state.overlay = null;
-    renderOverlay();
-  }
-
-  function draftMetaItem(label, value, mono) {
-    return h('div', { class: 'draft-meta-item' },
-      h('span', { class: 'draft-meta-label', text: label }),
-      h('span', { class: 'draft-meta-value' }, mono ? h('code', { text: value }) : value),
-    );
-  }
-
-  function renderOverlay() {
-    const root = document.getElementById('overlay-root');
-    if (!state.overlay) {
-      root.replaceChildren();
-      return;
-    }
-    const record = state.overlay.record;
-    const prompt = record.handoff ? record.handoff.resumePrompt : '';
-    const handoffFile = record.handoff ? record.handoff.file : '';
-    const panel = h('div', {
-      class: 'draft-session-panel',
-      role: 'dialog',
-      'aria-modal': 'true',
-      'aria-labelledby': 'draft-panel-title',
-    },
-      h('div', { class: 'draft-panel-head' },
-        h('div', { class: 'draft-panel-head-text' },
-          h('div', { class: 'draft-panel-title-row' },
-            h('h2', { id: 'draft-panel-title', class: 'draft-panel-title', text: 'Draft Session' }),
-            h('span', { class: 'proto-mock-tag', text: 'Prototype mock' }),
-          ),
-          h('p', { class: 'draft-panel-sub', text: 'Pre-filled from the Retro Handoff as a fresh fixing Session in the same Project. This overlay is prototype-only.' }),
-        ),
-        h('button', { class: 'btn btn-small', type: 'button', text: 'Close', 'aria-label': 'Close Draft Session mock', on: { click: closeOverlay } }),
-      ),
-      h('div', { class: 'draft-meta' },
-        draftMetaItem('Project', PROJECT.name, false),
-        draftMetaItem('Project Branch', PROJECT.branch, true),
-        draftMetaItem('Working Directory', PROJECT.directory, true),
-        draftMetaItem('Handoff File', handoffFile, true),
-      ),
-      h('div', { class: 'draft-prompt' },
-        h('label', { class: 'draft-prompt-label', for: 'draft-prompt-input', text: 'Prompt' }),
-        h('textarea', {
-          id: 'draft-prompt-input',
-          class: 'draft-prompt-input',
-          rows: 12,
-          value: prompt,
-          'aria-label': 'Draft Session prompt',
-        }),
-      ),
-      h('div', { class: 'draft-panel-footer' },
-        h('span', { class: 'draft-panel-note', text: 'Mock only — a real Draft Session would open in the main pane; Start is disabled here.' }),
-        h('button', { class: 'btn', type: 'button', text: 'Close', on: { click: closeOverlay } }),
-        h('button', { class: 'btn btn-primary', type: 'button', text: 'Start Session', disabled: true, title: 'Not wired in the prototype' }),
-      ),
-    );
-    const overlay = h('div', { class: 'proto-overlay' },
-      h('div', { class: 'proto-overlay-scrim', on: { click: closeOverlay } }),
-      panel,
-    );
-    root.replaceChildren(overlay);
+  function openDraftSession(record) {
+    state.draftSession = {
+      record,
+      prompt: record.handoff ? record.handoff.resumePrompt : '',
+    };
+    render();
     window.requestAnimationFrame(() => {
-      const promptInput = document.getElementById('draft-prompt-input');
-      if (promptInput) {
-        promptInput.focus();
-        promptInput.setSelectionRange(0, 0);
-        promptInput.scrollTop = 0;
-      }
+      const promptInput = document.getElementById('draft-prompt');
+      if (!promptInput) return;
+      promptInput.focus();
+      promptInput.setSelectionRange(promptInput.value.length, promptInput.value.length);
     });
+  }
+
+  function sendDraftFromPrototype() {
+    toast('Prototype only — a real Draft Session would send this prompt.');
+  }
+
+  function closeDraftSession() {
+    if (!state.draftSession) return;
+    state.draftSession = null;
+    render();
+  }
+
+  function folderIcon() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'folder-icon');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('width', '14');
+    svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M1.5 4.5A1.5 1.5 0 0 1 3 3h3l1.5 1.5H13a1.5 1.5 0 0 1 1.5 1.5v5.5A1.5 1.5 0 0 1 13 13H3a1.5 1.5 0 0 1-1.5-1.5z');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.3');
+    svg.append(path);
+    return svg;
+  }
+
+  function renderDraftPane() {
+    const draft = state.draftSession;
+    const handoffFile = draft.record.handoff ? draft.record.handoff.file : '';
+    const prompt = h('textarea', {
+      id: 'draft-prompt',
+      class: 'draft-prompt',
+      placeholder: 'Describe what pi should do…',
+      'aria-label': 'Prompt',
+      value: draft.prompt,
+      on: {
+        input: (event) => {
+          if (state.draftSession) state.draftSession.prompt = event.target.value;
+        },
+        keydown: (event) => {
+          if (event.key === 'Enter' && !event.shiftKey) {
+            event.preventDefault();
+            sendDraftFromPrototype();
+          }
+        },
+      },
+    });
+    return h('section', { class: 'draft-pane', 'aria-label': 'Draft Session' },
+      h('div', { class: 'draft-inner' },
+        h('div', { class: 'draft-head' },
+          h('div', { class: 'draft-head-text' },
+            h('h2', { class: 'draft-title', text: 'Draft Session' }),
+            h('p', { class: 'draft-sub', text: 'Choose a Project and Working Directory, then write the first prompt.' }),
+          ),
+          h('button', { class: 'btn', type: 'button', text: 'Cancel', on: { click: closeDraftSession } }),
+        ),
+        h('div', { class: 'draft-fields' },
+          h('div', { class: 'draft-field' },
+            h('span', { class: 'field-label', id: 'draft-project-label', text: 'Project' }),
+            h('div', { class: 'project-select' },
+              h('button', {
+                class: 'picker-btn',
+                type: 'button',
+                id: 'draft-project-trigger',
+                'aria-labelledby': 'draft-project-label draft-project-value',
+                title: 'Choose a Project',
+              },
+                h('span', { class: 'picker-value', id: 'draft-project-value', text: PROJECT.name }),
+                h('span', { class: 'picker-chev', 'aria-hidden': 'true', text: '▾' }),
+              ),
+              h('button', {
+                class: 'picker-clear',
+                type: 'button',
+                text: '×',
+                'aria-label': 'Clear Project',
+                title: 'Clear Project',
+                disabled: true,
+              }),
+            ),
+          ),
+          h('div', { class: 'draft-field' },
+            h('span', { class: 'field-label', id: 'draft-dir-label', text: 'Working Directory' }),
+            h('div', {
+              class: 'dir-chip dir-chip-locked',
+              id: 'working-dir-chip',
+              'aria-disabled': 'true',
+              'aria-labelledby': 'draft-dir-label',
+            },
+              folderIcon(),
+              h('span', { class: 'dir-path', title: PROJECT.directory, text: PROJECT.directory }),
+              h('span', { class: 'dir-locked', text: 'Locked' }),
+            ),
+          ),
+        ),
+        h('div', { class: 'draft-composer' },
+          prompt,
+          h('div', { class: 'draft-actions' },
+            h('span', { class: 'draft-hint', text: `Handoff file: ${handoffFile} · Enter to send, Shift+Enter for newline` }),
+            h('button', {
+              class: 'btn btn-primary',
+              type: 'button',
+              id: 'draft-send',
+              text: 'Send',
+              on: { click: sendDraftFromPrototype },
+            }),
+          ),
+        ),
+      ),
+    );
   }
 
   // ---------- main render ----------
 
   function renderTabs() {
+    const draftActive = Boolean(state.draftSession);
+    document.getElementById('main-tabs').hidden = draftActive;
+    const header = document.querySelector('.session-header');
+    if (header) header.hidden = draftActive;
     document.querySelectorAll('#main-tabs .main-tab').forEach((button) => {
       const active = button.dataset.tab === state.activeTab;
       button.classList.toggle('active', active);
@@ -3685,7 +3749,7 @@ h1, h2, h3, p { margin: 0; }
         h('button', {
           class: 'btn btn-primary btn-small',
           type: 'button',
-          text: 'Open Reviews',
+          text: 'Open Feedback',
           on: { click: () => { state.activeTab = 'questions'; render(); } },
         }),
       ));
@@ -3701,9 +3765,9 @@ h1, h2, h3, p { margin: 0; }
 
   function renderPlaceholderPane(tab) {
     const descriptions = {
-      project: 'The Project Overview is frame dressing for this prototype — the exploration lives in the Reviews tab.',
-      artifacts: 'Artifacts is not part of this prototype — the exploration lives in the Reviews tab.',
-      sandboxes: 'Sandboxes is not part of this prototype — the exploration lives in the Reviews tab.',
+      project: 'The Project Overview is frame dressing for this prototype — the exploration lives in the Feedback tab.',
+      artifacts: 'Artifacts is not part of this prototype — the exploration lives in the Feedback tab.',
+      sandboxes: 'Sandboxes is not part of this prototype — the exploration lives in the Feedback tab.',
     };
     const titles = { project: 'Project', artifacts: 'Artifacts', sandboxes: 'Sandboxes' };
     return h('div', { class: 'placeholder-pane' },
@@ -3716,7 +3780,8 @@ h1, h2, h3, p { margin: 0; }
 
   function renderMain() {
     const host = document.getElementById('main-content');
-    if (state.activeTab === 'questions') host.replaceChildren(renderQuestionsPane());
+    if (state.draftSession) host.replaceChildren(renderDraftPane());
+    else if (state.activeTab === 'questions') host.replaceChildren(renderQuestionsPane());
     else if (state.activeTab === 'terminal') host.replaceChildren(renderTerminalPane());
     else host.replaceChildren(renderPlaceholderPane(state.activeTab));
   }
@@ -3731,7 +3796,6 @@ h1, h2, h3, p { margin: 0; }
     renderTabs();
     renderMain();
     renderProtoChrome();
-    renderOverlay();
   }
 
   // ---------- init ----------
@@ -3752,16 +3816,11 @@ h1, h2, h3, p { margin: 0; }
       render();
     });
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape' && state.overlay) {
-        event.preventDefault();
-        closeOverlay();
-        return;
-      }
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const target = event.target;
       if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
-      if (state.overlay) return;
+      if (state.draftSession) return;
       event.preventDefault();
       cycleVariant(event.key === 'ArrowRight' ? 1 : -1);
     });
