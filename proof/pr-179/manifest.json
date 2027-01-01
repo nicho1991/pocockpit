@@ -1,0 +1,349 @@
+{
+ "proof": "Conversation Tab live proof (spec #178 / PR #179) on HEAD 8e8b919 (fixture + Conversation input-submit fix)",
+ "captured_at_utc": "2027-01-01T21:47Z-21:58Z (sandbox clock; staged build 8e8b919)",
+ "sandbox": {
+  "name": "workspace-oueqe4",
+  "nested_desktop": "1280x800",
+  "app_window": {
+   "x": 0,
+   "y": 4,
+   "width": 1280,
+   "height": 746
+  },
+  "outbox": "/home/nicholas/.cache/kde-sandbox/workspace-oueqe4/out"
+ },
+ "repo": {
+  "worktree": "/home/nicholas/workspace/pocockpit/.worktrees/coral-lagos-marmot",
+  "branch": "feat/coral-lagos-marmot",
+  "head": "8e8b91961d41a80491ad411c1806df5b688bf653",
+  "head_subject": "test(proof): include full usage cost in the legacy session seed",
+  "status_clean": true,
+  "host_path_in_container": "/work/pocockpit/.worktrees/coral-lagos-marmot",
+  "fixture_and_fix_commits": [
+   {
+    "sha": "9fc616e37c4f9a6a9965867e06fe06d0304771ed",
+    "subject": "test(proof): add Conversation UI KDE Sandbox live-proof fixture"
+   },
+   {
+    "sha": "8114a53dca6b4ebe8aecfa820f818fbadbff1823",
+    "subject": "fix(conversation): deliver submit and steer sequences as separate worker input events"
+   },
+   {
+    "sha": "8e8b91961d41a80491ad411c1806df5b688bf653",
+    "subject": "test(proof): include full usage cost in the legacy session seed"
+   }
+  ]
+ },
+ "fixture": {
+  "path": "tools/kde-sandbox/proofs/conversation-ui",
+  "staging_command": "python3 /work/pocockpit/.worktrees/coral-lagos-marmot/tools/kde-sandbox/proofs/conversation-ui/stage_proof.py --reset-state",
+  "build_command": "npm run build (host worktree, immediately before staging)",
+  "staged_dist_matches_source": true,
+  "dist_file_count": 11,
+  "state_window_seed": {
+   "width": 1280,
+   "height": 746
+  },
+  "project_directory": "/work/pocockpit",
+  "reproducibility": "Clips 1-3 were captured on one clean staged run/app launch (pid 6170) after --reset-state; between Clip 3 and Clip 4 the app was relaunched on the same staged build (same dist hashes) after clearing only conv-working-session conversation records and restoring its seed JSONL, to give Clip 4 a clean Working Queue Session. Final state.json, build-info.json and llm-log.jsonl are from that same staged build."
+ },
+ "build_info": {
+  "file": "build-info.json",
+  "staged_dist_matches_source": true,
+  "dist_files": [
+   {
+    "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
+    "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
+    "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "main/chunks/session-worker-protocol-C8Y3W_gh.js",
+    "sha256": "17c33411076d50abecd965abe7b65e69edf8c3572f1fbce30cdea7918a6a5380",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "main/index.js",
+    "sha256": "52a1c6a39b1d2f7ced2b012b7fcf1c23a49427d2d764b5066e0b481b283af7c4",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "main/sandbox-child-extension.js",
+    "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "main/session-worker.js",
+    "sha256": "0413ce8c582e4396dbd7c62cc37fed9574ff4e54c3142ea3307081f68e1a8471",
+    "mtime": 1798839975.427837,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "preload/index.js",
+    "sha256": "bc86fb17df5812e76307b2be04247e74f2c8cc8b1cad35499133268d28281bf8",
+    "mtime": 1798839975.6218376,
+    "mtime_utc": "2027-01-01T21:46:15Z"
+   },
+   {
+    "path": "renderer/assets/index-B5QDlKa_.css",
+    "sha256": "479a65d261e2fad44485155c2a38ed36281e2559a6ce0ef2f941a3d5a9658efc",
+    "mtime": 1798839976.8618424,
+    "mtime_utc": "2027-01-01T21:46:16Z"
+   },
+   {
+    "path": "renderer/assets/index-_7qQGG6q.js",
+    "sha256": "10b43476e29ece5b0531a501b26888b058d1cb444cde8dafa9f236d0a7079342",
+    "mtime": 1798839976.8618424,
+    "mtime_utc": "2027-01-01T21:46:16Z"
+   },
+   {
+    "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
+    "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
+    "mtime": 1798839976.8608425,
+    "mtime_utc": "2027-01-01T21:46:16Z"
+   },
+   {
+    "path": "renderer/index.html",
+    "sha256": "0c4eb7f2cbaa571488de7baf91f11dc39ad9a6905cf6de040c7327d0df8f3172",
+    "mtime": 1798839976.8618424,
+    "mtime_utc": "2027-01-01T21:46:16Z"
+   }
+  ],
+  "newest_source": {
+   "path": "src/main/session-worker.ts",
+   "mtime": 1798839902.9245603,
+   "mtime_utc": "2027-01-01T21:45:02Z"
+  },
+  "newest_dist": {
+   "path": "renderer/assets/index-B5QDlKa_.css",
+   "mtime": 1798839976.8618424,
+   "mtime_utc": "2027-01-01T21:46:16Z"
+  },
+  "git_container_note": "git unavailable in container (git.available=false); host git verified clean HEAD 8e8b91961d41a80491ad411c1806df5b688bf653"
+ },
+ "clips": [
+  {
+   "id": 1,
+   "file": "conv-clip1.webm",
+   "flow": "Landing on Conversation (Project Session 6-tab strip, Conversation default) and empty state -> type CONV-DEMO + Enter -> Working\u2026 -> ordered Agent messages (two real talk tool messages) with meter -> type CONV-SILENT + Enter -> neutral silent-turn line (plain final text not shown)",
+   "duration_seconds": 12.6,
+   "fps": 10,
+   "frame_count": 126,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 221604,
+   "sha256": "d76b5808302e0514e093c0fd20fd244195beee7dc981263ec8f540fb78655c96",
+   "gif": {
+    "file": "conv-clip1.gif",
+    "bytes": 575699,
+    "sha256": "12e8c7700d40e7b07b69507087cf6b62d21dd725779c4e95fa45fc0625a4d299"
+   },
+   "contact_sheet": {
+    "file": "contact-clip1.png",
+    "bytes": 253508,
+    "sha256": "36f4c2da35db0ea27a5a5fbb8d7598136dd939d9853eaacbc6aeffae64409f4b",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   },
+   "ffprobe": "ffprobe-clip1.json"
+  },
+  {
+   "id": 2,
+   "file": "conv-clip2.webm",
+   "flow": "Click Questionnaire Flow Session row (lands on Conversation, worker starts) -> CONV-QUESTIONNAIRE + Enter -> Working\u2026 + pending Questionnaire card (context, both questions, Answer in Questions, composer hidden, Questions count 1) -> Answers in Questions pane (pending form, two Use recommendation fills) -> Submit -> read-only record -> Conversation shows derived 'Questionnaire answered \u00b7 2 questions \u00b7 HH:MM' line, View in Questions, closing Agent message, composer restored",
+   "duration_seconds": 21.1,
+   "fps": 10,
+   "frame_count": 211,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 578445,
+   "sha256": "64695459dace7181f061e51459b3bc84f27577e5bebb774870fde5d4c2db50ad",
+   "gif": {
+    "file": "conv-clip2.gif",
+    "bytes": 878646,
+    "sha256": "26c779e1470fa71b76dd76e5ef244fff49be67b42ef3d95257fc1d2704271e1c"
+   },
+   "contact_sheet": {
+    "file": "contact-clip2.png",
+    "bytes": 400246,
+    "sha256": "ea7f5760df1a2a30759d485f515c578ece1613cee31577a578823a9951bc0315",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   },
+   "ffprobe": "ffprobe-clip2.json"
+  },
+  {
+   "id": 3,
+   "file": "conv-clip3.webm",
+   "flow": "Click Terminal tab (real pi TUI visible) -> click Legacy Transcript Session row -> focus change lands on Conversation with read-only legacy block (You/Agent turns from JSONL, intermediate tool-use narration skipped) and composer available; no runtime error banner",
+   "duration_seconds": 7.2,
+   "fps": 10,
+   "frame_count": 72,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 370813,
+   "sha256": "a89b5b22462a41a3956ff7a590c291b7162018b9b4c27b897a5a9240ac886e86",
+   "gif": {
+    "file": "conv-clip3.gif",
+    "bytes": 964187,
+    "sha256": "220783a3a652ea66acb6e69cdaa6d9f6e63c07ea339fcaf9ab940ada8a978247"
+   },
+   "contact_sheet": {
+    "file": "contact-clip3.png",
+    "bytes": 235837,
+    "sha256": "a24d07247511f178f727dfb658a1b6fd672a914df6becbc3608f957c09634402",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   },
+   "ffprobe": "ffprobe-clip3.json"
+  },
+  {
+   "id": 4,
+   "file": "conv-clip4.webm",
+   "flow": "Click Working Queue Session row -> CONV-HOLD + Enter -> Working\u2026 + Agent message + 'Enter queues \u00b7 Alt+Enter steers' hint -> type 'queued follow-up' + Enter -> 1 queued tray with Remove + You bubble -> type 'steer now' + Alt+Enter -> 'Steering sent' status chip, 2 queued tray entries (steer now, queued follow-up), composer becomes idle later",
+   "duration_seconds": 16.0,
+   "fps": 10,
+   "frame_count": 160,
+   "resolution": "1280x800",
+   "codec": "vp9",
+   "bytes": 369562,
+   "sha256": "a65b28c401e1be752558d140857ce20a7885004d3ac1617b8e41931434eebb20",
+   "gif": {
+    "file": "conv-clip4.gif",
+    "bytes": 680766,
+    "sha256": "d2c5b30abec4c3a769ce9ce0b8594ceddcb3d23c7c37b3528af6d6994d35777f"
+   },
+   "contact_sheet": {
+    "file": "contact-clip4.png",
+    "bytes": 259745,
+    "sha256": "9220bcafe31695b94b9c8ac809214ba2b599dea9d922dde6b93c484120cbcb67",
+    "layout": "fps=1,scale=480:-1,tile=4x6 (full duration)"
+   },
+   "ffprobe": "ffprobe-clip4.json"
+  }
+ ],
+ "assertions_summary": {
+  "file": "assertions.txt",
+  "total": 33,
+  "passed": 33,
+  "failed": 0,
+  "a11y_snapshots": [
+   "a11y-launch.json",
+   "a11y-clip1-after-demo.json",
+   "a11y-clip1-after-silent.json",
+   "a11y-clip2-pending.json",
+   "a11y-clip2-questions-pending.json",
+   "a11y-clip2-answered.json",
+   "a11y-clip2-resolved.json",
+   "a11y-clip3-legacy.json",
+   "a11y-clip4-working.json",
+   "a11y-clip4-queued.json",
+   "a11y-clip4-steer.json"
+  ],
+  "state_file": "final-state.json",
+  "mock_log": "llm-log.jsonl",
+  "mock_log_requests": 18,
+  "mock_log_note": "Every model request was offered the real talk tool; all scripted tool calls were talk (never legacy questionnaire). Log includes an earlier Clip 4 attempt with --hold-seconds 12 before the clean recapture with --hold-seconds 20.",
+  "screenshots": [
+   "launch.png",
+   "clip1-demo.png",
+   "clip1-silent.png",
+   "clip2-pending.png",
+   "clip2-answered.png",
+   "clip2-resolved.png",
+   "clip3-legacy.png",
+   "clip4-working.png",
+   "clip4-queued.png",
+   "clip4-steer.png"
+  ]
+ },
+ "visual_inspection": [
+  {
+   "artifact": "launch.png",
+   "observation": "Frameless 1280x746 window on the 1280x800 desktop; Project Session strip Project|Conversation|Questions|Artifacts|Sandboxes|Terminal; Conversation selected; empty state 'No conversation yet'; composer placeholder and 'Enter sends \u00b7 Shift+Enter for a new line' hint; four seeded Sessions listed."
+  },
+  {
+   "artifact": "contact-clip1.png",
+   "observation": "13 frames: empty state -> CONV-DEMO typed -> Working\u2026 -> You bubble then two Agent bubbles in order -> meter 'Context 7.7k / 200k \u00b7 4%' and 'Session \u2026 tokens' -> CONV-SILENT typed -> neutral silent-turn divider; no terminal-only text leaks into Conversation."
+  },
+  {
+   "artifact": "contact-clip2.png",
+   "observation": "21 frames: switch to Questionnaire Flow Session (empty) -> CONV-QUESTIONNAIRE typed -> Working\u2026 + pending Questionnaire card with both questions and Answer in Questions, composer hidden -> Questions tab pending detail with two answer fields and Use recommendation buttons filling 'Ship it' and 'A short retro next week' -> Submit -> read-only record -> Conversation with derived answered line, View in Questions, closing Agent message, composer restored."
+  },
+  {
+   "artifact": "contact-clip3.png",
+   "observation": "7 frames: Terminal tab shows the real pi TUI for the previous session; clicking Legacy Transcript Session lands on Conversation with the read-only legacy block (You: Summarize the release plan. / Agent: The release plan ships in two steps: stabilise first, then publish.) and composer available; no error banner."
+  },
+  {
+   "artifact": "contact-clip4.png",
+   "observation": "16 frames: Working Queue Session empty -> CONV-HOLD typed -> Working\u2026 + Agent 'Working on your request.' + 'Enter queues \u00b7 Alt+Enter steers' hint -> 'queued follow-up' -> 1 queued tray with Remove and You bubble -> 'steer now' + Alt+Enter -> 'Steering sent' chip and 2 queued tray entries (steer now, queued follow-up)."
+  }
+ ],
+ "minor_divergences": [
+  "Pending Questionnaire card meta shows the Questionnaire context note ('Release scope check for the Conversation Tab proof.') as the note line; question count appears in the Questions rail ('2 questions \u00b7 awaiting your answer'), not in the card note as the pre-review plan guessed.",
+  "After the review fix, the queue tray is rendered inside the Conversation composer (#queue-panel hidden on Conversation); its Remove button accessible name is 'Remove' (not the global tray's 'Remove queued message 1') and the global tray note 'sends after the current turn finishes' is not rendered inline. The sidebar row chip also shows '1 queued'/'2 queued'.",
+  "Window was relaunched once between Clip 3 and Clip 4 (same staged dist) to clear only the Working session after an initial Clip 4 attempt ran past its hold; see fixture.reproducibility.",
+  "Clip 4 used --hold-seconds 20 so queue and steer actions fit comfortably; the steering message did not abort the in-flight held request; pi delivered 'Hold request finished.' and then the steering turn ('Mock model reply to: steer now') followed by the queued follow-up turn ('Mock model reply to: queued follow-up').",
+  "Mock usage is an approximation (prompt chars/4) so 'Session N tokens' reflects mock accounting; meter formatting is real."
+ ],
+ "key_findings": [
+  "Real-input proof found a blocker: Conversation composer sends were delivered as one text+Enter chunk, which pi-tui inserted as literal text (the \\r became part of the editor buffer) so nothing submitted and the agent never ran. Fixed in commit 8114a53 by splitting the translated payload into the message text chunk and a separate trailing Enter/Alt+Enter input event, with unit tests for idle send, generating queue and steer.",
+  "The legacy seed initially lacked usage.cost and the pi runtime failed on open ('Cannot read properties of undefined (reading total)'); fixture fixed in commit 8e8b919 to carry full real-shape usage."
+ ],
+ "artifacts": [
+  "a11y-clip1-after-demo.json",
+  "a11y-clip1-after-silent.json",
+  "a11y-clip2-answered.json",
+  "a11y-clip2-pending.json",
+  "a11y-clip2-questions-pending.json",
+  "a11y-clip2-resolved.json",
+  "a11y-clip3-legacy.json",
+  "a11y-clip4-queued.json",
+  "a11y-clip4-steer.json",
+  "a11y-clip4-working.json",
+  "a11y-launch.json",
+  "assertions.txt",
+  "build-info.json",
+  "clip1-demo.png",
+  "clip1-silent.png",
+  "clip2-answered.png",
+  "clip2-pending.png",
+  "clip2-resolved.png",
+  "clip3-legacy.png",
+  "clip4-queued.png",
+  "clip4-steer.png",
+  "clip4-working.png",
+  "contact-clip1.png",
+  "contact-clip2.png",
+  "contact-clip3.png",
+  "contact-clip4.png",
+  "conv-clip1.gif",
+  "conv-clip1.webm",
+  "conv-clip2.gif",
+  "conv-clip2.webm",
+  "conv-clip3.gif",
+  "conv-clip3.webm",
+  "conv-clip4.gif",
+  "conv-clip4.webm",
+  "ffprobe-clip1.json",
+  "ffprobe-clip2.json",
+  "ffprobe-clip3.json",
+  "ffprobe-clip4.json",
+  "final-state.json",
+  "launch.png",
+  "llm-log.jsonl"
+ ],
+ "limits": [
+  "Deterministic local mock model (mock-1 over loopback 127.0.0.1:8897, PI_OFFLINE=1); no API key. App, pi runtime, Session Worker, talk extension, Conversation store/snapshot IPC, Questionnaire pipeline and renderer are real; agent wording is scripted.",
+  "Container git is unavailable for the worktree (gitfile absolute path), so build-info.git.available=false; host git verified clean HEAD.",
+  "Nested Desktop launch does not auto-start the seeded Session Worker; the Session row is clicked before each clip's input (starting a clip may show the click).",
+  "Recording is silent VP9 WebM at 10 fps, 30 s ceiling; clips captured in one host bash chain each.",
+  "Earlier a11y reads can transiently miss a node while the Conversation pane re-renders; the capture helper retries (12 attempts) and every key assertion was re-verified from the saved snapshot/state/mock log."
+ ]
+}

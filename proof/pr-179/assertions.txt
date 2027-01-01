@@ -1,0 +1,35 @@
+[PASS] state conv-demo-empty has exactly 5 records in order: human CONV-DEMO, agent msg1, agent msg2, human CONV-SILENT, silentTurn
+[PASS] clip1 a11y after CONV-DEMO shows both ordered Agent messages
+[PASS] clip1 a11y after CONV-DEMO does not show plain final assistant text
+[PASS] clip1 a11y after CONV-DEMO shows conversation meter for 200k context
+[PASS] clip1 a11y after CONV-DEMO shows idle composer hint
+[PASS] clip1 a11y after CONV-SILENT shows neutral silent-turn line
+[PASS] clip1 a11y after CONV-SILENT does not show terminal-only reply
+[PASS] clip2 pending a11y shows Pending Questionnaire card header and context
+[PASS] clip2 pending a11y shows both question prompts
+[PASS] clip2 pending a11y shows Answer in Questions button
+[PASS] clip2 pending a11y hides the Conversation composer (no entry 'Message the agent')
+[PASS] clip2 pending a11y Questions tab shows count 1
+[PASS] clip2 Questions pane shows Pending Questionnaire detail, answers 1 and 2, Dismiss and Submit
+[PASS] clip2 Questions pane shows both recommendations and Use recommendation controls
+[PASS] clip2 Questions pane answer fields hold the two recommended answers after Use recommendation
+[PASS] state questionnaire record is Answered with both answers and resolvedAt
+[PASS] state conv-questionnaire-session has human CONV-QUESTIONNAIRE and agent Thanks - recorded your answers.
+[PASS] clip2 resolved a11y shows derived line 'Questionnaire answered · 2 questions · HH:MM'
+[PASS] clip2 resolved a11y shows View in Questions action, closing Agent message, and composer restored
+[PASS] clip2 resolved a11y no longer shows the pending card
+[PASS] clip3 legacy a11y shows read-only legacy label (AT-SPI comment node, text uppercased by CSS)
+[PASS] clip3 legacy a11y shows You/Agent legacy paragraphs
+[PASS] clip3 legacy a11y skips intermediate tool-use narration
+[PASS] clip3 legacy a11y keeps composer available and shows no runtime error banner
+[PASS] state has no conversation or questionnaire records for conv-legacy-session
+[PASS] state conv-working-session records human CONV-HOLD, agent Working on your request., human queued follow-up, human steer now
+[PASS] clip4 working a11y shows Working… status and queue/steer composer hint
+[PASS] clip4 queued a11y shows 1 queued, Queued messages, queued follow-up and Remove control
+[PASS] clip4 steer a11y shows Steering sent chip and queued tray with steer now
+[PASS] mock log: every model request offers the talk tool
+[PASS] mock log: all scripted tool calls use the talk tool (never legacy questionnaire)
+[PASS] mock log: talk mode questionnaire used for Clip 2
+[PASS] mock log: talk mode message used for demo, hold and replies
+
+33/33 assertions passed

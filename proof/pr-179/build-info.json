@@ -1,0 +1,86 @@
+{
+  "repo": "/work/pocockpit/.worktrees/coral-lagos-marmot",
+  "dist_files": [
+    {
+      "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
+      "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
+      "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "main/chunks/session-worker-protocol-C8Y3W_gh.js",
+      "sha256": "17c33411076d50abecd965abe7b65e69edf8c3572f1fbce30cdea7918a6a5380",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "main/index.js",
+      "sha256": "52a1c6a39b1d2f7ced2b012b7fcf1c23a49427d2d764b5066e0b481b283af7c4",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "main/sandbox-child-extension.js",
+      "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "main/session-worker.js",
+      "sha256": "0413ce8c582e4396dbd7c62cc37fed9574ff4e54c3142ea3307081f68e1a8471",
+      "mtime": 1798839975.427837,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "preload/index.js",
+      "sha256": "bc86fb17df5812e76307b2be04247e74f2c8cc8b1cad35499133268d28281bf8",
+      "mtime": 1798839975.6218376,
+      "mtime_utc": "2027-01-01T21:46:15Z"
+    },
+    {
+      "path": "renderer/assets/index-B5QDlKa_.css",
+      "sha256": "479a65d261e2fad44485155c2a38ed36281e2559a6ce0ef2f941a3d5a9658efc",
+      "mtime": 1798839976.8618424,
+      "mtime_utc": "2027-01-01T21:46:16Z"
+    },
+    {
+      "path": "renderer/assets/index-_7qQGG6q.js",
+      "sha256": "10b43476e29ece5b0531a501b26888b058d1cb444cde8dafa9f236d0a7079342",
+      "mtime": 1798839976.8618424,
+      "mtime_utc": "2027-01-01T21:46:16Z"
+    },
+    {
+      "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
+      "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
+      "mtime": 1798839976.8608425,
+      "mtime_utc": "2027-01-01T21:46:16Z"
+    },
+    {
+      "path": "renderer/index.html",
+      "sha256": "0c4eb7f2cbaa571488de7baf91f11dc39ad9a6905cf6de040c7327d0df8f3172",
+      "mtime": 1798839976.8618424,
+      "mtime_utc": "2027-01-01T21:46:16Z"
+    }
+  ],
+  "newest_source": {
+    "path": "src/main/session-worker.ts",
+    "mtime": 1798839902.9245603,
+    "mtime_utc": "2027-01-01T21:45:02Z"
+  },
+  "newest_dist": {
+    "path": "renderer/assets/index-B5QDlKa_.css",
+    "mtime": 1798839976.8618424,
+    "mtime_utc": "2027-01-01T21:46:16Z"
+  },
+  "git": {
+    "available": false,
+    "error": "Command '['git', '-C', '/work/pocockpit/.worktrees/coral-lagos-marmot', 'rev-parse', 'HEAD']' returned non-zero exit status 128."
+  },
+  "staged_dist_matches_source": true
+}

@@ -1,0 +1,170 @@
+{
+  "window": {
+    "width": 1280,
+    "height": 746
+  },
+  "catalog": {
+    "version": 4,
+    "projects": [
+      {
+        "id": "p_conv_proof",
+        "name": "Conversation Proof",
+        "notes": "",
+        "archived": false,
+        "directory": "/work/pocockpit",
+        "branch": "master",
+        "initialRepoPaths": []
+      }
+    ],
+    "sessions": [
+      {
+        "id": "conv-questionnaire-session",
+        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-questionnaire-session.jsonl",
+        "archived": false,
+        "projectId": "p_conv_proof"
+      },
+      {
+        "id": "conv-demo-empty",
+        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-demo-empty.jsonl",
+        "archived": false,
+        "projectId": "p_conv_proof"
+      },
+      {
+        "id": "conv-working-session",
+        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-working-session.jsonl",
+        "archived": false,
+        "projectId": "p_conv_proof"
+      },
+      {
+        "id": "conv-legacy-session",
+        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-legacy-session.jsonl",
+        "archived": false,
+        "projectId": "p_conv_proof"
+      }
+    ],
+    "selectedProjectId": "p_conv_proof",
+    "lastWorkingDirectory": "/work/pocockpit",
+    "focusedSessionId": "conv-working-session"
+  },
+  "questionnaires": {
+    "version": 1,
+    "sessions": {
+      "conv-questionnaire-session": [
+        {
+          "id": "07f70876-a809-4868-917e-f418fb277dba",
+          "status": "Answered",
+          "context": "Release scope check for the Conversation Tab proof.",
+          "questions": [
+            {
+              "prompt": "Ship the Conversation Tab in this release?",
+              "recommendation": "Ship it",
+              "answer": "Ship it"
+            },
+            {
+              "prompt": "Which follow-up should we schedule?",
+              "recommendation": "A short retro next week",
+              "answer": "A short retro next week"
+            }
+          ],
+          "createdAt": "2027-01-01T21:51:24.362Z",
+          "resolvedAt": "2027-01-01T21:51:34.188Z"
+        }
+      ]
+    }
+  },
+  "conversations": {
+    "version": 1,
+    "sessions": {
+      "conv-demo-empty": [
+        {
+          "id": "955fb2ad-9929-4524-8a83-46045260b993",
+          "kind": "humanMessage",
+          "text": "CONV-DEMO",
+          "createdAt": "2027-01-01T21:51:01.738Z"
+        },
+        {
+          "id": "69060f0d-81c8-4343-bc81-234fb8f7ecb4",
+          "kind": "agentMessage",
+          "text": "I will send two progress messages in order.",
+          "createdAt": "2027-01-01T21:51:01.905Z"
+        },
+        {
+          "id": "fa221f14-54d1-4123-a27c-3ce0a90baade",
+          "kind": "agentMessage",
+          "text": "Both messages sent in order.",
+          "createdAt": "2027-01-01T21:51:01.924Z"
+        },
+        {
+          "id": "3206649c-2471-4732-83a4-ec75d34306f1",
+          "kind": "humanMessage",
+          "text": "CONV-SILENT",
+          "createdAt": "2027-01-01T21:51:07.865Z"
+        },
+        {
+          "id": "1136a8dc-6310-4fd8-8e7c-a6d4fc230fd9",
+          "kind": "silentTurn",
+          "text": "The agent ended its turn without a conversation message.",
+          "createdAt": "2027-01-01T21:51:07.879Z"
+        }
+      ],
+      "conv-questionnaire-session": [
+        {
+          "id": "8a715176-bd96-4e8b-b0c4-c3615a99365a",
+          "kind": "humanMessage",
+          "text": "CONV-QUESTIONNAIRE",
+          "createdAt": "2027-01-01T21:51:24.166Z"
+        },
+        {
+          "id": "0a81a983-e08a-46c8-a65a-2223df451444",
+          "kind": "agentMessage",
+          "text": "Thanks - recorded your answers.",
+          "createdAt": "2027-01-01T21:51:34.204Z"
+        }
+      ],
+      "conv-working-session": [
+        {
+          "id": "040ebc02-7152-444c-8007-29400b491308",
+          "kind": "humanMessage",
+          "text": "CONV-HOLD",
+          "createdAt": "2027-01-01T21:53:35.705Z"
+        },
+        {
+          "id": "3209812f-4d23-4850-8f6d-d59812b45cd1",
+          "kind": "agentMessage",
+          "text": "Working on your request.",
+          "createdAt": "2027-01-01T21:53:35.874Z"
+        },
+        {
+          "id": "2ea34133-8eae-400e-9c40-fdb464baa8f9",
+          "kind": "humanMessage",
+          "text": "queued follow-up",
+          "createdAt": "2027-01-01T21:53:40.912Z"
+        },
+        {
+          "id": "2edeef7c-2751-43cc-859a-d9f577bb472e",
+          "kind": "humanMessage",
+          "text": "steer now",
+          "createdAt": "2027-01-01T21:53:45.526Z"
+        },
+        {
+          "id": "6ea12224-9be8-42ef-b7d8-9f12fb3eab3d",
+          "kind": "agentMessage",
+          "text": "Hold request finished.",
+          "createdAt": "2027-01-01T21:53:55.893Z"
+        },
+        {
+          "id": "ad938bf1-93d4-48b8-a92e-5f43aad70ccf",
+          "kind": "agentMessage",
+          "text": "Mock model reply to: steer now",
+          "createdAt": "2027-01-01T21:53:55.907Z"
+        },
+        {
+          "id": "5800bc34-b363-45c4-92e1-82e052bc3910",
+          "kind": "agentMessage",
+          "text": "Mock model reply to: queued follow-up",
+          "createdAt": "2027-01-01T21:53:55.970Z"
+        }
+      ]
+    }
+  }
+}
