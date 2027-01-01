@@ -9,6 +9,7 @@ export const PROJECT_NOTES_UNAVAILABLE_TEXT = 'Current Project notes are unavail
 export const PROJECT_NOTES_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there are no Project notes.';
 export const PROJECT_TLDR_UNAVAILABLE_TEXT = 'Current Project TLDR is unavailable.';
+export const PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT = 'Project TLDR could not be saved.';
 export const PROJECT_TLDR_UNGROUPED_TEXT =
   'This Session is not in a Project (Ungrouped); there is no Project TLDR.';
 export const CURRENT_PROJECT_UNGROUPED_TEXT =
@@ -216,6 +217,26 @@ export function projectTldrText(payload: ProjectTldrPayload): string {
     return `Project "${payload.project.name}" has no TL;DR yet.`;
   }
   return `Project: ${payload.project.name}\nTL;DR:\n${payload.paragraph}`;
+}
+
+export type ProjectTldrSaveStatus = 'saved' | 'ungrouped' | 'failed';
+
+export function buildProjectTldrSavePayload(status: ProjectTldrSaveStatus): string {
+  return JSON.stringify({ status });
+}
+
+export function parseProjectTldrSavePayload(text: string): ProjectTldrSaveStatus | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return null;
+  }
+  const status = (parsed as Record<string, unknown>)['status'];
+  return status === 'saved' || status === 'ungrouped' || status === 'failed' ? status : null;
 }
 
 export const PROJECT_BRANCH_WORKFLOW_RULE =

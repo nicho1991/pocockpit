@@ -29,9 +29,6 @@ export default defineConfig({
           'sandbox-child-extension': fileURLToPath(
             new URL('src/main/sandbox-child-extension.ts', import.meta.url),
           ),
-          'project-tldr-writer': fileURLToPath(
-            new URL('src/main/project-tldr-writer.ts', import.meta.url),
-          ),
         },
       },
     },

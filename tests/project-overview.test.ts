@@ -362,75 +362,32 @@ describe('Project Overview Project TLDR state', () => {
       heading: 'TL;DR',
       paragraph: null,
       placeholder: 'No TL;DR yet.',
-      status: null,
-      statusLabel: null,
       showBand: true,
     });
   });
 
-  it('projects ready, failed-with-prior, updating and first-update states from the Project record', () => {
+  it('projects ready and missing states from the Project record', () => {
     const ready: ProjectRecord = {
       ...project,
-      tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+      tldr: { paragraph: PARAGRAPH },
     };
     expect(projectOverviewView(ready, null, { now: NOW }).tldr).toEqual({
       state: 'ready',
       heading: 'TL;DR',
       paragraph: PARAGRAPH,
       placeholder: null,
-      status: null,
-      statusLabel: null,
       showBand: true,
     });
 
-    const failed: ProjectRecord = {
+    const blank: ProjectRecord = {
       ...project,
-      tldr: { paragraph: PARAGRAPH, lastAttempt: 'failed' },
+      tldr: { paragraph: '   ' },
     };
-    expect(projectOverviewView(failed, null, { now: NOW }).tldr).toEqual({
-      state: 'failedPrior',
-      heading: 'TL;DR',
-      paragraph: PARAGRAPH,
-      placeholder: null,
-      status: 'failed',
-      statusLabel: "Couldn't update TLDR",
-      showBand: true,
-    });
-
-    const updating: ProjectRecord = { ...ready, tldrUpdating: true };
-    expect(projectOverviewView(updating, null, { now: NOW }).tldr).toEqual({
-      state: 'updating',
-      heading: 'TL;DR',
-      paragraph: PARAGRAPH,
-      placeholder: null,
-      status: 'updating',
-      statusLabel: 'Updating TLDR…',
-      showBand: true,
-    });
-
-    const firstUpdate: ProjectRecord = { ...project, tldrUpdating: true };
-    expect(projectOverviewView(firstUpdate, null, { now: NOW }).tldr).toEqual({
-      state: 'firstUpdate',
-      heading: 'TL;DR',
-      paragraph: null,
-      placeholder: null,
-      status: 'updating',
-      statusLabel: 'Updating TLDR…',
-      showBand: false,
-    });
-  });
-
-  it('collapses a failed attempt with no prior paragraph into missing', () => {
-    const failedFirst: ProjectRecord = {
-      ...project,
-      tldr: { paragraph: null, lastAttempt: 'failed' },
-    };
-    expect(projectOverviewView(failedFirst, null, { now: NOW }).tldr).toMatchObject({
+    expect(projectOverviewView(blank, null, { now: NOW }).tldr).toEqual({
       state: 'missing',
+      heading: 'TL;DR',
       paragraph: null,
       placeholder: 'No TL;DR yet.',
-      status: null,
-      statusLabel: null,
       showBand: true,
     });
   });

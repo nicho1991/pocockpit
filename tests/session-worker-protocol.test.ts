@@ -179,6 +179,17 @@ describe('parseMainToWorkerMessage', () => {
       requestId: 6,
       payload: '{"status":"ungrouped"}',
     });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'set-project-tldr-response',
+        requestId: 7,
+        payload: '{"status":"saved"}',
+      }),
+    ).toEqual({
+      type: 'set-project-tldr-response',
+      requestId: 7,
+      payload: '{"status":"saved"}',
+    });
   });
 
   it('rejects malformed messages', () => {
@@ -300,6 +311,15 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'project-tldr-response', requestId: 1, payload: '' },
       { type: 'project-tldr-response', requestId: 1, payload: null },
       { type: 'project-tldr-response', requestId: 1, payload: 7 },
+      { type: 'set-project-tldr-response', payload: '{}' },
+      { type: 'set-project-tldr-response', requestId: 0, payload: '{}' },
+      { type: 'set-project-tldr-response', requestId: -1, payload: '{}' },
+      { type: 'set-project-tldr-response', requestId: 1.5, payload: '{}' },
+      { type: 'set-project-tldr-response', requestId: '1', payload: '{}' },
+      { type: 'set-project-tldr-response', requestId: 1 },
+      { type: 'set-project-tldr-response', requestId: 1, payload: '' },
+      { type: 'set-project-tldr-response', requestId: 1, payload: null },
+      { type: 'set-project-tldr-response', requestId: 1, payload: 7 },
     ]) {
       expect(parseMainToWorkerMessage(value)).toBeNull();
     }
@@ -455,20 +475,16 @@ describe('parseWorkerToMainMessage', () => {
       type: 'project-tldr-request',
       requestId: 12,
     });
-    expect(parseWorkerToMainMessage({ type: 'turn-complete', materialChange: false })).toEqual({
-      type: 'turn-complete',
-      materialChange: false,
-    });
     expect(
       parseWorkerToMainMessage({
-        type: 'turn-complete',
-        materialChange: true,
-        brief: 'Ledger diff is blocking review',
+        type: 'set-project-tldr-request',
+        requestId: 13,
+        paragraph: 'Ledger sync ships payout reconciliation for payouts.',
       }),
     ).toEqual({
-      type: 'turn-complete',
-      materialChange: true,
-      brief: 'Ledger diff is blocking review',
+      type: 'set-project-tldr-request',
+      requestId: 13,
+      paragraph: 'Ledger sync ships payout reconciliation for payouts.',
     });
   });
 
@@ -551,11 +567,15 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'project-tldr-request', requestId: -1 },
       { type: 'project-tldr-request', requestId: 1.5 },
       { type: 'project-tldr-request', requestId: '12' },
-      { type: 'turn-complete' },
-      { type: 'turn-complete', materialChange: 'yes' },
-      { type: 'turn-complete', materialChange: true, brief: '' },
-      { type: 'turn-complete', materialChange: true, brief: '   ' },
-      { type: 'turn-complete', materialChange: true, brief: 7 },
+      { type: 'set-project-tldr-request' },
+      { type: 'set-project-tldr-request', requestId: 13 },
+      { type: 'set-project-tldr-request', requestId: 0, paragraph: 'Ships payouts.' },
+      { type: 'set-project-tldr-request', requestId: -1, paragraph: 'Ships payouts.' },
+      { type: 'set-project-tldr-request', requestId: 1.5, paragraph: 'Ships payouts.' },
+      { type: 'set-project-tldr-request', requestId: '13', paragraph: 'Ships payouts.' },
+      { type: 'set-project-tldr-request', requestId: 13, paragraph: '' },
+      { type: 'set-project-tldr-request', requestId: 13, paragraph: 7 },
+      { type: 'set-project-tldr-request', requestId: 13, paragraph: null },
     ]) {
       expect(parseWorkerToMainMessage(value)).toBeNull();
     }

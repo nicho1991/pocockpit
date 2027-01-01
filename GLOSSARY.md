@@ -37,8 +37,8 @@ Free-form text written by the human against one **Project** over its lifetime, i
 _Avoid_: scratchpad, memo, project description
 
 **Project TLDR**:
-A short, AI-written, read-only summary of one **Project** shown at the top of its **Project Overview** so the human can catch up quickly. Not part of any **Session**'s context unless an agent explicitly asks for it.
-_Avoid_: project summary, project status, project description
+A short, AI-written, read-only description of what one **Project** is — its purpose — shown at the top of its **Project Overview**. It describes the **Project** itself, never its state: no progress, next steps, blockers, issues, or pull requests. Not part of any **Session**'s context unless an agent explicitly asks for it.
+_Avoid_: project status, project progress, catch-up summary
 
 **New Project**:
 The full main-pane page that creates a **Project**, opened from the project rail `+`: its name, **Project Directory** with a directory picker and repos-found hint, generated **Project Branch** with a reroll action, and an optional **Project Note**. It follows the **Draft Session** full-page design language, with `New Project` as the heading on the left and Cancel on the right.

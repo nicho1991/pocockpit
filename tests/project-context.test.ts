@@ -8,8 +8,10 @@ import {
   buildProjectNotesPayload,
   buildProjectStatePayload,
   buildProjectTldrPayload,
+  buildProjectTldrSavePayload,
   parseProjectNotesPayload,
   parseProjectTldrPayload,
+  parseProjectTldrSavePayload,
   projectNotesText,
   projectPromptContext,
   projectTldrText,
@@ -546,7 +548,7 @@ describe('Project TLDR tool payload, parser and text', () => {
         directory: null,
         branch: null,
         initialRepoPaths: [],
-        tldr: { paragraph: `  ${PARAGRAPH}  `, lastAttempt: 'succeeded' },
+        tldr: { paragraph: `  ${PARAGRAPH}  ` },
       },
       {
         id: 'p_empty',
@@ -652,6 +654,31 @@ describe('Project TLDR tool payload, parser and text', () => {
   });
 });
 
+describe('Project TLDR save payload', () => {
+  it('round-trips saved, ungrouped and failed statuses', () => {
+    for (const status of ['saved', 'ungrouped', 'failed'] as const) {
+      const payload = buildProjectTldrSavePayload(status);
+      expect(JSON.parse(payload)).toEqual({ status });
+      expect(parseProjectTldrSavePayload(payload)).toBe(status);
+    }
+  });
+
+  it('rejects malformed save payloads', () => {
+    for (const text of [
+      '',
+      'not json',
+      '{}',
+      '[]',
+      'null',
+      '{"status":"unknown"}',
+      '{"status":7}',
+      '{"status":true}',
+    ]) {
+      expect(parseProjectTldrSavePayload(text)).toBeNull();
+    }
+  });
+});
+
 describe('Project TLDR stays out of prompts, project state payloads and project_notes', () => {
   const PARAGRAPH =
     'Payout reconciliation matches Stripe payouts against the internal ledger. Ledger diffs run on live payouts and the matching PR awaits review.';
@@ -663,7 +690,7 @@ describe('Project TLDR stays out of prompts, project state payloads and project_
     directory: null,
     branch: null,
     initialRepoPaths: [],
-    tldr: { paragraph: PARAGRAPH, lastAttempt: 'succeeded' },
+    tldr: { paragraph: PARAGRAPH },
   };
 
   it('never renders the TLDR in the prompt section', () => {
