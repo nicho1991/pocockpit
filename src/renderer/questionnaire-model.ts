@@ -6,7 +6,6 @@ import type {
 } from '../shared/questionnaire';
 
 export const QUESTIONNAIRE_COPY = {
-  tabLabel: 'Questions',
   railTitle: 'Questionnaires',
   pendingHeader: 'Pending Questionnaire',
   emptyTitle: 'No Questionnaires yet.',

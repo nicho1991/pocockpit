@@ -3270,7 +3270,7 @@ button.sbx-session-prefix {
   }
 }
 
-/* Questions tab and Questionnaire rendering */
+/* Feedback Tab, foldable sections and Questionnaire rendering */
 .tab-count.pending {
   border-color: var(--accent);
   color: var(--accent);
@@ -3369,6 +3369,83 @@ button.sbx-session-prefix {
   min-width: 0;
   min-height: 0;
   background: var(--app-bg);
+}
+
+.feedback-sections {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.feedback-section {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.feedback-section.expanded {
+  flex: 1 1 auto;
+}
+
+.feedback-section-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.feedback-section-head:hover {
+  background: var(--hover);
+}
+
+.feedback-section-title {
+  flex: 1;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.feedback-section.pending .feedback-section-title {
+  color: var(--accent);
+}
+
+.feedback-section-count {
+  min-width: 18px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.feedback-section.pending .feedback-section-count {
+  border-color: rgba(61, 174, 233, 0.5);
+  background: rgba(61, 174, 233, 0.14);
+  color: var(--accent);
+}
+
+.feedback-section-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
 .questions-empty {

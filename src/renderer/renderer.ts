@@ -118,6 +118,13 @@ import { renderNewProjectPane } from './new-project-dom';
 import type { NewProjectDraft } from './new-project';
 import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
+import {
+  INITIAL_FEEDBACK_SECTIONS_STATE,
+  buildFeedbackSections,
+  toggleFeedbackSection,
+  updateFeedbackSections,
+} from './feedback-model';
+import type { FeedbackSectionsState } from './feedback-model';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
@@ -236,6 +243,8 @@ const questionnaireSnapshotRequested = new Set<string>();
 let selectedQuestionnaireId: string | null = null;
 let selectedQuestionnairePendingId: string | null = null;
 let selectedQuestionnaireSessionId: string | null = null;
+let feedbackSectionsSessionId: string | null = null;
+let feedbackSections: FeedbackSectionsState = INITIAL_FEEDBACK_SECTIONS_STATE;
 let activeMainTab: MainTab = 'terminal';
 let artifactOpenError: string | null = null;
 let sandboxSnapshot: SandboxSnapshot = EMPTY_SANDBOX_SNAPSHOT;
@@ -707,7 +716,7 @@ function syncTerminalWaiting(
     return;
   }
   terminalWaiting.hidden = false;
-  terminalWaitingText.textContent = `Waiting for your answers — ${String(pending.questions.length)} questions pending in the Questions tab.`;
+  terminalWaitingText.textContent = `Waiting for your answers — ${String(pending.questions.length)} questions pending in the Feedback Tab.`;
   terminalPausedPrompt.textContent = `${workingDirectory ?? ''} $`;
 }
 
@@ -831,10 +840,21 @@ function renderQuestionsPaneForFocused(
   });
   selectedQuestionnaireId = selection.selectedId;
   selectedQuestionnairePendingId = selection.pendingId;
+  if (feedbackSectionsSessionId !== focusedId) {
+    feedbackSectionsSessionId = focusedId;
+    feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
+  }
+  const sectionInput = { questionnaireEntries: entries };
+  feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
+  const sections = buildFeedbackSections(sectionInput, feedbackSections);
   const selectedId = selectedQuestionnaireId;
   const actions: QuestionnairePaneActions = {
     select: (id: string): void => {
       selectedQuestionnaireId = id;
+      render(false);
+    },
+    toggleSection: (sectionId): void => {
+      feedbackSections = toggleFeedbackSection(feedbackSections, sectionId);
       render(false);
     },
     draftFor: questionnaireDraftFor,
@@ -852,6 +872,7 @@ function renderQuestionsPaneForFocused(
     pending,
     records,
     selectedId,
+    sections,
     actions,
   };
   renderQuestionsPane(questionsPane, model);

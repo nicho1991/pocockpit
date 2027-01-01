@@ -1,0 +1,163 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+import {
+  FEEDBACK_COPY,
+  INITIAL_FEEDBACK_SECTIONS_STATE,
+  buildFeedbackSections,
+  toggleFeedbackSection,
+  updateFeedbackSections,
+} from '../src/renderer/feedback-model';
+import { buildQuestionnaireEntries } from '../src/renderer/questionnaire-model';
+import type { PendingQuestionnaire, QuestionnaireRecord } from '../src/shared/questionnaire';
+
+const root = path.resolve(__dirname, '..');
+const html = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
+const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
+const questionsSource = readFileSync(path.join(root, 'src/renderer/questions.ts'), 'utf8');
+const extensionSource = readFileSync(
+  path.join(root, 'src/main/questionnaire-extension.ts'),
+  'utf8',
+);
+
+const PENDING: PendingQuestionnaire = {
+  id: 'q-pending',
+  context: 'Agent note',
+  createdAt: '2025-01-04T00:00:00.000Z',
+  questions: [{ prompt: 'Which tab?' }, { prompt: 'Which copy?' }],
+};
+
+const ANSWERED: QuestionnaireRecord = {
+  id: 'q-answered',
+  status: 'Answered',
+  questions: [
+    { prompt: 'First prompt?', answer: 'First answer' },
+    { prompt: 'Second prompt?', answer: 'Second answer' },
+  ],
+  createdAt: '2025-01-01T00:00:00.000Z',
+  resolvedAt: '2025-01-02T00:00:00.000Z',
+};
+
+describe('Feedback Tab copy', () => {
+  it('keeps the settled Feedback, Questionnaires and Retros labels', () => {
+    expect(FEEDBACK_COPY.tabLabel).toBe('Feedback');
+    expect(FEEDBACK_COPY.questionnairesSection).toBe('Questionnaires');
+    expect(FEEDBACK_COPY.retrosSection).toBe('Retros');
+    expect(FEEDBACK_COPY.retrosEmptyTitle.length).toBeGreaterThan(0);
+    expect(FEEDBACK_COPY.retrosEmptyBody.length).toBeGreaterThan(0);
+    expect(FEEDBACK_COPY.retrosEmptyTitle).not.toContain('Questions');
+  });
+});
+
+describe('Feedback Tab rename', () => {
+  it('shows no visible Questions tab label, tooltip or waiting button', () => {
+    expect(html).toContain('Feedback <span id="questionnaire-count"');
+    expect(html).toContain('Open Feedback');
+    expect(html).toContain('aria-label="Feedback"');
+    expect(html).not.toMatch(/>\s*Questions\s*</u);
+    expect(html).not.toContain('Open Questions');
+    expect(html).not.toContain('Questions tab');
+    expect(rendererSource).toContain('questions pending in the Feedback Tab.');
+    expect(rendererSource).not.toContain('Questions tab');
+    expect(questionsSource).not.toContain('Questions tab');
+    expect(extensionSource).toContain('Feedback Tab');
+    expect(extensionSource).not.toContain('Questions tab');
+  });
+});
+
+describe('Feedback foldable sections', () => {
+  it('starts both sections collapsed when nothing is pending', () => {
+    const input = { questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]) };
+    const state = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
+    const sections = buildFeedbackSections(input, state);
+
+    expect(sections).toEqual([
+      {
+        id: 'questionnaires',
+        label: 'Questionnaires',
+        count: 1,
+        pending: false,
+        expanded: false,
+      },
+      { id: 'retros', label: 'Retros', count: 0, pending: false, expanded: false },
+    ]);
+  });
+
+  it('auto-expands the pending Questionnaires section and leaves Retros collapsed with count 0', () => {
+    const input = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
+    const state = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
+    const sections = buildFeedbackSections(input, state);
+
+    expect(
+      sections.map((section) => [section.id, section.count, section.pending, section.expanded]),
+    ).toEqual([
+      ['questionnaires', 2, true, true],
+      ['retros', 0, false, false],
+    ]);
+  });
+
+  it('auto-expands a pending Retros section and keeps Questionnaires collapsed', () => {
+    const input = {
+      questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]),
+      retroCount: 1,
+      pendingRetroId: 'r-pending',
+    };
+    const state = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
+    const sections = buildFeedbackSections(input, state);
+
+    expect(
+      sections.map((section) => [section.id, section.count, section.pending, section.expanded]),
+    ).toEqual([
+      ['questionnaires', 1, false, false],
+      ['retros', 1, true, true],
+    ]);
+  });
+
+  it('toggles a section foldable and keeps manual folds while the pending item is unchanged', () => {
+    const input = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
+    const expanded = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
+
+    const withRetrosOpen = toggleFeedbackSection(expanded, 'retros');
+    expect(buildFeedbackSections(input, withRetrosOpen).map((section) => section.expanded)).toEqual(
+      [true, true],
+    );
+    expect(updateFeedbackSections(input, withRetrosOpen)).toEqual(withRetrosOpen);
+
+    const withQuestionnairesClosed = toggleFeedbackSection(withRetrosOpen, 'questionnaires');
+    expect(
+      buildFeedbackSections(input, withQuestionnairesClosed).map((section) => section.expanded),
+    ).toEqual([false, true]);
+    expect(updateFeedbackSections(input, withQuestionnairesClosed)).toEqual(
+      withQuestionnairesClosed,
+    );
+  });
+
+  it('re-expands the pending section when a new pending item arrives', () => {
+    const first = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
+    const collapsed = toggleFeedbackSection(
+      updateFeedbackSections(first, INITIAL_FEEDBACK_SECTIONS_STATE),
+      'questionnaires',
+    );
+    expect(buildFeedbackSections(first, collapsed)[0]?.expanded).toBe(false);
+
+    const nextPending: PendingQuestionnaire = { ...PENDING, id: 'q-next' };
+    const next = { questionnaireEntries: buildQuestionnaireEntries(nextPending, [ANSWERED]) };
+    const state = updateFeedbackSections(next, collapsed);
+    expect(buildFeedbackSections(next, state).map((section) => section.expanded)).toEqual([
+      true,
+      false,
+    ]);
+  });
+
+  it('clears the pending marker once the pending item resolves', () => {
+    const pendingInput = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
+    const pendingState = updateFeedbackSections(pendingInput, INITIAL_FEEDBACK_SECTIONS_STATE);
+    expect(pendingState.pendingSection).toEqual({ id: 'questionnaires', itemId: 'q-pending' });
+
+    const resolvedInput = { questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]) };
+    const resolvedState = updateFeedbackSections(resolvedInput, pendingState);
+    expect(resolvedState.pendingSection).toBeNull();
+    expect(buildFeedbackSections(resolvedInput, resolvedState)[0]?.pending).toBe(false);
+  });
+});

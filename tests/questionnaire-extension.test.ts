@@ -427,6 +427,20 @@ describe('questionnaire pi extension', () => {
     expect(fake.registered.map((tool) => tool.name)).toEqual([QUESTIONNAIRE_TOOL_NAME]);
   });
 
+  it('names the Feedback Tab in the harness note, tool guidance and prompt snippet', () => {
+    const tool = createQuestionnaireTool({
+      requestQuestionnaire: () => Promise.resolve(ANSWERED_RECORD),
+    });
+
+    expect(QUESTIONNAIRE_HARNESS_NOTE).toContain('Feedback Tab');
+    expect(QUESTIONNAIRE_HARNESS_NOTE).not.toContain('Questions tab');
+    expect(tool.promptSnippet).toBe(
+      'Ask the user two or more Questions in one round in the Feedback Tab',
+    );
+    expect(guidanceText(tool)).toContain('feedback tab');
+    expect(guidanceText(tool)).not.toContain('questions tab');
+  });
+
   it('ships a harness note covering the two-Question rule, deferral, fan-out merge, and optional fields', () => {
     const note = QUESTIONNAIRE_HARNESS_NOTE.toLowerCase();
     expect(QUESTIONNAIRE_HARNESS_NOTE).toContain(QUESTIONNAIRE_TOOL_NAME);

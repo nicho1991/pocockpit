@@ -174,8 +174,8 @@ describe('Questionnaire entry helpers', () => {
   });
 });
 
-describe('Questions tab shell', () => {
-  it('places the Questions tab and pane between Terminal and Artifacts', () => {
+describe('Feedback tab shell', () => {
+  it('places the Feedback tab and pane between Terminal and Artifacts', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
       'tab-project',
@@ -185,10 +185,10 @@ describe('Questions tab shell', () => {
       'tab-sandboxes',
     ]);
     expect(html).toMatch(
-      /<button\s+id="tab-questions"[\s\S]*?role="tab"[\s\S]*?aria-controls="questions-pane"[\s\S]*?>\s*Questions\s+<span\s+id="questionnaire-count"\s+class="tab-count">0<\/span>/u,
+      /<button\s+id="tab-questions"[\s\S]*?role="tab"[\s\S]*?aria-controls="questions-pane"[\s\S]*?>\s*Feedback\s+<span\s+id="questionnaire-count"\s+class="tab-count">0<\/span>/u,
     );
     expect(html).toMatch(
-      /<section\s+id="questions-pane"\s+class="questions-pane"\s+role="tabpanel"\s+aria-label="Questions"\s+hidden\s*>/u,
+      /<section\s+id="questions-pane"\s+class="questions-pane"\s+role="tabpanel"\s+aria-label="Feedback"\s+hidden\s*>/u,
     );
     const questionsPane = html.indexOf('id="questions-pane"');
     const artifactsPane = html.indexOf('id="artifacts-pane"');
@@ -197,7 +197,7 @@ describe('Questions tab shell', () => {
     expect(artifactsPane).toBeLessThan(sandboxesPane);
   });
 
-  it('wires a Questions tab click, count pill, disabled state and active attributes', () => {
+  it('wires a Feedback tab click, count pill, disabled state and active attributes', () => {
     expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'terminal';/u);
     expect(rendererSource).toMatch(
       /questionsTab\.addEventListener\('click', \(\) => \{\s*switchMainTab\('questions'\);\s*render\(\);\s*\}\);/u,
@@ -223,7 +223,7 @@ describe('Questions tab shell', () => {
     );
   });
 
-  it('hides and disables the Questions tab and pane while Archived Projects is open', () => {
+  it('hides and disables the Feedback tab and pane while Archived Projects is open', () => {
     const sync = functionBody(rendererSource, 'syncMainPane');
     const archiveBranch = sync.slice(sync.indexOf('if (archiveOpen) {'));
     expect(archiveBranch).toContain('hideQuestionsPane();');
@@ -233,14 +233,31 @@ describe('Questions tab shell', () => {
     expect(archiveBranch).toContain("questionsTab.setAttribute('aria-selected', 'false');");
   });
 
-  it('renders the empty state and master-detail copy from the Questions module', () => {
+  it('renders foldable Questionnaires and Retros sections with counts and empty states', () => {
     const renderPane = functionBody(questionsSource, 'renderQuestionsPane');
-    expect(renderPane).toContain('QUESTIONNAIRE_COPY.emptyTitle');
-    expect(renderPane).toContain('QUESTIONNAIRE_COPY.emptyBody');
-    expect(renderPane).toContain('QUESTIONNAIRE_COPY.railTitle');
-    expect(renderPane).toContain('buildEntryRow(');
-    expect(renderPane).toContain('buildPendingDetail(');
-    expect(renderPane).toContain('buildRecordDetail(');
+    expect(renderPane).toContain('feedback-sections');
+    expect(renderPane).toContain('buildFeedbackSection(');
+    expect(renderPane).toContain('buildQuestionnairesContent(');
+    expect(renderPane).toContain('buildRetrosEmptyState(');
+    const section = functionBody(questionsSource, 'buildFeedbackSection');
+    expect(section).toContain('feedback-section-head');
+    expect(section).toContain('aria-expanded');
+    expect(section).toContain('feedback-section-title');
+    expect(section).toContain('feedback-section-count');
+    expect(section).toContain('actions.toggleSection(section.id)');
+    expect(section).toContain('body.hidden = !section.expanded');
+    const emptyQuestions = functionBody(questionsSource, 'buildQuestionsEmptyState');
+    expect(emptyQuestions).toContain('QUESTIONNAIRE_COPY.emptyTitle');
+    expect(emptyQuestions).toContain('QUESTIONNAIRE_COPY.emptyBody');
+    const emptyRetros = functionBody(questionsSource, 'buildRetrosEmptyState');
+    expect(emptyRetros).toContain('FEEDBACK_COPY.retrosEmptyTitle');
+    expect(emptyRetros).toContain('FEEDBACK_COPY.retrosEmptyBody');
+    const questionnaires = functionBody(questionsSource, 'buildQuestionnairesContent');
+    expect(questionnaires).toContain('buildQuestionsEmptyState()');
+    expect(questionnaires).toContain('QUESTIONNAIRE_COPY.railTitle');
+    expect(questionnaires).toContain('buildEntryRow(');
+    expect(questionnaires).toContain('buildPendingDetail(');
+    expect(questionnaires).toContain('buildRecordDetail(');
     const row = functionBody(questionsSource, 'buildEntryRow');
     expect(functionBody(questionsSource, 'buildStatusPill')).toContain('questionnaire-status');
     expect(row).toContain('questionnaire-row-snippet');
@@ -363,6 +380,11 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(renderPane).toContain('render(false)');
     expect(renderPane).toContain('questionnaireDrafts.set(entry.id, draft)');
     expect(renderPane).toContain('renderQuestionsPane(questionsPane');
+    expect(renderPane).toContain('updateFeedbackSections(');
+    expect(renderPane).toContain('buildFeedbackSections(');
+    expect(renderPane).toContain('toggleFeedbackSection(');
+    expect(renderPane).toContain('feedbackSectionsSessionId');
+    expect(renderPane).toContain('sections,');
   });
 
   it('submits and dismisses only after an accepted boolean, then returns to Terminal', () => {
@@ -406,11 +428,11 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
 });
 
 describe('Terminal waiting notice and blocked input', () => {
-  it('ships the exact waiting copy, Open Questions button and paused input in the HTML', () => {
+  it('ships the exact waiting copy, Open Feedback button and paused input in the HTML', () => {
     expect(html).toContain('id="terminal-waiting"');
     expect(html).toContain('id="terminal-waiting-text"');
     expect(html).toContain('id="open-questions"');
-    expect(html).toContain('Open Questions');
+    expect(html).toContain('Open Feedback');
     expect(html).toContain(
       'placeholder="Terminal input paused while the Questionnaire is pending"',
     );
@@ -420,11 +442,11 @@ describe('Terminal waiting notice and blocked input', () => {
     expect(html).toContain('readonly');
   });
 
-  it('shows the waiting notice only on the Terminal tab and opens Questions from it', () => {
+  it('shows the waiting notice only on the Terminal tab and opens Feedback from it', () => {
     const syncWaiting = functionBody(rendererSource, 'syncTerminalWaiting');
     expect(syncWaiting).toContain('terminalWaiting.hidden = false');
     expect(syncWaiting).toContain('Waiting for your answers — ');
-    expect(syncWaiting).toContain('questions pending in the Questions tab.');
+    expect(syncWaiting).toContain('questions pending in the Feedback Tab.');
     expect(syncWaiting).toContain('pending.questions.length');
     const hideWaiting = functionBody(rendererSource, 'hideTerminalWaiting');
     expect(hideWaiting).toContain('terminalWaiting.hidden = true');
@@ -519,9 +541,15 @@ describe('Sidebar waiting indicator and styles', () => {
     expect(railBlock).not.toContain('animation');
   });
 
-  it('styles the Questions split pane, rows, status pills, form, waiting bar and pending count', () => {
+  it('styles the Feedback split pane, rows, status pills, form, waiting bar and pending count', () => {
     for (const selector of [
       '.questions-pane',
+      '.feedback-sections',
+      '.feedback-section',
+      '.feedback-section-head',
+      '.feedback-section-title',
+      '.feedback-section-count',
+      '.feedback-section-body',
       '.questions-split',
       '.questions-rail',
       '.questionnaire-row',

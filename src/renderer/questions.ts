@@ -6,6 +6,8 @@ import type {
   QuestionnaireStatus,
 } from '../shared/questionnaire';
 import { createButton, createElement } from './dom';
+import { FEEDBACK_COPY } from './feedback-model';
+import type { FeedbackSectionId, FeedbackSectionSummary } from './feedback-model';
 import {
   QUESTIONNAIRE_COPY,
   buildQuestionnaireEntries,
@@ -16,6 +18,7 @@ import type { QuestionnaireEntry } from './questionnaire-model';
 
 export interface QuestionnairePaneActions {
   readonly select: (id: string) => void;
+  readonly toggleSection: (id: FeedbackSectionId) => void;
   readonly draftFor: (pending: PendingQuestionnaire) => QuestionnaireDraft;
   readonly storeDraft: (pending: PendingQuestionnaire, draft: QuestionnaireDraft) => void;
   readonly submit: (pending: PendingQuestionnaire) => void;
@@ -26,6 +29,7 @@ export interface QuestionnairePaneModel {
   readonly pending: PendingQuestionnaire | null;
   readonly records: readonly QuestionnaireRecord[];
   readonly selectedId: string | null;
+  readonly sections: readonly FeedbackSectionSummary[];
   readonly actions: QuestionnairePaneActions;
 }
 
@@ -248,21 +252,35 @@ function buildRecordDetail(record: QuestionnaireRecord): HTMLElement {
   return detail;
 }
 
-export function renderQuestionsPane(container: HTMLElement, model: QuestionnairePaneModel): void {
-  container.hidden = false;
-  const entries = buildQuestionnaireEntries(model.pending, model.records);
-  if (entries.length === 0) {
-    const empty = createElement('div', 'questions-empty');
-    const dash = createElement('div', 'questions-empty-dash');
-    dash.append(
-      createElement('span', 'questions-empty-title', QUESTIONNAIRE_COPY.emptyTitle),
-      createElement('span', 'questions-empty-body', QUESTIONNAIRE_COPY.emptyBody),
-    );
-    empty.append(dash);
-    container.replaceChildren(empty);
-    return;
-  }
+function buildQuestionsEmptyState(): HTMLElement {
+  const empty = createElement('div', 'questions-empty');
+  const dash = createElement('div', 'questions-empty-dash');
+  dash.append(
+    createElement('span', 'questions-empty-title', QUESTIONNAIRE_COPY.emptyTitle),
+    createElement('span', 'questions-empty-body', QUESTIONNAIRE_COPY.emptyBody),
+  );
+  empty.append(dash);
+  return empty;
+}
 
+function buildRetrosEmptyState(): HTMLElement {
+  const empty = createElement('div', 'questions-empty retros-empty');
+  const dash = createElement('div', 'questions-empty-dash');
+  dash.append(
+    createElement('span', 'questions-empty-title', FEEDBACK_COPY.retrosEmptyTitle),
+    createElement('span', 'questions-empty-body', FEEDBACK_COPY.retrosEmptyBody),
+  );
+  empty.append(dash);
+  return empty;
+}
+
+function buildQuestionnairesContent(
+  model: QuestionnairePaneModel,
+  entries: readonly QuestionnaireEntry[],
+): HTMLElement {
+  if (entries.length === 0) {
+    return buildQuestionsEmptyState();
+  }
   const selectedId = resolveQuestionnaireSelection(entries, model.selectedId);
   const split = createElement('div', 'questions-split');
   const rail = createElement('aside', 'questions-rail');
@@ -300,5 +318,48 @@ export function renderQuestionsPane(container: HTMLElement, model: Questionnaire
   }
   detailHost.append(column);
   split.append(rail, detailHost);
-  container.replaceChildren(split);
+  return split;
+}
+
+function buildFeedbackSection(
+  section: FeedbackSectionSummary,
+  body: HTMLElement,
+  actions: QuestionnairePaneActions,
+): HTMLElement {
+  const wrapper = createElement(
+    'section',
+    `feedback-section${section.pending ? ' pending' : ''}${section.expanded ? ' expanded' : ''}`,
+  );
+  wrapper.dataset['feedbackSection'] = section.id;
+  const bodyId = `feedback-section-body-${section.id}`;
+  const head = createElement('button', 'feedback-section-head');
+  head.type = 'button';
+  head.setAttribute('aria-expanded', String(section.expanded));
+  head.setAttribute('aria-controls', bodyId);
+  head.append(
+    createElement('span', 'feedback-section-title', section.label),
+    createElement('span', 'feedback-section-count', String(section.count)),
+  );
+  head.addEventListener('click', () => {
+    actions.toggleSection(section.id);
+  });
+  body.id = bodyId;
+  body.classList.add('feedback-section-body');
+  body.hidden = !section.expanded;
+  wrapper.append(head, body);
+  return wrapper;
+}
+
+export function renderQuestionsPane(container: HTMLElement, model: QuestionnairePaneModel): void {
+  container.hidden = false;
+  const entries = buildQuestionnaireEntries(model.pending, model.records);
+  const root = createElement('div', 'feedback-sections');
+  for (const section of model.sections) {
+    const body =
+      section.id === 'questionnaires'
+        ? buildQuestionnairesContent(model, entries)
+        : buildRetrosEmptyState();
+    root.append(buildFeedbackSection(section, body, model.actions));
+  }
+  container.replaceChildren(root);
 }
