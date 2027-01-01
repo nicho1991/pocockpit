@@ -894,10 +894,10 @@ h1,h2,h3{margin:0}
       }
     }
 
-    var composer;
-    if (state.pending) {
-      composer = '<div class="va-composer"><div class="va-composer-inner">' + pausedStrip() + '</div></div>';
-    } else {
+    /* While a Questionnaire or Retro is pending the thread's pending card is the
+       only call to action: no paused strip and no composer at the bottom. */
+    var composer = '';
+    if (!state.pending) {
       composer = '<div class="va-composer"><div class="va-composer-inner">' +
         queueTray() +
         '<div class="composer-wrap">' +
