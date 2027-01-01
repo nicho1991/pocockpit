@@ -667,25 +667,8 @@
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 8px;
-        padding: 11px 14px 10px;
+        padding: 12px 14px 10px;
         margin-bottom: 12px;
-      }
-      .stage-picker-head {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        margin-bottom: 8px;
-      }
-      .stage-picker-label {
-        font-size: 11px;
-        font-weight: 650;
-        color: var(--muted);
-        text-transform: uppercase;
-        letter-spacing: 0.07em;
-      }
-      .stage-picker-hint {
-        color: var(--muted);
-        font-size: 11px;
       }
       .stage-track {
         display: flex;
@@ -743,14 +726,6 @@
         line-height: 1.2;
         white-space: nowrap;
       }
-      .stage-step-skill {
-        color: var(--muted);
-        font-family: var(--mono);
-        font-size: 10px;
-        font-weight: 400;
-        line-height: 1.2;
-        white-space: nowrap;
-      }
       .stage-step:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 3px;
@@ -781,6 +756,24 @@
       }
       .cat-chip:hover {
         border-color: var(--accent);
+      }
+      .draft-skill-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 12px;
+      }
+      .draft-skill-row .cat-chip {
+        min-height: 31px;
+        padding: 6px 11px;
+      }
+      .composer-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-top: 10px;
+        padding-top: 10px;
+        border-top: 1px solid var(--border);
       }
       .cat-chip-value {
         font-size: 12px;
@@ -1267,7 +1260,10 @@
               <div class="panel-meta">${countLabel(count)}<span class="dot">·</span>${count > 0 ? `Latest ${esc(latest)}` : esc(latest)}</div>
             </div>
             <div class="panel-actions">
-              <button type="button" class="btn btn-sm" data-spawn="${category.id}">Start ${category.name} Session</button>
+              <button type="button" class="btn btn-sm btn-start" data-spawn="${category.id}" title="Start ${category.name} Session" aria-label="Start ${category.name} Session">
+                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2.5 8h9M8 3.5 12.5 8 8 12.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Start</span>
+              </button>
             </div>
           </div>`;
         }).join("");
@@ -1309,17 +1305,12 @@
       function renderStageTimeline(category) {
         const steps = CATEGORIES.map((item) => {
           const selected = item.id === category.id;
-          return `<button type="button" class="stage-step${selected ? " is-selected" : ""}" role="radio" aria-checked="${selected}" data-stage-step="${item.id}">
+          return `<button type="button" class="stage-step${selected ? " is-selected" : ""}" role="radio" aria-checked="${selected}" aria-label="${item.name}" data-stage-step="${item.id}">
             <span class="stage-node" aria-hidden="true"></span>
             <span class="stage-step-name">${item.name}</span>
-            <span class="stage-step-skill">${esc(item.skills[0].skill)}</span>
           </button>`;
         }).join("");
         return `<div class="stage-picker">
-          <div class="stage-picker-head">
-            <span class="stage-picker-label">Stage</span>
-            <span class="stage-picker-hint">Choose where this Session belongs.</span>
-          </div>
           <div class="stage-track" role="radiogroup" aria-label="Stage">${steps}</div>
         </div>`;
       }
@@ -1347,8 +1338,7 @@
             <button type="button" class="btn" data-cancel-draft>Cancel</button>
           </div>
           ${renderStageTimeline(category)}
-          <div class="draft-fields">
-            ${renderLockedChips()}
+          <div class="draft-skill-row">
             ${renderSkillChip(category, skill)}
           </div>
           <div class="composer-card">
@@ -1356,6 +1346,9 @@
             <div class="draft-actions">
               <span class="draft-hint">Pre-filled with /skill:${esc(skill.skill)}. Edit before sending.</span>
               <button type="button" class="btn btn-primary" data-send ${disabled ? "disabled" : ""}>Send</button>
+            </div>
+            <div class="composer-meta">
+              ${renderLockedChips()}
             </div>
           </div>
           <label class="sandbox-optin${draft.sandboxChecked ? " checked" : ""}">
