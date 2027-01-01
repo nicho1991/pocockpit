@@ -38,6 +38,7 @@ import type { QuestionnaireEntry } from './questionnaire-model';
 import {
   RETRO_COPY,
   buildRetroEntries,
+  canOpenFixingDraftSession,
   resolveRetroSelection,
   retroHandoffFileLine,
   retroStatusClass,
@@ -57,6 +58,7 @@ export interface QuestionnairePaneActions {
   readonly dismissRetro: (pending: PendingRetro) => void;
   readonly redoRetro: (pending: PendingRetro) => void;
   readonly submitRetro: (pending: PendingRetro) => void;
+  readonly openFixingDraft: (record: RetroRecord) => void;
 }
 
 export interface QuestionnairePaneModel {
@@ -651,7 +653,7 @@ function buildRetroRecordAddition(addition: RetroAddition): HTMLElement {
   return entry;
 }
 
-function buildRetroHandoffBar(record: RetroRecord): HTMLElement {
+function buildRetroHandoffBar(record: RetroRecord, actions: QuestionnairePaneActions): HTMLElement {
   const bar = createElement('section', 'retro-handoff-bar');
   const head = createElement('div', 'retro-handoff-head');
   head.append(createElement('span', 'retro-handoff-title', RETRO_COPY.retroHandoffTitle));
@@ -661,8 +663,13 @@ function buildRetroHandoffBar(record: RetroRecord): HTMLElement {
     RETRO_COPY.openFixingDraftSession,
     'btn btn-small retro-open-fixing-draft',
   );
-  openDraft.disabled = true;
-  openDraft.dataset['handoffAction'] = 'unavailable';
+  openDraft.disabled = !canOpenFixingDraftSession(record);
+  openDraft.dataset['handoffAction'] = canOpenFixingDraftSession(record)
+    ? 'open-fixing-draft'
+    : 'unavailable';
+  openDraft.addEventListener('click', () => {
+    actions.openFixingDraft(record);
+  });
   bar.append(head, openDraft);
 
   const disclosure = createElement('div', 'retro-handoff-disclosure');
@@ -786,7 +793,7 @@ function buildRetroRecordDetail(
     detail.append(remarks);
   }
   if (record.status === 'Submitted' && record.handoffPath !== undefined) {
-    detail.append(buildRetroHandoffBar(record));
+    detail.append(buildRetroHandoffBar(record, actions));
   }
   return detail;
 }

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { functionBody } from './helpers/source';
 
+import { retroHandoffResumePrompt } from '../src/shared/retro-handoff';
 import {
   createRetroDraft,
   fillRetroDraftRecommendation,
@@ -13,6 +14,7 @@ import type { PendingRetro, RetroRecord } from '../src/shared/retro';
 import {
   RETRO_COPY,
   buildRetroEntries,
+  canOpenFixingDraftSession,
   retroEntryLabel,
   retroHandoffFileLine,
   resolveRetroSelection,
@@ -203,6 +205,36 @@ describe('Retro entry helpers', () => {
     expect(retroStatusClass('Redone')).toBe('dismissed');
   });
 
+  it('enables the fixing Draft Session action only for Submitted Retros with a Retro Handoff', () => {
+    const submitted: RetroRecord = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship it' }],
+      handoffPath: '/home/user/.pi/agent/handoffs/pocockpit.md',
+      handoffDocument: '/implement, read /home/user/.pi/agent/handoffs/pocockpit.md\n',
+      createdAt: '2025-01-01T00:00:00.000Z',
+      resolvedAt: '2025-01-02T00:00:00.000Z',
+    };
+
+    const submittedWithoutHandoff: RetroRecord = {
+      id: 'r-submitted-no-handoff',
+      status: 'Submitted',
+      items: [{ title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship it' }],
+      createdAt: '2025-01-01T00:00:00.000Z',
+      resolvedAt: '2025-01-02T00:00:00.000Z',
+    };
+
+    expect(canOpenFixingDraftSession(submitted)).toBe(true);
+    expect(canOpenFixingDraftSession(submittedWithoutHandoff)).toBe(false);
+    expect(canOpenFixingDraftSession({ ...submitted, status: 'Redone' })).toBe(false);
+    expect(canOpenFixingDraftSession(PENDING_RECORD)).toBe(false);
+    expect(canOpenFixingDraftSession(DISMISSED)).toBe(false);
+    expect(canOpenFixingDraftSession(STALE)).toBe(false);
+    expect(retroHandoffResumePrompt('/home/user/.pi/agent/handoffs/pocockpit.md')).toBe(
+      '/implement, read /home/user/.pi/agent/handoffs/pocockpit.md',
+    );
+  });
+
   it('drives accepted/skipped live from the fix field and fills from the recommendation', () => {
     const draft = createRetroDraft(PENDING);
     const filled = fillRetroDraftRecommendation(draft, PENDING, 0);
@@ -299,7 +331,9 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(bar).toContain('RETRO_COPY.retroHandoffTitle');
     expect(bar).toContain('retroHandoffFileLine(path)');
     expect(bar).toContain('RETRO_COPY.openFixingDraftSession');
-    expect(bar).toContain('openDraft.disabled = true');
+    expect(bar).toContain('canOpenFixingDraftSession(record)');
+    expect(bar).toContain('openDraft.disabled = !canOpenFixingDraftSession(record);');
+    expect(bar).toContain('actions.openFixingDraft(record)');
     expect(bar).toContain('RETRO_COPY.showHandoffFile');
     expect(bar).toContain('document.hidden = true');
     expect(bar).toContain('record.handoffDocument');
@@ -309,7 +343,7 @@ describe('Feedback Tab Retro rendering guards', () => {
     const detail = functionBody(questionsSource, 'buildRetroRecordDetail');
     expect(detail).toContain("record.status === 'Submitted'");
     expect(detail).toContain('record.handoffPath');
-    expect(detail).toContain('buildRetroHandoffBar(record)');
+    expect(detail).toContain('buildRetroHandoffBar(record, actions)');
     expect(detail).toContain('isRetroItemAccepted(item.acceptedFix)');
     expect(detail).toContain('listedItems.forEach');
     const bar = functionBody(questionsSource, 'buildRetroHandoffBar');
@@ -407,6 +441,39 @@ describe('Feedback Tab Retro wiring', () => {
     expect(styleSource).toContain('.retro-submit-error');
     expect(styleSource).toContain('.retro-handoff-bar');
     expect(styleSource).toContain('.retro-handoff-document');
+  });
+
+  it('opens the fixing Draft Session from a Submitted Retro with the Resume prompt and target Project', () => {
+    const openFixing = functionBody(rendererSource, 'openRetroFixingDraft');
+    expect(openFixing).toContain('canOpenFixingDraftSession(record)');
+    expect(openFixing).toContain('session?.projectId');
+    expect(openFixing).toContain('retroHandoffResumePrompt(');
+    expect(openFixing).toContain('leaveDraftThen(');
+    expect(openFixing).toContain('openNewSessionDraft(session?.projectId ?? null, prompt)');
+    expect(openFixing).toContain("activeMainTab = 'questions'");
+    expect(openFixing).not.toContain('sendDraftFromUi');
+    const leaveDraftThen = functionBody(rendererSource, 'leaveDraftThen');
+    expect(leaveDraftThen).toContain('shouldConfirmDiscard(draftUi.draft)');
+    expect(leaveDraftThen).toContain('draftUi.discardOpen = true');
+    const openDraft = functionBody(rendererSource, 'openNewSessionDraft');
+    expect(openDraft).toContain('draftForNewSession(');
+    expect(openDraft).toContain('draftForTargetProjectWithPrompt(');
+    expect(openDraft).toContain('showDraft(');
+    const renderPane = functionBody(rendererSource, 'renderQuestionsPaneForFocused');
+    expect(renderPane).toContain('openFixingDraft:');
+    expect(renderPane).toContain('openRetroFixingDraft(focusedId, record)');
+    const showDraft = functionBody(rendererSource, 'showDraft');
+    expect(showDraft).toContain('render();');
+    expect(showDraft).toContain('focusDraftPrompt();');
+    const draftPane = functionBody(rendererSource, 'renderDraftPane');
+    expect(draftPane).toContain(
+      "'Choose a Project and Working Directory, then write the first prompt.'",
+    );
+    expect(draftPane).toContain("cancel.addEventListener('click', cancelDraft)");
+    expect(functionBody(rendererSource, 'cancelDraft')).toContain('clearDraft()');
+    expect(functionBody(rendererSource, 'sendDraftFromUi')).toContain(
+      'window.pocockpit.sendDraft(request)',
+    );
   });
 
   it('counts Retros and pending Retros on the Feedback tab and auto-expands the Retros section', () => {

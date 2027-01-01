@@ -161,6 +161,15 @@ export function draftForNewSession(
   return retargeted;
 }
 
+export function draftForTargetProjectWithPrompt(
+  targetProjectId: string | null,
+  prompt: string,
+  projects: readonly ProjectSummary[],
+): DraftState {
+  const target = defaultDraftTargetProjectId(targetProjectId, projects);
+  return setDraftPrompt(setDraftTargetProject(openDraft(null), target), prompt);
+}
+
 export function projectDraft(
   draft: DraftState,
   projects: readonly ProjectSummary[],

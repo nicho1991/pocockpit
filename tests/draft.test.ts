@@ -8,6 +8,7 @@ import {
   defaultDraftTargetProjectId,
   defaultDraftWorkingDirectory,
   draftForNewSession,
+  draftForTargetProjectWithPrompt,
   isDraftEmpty,
   openDraft,
   projectDraft,
@@ -343,6 +344,44 @@ describe('New Session affordance targeting an open Draft', () => {
       workingDirectory: null,
       targetProjectId: 'p_beta',
       prompt: 'Draft text',
+    });
+  });
+});
+
+describe('Retro fixing Draft prefill', () => {
+  const prompt = '/implement, read /home/user/.pi/agent/handoffs/pocockpit.md';
+
+  it('builds a Draft for a target Project with a locked directory and the given prompt', () => {
+    const draft = draftForTargetProjectWithPrompt('p_beta', prompt, projects);
+
+    expect(draft).toEqual({
+      workingDirectory: null,
+      targetProjectId: 'p_beta',
+      prompt,
+    });
+    expect(projectDraft(draft, projects)).toMatchObject({
+      targetProjectId: 'p_beta',
+      targetLabel: 'Beta',
+      locked: true,
+      lockedLabel: DRAFT_WORKING_DIRECTORY_LOCKED_LABEL,
+      workingDirectory: '/work/beta',
+      effectiveWorkingDirectory: '/work/beta',
+      prompt,
+      canSend: true,
+      confirmOnDiscard: true,
+    });
+  });
+
+  it('falls back to Ungrouped when the target Project is unavailable', () => {
+    expect(draftForTargetProjectWithPrompt('p_gone', prompt, projects)).toEqual({
+      workingDirectory: null,
+      targetProjectId: null,
+      prompt,
+    });
+    expect(draftForTargetProjectWithPrompt(null, prompt, projects)).toEqual({
+      workingDirectory: null,
+      targetProjectId: null,
+      prompt,
     });
   });
 });

@@ -56,6 +56,14 @@ export function retroHandoffFileLine(path: string): string {
   return `${RETRO_COPY.handoffFilePrefix}${path}`;
 }
 
+export function canOpenFixingDraftSession(record: RetroRecord): boolean {
+  return (
+    record.status === 'Submitted' &&
+    record.handoffPath !== undefined &&
+    record.handoffPath.trim().length > 0
+  );
+}
+
 export interface RetroFollowUpLink {
   readonly id: string;
   readonly label: string;

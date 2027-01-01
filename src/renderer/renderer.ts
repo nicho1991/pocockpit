@@ -49,6 +49,7 @@ import type {
   QuestionnaireDraft,
   QuestionnaireRecord,
 } from '../shared/questionnaire';
+import { retroHandoffResumePrompt } from '../shared/retro-handoff';
 import { createRetroDraft } from '../shared/retro';
 import type { PendingRetro, RetroDraft, RetroRecord } from '../shared/retro';
 import type { SandboxTerminateRequest } from '../shared/bridge';
@@ -56,6 +57,7 @@ import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/qu
 import {
   canSendDraft,
   draftForNewSession,
+  draftForTargetProjectWithPrompt,
   projectDraft,
   setDraftPrompt,
   setDraftTargetProject,
@@ -130,7 +132,12 @@ import {
 } from './feedback-model';
 import type { FeedbackSectionsState } from './feedback-model';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
-import { RETRO_COPY, buildRetroEntries, updateRetroSelection } from './retro-model';
+import {
+  RETRO_COPY,
+  buildRetroEntries,
+  canOpenFixingDraftSession,
+  updateRetroSelection,
+} from './retro-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -1030,6 +1037,9 @@ function renderQuestionsPaneForFocused(
     submitRetro: (entry: PendingRetro): void => {
       void submitPendingRetro(focusedId, entry);
     },
+    openFixingDraft: (record: RetroRecord): void => {
+      openRetroFixingDraft(focusedId, record);
+    },
   };
   const model: QuestionnairePaneModel = {
     pending,
@@ -1924,7 +1934,7 @@ function syncDraftCommandsOnDirectoryChange(previousDirectory: string | null): v
   }
 }
 
-function openNewSessionDraft(targetProjectId?: string | null): void {
+function openNewSessionDraft(targetProjectId?: string | null, prefillPrompt?: string): void {
   if (draftUi.discardOpen) {
     return;
   }
@@ -1933,6 +1943,19 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
   settingsPageOpen = false;
   const requestedTarget = targetProjectId === undefined ? view.selectedProjectId : targetProjectId;
   const previousDraft = draftUi.draft;
+  const nextDraft =
+    prefillPrompt === undefined
+      ? draftForNewSession(
+          previousDraft,
+          requestedTarget,
+          catalog.lastWorkingDirectory,
+          catalog.projects,
+        )
+      : draftForTargetProjectWithPrompt(requestedTarget, prefillPrompt, catalog.projects);
+  showDraft(nextDraft, previousDraft);
+}
+
+function showDraft(nextDraft: DraftState, previousDraft: DraftState | null): void {
   const previousEffectiveDirectory =
     previousDraft === null
       ? null
@@ -1942,14 +1965,9 @@ function openNewSessionDraft(targetProjectId?: string | null): void {
     draftUi.sandboxOptIn = false;
     draftUi.sandboxError = null;
   }
-  draftUi.draft = draftForNewSession(
-    previousDraft,
-    requestedTarget,
-    catalog.lastWorkingDirectory,
-    catalog.projects,
-  );
+  draftUi.draft = nextDraft;
   const nextEffectiveDirectory = projectDraft(
-    draftUi.draft,
+    nextDraft,
     catalog.projects,
   ).effectiveWorkingDirectory;
   if (previousDraft !== null && previousEffectiveDirectory !== nextEffectiveDirectory) {
@@ -1967,6 +1985,19 @@ function focusDraftPrompt(): void {
   if (prompt instanceof HTMLTextAreaElement) {
     prompt.focus();
   }
+}
+
+function openRetroFixingDraft(sessionId: string, record: RetroRecord): void {
+  const handoffPath = record.handoffPath;
+  if (draftUi.discardOpen || !canOpenFixingDraftSession(record) || handoffPath === undefined) {
+    return;
+  }
+  const session = catalog.sessions.find((entry) => entry.id === sessionId);
+  const prompt = retroHandoffResumePrompt(handoffPath);
+  leaveDraftThen(() => {
+    activeMainTab = 'questions';
+    openNewSessionDraft(session?.projectId ?? null, prompt);
+  });
 }
 
 function leaveDraftThen(action: () => void): void {
