@@ -355,6 +355,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         type: 'ready',
         ...(event.sessionId.length > 0 ? { sessionId: event.sessionId } : {}),
         ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
+        ...(event.agentTempDir !== undefined ? { agentTempDir: event.agentTempDir } : {}),
       });
       return;
     }
@@ -499,6 +500,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           requestProjectNotes,
           requestProjectTldr,
           markProjectTldrRefresh,
+          onAgentTempDir: (dir) => {
+            post({ type: 'agent-temp', agentTempDir: dir });
+          },
         });
         handle = sessionHandle;
         void sessionHandle.done.then(

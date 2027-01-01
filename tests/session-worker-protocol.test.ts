@@ -321,6 +321,25 @@ describe('parseWorkerToMainMessage', () => {
     ).toEqual({ type: 'ready', sessionId: 'a1', sessionFile: '/pi/a1.jsonl' });
     expect(
       parseWorkerToMainMessage({
+        type: 'ready',
+        sessionId: 'a1',
+        sessionFile: '/pi/a1.jsonl',
+        agentTempDir: '/tmp/pocockpit-agent-abc123',
+      }),
+    ).toEqual({
+      type: 'ready',
+      sessionId: 'a1',
+      sessionFile: '/pi/a1.jsonl',
+      agentTempDir: '/tmp/pocockpit-agent-abc123',
+    });
+    expect(
+      parseWorkerToMainMessage({
+        type: 'agent-temp',
+        agentTempDir: '/tmp/pocockpit-agent-abc123',
+      }),
+    ).toEqual({ type: 'agent-temp', agentTempDir: '/tmp/pocockpit-agent-abc123' });
+    expect(
+      parseWorkerToMainMessage({
         type: 'state',
         generating: true,
         queue: { steering: ['now'], followUp: ['later'] },
@@ -462,6 +481,11 @@ describe('parseWorkerToMainMessage', () => {
       {},
       { type: 'output', data: 7 },
       { type: 'ready', sessionId: '' },
+      { type: 'ready', agentTempDir: '' },
+      { type: 'agent-temp' },
+      { type: 'agent-temp', agentTempDir: '' },
+      { type: 'agent-temp', agentTempDir: 7 },
+      { type: 'agent-temp', agentTempDir: null },
       { type: 'commands', commands: 'model' },
       { type: 'commands', commands: [{ name: '' }] },
       { type: 'commands', commands: [{ name: 'model', description: 7 }] },

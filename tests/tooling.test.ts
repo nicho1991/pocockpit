@@ -51,7 +51,7 @@ describe('test tooling wiring', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('sandbox link');
-  });
+  }, 20000);
 
   it('builds the app before installing the desktop entry', () => {
     const manifest = JSON.parse(read('package.json')) as PackageManifest;

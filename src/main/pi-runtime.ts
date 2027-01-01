@@ -55,6 +55,7 @@ export type PiSessionEvent =
       readonly type: 'session';
       readonly sessionId: string;
       readonly sessionFile: string | undefined;
+      readonly agentTempDir?: string;
     }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
@@ -82,6 +83,7 @@ export interface StartPiSessionOptions {
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
   readonly markProjectTldrRefresh?: (brief?: string) => void;
+  readonly onAgentTempDir?: (dir: string) => void;
 }
 
 export interface PiSessionHandle {
@@ -120,6 +122,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
     });
   } catch (error) {
     console.error('[pocockpit] Sandbox subagent tool planning is unavailable:', error);
+  }
+  if (sandboxAgentDir !== null) {
+    options.onAgentTempDir?.(sandboxAgentDir.path);
   }
   const childExtensionPath = resolveSandboxChildExtensionPath();
   const readSandboxSnapshot = options.sandboxSnapshot ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
@@ -212,7 +217,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
       console.error('[pocockpit] failed to dispose pi runtime:', error);
     }
   };
-  const unsubscribeSessionEvents = subscribePiSessionEvents(runtime, options.onEvent);
+  const unsubscribeSessionEvents = subscribePiSessionEvents(
+    runtime,
+    options.onEvent,
+    sandboxAgentDir?.path,
+  );
   let interactiveMode: InteractiveMode;
   try {
     interactiveMode = new pi.InteractiveMode(runtime, {
@@ -468,6 +477,7 @@ interface SessionQueueApi extends SessionEventSource {
 function subscribePiSessionEvents(
   runtime: unknown,
   onEvent: ((event: PiSessionEvent) => void) | undefined,
+  agentTempDir: string | undefined,
 ): () => void {
   if (onEvent === undefined) {
     return () => undefined;
@@ -487,6 +497,7 @@ function subscribePiSessionEvents(
       type: 'session',
       sessionId: sessionIdOf(session),
       sessionFile,
+      ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     });
   };
   reportSession();
