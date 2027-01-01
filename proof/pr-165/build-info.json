@@ -1,0 +1,86 @@
+{
+  "repo": "/work/pocockpit/.worktrees/slate-lagos-otter",
+  "dist_files": [
+    {
+      "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
+      "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
+      "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "main/chunks/session-worker-protocol-CFbjvCSC.js",
+      "sha256": "c114a6031ca9b6fd93f18ab843c8887bf6e0db9636eccedab72d196d956e511d",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "main/index.js",
+      "sha256": "8e8c9008cfb76d0d712ce8f3da1704c8673385446f2e718d1588ad677cb43e2a",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "main/sandbox-child-extension.js",
+      "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "main/session-worker.js",
+      "sha256": "123a6f98888eed0bd7cf9b09fd1b3e56cc0f621c05cdf8280458acec1d5ca730",
+      "mtime": 1798830052.5343566,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "preload/index.js",
+      "sha256": "04e3c0898bd2bb6f4cbc5a4718dab39f674547531498ebd3a62ca3a705300ce9",
+      "mtime": 1798830052.708357,
+      "mtime_utc": "2027-01-01T19:00:52Z"
+    },
+    {
+      "path": "renderer/assets/index-BNSzsuXq.css",
+      "sha256": "ca33d07c813000140b3f4866678a17dc8d820d5a3bea68e5dd8d91005ad96936",
+      "mtime": 1798830053.8886273,
+      "mtime_utc": "2027-01-01T19:00:53Z"
+    },
+    {
+      "path": "renderer/assets/index-Dyp8B2hf.js",
+      "sha256": "9af9d0da048a6c3a14062c2c022af70dad05340e789022cdf3762c844191b1a5",
+      "mtime": 1798830053.8893611,
+      "mtime_utc": "2027-01-01T19:00:53Z"
+    },
+    {
+      "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
+      "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
+      "mtime": 1798830053.8886273,
+      "mtime_utc": "2027-01-01T19:00:53Z"
+    },
+    {
+      "path": "renderer/index.html",
+      "sha256": "04e37789ff5f5a0e4bbb12c583b3817fd40f3d6323cc6647ca17b0a5a730f10f",
+      "mtime": 1798830053.8886273,
+      "mtime_utc": "2027-01-01T19:00:53Z"
+    }
+  ],
+  "newest_source": {
+    "path": "src/renderer/renderer.ts",
+    "mtime": 1798829525.749522,
+    "mtime_utc": "2027-01-01T18:52:05Z"
+  },
+  "newest_dist": {
+    "path": "renderer/assets/index-Dyp8B2hf.js",
+    "mtime": 1798830053.8893611,
+    "mtime_utc": "2027-01-01T19:00:53Z"
+  },
+  "git": {
+    "available": false,
+    "error": "Command '['git', '-C', '/work/pocockpit/.worktrees/slate-lagos-otter', 'rev-parse', 'HEAD']' returned non-zero exit status 128."
+  },
+  "staged_dist_matches_source": true
+}

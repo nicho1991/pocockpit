@@ -1,0 +1,122 @@
+{
+  "window": {
+    "width": 1280,
+    "height": 746
+  },
+  "catalog": {
+    "version": 4,
+    "projects": [
+      {
+        "id": "p_retro_proof",
+        "name": "Retro Proof",
+        "notes": "",
+        "archived": false,
+        "directory": "/work/pocockpit/.worktrees/slate-lagos-otter",
+        "branch": "feat/slate-lagos-otter",
+        "initialRepoPaths": []
+      }
+    ],
+    "sessions": [
+      {
+        "id": "seed-session-retro",
+        "path": "/tmp/pi-r-agent/sessions/seed/seed-session-retro.jsonl",
+        "archived": false,
+        "projectId": "p_retro_proof"
+      }
+    ],
+    "selectedProjectId": "p_retro_proof",
+    "lastWorkingDirectory": "/work/pocockpit/.worktrees/slate-lagos-otter",
+    "focusedSessionId": "seed-session-retro"
+  },
+  "retros": {
+    "version": 1,
+    "sessions": {
+      "seed-session-retro": [
+        {
+          "id": "9cf60e15-d021-4332-b8f8-af5ae4c10b55",
+          "status": "Redone",
+          "context": "Retro UI live proof fixture context.",
+          "items": [
+            {
+              "title": "Mock terminal palette",
+              "finding": "Terminal palette drifts after a theme switch.",
+              "recommendation": "Pin the terminal palette to theme tokens",
+              "acceptedFix": "Pin the terminal palette to theme tokens"
+            },
+            {
+              "title": "Mock obsolete item",
+              "finding": "Placeholder finding that the redo makes obsolete.",
+              "recommendation": "Drop this item on redo"
+            },
+            {
+              "title": "Mock Retro flow docs",
+              "finding": "The Retro flow is not documented.",
+              "recommendation": "Add a short Retro flow note"
+            }
+          ],
+          "additions": [
+            {
+              "id": "add-1",
+              "description": "Handoff pat"
+            }
+          ],
+          "followUpId": "17f0b6b0-2212-4527-9a22-51b3ff655822",
+          "createdAt": "2027-01-01T19:25:27.337Z",
+          "resolvedAt": "2027-01-01T19:26:54.998Z"
+        },
+        {
+          "id": "17f0b6b0-2212-4527-9a22-51b3ff655822",
+          "status": "Submitted",
+          "context": "Follow-up Retro after Submit & redo.",
+          "items": [
+            {
+              "title": "Mock terminal palette",
+              "finding": "Terminal palette drifts after a theme switch.",
+              "recommendation": "Pin the terminal palette to theme tokens",
+              "acceptedFix": "Pin the terminal palette to theme tokens"
+            },
+            {
+              "title": "Mock Retro flow docs",
+              "finding": "The Retro flow is not documented.",
+              "recommendation": "Add a short Retro flow note"
+            },
+            {
+              "title": "Investigate: Handoff pat",
+              "finding": "Human Retro Addition: Handoff pat",
+              "recommendation": "Investigate and propose a concrete fix"
+            }
+          ],
+          "remarks": "Keep short",
+          "handoffPath": "/tmp/pi-r-agent/handoffs/retro-proof.md",
+          "handoffDocument": "/implement, read /tmp/pi-r-agent/handoffs/retro-proof.md\n\nContext: Follow-up Retro after Submit & redo.\n\n## Retro Items\n\n### 1. Mock terminal palette\n\nFinding: Terminal palette drifts after a theme switch.\n\nAccepted fix: Pin the terminal palette to theme tokens\n\n## Remarks\n\nKeep short\n",
+          "createdAt": "2027-01-01T19:26:55.016Z",
+          "resolvedAt": "2027-01-01T19:27:41.721Z"
+        },
+        {
+          "id": "e624a686-928f-4b9a-b400-afc2a765dfc7",
+          "status": "Dismissed",
+          "context": "Retro UI live proof fixture context.",
+          "items": [
+            {
+              "title": "Mock terminal palette",
+              "finding": "Terminal palette drifts after a theme switch.",
+              "recommendation": "Pin the terminal palette to theme tokens"
+            },
+            {
+              "title": "Mock obsolete item",
+              "finding": "Placeholder finding that the redo makes obsolete.",
+              "recommendation": "Drop this item on redo"
+            },
+            {
+              "title": "Mock Retro flow docs",
+              "finding": "The Retro flow is not documented.",
+              "recommendation": "Add a short Retro flow note"
+            }
+          ],
+          "createdAt": "2027-01-01T19:28:15.469Z",
+          "resolvedAt": "2027-01-01T19:28:50.519Z"
+        }
+      ]
+    }
+  }
+}

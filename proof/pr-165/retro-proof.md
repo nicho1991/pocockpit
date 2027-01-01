@@ -12,4 +12,4 @@ Accepted fix: Pin the terminal palette to theme tokens
 
 ## Remarks
 
-Keep the handoff
+Keep short
