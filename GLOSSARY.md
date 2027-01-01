@@ -85,8 +85,44 @@ Optional free text the human attaches to a whole **Questionnaire**, alongside th
 _Avoid_: additional context, notes
 
 **Questions Tab**:
-The main-pane tab next to **Artifacts** where a **Session**'s **Questionnaires** are listed: unanswered ones render their form there, and answered ones stay as history to revisit.
+The main-pane tab next to **Artifacts** listing a **Session**'s **Questionnaires** and **Retros** in two foldable sections with counts: unresolved ones render their form there, and resolved ones stay as history to revisit.
 _Avoid_: interview tab, questions panel
+
+**Retro**:
+A structured retrospective shown as a form in the **Questions Tab** of a **Session**: an ordered list of **Retro Items**, an optional context note from the agent, and optional **Remarks** from the human. Submit, Submit & redo, Dismiss, or the end of the **Session** while it is unresolved resolve it.
+_Avoid_: retro form, retro questionnaire, retro card
+
+**Retro Item**:
+One ranked improvement suggestion on a **Retro**, with a short title, brief finding/evidence and an optional recommendation (the proposed fix). The human's editable field holds the accepted fix text; a non-empty field accepts the item, and a blank field skips it. Items stay in the agent's severity order.
+_Avoid_: retro question, retro candidate, action item
+
+**Retro Addition**:
+A human-authored entry added to a **Pending Retro** for the agent to investigate on Submit & redo. It is not accepted itself and never goes into a **Retro Handoff**; the agent re-presents it as an ordinary **Retro Item** with finding and recommendation in the follow-up **Retro**. A **Pending Retro** with an unprocessed **Retro Addition** cannot be submitted.
+_Avoid_: user item, custom question, added question
+
+**Retro Handoff**:
+The handoff document Pocockpit writes when a **Retro** is submitted: a resume prompt for a fresh fixing **Session**, the context note, each accepted **Retro Item**'s title, finding/evidence and final fix text, and the human's **Remarks**. Skipped **Retro Items** are excluded.
+_Avoid_: retro report, retro summary, retro notes
+
+**Pending Retro**:
+An unresolved **Retro** awaiting the human's Submit, Submit & redo, or Dismiss.
+_Avoid_: open retro, waiting retro
+
+**Submitted Retro**:
+A **Retro** the human submitted with at least one accepted **Retro Item**; Pocockpit writes its **Retro Handoff**, and the record stays in history with the handoff and a pre-filled fixing **Draft Session**.
+_Avoid_: completed retro, finished retro, answered retro
+
+**Redone Retro**:
+A **Retro** the human sent back with Submit & redo. The agent's follow-up appears as a new **Pending Retro** that re-asks all **Retro Items**, carries the human's previous answers on every item they answered, and drops only items the redo makes obsolete.
+_Avoid_: cancelled retro, retried retro
+
+**Dismissed Retro**:
+An unresolved **Retro** the human explicitly closes via Dismiss without a handoff; it stays in history.
+_Avoid_: cancelled retro, skipped retro
+
+**Stale Retro**:
+An unresolved **Retro** closed without a handoff because the **Session** ended while it was pending; it stays in history marked stale.
+_Avoid_: expired retro, cancelled retro
 
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
