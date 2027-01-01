@@ -437,6 +437,38 @@ describe('Session Worker wrapper', () => {
     expect(inputs).toEqual(['\r', '\x1b\r', '\r', '\x1b[27;2;13~', '\r']);
   });
 
+  it('submits Conversation-origin chunks as separate text and sequence input events', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let emitEvent: ((event: PiSessionEvent) => void) | undefined;
+    const startSession: SessionStarter = (startOptions) => {
+      emitEvent = startOptions.onEvent;
+      startOptions.terminal.start(
+        (data) => inputs.push(data),
+        () => undefined,
+      );
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
+        stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
+      });
+    };
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'input', data: 'hello\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'pasted line\r' });
+    emitEvent?.({ type: 'generating', generating: true });
+    port.emit({ type: 'input', data: 'queued\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'steer now\x1b\r', origin: 'conversation' });
+    await tick();
+
+    expect(inputs).toEqual(['hello', '\r', 'pasted line\r', 'queued', '\x1b\r', 'steer now', '\r']);
+  });
+
   it('swaps a trailing submit only for Conversation-origin chunks while generating', async () => {
     const port = createFakePort();
     const inputs: string[] = [];
@@ -464,7 +496,7 @@ describe('Session Worker wrapper', () => {
     port.emit({ type: 'input', data: 'pasted line\r' });
     await tick();
 
-    expect(inputs).toEqual(['hello\r', 'pasted line\r']);
+    expect(inputs).toEqual(['hello', '\r', 'pasted line\r']);
   });
 
   it('writes terminal output back to the main process in order', async () => {

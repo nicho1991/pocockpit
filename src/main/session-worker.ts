@@ -5,7 +5,12 @@ import { errorMessage } from './error-message';
 import { startPiSession } from './pi-runtime';
 import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './pi-runtime';
 import { WorkerTerminal } from './worker-terminal';
-import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
+import {
+  ALT_ENTER_SEQUENCE,
+  EMPTY_SESSION_QUEUE,
+  ENTER_SEQUENCE,
+  translateSessionInput,
+} from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
 import { CONVERSATION_SILENT_TURN_TEXT } from '../shared/conversation';
 import type { ConversationRecord } from '../shared/conversation';
@@ -448,6 +453,25 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     }
   };
 
+  const pushConversationInput = (data: string): void => {
+    const translated = translateSessionInput(data, generating, true);
+    const sequence = translated.endsWith(ALT_ENTER_SEQUENCE)
+      ? ALT_ENTER_SEQUENCE
+      : translated.endsWith(ENTER_SEQUENCE)
+        ? ENTER_SEQUENCE
+        : '';
+    if (sequence.length === 0) {
+      terminal?.pushInput(translated);
+      return;
+    }
+    // pi's editor only submits or queues when Enter arrives as its own input event.
+    const text = translated.slice(0, -sequence.length);
+    if (text.length > 0) {
+      terminal?.pushInput(text);
+    }
+    terminal?.pushInput(sequence);
+  };
+
   const removeQueuedMessage = async (
     kind: QueueKind,
     index: number,
@@ -640,9 +664,11 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         start(message);
         return;
       case 'input':
-        terminal?.pushInput(
-          translateSessionInput(message.data, generating, message.origin === 'conversation'),
-        );
+        if (message.origin === 'conversation') {
+          pushConversationInput(message.data);
+        } else {
+          terminal?.pushInput(translateSessionInput(message.data, generating, false));
+        }
         return;
       case 'submit':
         scheduleSubmit(message.text);
