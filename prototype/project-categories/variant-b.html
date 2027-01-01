@@ -855,8 +855,7 @@
           id: "prototype",
           name: "Prototype",
           skills: [
-            { id: "prototype", label: "Prototype", skill: "prototype" },
-            { id: "research", label: "Research", skill: "research" }
+            { id: "prototype", label: "Prototype", skill: "prototype" }
           ]
         },
         {
@@ -864,8 +863,7 @@
           name: "Spec",
           skills: [
             { id: "to-spec", label: "To spec", skill: "to-spec" },
-            { id: "to-tickets", label: "To tickets", skill: "to-tickets" },
-            { id: "to-questionnaire", label: "To questionnaire", skill: "to-questionnaire" }
+            { id: "to-tickets", label: "To tickets", skill: "to-tickets" }
           ]
         },
         {
@@ -873,16 +871,14 @@
           name: "Implement",
           skills: [
             { id: "implement-spec", label: "Implement spec", skill: "implement-spec" },
-            { id: "implement", label: "Implement", skill: "implement" },
-            { id: "tdd", label: "TDD", skill: "tdd" }
+            { id: "implement", label: "Implement", skill: "implement" }
           ]
         },
         {
           id: "retro",
           name: "Retro",
           skills: [
-            { id: "retro", label: "Retro", skill: "retro" },
-            { id: "handoff", label: "Handoff", skill: "handoff" }
+            { id: "retro", label: "Retro", skill: "retro" }
           ]
         }
       ];
@@ -1231,7 +1227,13 @@
           <span class="chip-change">Change</span>
         </button>`;
       }
-      function renderSkillChip(skill) {
+      function renderSkillChip(category, skill) {
+        if (category.skills.length < 2) {
+          return `<span class="cat-chip skill-chip">
+            <span class="meta-label">Skill</span>
+            <span class="cat-chip-value">${esc(skill.label)}</span>
+          </span>`;
+        }
         return `<button type="button" class="cat-chip skill-chip" data-skill-chip aria-haspopup="menu">
           <span class="meta-label">Skill</span>
           <span class="cat-chip-value">${esc(skill.label)}</span>
@@ -1251,7 +1253,7 @@
           <div class="draft-fields">
             ${renderLockedChips()}
             ${renderCategoryChip(category)}
-            ${renderSkillChip(skill)}
+            ${renderSkillChip(category, skill)}
           </div>
           <div class="composer-card">
             <textarea id="draft-prompt" class="prompt-input" rows="7" aria-label="Prompt" placeholder="Describe what pi should do…">${esc(draft.prompt)}</textarea>

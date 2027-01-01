@@ -56,11 +56,11 @@ Exact labels/copy used in the prototype:
 - Overview: `Start Explore Session`, `Start Prototype Session`, `Start Spec Session`, `Start Implement Session`, `Start Retro Session`; dates `35m ago`, `4h ago`, `Yesterday`, `1d ago`, `2d ago`, `3d ago`, `5d ago`, `6d ago`, `2w ago`, `Just now`; empty latest `No Sessions yet`; count copy `3 Sessions`, `1 Session`, `0 Sessions`; `Current` pill.
 - Proposed spawn skill options per Category (chosen via the Draft Session `Skill` chip; first is the default):
   - `Explore`: `Grill with docs` (`/skill:grill-with-docs`), `Wayfinder` (`/skill:wayfinder`), `Research` (`/skill:research`).
-  - `Prototype`: `Prototype` (`/skill:prototype`), `Research` (`/skill:research`).
-  - `Spec`: `To spec` (`/skill:to-spec`), `To tickets` (`/skill:to-tickets`), `To questionnaire` (`/skill:to-questionnaire`).
-  - `Implement`: `Implement spec` (`/skill:implement-spec`), `Implement` (`/skill:implement`), `TDD` (`/skill:tdd`).
-  - `Retro`: `Retro` (`/skill:retro`), `Handoff` (`/skill:handoff`).
-  These lists are proposals for review; the interaction pattern (skill chosen only in the Draft) is the settled part from this round.
+  - `Prototype`: `Prototype` (`/skill:prototype`).
+  - `Spec`: `To spec` (`/skill:to-spec`), `To tickets` (`/skill:to-tickets`).
+  - `Implement`: `Implement spec` (`/skill:implement-spec`), `Implement` (`/skill:implement`).
+  - `Retro`: `Retro` (`/skill:retro`).
+  Categories with a single skill show a static `Skill` chip in the Draft Session (no `Change`). Handoff is cross-cutting (used at the end of any Session, whatever its Category) and is intentionally not a Category spawn option; `to-questionnaire` is also out of the v1 Category lists.
 - Identity: branch pill `feat/coral-oslo-lynx`, `Copy` → `Copied`, directory `/home/nicholas/workspace`.
 - Repositories: `pocockpit`, `Draft`, `Pull Request #149`; `workspace`, `feat/coral-oslo-lynx`, `No Pull Request`.
 - Draft Session: `Draft Session`, `Cancel`, `Send`; chips `Project` / `Pocock workflow in Projects` and `Working Directory` / `/home/nicholas/workspace`; Category chip `Category` / `<Category>` / `Change`; Skill chip `Skill` / `<Skill label>` / `Change`; category menu heading `Change Category`; skill menu heading `Change Skill`; hint `Pre-filled with /skill:<skill>. Edit before sending.`; Sandbox row `Start a Sandbox now` / `Starts a Harness Sandbox immediately and links it when you send.`; placeholder `Describe what pi should do…`.
@@ -71,7 +71,7 @@ Open look questions for the human:
 
 1. B is the first-review preference; A and C remain on the branch for comparison. Any bits to keep from A/C?
 2. Skill picker lives only in the Draft Session (overview shows just `Start <Category> Session`). Confirm the Draft `Skill` chip menu is the right place.
-3. Confirm the proposed skill option lists per Category above (especially Prototype `Research`, Spec `To tickets`/`To questionnaire`, Implement `Implement`/`TDD`, Retro `Handoff`) — which skills belong in each Category and in what order?
+3. Confirm the proposed skill option lists per Category above — which skills belong in each Category and in what order? (`Handoff` is cross-cutting, not a Retro skill.)
 4. Draft Session chips: separate `Category` + `Skill` chips (current B), or one combined `Explore · Wayfinder` chip?
 5. Which Sidebar treatment: flat headings (A), collapsible headings (B), or pill headers with `Uncategorised` sublabel (C)?
 6. `Other` placement/empty-state: hidden when empty (A), always visible with `No uncategorised Sessions` (B), or always visible with `Uncategorised` sublabel (C)? Which empty copy do you prefer?
