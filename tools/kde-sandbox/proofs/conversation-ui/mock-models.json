@@ -1,0 +1,20 @@
+{
+  "$schema": "https://pi.dev/schemas/models.schema.json",
+  "providers": {
+    "mock": {
+      "baseUrl": "http://127.0.0.1:8897/v1",
+      "api": "openai-completions",
+      "apiKey": "pocockpit-mock",
+      "models": [
+        {
+          "id": "mock-1",
+          "name": "Pocockpit Conversation Mock 1",
+          "input": ["text"],
+          "reasoning": false,
+          "contextWindow": 200000,
+          "maxTokens": 8192
+        }
+      ]
+    }
+  }
+}

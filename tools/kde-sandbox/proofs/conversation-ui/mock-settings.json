@@ -1,0 +1,5 @@
+{
+  "defaultProvider": "mock",
+  "defaultModel": "mock-1",
+  "defaultThinkingLevel": "off"
+}
