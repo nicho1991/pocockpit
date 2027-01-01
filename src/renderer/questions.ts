@@ -559,8 +559,6 @@ function buildPendingRetroDetail(
       createElement('p', 'retro-finding', item.finding),
     );
     const fixId = `retro-fix-${pending.id}-${String(index)}`;
-    const fixLabel = createElement('label', 'field-label', RETRO_COPY.fixLabel);
-    fixLabel.setAttribute('for', fixId);
     const fixInput = createElement('textarea', 'questionnaire-answer-input');
     fixInput.id = fixId;
     fixInput.rows = 2;
@@ -606,7 +604,7 @@ function buildPendingRetroDetail(
     } else {
       card.append(createElement('p', 'no-reco-note', RETRO_COPY.noRecommendation));
     }
-    card.append(fixLabel, fixInput);
+    card.append(fixInput);
     detail.append(card);
   });
 

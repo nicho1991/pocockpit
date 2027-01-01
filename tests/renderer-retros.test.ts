@@ -75,7 +75,7 @@ describe('Retro settled copy', () => {
     expect(RETRO_COPY.useRecommendation).toBe('Use recommendation');
     expect(RETRO_COPY.accepted).toBe('Accepted');
     expect(RETRO_COPY.skipped).toBe('Skipped');
-    expect(RETRO_COPY.fixLabel).toBe('Accepted fix — leave blank to skip');
+    expect(RETRO_COPY.fixAriaPrefix).toBe('Accepted fix for Retro Item ');
     expect(RETRO_COPY.fixPlaceholder).toBe(
       'Write the fix to accept this Retro Item, or leave blank to skip…',
     );
@@ -252,7 +252,7 @@ describe('Feedback Tab Retro rendering guards', () => {
       'RETRO_COPY.pendingHeader',
       'RETRO_COPY.recommendationLabel',
       'RETRO_COPY.useRecommendation',
-      'RETRO_COPY.fixLabel',
+      'RETRO_COPY.fixAriaPrefix',
       'RETRO_COPY.fixPlaceholder',
       'RETRO_COPY.remarksLabel',
       'RETRO_COPY.dismiss',
@@ -275,7 +275,13 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(detail).toContain('item-state');
     expect(detail).toContain('retro-finding');
     expect(detail).toContain('no-reco-note');
-    expect(detail).toContain('field-label');
+    expect(detail).not.toContain('RETRO_COPY.fixLabel');
+    expect(detail).not.toContain('fixLabel');
+    expect(detail).not.toContain('field-label');
+    expect(questionsSource).not.toContain('Accepted fix — leave blank to skip');
+    expect(detail).toContain('fixInput.placeholder = RETRO_COPY.fixPlaceholder');
+    expect(detail).toContain('`${RETRO_COPY.fixAriaPrefix}${String(index + 1)}: ${item.title}`');
+    expect(detail).toContain('card.append(fixInput)');
     expect(detail).toContain("hint.dataset['role'] = 'submit-hint'");
     expect(detail).toContain("card.dataset['role'] = 'item-card'");
     expect(detail).toContain("badge.dataset['role'] = 'item-badge'");

@@ -13,7 +13,6 @@ export const RETRO_COPY = {
   useRecommendation: 'Use recommendation',
   accepted: 'Accepted',
   skipped: 'Skipped',
-  fixLabel: 'Accepted fix — leave blank to skip',
   fixAriaPrefix: 'Accepted fix for Retro Item ',
   fixPlaceholder: 'Write the fix to accept this Retro Item, or leave blank to skip…',
   remarksLabel: 'Remarks',
