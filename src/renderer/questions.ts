@@ -8,6 +8,7 @@ import {
   fillRetroDraftRecommendation,
   isRetroItemAccepted,
   removeRetroDraftAddition,
+  retroAcceptedCount,
   retroDraftCounts,
   setRetroDraftAdditionDescription,
   setRetroDraftAdditionNote,
@@ -25,23 +26,24 @@ import type {
   PendingQuestionnaire,
   QuestionnaireDraft,
   QuestionnaireRecord,
-  QuestionnaireStatus,
 } from '../shared/questionnaire';
 import { createButton, createElement } from './dom';
 import { FEEDBACK_COPY } from './feedback-model';
-import type { FeedbackSectionId, FeedbackSectionSummary } from './feedback-model';
+import type {
+  FeedbackSectionId,
+  FeedbackSectionSummary,
+  FeedbackSelectionRef,
+} from './feedback-model';
 import {
   QUESTIONNAIRE_COPY,
   buildQuestionnaireEntries,
   formatQuestionnaireTimestamp,
-  resolveQuestionnaireSelection,
 } from './questionnaire-model';
 import type { QuestionnaireEntry } from './questionnaire-model';
 import {
   RETRO_COPY,
   buildRetroEntries,
   canOpenFixingDraftSession,
-  resolveRetroSelection,
   retroHandoffFileLine,
   retroStatusClass,
 } from './retro-model';
@@ -66,11 +68,10 @@ export interface QuestionnairePaneActions {
 export interface QuestionnairePaneModel {
   readonly pending: PendingQuestionnaire | null;
   readonly records: readonly QuestionnaireRecord[];
-  readonly selectedId: string | null;
   readonly sections: readonly FeedbackSectionSummary[];
+  readonly selected: FeedbackSelectionRef | null;
   readonly retroPending: PendingRetro | null;
   readonly retroRecords: readonly RetroRecord[];
-  readonly retroSelectedId: string | null;
   readonly retroSubmitError: string | null;
   readonly actions: QuestionnairePaneActions;
 }
@@ -79,8 +80,18 @@ function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
 
-function buildStatusPill(status: QuestionnaireStatus): HTMLElement {
-  return createElement('span', `questionnaire-status ${status.toLowerCase()}`, status);
+function itemCountText(count: number): string {
+  return `${String(count)} ${count === 1 ? 'item' : 'items'}`;
+}
+
+function buildStatusPill(status: string, className: string): HTMLElement {
+  return createElement('span', `questionnaire-status ${className}`, status);
+}
+
+function buildPendingDotRow(): HTMLElement {
+  const dot = createElement('span', 'pending-dot-row');
+  dot.setAttribute('aria-hidden', 'true');
+  return dot;
 }
 
 function buildEntryRow(
@@ -96,8 +107,11 @@ function buildEntryRow(
   row.dataset['questionnaireId'] = entry.id;
   row.setAttribute('aria-pressed', String(selected));
   const top = createElement('span', 'questionnaire-row-top');
+  if (entry.kind === 'pending') {
+    top.append(buildPendingDotRow());
+  }
   top.append(
-    buildStatusPill(entry.status),
+    buildStatusPill(entry.status, entry.status.toLowerCase()),
     createElement('span', 'questionnaire-row-time', entry.timestamp),
   );
   row.append(
@@ -116,7 +130,7 @@ function buildPendingDetail(
   draft: QuestionnaireDraft,
   actions: QuestionnairePaneActions,
 ): HTMLElement {
-  const detail = createElement('div', 'questionnaire-detail');
+  const detail = createElement('div', 'questionnaire-detail pending-questionnaire-detail');
   const head = createElement('header', 'questionnaire-detail-head');
   const title = createElement('div', 'questionnaire-detail-title');
   const dot = createElement('span', 'questionnaire-pending-dot');
@@ -221,7 +235,8 @@ function buildRecordDetail(record: QuestionnaireRecord): HTMLElement {
   const head = createElement('header', 'questionnaire-detail-head');
   const title = createElement('div', 'questionnaire-detail-title');
   title.append(
-    buildStatusPill(record.status),
+    buildStatusPill(record.status, record.status.toLowerCase()),
+    createElement('span', 'record-kind-label', QUESTIONNAIRE_COPY.recordKind),
     createElement(
       'span',
       'questionnaire-detail-time',
@@ -252,9 +267,11 @@ function buildRecordDetail(record: QuestionnaireRecord): HTMLElement {
   detail.append(head);
 
   const list = createElement('ol', 'questionnaire-record-list');
-  record.questions.forEach((question) => {
+  record.questions.forEach((question, index) => {
     const item = createElement('li', 'questionnaire-record-item');
-    item.append(createElement('p', 'questionnaire-record-prompt', question.prompt));
+    const prompt = createElement('p', 'questionnaire-record-prompt');
+    prompt.append(createElement('span', 'record-item-num', `${pad2(index + 1)} `), question.prompt);
+    item.append(prompt);
     const recommendation =
       question.recommendation !== undefined && question.recommendation.trim().length > 0
         ? `Recommendation: ${question.recommendation}`
@@ -263,10 +280,10 @@ function buildRecordDetail(record: QuestionnaireRecord): HTMLElement {
     if (record.status === 'Answered') {
       const answer = typeof question.answer === 'string' ? question.answer.trim() : '';
       if (answer.length > 0) {
-        const answerBox = createElement('div', 'questionnaire-record-answer');
+        const answerBox = createElement('div', 'questionnaire-record-answer accepted');
         answerBox.append(
           createElement('span', 'questionnaire-record-answer-label', 'Answer'),
-          createElement('p', '', question.answer),
+          createElement('p', 'pre-wrap', question.answer),
         );
         item.append(answerBox);
       } else {
@@ -287,26 +304,19 @@ function buildRecordDetail(record: QuestionnaireRecord): HTMLElement {
     const remarks = createElement('div', 'questionnaire-record-remarks');
     remarks.append(
       createElement('span', 'questionnaire-record-remarks-label', QUESTIONNAIRE_COPY.remarksLabel),
-      createElement('p', '', record.remarks),
+      createElement('p', 'pre-wrap', record.remarks),
     );
     detail.append(remarks);
   }
   return detail;
 }
 
-function buildQuestionsEmptyState(): HTMLElement {
-  const empty = createElement('div', 'questions-empty');
-  const dash = createElement('div', 'questions-empty-dash');
-  dash.append(
-    createElement('span', 'questions-empty-title', QUESTIONNAIRE_COPY.emptyTitle),
-    createElement('span', 'questions-empty-body', QUESTIONNAIRE_COPY.emptyBody),
-  );
-  empty.append(dash);
-  return empty;
+function buildFeedbackEmptyState(): HTMLElement {
+  return createElement('p', 'empty-detail', FEEDBACK_COPY.emptyDetail);
 }
 
 function buildRetroStatusPill(status: RetroStatus): HTMLElement {
-  return createElement('span', `questionnaire-status ${retroStatusClass(status)}`, status);
+  return buildStatusPill(status, retroStatusClass(status));
 }
 
 function retroBadgeText(value: string): string {
@@ -318,6 +328,13 @@ function syncRetroBadge(badge: HTMLElement, value: string): void {
   badge.textContent = retroBadgeText(value);
   badge.classList.toggle('accepted', accepted);
   badge.classList.toggle('skipped', !accepted);
+}
+
+function syncRetroCardState(card: HTMLElement, badge: HTMLElement, value: string): void {
+  const accepted = isRetroItemAccepted(value);
+  syncRetroBadge(badge, value);
+  card.classList.toggle('accepted', accepted);
+  card.classList.toggle('skipped', !accepted);
 }
 
 function buildRetroEntryRow(
@@ -333,6 +350,9 @@ function buildRetroEntryRow(
   row.dataset['retroId'] = entry.id;
   row.setAttribute('aria-pressed', String(selected));
   const top = createElement('span', 'questionnaire-row-top');
+  if (entry.kind === 'pending') {
+    top.append(buildPendingDotRow());
+  }
   top.append(
     buildRetroStatusPill(entry.status),
     createElement('span', 'questionnaire-row-time', entry.timestamp),
@@ -352,7 +372,7 @@ let retroAdditionSeq = 0;
 
 function nextRetroAdditionId(): string {
   retroAdditionSeq += 1;
-  return `retro-addition-${String(retroAdditionSeq)}`;
+  return `add-${String(retroAdditionSeq)}`;
 }
 
 function buildRetroAdditionCard(
@@ -362,10 +382,10 @@ function buildRetroAdditionCard(
   onChanged: () => void,
   onRemove: (id: string) => void,
 ): HTMLElement {
-  const card = createElement('div', 'retro-addition-card');
+  const card = createElement('div', 'addition-card');
   card.dataset['additionId'] = addition.id;
-  const head = createElement('div', 'retro-addition-head');
-  const remove = createButton(RETRO_COPY.additionRemove, 'btn btn-small retro-addition-remove');
+  const head = createElement('div', 'addition-card-head');
+  const remove = createButton(RETRO_COPY.additionRemove, 'btn btn-small addition-remove');
   remove.setAttribute(
     'aria-label',
     `Remove addition: ${addition.description.trim().length > 0 ? addition.description : 'untitled addition'}`,
@@ -373,21 +393,19 @@ function buildRetroAdditionCard(
   remove.addEventListener('click', () => {
     onRemove(addition.id);
   });
-  head.append(createElement('span', 'retro-addition-tag', RETRO_COPY.additionTag), remove);
+  head.append(createElement('span', 'addition-tag', RETRO_COPY.additionTag), remove);
 
-  const descriptionId = `retro-addition-description-${pending.id}-${addition.id}`;
+  const descriptionId = `add-desc-${addition.id}`;
   const descriptionLabel = createElement(
     'label',
-    'retro-addition-label',
+    'field-label',
     RETRO_COPY.additionDescriptionLabel,
   );
   descriptionLabel.setAttribute('for', descriptionId);
-  const descriptionInput = createElement(
-    'input',
-    'retro-addition-input retro-addition-description',
-  );
+  const descriptionInput = createElement('input', 'text-input');
   descriptionInput.type = 'text';
   descriptionInput.id = descriptionId;
+  descriptionInput.dataset['additionField'] = 'description';
   descriptionInput.placeholder = RETRO_COPY.additionDescriptionPlaceholder;
   descriptionInput.maxLength = RETRO_ADDITION_DESCRIPTION_MAX_LENGTH;
   descriptionInput.value = addition.description;
@@ -403,12 +421,13 @@ function buildRetroAdditionCard(
     onChanged();
   });
 
-  const noteId = `retro-addition-note-${pending.id}-${addition.id}`;
-  const noteLabel = createElement('label', 'retro-addition-label', RETRO_COPY.additionNoteLabel);
+  const noteId = `add-note-${addition.id}`;
+  const noteLabel = createElement('label', 'field-label', RETRO_COPY.additionNoteLabel);
   noteLabel.setAttribute('for', noteId);
-  const noteInput = createElement('input', 'retro-addition-input retro-addition-note');
+  const noteInput = createElement('input', 'text-input');
   noteInput.type = 'text';
   noteInput.id = noteId;
+  noteInput.dataset['additionField'] = 'note';
   noteInput.placeholder = RETRO_COPY.additionNotePlaceholder;
   noteInput.maxLength = RETRO_ADDITION_NOTE_MAX_LENGTH;
   noteInput.value = addition.note ?? '';
@@ -429,23 +448,24 @@ function buildRetroAdditionsSection(
   actions: QuestionnairePaneActions,
   onChanged: () => void,
 ): HTMLElement {
-  const section = createElement('section', 'retro-additions');
+  const section = createElement('section', 'additions-section');
   section.setAttribute('aria-label', RETRO_COPY.additionsHeading);
-  const head = createElement('div', 'retro-additions-head');
-  head.append(
-    createElement('h3', 'retro-additions-title', RETRO_COPY.additionsHeading),
-    createElement('p', 'retro-additions-hint', RETRO_COPY.additionsHint),
+  const head = createElement('div', 'additions-head');
+  const headText = createElement('div', 'additions-head-text');
+  headText.append(
+    createElement('h3', 'additions-title', RETRO_COPY.additionsHeading),
+    createElement('p', 'additions-sub', RETRO_COPY.additionsHint),
   );
-  const add = createButton(RETRO_COPY.addItem, 'btn btn-small retro-add-item');
-  const list = createElement('div', 'retro-additions-list');
+  const add = createButton(RETRO_COPY.addItem, 'btn btn-small add-item-btn');
+  head.append(headText, add);
+  const empty = createElement('p', 'additions-empty', RETRO_COPY.additionsEmpty);
+  const list = createElement('div', 'additions-list');
 
   const renderAdditions = (): void => {
     const additions = actions.retroDraftFor(pending).additions;
     list.replaceChildren();
-    if (additions.length === 0) {
-      list.append(createElement('p', 'retro-additions-empty', RETRO_COPY.additionsEmpty));
-      return;
-    }
+    empty.hidden = additions.length > 0;
+    list.hidden = additions.length === 0;
     for (const addition of additions) {
       list.append(
         buildRetroAdditionCard(addition, pending, actions, onChanged, (id) => {
@@ -469,7 +489,7 @@ function buildRetroAdditionsSection(
   });
 
   renderAdditions();
-  section.append(head, add, list);
+  section.append(head, empty, list);
   return section;
 }
 
@@ -479,7 +499,7 @@ function buildPendingRetroDetail(
   actions: QuestionnairePaneActions,
   submitError: string | null,
 ): HTMLElement {
-  const detail = createElement('div', 'questionnaire-detail retro-detail');
+  const detail = createElement('div', 'questionnaire-detail pending-retro-detail');
   const head = createElement('header', 'questionnaire-detail-head');
   const title = createElement('div', 'questionnaire-detail-title');
   const dot = createElement('span', 'questionnaire-pending-dot');
@@ -499,30 +519,71 @@ function buildPendingRetroDetail(
   }
   detail.append(head);
 
-  const hint = createElement('span', 'retro-submit-hint');
-  const blockedHint = createElement('span', 'retro-submit-blocked');
+  const hint = createElement('span', 'submit-hint');
+  hint.dataset['role'] = 'submit-hint';
   const submit = createButton(
     RETRO_COPY.submit,
     'btn btn-primary questionnaire-submit retro-submit',
   );
+  submit.dataset['role'] = 'submit-btn';
   submit.disabled = true;
   const syncFooter = (): void => {
     const counts = retroDraftCounts(pending, actions.retroDraftFor(pending));
-    hint.textContent = counts.counterHint;
-    blockedHint.textContent = counts.blockedReason ?? '';
-    blockedHint.hidden = counts.blockedReason === undefined;
+    hint.textContent = counts.blockedReason ?? counts.counterHint;
     submit.disabled = !counts.canSubmit;
     submit.dataset['submitGating'] = counts.canSubmit ? 'handoff' : 'blocked';
   };
 
   pending.items.forEach((item, index) => {
-    const block = createElement('section', 'retro-item');
-    block.append(
-      createElement('p', 'retro-item-title', `${pad2(index + 1)} · ${item.title}`),
-      createElement('p', 'retro-item-finding', item.finding),
+    const value = draft.fixes[index] ?? '';
+    const accepted = isRetroItemAccepted(value);
+    const card = createElement(
+      'section',
+      `questionnaire-question retro-item-card${accepted ? ' accepted' : ' skipped'}`,
     );
+    card.dataset['role'] = 'item-card';
+    card.dataset['itemIndex'] = String(index);
+    const top = createElement('div', 'retro-item-top');
+    const badge = createElement(
+      'span',
+      `item-state ${accepted ? 'accepted' : 'skipped'}`,
+      retroBadgeText(value),
+    );
+    badge.dataset['role'] = 'item-badge';
+    badge.dataset['itemIndex'] = String(index);
+    top.append(createElement('p', 'questionnaire-question-number', pad2(index + 1)), badge);
+    card.append(
+      top,
+      createElement('p', 'questionnaire-prompt', item.title),
+      createElement('p', 'retro-finding', item.finding),
+    );
+    const fixId = `retro-fix-${pending.id}-${String(index)}`;
+    const fixLabel = createElement('label', 'field-label', RETRO_COPY.fixLabel);
+    fixLabel.setAttribute('for', fixId);
+    const fixInput = createElement('textarea', 'questionnaire-answer-input');
+    fixInput.id = fixId;
+    fixInput.rows = 2;
+    fixInput.placeholder = RETRO_COPY.fixPlaceholder;
+    fixInput.maxLength = RETRO_FIX_MAX_LENGTH;
+    fixInput.value = value;
+    fixInput.dataset['answerIndex'] = String(index);
+    fixInput.setAttribute(
+      'aria-label',
+      `${RETRO_COPY.fixAriaPrefix}${String(index + 1)}: ${item.title}`,
+    );
+    fixInput.addEventListener('input', () => {
+      actions.storeRetroDraft(
+        pending,
+        setRetroDraftFix(actions.retroDraftFor(pending), index, fixInput.value),
+      );
+      syncRetroCardState(card, badge, fixInput.value);
+      syncFooter();
+    });
     if (item.recommendation !== undefined && item.recommendation.trim().length > 0) {
-      const card = createElement('div', 'questionnaire-recommendation');
+      const recommendationCard = createElement(
+        'div',
+        'questionnaire-recommendation retro-recommendation',
+      );
       const main = createElement('div', 'questionnaire-recommendation-main');
       main.append(
         createElement('span', 'questionnaire-recommendation-label', RETRO_COPY.recommendationLabel),
@@ -530,51 +591,30 @@ function buildPendingRetroDetail(
       );
       const use = createButton(
         RETRO_COPY.useRecommendation,
-        'btn btn-small questionnaire-use-recommendation retro-use-recommendation',
+        'btn btn-small questionnaire-use-recommendation',
       );
-      card.append(main, use);
-      block.append(card);
-    }
-    const fixId = `retro-fix-${pending.id}-${String(index)}`;
-    const fixLabel = createElement('label', 'retro-fix-label', RETRO_COPY.fixLabel);
-    fixLabel.setAttribute('for', fixId);
-    const value = draft.fixes[index] ?? '';
-    const fixInput = createElement('textarea', 'questionnaire-answer-input retro-fix-input');
-    fixInput.id = fixId;
-    fixInput.rows = 2;
-    fixInput.placeholder = RETRO_COPY.fixPlaceholder;
-    fixInput.maxLength = RETRO_FIX_MAX_LENGTH;
-    fixInput.value = value;
-    const badge = createElement('span', 'retro-item-badge');
-    syncRetroBadge(badge, value);
-    fixInput.addEventListener('input', () => {
-      actions.storeRetroDraft(
-        pending,
-        setRetroDraftFix(actions.retroDraftFor(pending), index, fixInput.value),
-      );
-      syncRetroBadge(badge, fixInput.value);
-      syncFooter();
-    });
-    if (item.recommendation !== undefined && item.recommendation.trim().length > 0) {
-      const use = block.querySelector<HTMLButtonElement>('.retro-use-recommendation');
-      use?.addEventListener('click', () => {
+      use.addEventListener('click', () => {
         const next = fillRetroDraftRecommendation(actions.retroDraftFor(pending), pending, index);
         actions.storeRetroDraft(pending, next);
         const nextValue = next.fixes[index] ?? '';
         fixInput.value = nextValue;
-        syncRetroBadge(badge, nextValue);
+        syncRetroCardState(card, badge, nextValue);
         syncFooter();
         fixInput.focus();
         fixInput.setSelectionRange(nextValue.length, nextValue.length);
       });
+      recommendationCard.append(main, use);
+      card.append(recommendationCard);
+    } else {
+      card.append(createElement('p', 'no-reco-note', RETRO_COPY.noRecommendation));
     }
-    block.append(fixLabel, fixInput, badge);
-    detail.append(block);
+    card.append(fixLabel, fixInput);
+    detail.append(card);
   });
 
   detail.append(buildRetroAdditionsSection(pending, actions, syncFooter));
 
-  const remarks = createElement('div', 'questionnaire-remarks');
+  const remarks = createElement('div', 'questionnaire-remarks retro-remarks');
   const remarksId = `retro-remarks-${pending.id}`;
   const remarksLabel = createElement(
     'label',
@@ -618,7 +658,7 @@ function buildPendingRetroDetail(
     }
     actions.submitRetro(pending);
   });
-  footer.append(hint, blockedHint, dismiss, redo, submit);
+  footer.append(hint, dismiss, redo, submit);
   detail.append(footer);
   syncFooter();
   return detail;
@@ -628,11 +668,8 @@ function buildRetroFollowUpLink(
   followUp: RetroFollowUpLink,
   actions: QuestionnairePaneActions,
 ): HTMLElement {
-  const row = createElement('div', 'retro-followup-link');
-  const open = createButton(
-    `${RETRO_COPY.followUpPrefix}${followUp.label}`,
-    'btn btn-small retro-open-followup',
-  );
+  const row = createElement('div', 'followup-link-row');
+  const open = createButton(`${RETRO_COPY.followUpPrefix}${followUp.label}`, 'btn btn-small');
   open.addEventListener('click', () => {
     actions.selectRetro(followUp.id);
   });
@@ -641,31 +678,46 @@ function buildRetroFollowUpLink(
 }
 
 function buildRetroRecordAddition(addition: RetroAddition): HTMLElement {
-  const entry = createElement('div', 'retro-record-addition');
+  const entry = createElement('div', 'record-addition');
   entry.dataset['additionId'] = addition.id;
   entry.append(
-    createElement('span', 'retro-addition-tag', RETRO_COPY.additionTag),
+    createElement('span', 'addition-tag', RETRO_COPY.additionTag),
     createElement(
       'p',
-      'retro-record-addition-description',
+      'record-addition-desc',
       addition.description.trim().length > 0 ? addition.description : '(untitled addition)',
     ),
   );
   if (addition.note !== undefined && addition.note.trim().length > 0) {
-    entry.append(createElement('p', 'retro-record-addition-note', `Note: ${addition.note.trim()}`));
+    entry.append(createElement('p', 'record-addition-note', `Note: ${addition.note.trim()}`));
   }
   return entry;
 }
 
-function buildRetroHandoffBar(record: RetroRecord, actions: QuestionnairePaneActions): HTMLElement {
-  const bar = createElement('section', 'retro-handoff-bar');
-  const head = createElement('div', 'retro-handoff-head');
-  head.append(createElement('span', 'retro-handoff-title', RETRO_COPY.retroHandoffTitle));
-  const path = record.handoffPath ?? '';
-  head.append(createElement('span', 'retro-handoff-path', retroHandoffFileLine(path)));
+function buildRetroHandoffPanel(
+  record: RetroRecord,
+  actions: QuestionnairePaneActions,
+): HTMLElement {
+  const panel = createElement('section', 'handoff-panel');
+  panel.setAttribute('aria-label', RETRO_COPY.retroHandoffTitle);
+  const head = createElement('div', 'handoff-head');
+  const headText = createElement('div', 'handoff-head-text');
+  const accepted = retroAcceptedCount(record);
+  const skipped = record.items.length - accepted;
+  const file = createElement('p', 'handoff-file');
+  file.append(createElement('code', '', retroHandoffFileLine(record.handoffPath ?? '')));
+  headText.append(
+    createElement('h3', 'handoff-title', RETRO_COPY.retroHandoffTitle),
+    createElement(
+      'p',
+      'handoff-meta',
+      `${String(accepted)} accepted · ${String(skipped)} skipped excluded`,
+    ),
+    file,
+  );
   const openDraft = createButton(
     RETRO_COPY.openFixingDraftSession,
-    'btn btn-small retro-open-fixing-draft',
+    'btn btn-primary btn-small open-draft-btn',
   );
   openDraft.disabled = !canOpenFixingDraftSession(record);
   openDraft.dataset['handoffAction'] = canOpenFixingDraftSession(record)
@@ -674,25 +726,44 @@ function buildRetroHandoffBar(record: RetroRecord, actions: QuestionnairePaneAct
   openDraft.addEventListener('click', () => {
     actions.openFixingDraft(record);
   });
-  bar.append(head, openDraft);
+  head.append(headText, openDraft);
 
-  const disclosure = createElement('div', 'retro-handoff-disclosure');
-  const toggle = createButton(RETRO_COPY.showHandoffFile, 'btn btn-small retro-handoff-toggle');
-  toggle.dataset['handoffDisclosure'] = 'closed';
-  toggle.setAttribute('aria-expanded', 'false');
-  const document = createElement('pre', 'retro-handoff-document');
-  document.textContent = record.handoffDocument ?? '';
-  document.hidden = true;
-  let open = false;
-  toggle.addEventListener('click', () => {
-    open = !open;
-    document.hidden = !open;
-    toggle.dataset['handoffDisclosure'] = open ? 'open' : 'closed';
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-  disclosure.append(toggle, document);
-  bar.append(disclosure);
-  return bar;
+  const details = createElement('details', 'handoff-details');
+  details.append(
+    createElement('summary', '', RETRO_COPY.showHandoffFile),
+    createElement('pre', 'handoff-prompt', record.handoffDocument ?? ''),
+  );
+  panel.append(head, details);
+  return panel;
+}
+
+function buildRetroReadOnlyFlag(record: RetroRecord): string {
+  const count = itemCountText(record.items.length);
+  if (record.status === 'Submitted') {
+    const accepted = retroAcceptedCount(record);
+    const skipped = record.items.length - accepted;
+    const skippedPart = skipped > 0 ? ` · ${String(skipped)} skipped excluded` : '';
+    return `${RETRO_COPY.readOnlyPrefix}${count} · ${String(accepted)} accepted${skippedPart}`;
+  }
+  if (record.status === 'Redone') {
+    return `${RETRO_COPY.readOnlyPrefix}${count}${RETRO_COPY.redoneSuffix}`;
+  }
+  return `${RETRO_COPY.readOnlyPrefix}${count}${RETRO_COPY.noHandoffSuffix}`;
+}
+
+function buildRetroRemarks(record: RetroRecord, includeEmpty: boolean): HTMLElement[] {
+  const nodes: HTMLElement[] = [];
+  if (record.remarks !== undefined && record.remarks.trim().length > 0) {
+    const remarks = createElement('div', 'questionnaire-record-remarks');
+    remarks.append(
+      createElement('span', 'questionnaire-record-remarks-label', RETRO_COPY.remarksLabel),
+      createElement('p', 'pre-wrap', record.remarks.trim()),
+    );
+    nodes.push(remarks);
+  } else if (includeEmpty) {
+    nodes.push(createElement('p', 'record-empty-remarks', RETRO_COPY.emptyRemarks));
+  }
+  return nodes;
 }
 
 function buildRetroRecordDetail(
@@ -700,15 +771,19 @@ function buildRetroRecordDetail(
   followUp: RetroFollowUpLink | undefined,
   actions: QuestionnairePaneActions,
 ): HTMLElement {
-  const detail = createElement('div', 'questionnaire-detail questionnaire-record retro-record');
+  const detail = createElement(
+    'div',
+    `questionnaire-detail retro-record retro-status-${record.status.toLowerCase()}`,
+  );
   const listedItems =
     record.status === 'Submitted'
       ? record.items.filter((item) => isRetroItemAccepted(item.acceptedFix))
       : record.items;
-  const head = createElement('header', 'questionnaire-detail-head');
+  const head = createElement('header', 'questionnaire-detail-head retro-record-head');
   const title = createElement('div', 'questionnaire-detail-title');
   title.append(
     buildRetroStatusPill(record.status),
+    createElement('span', 'record-kind-label', RETRO_COPY.recordKind),
     createElement(
       'span',
       'questionnaire-detail-time',
@@ -719,13 +794,12 @@ function buildRetroRecordDetail(
   if (record.context !== undefined && record.context.trim().length > 0) {
     head.append(createElement('p', 'questionnaire-context-note', record.context));
   }
-  head.append(
-    createElement(
-      'p',
-      'questionnaire-readonly-flag',
-      `${RETRO_COPY.readOnlyPrefix}${String(listedItems.length)} ${listedItems.length === 1 ? 'item' : 'items'}${record.status === 'Redone' ? RETRO_COPY.redoneSuffix : ''}`,
-    ),
-  );
+  head.append(createElement('p', 'questionnaire-readonly-flag', buildRetroReadOnlyFlag(record)));
+  if (record.status === 'Submitted') {
+    head.append(
+      createElement('p', 'questionnaire-record-note submitted', RETRO_COPY.submittedNote),
+    );
+  }
   if (record.status === 'Stale') {
     head.append(createElement('p', 'questionnaire-record-note stale', RETRO_COPY.staleNote));
   }
@@ -738,216 +812,248 @@ function buildRetroRecordDetail(
     head.append(createElement('p', 'questionnaire-record-note redone', RETRO_COPY.redoneNote));
   }
   detail.append(head);
-  if (followUp !== undefined) {
-    detail.append(buildRetroFollowUpLink(followUp, actions));
-  }
 
-  const list = createElement('ol', 'questionnaire-record-list');
-  listedItems.forEach((item) => {
-    const entry = createElement('li', 'questionnaire-record-item retro-record-item');
-    entry.append(
-      createElement('p', 'questionnaire-record-prompt', item.title),
-      createElement('p', 'retro-item-finding', item.finding),
-    );
-    if (item.recommendation !== undefined && item.recommendation.trim().length > 0) {
+  const block = createElement('div', 'record-block');
+  if (record.status === 'Submitted') {
+    block.append(createElement('span', 'record-section-label', RETRO_COPY.acceptedSectionLabel));
+    const list = createElement('ol', 'questionnaire-record-list');
+    listedItems.forEach((item, index) => {
+      const entry = createElement('li', 'questionnaire-record-item');
+      const prompt = createElement('p', 'questionnaire-record-prompt');
+      prompt.append(createElement('span', 'record-item-num', `${pad2(index + 1)} `), item.title);
       entry.append(
+        prompt,
         createElement(
           'p',
-          'questionnaire-record-recommendation',
-          `${RETRO_COPY.recommendationLabel}: ${item.recommendation}`,
+          'questionnaire-record-finding',
+          `${RETRO_COPY.findingPrefix}${item.finding}`,
         ),
       );
-    }
-    if (item.acceptedFix !== undefined && item.acceptedFix.trim().length > 0) {
-      const fix = createElement('div', 'questionnaire-record-answer');
-      fix.append(
+      if (item.acceptedFix !== undefined && item.acceptedFix.trim().length > 0) {
+        const fix = createElement('div', 'questionnaire-record-answer accepted');
+        fix.append(
+          createElement('span', 'questionnaire-record-answer-label', RETRO_COPY.finalFixLabel),
+          createElement('p', 'pre-wrap', item.acceptedFix),
+        );
+        entry.append(fix);
+      }
+      list.append(entry);
+    });
+    block.append(list);
+    const skipped = record.items.length - listedItems.length;
+    if (skipped > 0) {
+      block.append(
         createElement(
-          'span',
-          'questionnaire-record-answer-label',
-          record.status === 'Redone' ? RETRO_COPY.redoneFixLabel : RETRO_COPY.accepted,
+          'p',
+          'skipped-excluded-note',
+          `${String(skipped)} skipped Retro ${skipped === 1 ? 'Item' : 'Items'}${RETRO_COPY.skippedExcludedSuffix}`,
         ),
-        createElement('p', '', item.acceptedFix),
       );
-      entry.append(fix);
-    } else if (record.status === 'Redone') {
-      entry.append(createElement('p', 'retro-record-skipped', RETRO_COPY.redoneSkipped));
     }
-    list.append(entry);
-  });
-  detail.append(list);
-
-  const additions = record.status === 'Redone' ? (record.additions ?? []) : [];
-  if (additions.length > 0) {
-    const section = createElement('section', 'retro-record-additions');
-    section.append(
-      createElement('span', 'retro-record-additions-label', RETRO_COPY.additionsHeading),
+    block.append(...buildRetroRemarks(record, true));
+  } else if (record.status === 'Redone') {
+    block.append(createElement('span', 'record-section-label', RETRO_COPY.redoneSectionLabel));
+    const list = createElement('ol', 'questionnaire-record-list');
+    listedItems.forEach((item, index) => {
+      const entry = createElement('li', 'questionnaire-record-item');
+      const prompt = createElement('p', 'questionnaire-record-prompt');
+      prompt.append(createElement('span', 'record-item-num', `${pad2(index + 1)} `), item.title);
+      entry.append(
+        prompt,
+        createElement(
+          'p',
+          'questionnaire-record-finding',
+          `${RETRO_COPY.findingPrefix}${item.finding}`,
+        ),
+      );
+      if (item.acceptedFix !== undefined && item.acceptedFix.trim().length > 0) {
+        const fix = createElement('div', 'questionnaire-record-answer accepted');
+        fix.append(
+          createElement('span', 'questionnaire-record-answer-label', RETRO_COPY.redoneFixLabel),
+          createElement('p', 'pre-wrap', item.acceptedFix),
+        );
+        entry.append(fix);
+      } else {
+        entry.append(
+          createElement('div', 'questionnaire-record-answer blank', RETRO_COPY.redoneSkipped),
+        );
+      }
+      list.append(entry);
+    });
+    block.append(list);
+    const additions = record.additions ?? [];
+    if (additions.length > 0) {
+      const section = createElement('div', 'record-additions');
+      section.append(createElement('span', 'record-section-label', RETRO_COPY.additionsHeading));
+      for (const addition of additions) {
+        section.append(buildRetroRecordAddition(addition));
+      }
+      block.append(section);
+    }
+    block.append(...buildRetroRemarks(record, false));
+  } else {
+    block.append(
+      createElement(
+        'span',
+        'record-section-label',
+        record.status === 'Stale' ? RETRO_COPY.staleSectionLabel : RETRO_COPY.dismissedSectionLabel,
+      ),
     );
-    for (const addition of additions) {
-      section.append(buildRetroRecordAddition(addition));
-    }
-    detail.append(section);
+    const list = createElement('ol', 'questionnaire-record-list');
+    listedItems.forEach((item, index) => {
+      const entry = createElement('li', 'questionnaire-record-item');
+      const prompt = createElement('p', 'questionnaire-record-prompt');
+      prompt.append(createElement('span', 'record-item-num', `${pad2(index + 1)} `), item.title);
+      entry.append(
+        prompt,
+        createElement(
+          'p',
+          'questionnaire-record-finding',
+          `${RETRO_COPY.findingPrefix}${item.finding}`,
+        ),
+      );
+      list.append(entry);
+    });
+    block.append(list);
   }
+  detail.append(block);
 
-  if (record.remarks !== undefined && record.remarks.trim().length > 0) {
-    const remarks = createElement('div', 'questionnaire-record-remarks');
-    remarks.append(
-      createElement('span', 'questionnaire-record-remarks-label', RETRO_COPY.remarksLabel),
-      createElement('p', '', record.remarks),
-    );
-    detail.append(remarks);
+  if (record.status === 'Redone' && followUp !== undefined) {
+    detail.append(buildRetroFollowUpLink(followUp, actions));
   }
   if (record.status === 'Submitted' && record.handoffPath !== undefined) {
-    detail.append(buildRetroHandoffBar(record, actions));
+    detail.append(buildRetroHandoffPanel(record, actions));
   }
   return detail;
 }
 
-function buildRetrosContent(
-  model: QuestionnairePaneModel,
-  entries: readonly RetroEntry[],
-): HTMLElement {
-  if (entries.length === 0) {
-    return buildRetrosEmptyState();
-  }
-  const selectedId = resolveRetroSelection(entries, model.retroSelectedId);
-  const split = createElement('div', 'questions-split');
-  const rail = createElement('aside', 'questions-rail');
-  rail.setAttribute('aria-label', RETRO_COPY.railTitle);
-  const head = createElement('div', 'questions-rail-head');
-  head.append(
-    createElement('span', 'questions-rail-label', RETRO_COPY.railTitle),
-    createElement('span', 'questions-rail-count', String(entries.length)),
-  );
-  const scroll = createElement('div', 'questions-rail-scroll');
-  for (const entry of entries) {
-    scroll.append(
-      buildRetroEntryRow(entry, entry.id === selectedId, (id) => {
-        model.actions.selectRetro(id);
-      }),
-    );
-  }
-  rail.append(head, scroll);
-
-  const detailHost = createElement('div', 'questions-detail');
-  const column = createElement('div', 'questions-detail-column');
-  const selected = entries.find((entry) => entry.id === selectedId) ?? entries[0];
-  if (selected !== undefined) {
-    if (selected.kind === 'pending' && selected.pending !== undefined) {
-      column.append(
-        buildPendingRetroDetail(
-          selected.pending,
-          model.actions.retroDraftFor(selected.pending),
-          model.actions,
-          model.retroSubmitError,
-        ),
-      );
-    } else if (selected.record !== undefined) {
-      column.append(buildRetroRecordDetail(selected.record, selected.followUp, model.actions));
-    }
-  }
-  detailHost.append(column);
-  split.append(rail, detailHost);
-  return split;
-}
-
-function buildRetrosEmptyState(): HTMLElement {
-  const empty = createElement('div', 'questions-empty retros-empty');
-  const dash = createElement('div', 'questions-empty-dash');
-  dash.append(
-    createElement('span', 'questions-empty-title', FEEDBACK_COPY.retrosEmptyTitle),
-    createElement('span', 'questions-empty-body', FEEDBACK_COPY.retrosEmptyBody),
-  );
-  empty.append(dash);
-  return empty;
-}
-
-function buildQuestionnairesContent(
-  model: QuestionnairePaneModel,
-  entries: readonly QuestionnaireEntry[],
-): HTMLElement {
-  if (entries.length === 0) {
-    return buildQuestionsEmptyState();
-  }
-  const selectedId = resolveQuestionnaireSelection(entries, model.selectedId);
-  const split = createElement('div', 'questions-split');
-  const rail = createElement('aside', 'questions-rail');
-  rail.setAttribute('aria-label', QUESTIONNAIRE_COPY.railTitle);
-  const head = createElement('div', 'questions-rail-head');
-  head.append(
-    createElement('span', 'questions-rail-label', QUESTIONNAIRE_COPY.railTitle),
-    createElement('span', 'questions-rail-count', String(entries.length)),
-  );
-  const scroll = createElement('div', 'questions-rail-scroll');
-  for (const entry of entries) {
-    scroll.append(
-      buildEntryRow(entry, entry.id === selectedId, (id) => {
-        model.actions.select(id);
-      }),
-    );
-  }
-  rail.append(head, scroll);
-
-  const detailHost = createElement('div', 'questions-detail');
-  const column = createElement('div', 'questions-detail-column');
-  const selected = entries.find((entry) => entry.id === selectedId) ?? entries[0];
-  if (selected !== undefined) {
-    if (selected.kind === 'pending' && selected.pending !== undefined) {
-      column.append(
-        buildPendingDetail(
-          selected.pending,
-          model.actions.draftFor(selected.pending),
-          model.actions,
-        ),
-      );
-    } else if (selected.record !== undefined) {
-      column.append(buildRecordDetail(selected.record));
-    }
-  }
-  detailHost.append(column);
-  split.append(rail, detailHost);
-  return split;
-}
-
-function buildFeedbackSection(
+function buildFoldSection(
   section: FeedbackSectionSummary,
-  body: HTMLElement,
+  entries: readonly (QuestionnaireEntry | RetroEntry)[],
+  selected: FeedbackSelectionRef | null,
   actions: QuestionnairePaneActions,
 ): HTMLElement {
   const wrapper = createElement(
     'section',
-    `feedback-section${section.pending ? ' pending' : ''}${section.expanded ? ' expanded' : ''}`,
+    `fold-section fold-${section.id}${section.expanded ? ' is-open' : ''}`,
   );
   wrapper.dataset['feedbackSection'] = section.id;
-  const bodyId = `feedback-section-body-${section.id}`;
-  const head = createElement('button', 'feedback-section-head');
+  const head = createElement('button', 'fold-head');
   head.type = 'button';
   head.setAttribute('aria-expanded', String(section.expanded));
-  head.setAttribute('aria-controls', bodyId);
-  head.append(
-    createElement('span', 'feedback-section-title', section.label),
-    createElement('span', 'feedback-section-count', String(section.count)),
-  );
+  const chevron = createElement('span', 'fold-chevron', section.expanded ? '▾' : '▸');
+  chevron.setAttribute('aria-hidden', 'true');
+  head.append(chevron, createElement('span', 'fold-title', section.label));
+  const pendingCount = entries.filter((entry) => entry.kind === 'pending').length;
+  if (pendingCount > 0) {
+    const pendingDot = createElement('span', 'fold-pending-dot');
+    pendingDot.title = `${String(pendingCount)} pending`;
+    pendingDot.setAttribute('aria-label', `${String(pendingCount)} pending`);
+    head.append(pendingDot);
+  }
+  head.append(createElement('span', 'fold-count', String(entries.length)));
   head.addEventListener('click', () => {
     actions.toggleSection(section.id);
   });
-  body.id = bodyId;
-  body.classList.add('feedback-section-body');
-  body.hidden = !section.expanded;
-  wrapper.append(head, body);
+  wrapper.append(head);
+  if (!section.expanded) {
+    return wrapper;
+  }
+  const list = createElement('div', 'fold-list');
+  list.setAttribute('role', 'list');
+  for (const entry of entries) {
+    const isSelected = selected?.section === section.id && selected.id === entry.id;
+    if (section.id === 'questionnaires') {
+      list.append(buildEntryRow(entry as QuestionnaireEntry, isSelected, actions.select));
+    } else {
+      list.append(buildRetroEntryRow(entry as RetroEntry, isSelected, actions.selectRetro));
+    }
+  }
+  wrapper.append(list);
   return wrapper;
+}
+
+function buildFeedbackRail(
+  model: QuestionnairePaneModel,
+  entries: readonly QuestionnaireEntry[],
+  retroEntries: readonly RetroEntry[],
+): HTMLElement {
+  const rail = createElement('aside', 'questions-rail');
+  rail.setAttribute('aria-label', FEEDBACK_COPY.railLabel);
+  const head = createElement('div', 'questions-rail-head');
+  head.append(
+    createElement('span', 'questions-rail-label', FEEDBACK_COPY.railLabel),
+    createElement('span', 'questions-rail-count', String(entries.length + retroEntries.length)),
+  );
+  const scroll = createElement('div', 'questions-rail-scroll');
+  for (const section of model.sections) {
+    scroll.append(
+      buildFoldSection(
+        section,
+        section.id === 'questionnaires' ? entries : retroEntries,
+        model.selected,
+        model.actions,
+      ),
+    );
+  }
+  rail.append(head, scroll);
+  return rail;
+}
+
+function buildDetailContent(
+  model: QuestionnairePaneModel,
+  entries: readonly QuestionnaireEntry[],
+  retroEntries: readonly RetroEntry[],
+): HTMLElement {
+  const column = createElement('div', 'questions-detail-column');
+  const selected = model.selected;
+  if (selected === null) {
+    column.append(buildFeedbackEmptyState());
+    return column;
+  }
+  if (selected.section === 'questionnaires') {
+    const entry = entries.find((candidate) => candidate.id === selected.id);
+    if (entry === undefined) {
+      column.append(buildFeedbackEmptyState());
+      return column;
+    }
+    if (entry.kind === 'pending' && entry.pending !== undefined) {
+      column.append(
+        buildPendingDetail(entry.pending, model.actions.draftFor(entry.pending), model.actions),
+      );
+    } else if (entry.record !== undefined) {
+      column.append(buildRecordDetail(entry.record));
+    }
+    return column;
+  }
+  const entry = retroEntries.find((candidate) => candidate.id === selected.id);
+  if (entry === undefined) {
+    column.append(buildFeedbackEmptyState());
+    return column;
+  }
+  if (entry.kind === 'pending' && entry.pending !== undefined) {
+    column.append(
+      buildPendingRetroDetail(
+        entry.pending,
+        model.actions.retroDraftFor(entry.pending),
+        model.actions,
+        model.retroSubmitError,
+      ),
+    );
+  } else if (entry.record !== undefined) {
+    column.append(buildRetroRecordDetail(entry.record, entry.followUp, model.actions));
+  }
+  return column;
 }
 
 export function renderQuestionsPane(container: HTMLElement, model: QuestionnairePaneModel): void {
   container.hidden = false;
   const entries = buildQuestionnaireEntries(model.pending, model.records);
   const retroEntries = buildRetroEntries(model.retroPending, model.retroRecords);
-  const root = createElement('div', 'feedback-sections');
-  for (const section of model.sections) {
-    const body =
-      section.id === 'questionnaires'
-        ? buildQuestionnairesContent(model, entries)
-        : buildRetrosContent(model, retroEntries);
-    root.append(buildFeedbackSection(section, body, model.actions));
-  }
+  const root = createElement('div', 'questions-pane variant-a');
+  const rail = buildFeedbackRail(model, entries, retroEntries);
+  const detail = createElement('div', 'questions-detail');
+  detail.append(buildDetailContent(model, entries, retroEntries));
+  root.append(rail, detail);
   container.replaceChildren(root);
 }

@@ -10,12 +10,7 @@ import type {
   QuestionnaireDraft,
   QuestionnaireRecord,
 } from '../src/shared/questionnaire';
-import {
-  QUESTIONNAIRE_COPY,
-  buildQuestionnaireEntries,
-  resolveQuestionnaireSelection,
-  updateQuestionnaireSelection,
-} from '../src/renderer/questionnaire-model';
+import { QUESTIONNAIRE_COPY, buildQuestionnaireEntries } from '../src/renderer/questionnaire-model';
 
 const root = path.resolve(__dirname, '..');
 const html = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
@@ -110,68 +105,6 @@ describe('Questionnaire entry helpers', () => {
     expect(entries[2]?.meta).toBe('2 questions · 1 of 2 answered');
     expect(entries.every((entry) => entry.timestamp.length > 0)).toBe(true);
   });
-
-  it('defaults selection to pending when present and to newest history otherwise', () => {
-    const entries = buildQuestionnaireEntries(PENDING, [ANSWERED, STALE]);
-    const history = buildQuestionnaireEntries(null, [ANSWERED, STALE]);
-
-    expect(resolveQuestionnaireSelection(entries, null)).toBe('q-pending');
-    expect(resolveQuestionnaireSelection(entries, 'q-stale')).toBe('q-stale');
-    expect(resolveQuestionnaireSelection(entries, 'missing')).toBe('q-pending');
-    expect(resolveQuestionnaireSelection(history, null)).toBe('q-stale');
-    expect(resolveQuestionnaireSelection([], null)).toBeNull();
-  });
-
-  it('selects a newly pending Questionnaire even after a history record was selected', () => {
-    const history = buildQuestionnaireEntries(null, [ANSWERED, STALE]);
-    const withPending = buildQuestionnaireEntries(PENDING, [ANSWERED, STALE]);
-    const historySelection = updateQuestionnaireSelection(history, {
-      selectedId: 'q-answered',
-      pendingId: null,
-    });
-    expect(historySelection).toEqual({ selectedId: 'q-answered', pendingId: null });
-
-    expect(updateQuestionnaireSelection(withPending, historySelection)).toEqual({
-      selectedId: 'q-pending',
-      pendingId: 'q-pending',
-    });
-
-    const nextPending: PendingQuestionnaire = { ...PENDING, id: 'q-next' };
-    expect(
-      updateQuestionnaireSelection(buildQuestionnaireEntries(nextPending, [ANSWERED, STALE]), {
-        selectedId: 'q-pending',
-        pendingId: 'q-pending',
-      }),
-    ).toEqual({ selectedId: 'q-next', pendingId: 'q-next' });
-  });
-
-  it('keeps a clicked history record selected while the pending id is unchanged', () => {
-    const withPending = buildQuestionnaireEntries(PENDING, [ANSWERED, STALE]);
-    expect(
-      updateQuestionnaireSelection(withPending, {
-        selectedId: 'q-answered',
-        pendingId: 'q-pending',
-      }),
-    ).toEqual({ selectedId: 'q-answered', pendingId: 'q-pending' });
-  });
-
-  it('falls back to the next pending or newest history when the pending Questionnaire resolves', () => {
-    const history = buildQuestionnaireEntries(null, [ANSWERED, STALE]);
-    expect(
-      updateQuestionnaireSelection(history, {
-        selectedId: 'q-pending',
-        pendingId: 'q-pending',
-      }),
-    ).toEqual({ selectedId: 'q-stale', pendingId: null });
-
-    const nextPending: PendingQuestionnaire = { ...PENDING, id: 'q-next' };
-    expect(
-      updateQuestionnaireSelection(buildQuestionnaireEntries(nextPending, [ANSWERED, STALE]), {
-        selectedId: 'q-pending',
-        pendingId: 'q-pending',
-      }),
-    ).toEqual({ selectedId: 'q-next', pendingId: 'q-next' });
-  });
 });
 
 describe('Feedback tab shell', () => {
@@ -233,31 +166,54 @@ describe('Feedback tab shell', () => {
     expect(archiveBranch).toContain("questionsTab.setAttribute('aria-selected', 'false');");
   });
 
-  it('renders foldable Questionnaires and Retros sections with counts and empty states', () => {
+  it('renders one master-detail shell with foldable rail sections and a single empty state', () => {
     const renderPane = functionBody(questionsSource, 'renderQuestionsPane');
-    expect(renderPane).toContain('feedback-sections');
-    expect(renderPane).toContain('buildFeedbackSection(');
-    expect(renderPane).toContain('buildQuestionnairesContent(');
-    expect(renderPane).toContain('buildRetrosContent(');
-    const section = functionBody(questionsSource, 'buildFeedbackSection');
-    expect(section).toContain('feedback-section-head');
-    expect(section).toContain('aria-expanded');
-    expect(section).toContain('feedback-section-title');
-    expect(section).toContain('feedback-section-count');
-    expect(section).toContain('actions.toggleSection(section.id)');
-    expect(section).toContain('body.hidden = !section.expanded');
-    const emptyQuestions = functionBody(questionsSource, 'buildQuestionsEmptyState');
-    expect(emptyQuestions).toContain('QUESTIONNAIRE_COPY.emptyTitle');
-    expect(emptyQuestions).toContain('QUESTIONNAIRE_COPY.emptyBody');
-    const emptyRetros = functionBody(questionsSource, 'buildRetrosEmptyState');
-    expect(emptyRetros).toContain('FEEDBACK_COPY.retrosEmptyTitle');
-    expect(emptyRetros).toContain('FEEDBACK_COPY.retrosEmptyBody');
-    const questionnaires = functionBody(questionsSource, 'buildQuestionnairesContent');
-    expect(questionnaires).toContain('buildQuestionsEmptyState()');
-    expect(questionnaires).toContain('QUESTIONNAIRE_COPY.railTitle');
-    expect(questionnaires).toContain('buildEntryRow(');
-    expect(questionnaires).toContain('buildPendingDetail(');
-    expect(questionnaires).toContain('buildRecordDetail(');
+    expect(renderPane).toContain('questions-pane variant-a');
+    expect(renderPane).toContain('buildQuestionnaireEntries(');
+    expect(renderPane).toContain('buildRetroEntries(');
+    expect(renderPane).toContain('buildFeedbackRail(');
+    expect(renderPane).toContain('buildDetailContent(');
+    expect(renderPane).toContain("createElement('div', 'questions-detail')");
+    expect(questionsSource).not.toContain('feedback-sections');
+    expect(questionsSource).not.toContain('questions-split');
+    expect(questionsSource).not.toContain('buildQuestionnairesContent');
+    expect(questionsSource).not.toContain('buildRetrosContent');
+
+    const rail = functionBody(questionsSource, 'buildFeedbackRail');
+    expect(rail).toContain('questions-rail');
+    expect(rail).toContain("setAttribute('aria-label', FEEDBACK_COPY.railLabel)");
+    expect(rail).toContain('questions-rail-head');
+    expect(rail).toContain('questions-rail-label');
+    expect(rail).toContain('questions-rail-count');
+    expect(rail).toContain('questions-rail-scroll');
+    expect(rail).toContain('entries.length + retroEntries.length');
+    expect(rail).toContain('buildFoldSection(');
+
+    const fold = functionBody(questionsSource, 'buildFoldSection');
+    expect(fold).toContain('fold-section');
+    expect(fold).toContain('fold-head');
+    expect(fold).toContain('fold-chevron');
+    expect(fold).toContain('fold-title');
+    expect(fold).toContain('fold-count');
+    expect(fold).toContain('fold-pending-dot');
+    expect(fold).toContain('fold-list');
+    expect(fold).toContain('aria-expanded');
+    expect(fold).toContain('actions.toggleSection(section.id)');
+    expect(fold).toContain('buildEntryRow(');
+    expect(fold).toContain('buildRetroEntryRow(');
+
+    const detail = functionBody(questionsSource, 'buildDetailContent');
+    expect(detail).toContain("selected.section === 'questionnaires'");
+    expect(detail).toContain('buildPendingDetail(');
+    expect(detail).toContain('buildRecordDetail(');
+    expect(detail).toContain('buildPendingRetroDetail(');
+    expect(detail).toContain('buildRetroRecordDetail(');
+    expect(detail).toContain('buildFeedbackEmptyState()');
+
+    const empty = functionBody(questionsSource, 'buildFeedbackEmptyState');
+    expect(empty).toContain('empty-detail');
+    expect(empty).toContain('FEEDBACK_COPY.emptyDetail');
+
     const row = functionBody(questionsSource, 'buildEntryRow');
     expect(functionBody(questionsSource, 'buildStatusPill')).toContain('questionnaire-status');
     expect(row).toContain('questionnaire-row-snippet');
@@ -300,6 +256,9 @@ describe('Feedback tab shell', () => {
     expect(detail).toContain("record.status === 'Dismissed'");
     expect(detail).toContain('questionnaire-context-note');
     expect(detail).toContain('record.remarks');
+    expect(detail).toContain('record-kind-label');
+    expect(detail).toContain('record-item-num');
+    expect(detail).toContain('questionnaire-record-answer accepted');
   });
 });
 
@@ -375,8 +334,9 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(sync).toContain('questionnaireEntries.length');
     const renderPane = functionBody(rendererSource, 'renderQuestionsPaneForFocused');
     expect(renderPane).toContain('buildQuestionnaireEntries(');
-    expect(renderPane).toContain('updateQuestionnaireSelection(');
-    expect(renderPane).toContain('selectedQuestionnairePendingId');
+    expect(renderPane).toContain('updateFeedbackSelection(');
+    expect(renderPane).toContain('selectFeedbackEntry(');
+    expect(renderPane).toContain('openFeedbackSection(');
     expect(renderPane).toContain('render(false)');
     expect(renderPane).toContain('questionnaireDrafts.set(entry.id, draft)');
     expect(renderPane).toContain('renderQuestionsPane(questionsPane');
@@ -458,8 +418,11 @@ describe('Terminal waiting notice and blocked input', () => {
       'selectPendingQuestionnaireForFocusedSession',
     );
     expect(selectPending).toContain('pendingQuestionnaire');
-    expect(selectPending).toContain('selectedQuestionnaireId = pending.id');
-    expect(selectPending).toContain('selectedQuestionnairePendingId = pending.id');
+    expect(selectPending).toContain('feedbackSectionsSessionId');
+    expect(selectPending).toContain('selectFeedbackEntry(');
+    expect(selectPending).toContain("section: 'questionnaires'");
+    expect(selectPending).toContain('id: pending.id');
+    expect(selectPending).toContain("openFeedbackSection(feedbackSections, 'questionnaires')");
     expect(rendererSource).toMatch(
       /openQuestionsButton\.addEventListener\('click', \(\) => \{\s*selectPendingQuestionnaireForFocusedSession\(\);\s*switchMainTab\('questions'\);\s*render\(\);\s*\}\);/u,
     );
@@ -544,24 +507,38 @@ describe('Sidebar waiting indicator and styles', () => {
   it('styles the Feedback split pane, rows, status pills, form, waiting bar and pending count', () => {
     for (const selector of [
       '.questions-pane',
-      '.feedback-sections',
-      '.feedback-section',
-      '.feedback-section-head',
-      '.feedback-section-title',
-      '.feedback-section-count',
-      '.feedback-section-body',
-      '.questions-split',
+      '.fold-section',
+      '.fold-head',
+      '.fold-chevron',
+      '.fold-title',
+      '.fold-count',
+      '.fold-pending-dot',
+      '.fold-list',
+      '.empty-detail',
       '.questions-rail',
+      '.questions-rail-head',
+      '.questions-rail-label',
+      '.questions-rail-count',
+      '.questions-rail-scroll',
+      '.questions-detail',
+      '.questions-detail-column',
       '.questionnaire-row',
+      '.questionnaire-row.selected',
+      '.questionnaire-row-top',
+      '.questionnaire-row-time',
+      '.questionnaire-row-snippet',
+      '.questionnaire-row-meta',
+      '.pending-dot-row',
       '.questionnaire-status',
       '.questionnaire-status.pending',
       '.questionnaire-status.answered',
+      '.questionnaire-status.submitted',
+      '.questionnaire-status.redone',
       '.questionnaire-status.stale',
       '.questionnaire-status.dismissed',
       '.questionnaire-detail-footer',
       '.questionnaire-recommendation',
       '.questionnaire-answer-input',
-      '.questions-empty',
       '.terminal-waiting',
       '.term-wait',
       '.term-paused',

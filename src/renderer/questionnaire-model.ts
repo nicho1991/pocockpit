@@ -8,6 +8,7 @@ import type {
 export const QUESTIONNAIRE_COPY = {
   railTitle: 'Questionnaires',
   pendingHeader: 'Pending Questionnaire',
+  recordKind: 'Questionnaire',
   emptyTitle: 'No Questionnaires yet.',
   emptyBody:
     "When the agent asks several questions at once, they'll show up here — pending first, answered ones listed under it.",
@@ -107,38 +108,4 @@ export function buildQuestionnaireEntries(
     });
   }
   return entries;
-}
-
-export function resolveQuestionnaireSelection(
-  entries: readonly QuestionnaireEntry[],
-  selectedId: string | null,
-): string | null {
-  if (entries.length === 0) {
-    return null;
-  }
-  if (selectedId !== null && entries.some((entry) => entry.id === selectedId)) {
-    return selectedId;
-  }
-  return entries[0]?.id ?? null;
-}
-
-export interface QuestionnaireSelectionState {
-  readonly selectedId: string | null;
-  // The pending id last observed by this view; a new pending id claims selection.
-  readonly pendingId: string | null;
-}
-
-export function updateQuestionnaireSelection(
-  entries: readonly QuestionnaireEntry[],
-  previous: QuestionnaireSelectionState,
-): QuestionnaireSelectionState {
-  const pending = entries.find((entry) => entry.kind === 'pending');
-  const pendingId = pending?.id ?? null;
-  if (pending !== undefined && pending.id !== previous.pendingId) {
-    return { selectedId: pending.id, pendingId };
-  }
-  return {
-    selectedId: resolveQuestionnaireSelection(entries, previous.selectedId),
-    pendingId,
-  };
 }

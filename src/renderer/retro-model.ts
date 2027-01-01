@@ -15,6 +15,7 @@ export const RETRO_COPY = {
   accepted: 'Accepted',
   skipped: 'Skipped',
   fixLabel: 'Accepted fix — leave blank to skip',
+  fixAriaPrefix: 'Accepted fix for Retro Item ',
   fixPlaceholder: 'Write the fix to accept this Retro Item, or leave blank to skip…',
   remarksLabel: 'Remarks',
   remarksPlaceholder: 'Anything else about this Retro (optional)…',
@@ -38,8 +39,20 @@ export const RETRO_COPY = {
   followUpPrefix: 'Open follow-up ',
   readOnlyPrefix: 'Read-only record · ',
   redoneSuffix: ' · sent back with Submit & redo',
+  noHandoffSuffix: ' · no handoff',
+  acceptedSectionLabel: 'Accepted Retro Items',
+  redoneSectionLabel: 'Items sent back with Submit & redo',
+  dismissedSectionLabel: 'Retro Items (dismissed without answers)',
+  staleSectionLabel: 'Retro Items (never answered)',
+  recordKind: 'Retro',
+  findingPrefix: 'Finding: ',
+  finalFixLabel: 'Final fix',
   redoneFixLabel: 'Sent back fix',
   redoneSkipped: 'Skipped — left blank and sent back as skipped.',
+  emptyRemarks: 'No Remarks.',
+  skippedExcludedSuffix: ' excluded from the handoff.',
+  submittedNote:
+    'Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the handoff.',
   noRecommendation: 'No recommendation given.',
   staleNote: 'Superseded — the Session ended while this Retro was pending.',
   dismissedNote: 'Dismissed — you skipped it without submitting.',
@@ -87,7 +100,10 @@ export function retroStatusClass(status: RetroStatus): string {
     return 'pending';
   }
   if (status === 'Submitted') {
-    return 'answered';
+    return 'submitted';
+  }
+  if (status === 'Redone') {
+    return 'redone';
   }
   if (status === 'Stale') {
     return 'stale';
@@ -163,37 +179,4 @@ export function buildRetroEntries(
     }
     return { ...entry, followUp: { id: target.id, label: retroEntryLabel(target) } };
   });
-}
-
-export function resolveRetroSelection(
-  entries: readonly RetroEntry[],
-  selectedId: string | null,
-): string | null {
-  if (entries.length === 0) {
-    return null;
-  }
-  if (selectedId !== null && entries.some((entry) => entry.id === selectedId)) {
-    return selectedId;
-  }
-  return entries[0]?.id ?? null;
-}
-
-export interface RetroSelectionState {
-  readonly selectedId: string | null;
-  readonly pendingId: string | null;
-}
-
-export function updateRetroSelection(
-  entries: readonly RetroEntry[],
-  previous: RetroSelectionState,
-): RetroSelectionState {
-  const pending = entries.find((entry) => entry.kind === 'pending');
-  const pendingId = pending?.id ?? null;
-  if (pending !== undefined && pending.id !== previous.pendingId) {
-    return { selectedId: pending.id, pendingId };
-  }
-  return {
-    selectedId: resolveRetroSelection(entries, previous.selectedId),
-    pendingId,
-  };
 }

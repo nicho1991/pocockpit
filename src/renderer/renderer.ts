@@ -126,18 +126,17 @@ import { createRenameEditor } from './rename-editor';
 import { createSandboxesPane } from './sandboxes';
 import {
   INITIAL_FEEDBACK_SECTIONS_STATE,
+  INITIAL_FEEDBACK_SELECTION_STATE,
   buildFeedbackSections,
+  openFeedbackSection,
+  selectFeedbackEntry,
   toggleFeedbackSection,
   updateFeedbackSections,
+  updateFeedbackSelection,
 } from './feedback-model';
-import type { FeedbackSectionsState } from './feedback-model';
-import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
-import {
-  RETRO_COPY,
-  buildRetroEntries,
-  canOpenFixingDraftSession,
-  updateRetroSelection,
-} from './retro-model';
+import type { FeedbackSectionsState, FeedbackSelectionState } from './feedback-model';
+import { buildQuestionnaireEntries } from './questionnaire-model';
+import { RETRO_COPY, buildRetroEntries, canOpenFixingDraftSession } from './retro-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -256,12 +255,7 @@ const sessionRetros = new Map<string, readonly RetroRecord[]>();
 const retroDrafts = new Map<string, RetroDraft>();
 const retroSubmitErrors = new Map<string, string>();
 const retroSnapshotRequested = new Set<string>();
-let selectedQuestionnaireId: string | null = null;
-let selectedQuestionnairePendingId: string | null = null;
-let selectedQuestionnaireSessionId: string | null = null;
-let selectedRetroId: string | null = null;
-let selectedRetroPendingId: string | null = null;
-let selectedRetroSessionId: string | null = null;
+let feedbackSelection: FeedbackSelectionState = INITIAL_FEEDBACK_SELECTION_STATE;
 let feedbackSectionsSessionId: string | null = null;
 let feedbackSections: FeedbackSectionsState = INITIAL_FEEDBACK_SECTIONS_STATE;
 let activeMainTab: MainTab = 'terminal';
@@ -618,9 +612,16 @@ function selectPendingQuestionnaireForFocusedSession(): void {
   if (pending === undefined) {
     return;
   }
-  selectedQuestionnaireSessionId = catalog.focusedSessionId;
-  selectedQuestionnaireId = pending.id;
-  selectedQuestionnairePendingId = pending.id;
+  if (feedbackSectionsSessionId !== catalog.focusedSessionId) {
+    feedbackSectionsSessionId = catalog.focusedSessionId;
+    feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
+    feedbackSelection = INITIAL_FEEDBACK_SELECTION_STATE;
+  }
+  feedbackSelection = selectFeedbackEntry(feedbackSelection, {
+    section: 'questionnaires',
+    id: pending.id,
+  });
+  feedbackSections = openFeedbackSection(feedbackSections, 'questionnaires');
 }
 
 openQuestionsButton.addEventListener('click', () => {
@@ -966,32 +967,15 @@ function renderQuestionsPaneForFocused(
   questionsPane.hidden = false;
   const entries = buildQuestionnaireEntries(pending, records);
   const retroEntries = buildRetroEntries(retroPending, retroRecords);
-  if (selectedQuestionnaireSessionId !== focusedId) {
-    selectedQuestionnaireSessionId = focusedId;
-    selectedQuestionnaireId = null;
-    selectedQuestionnairePendingId = null;
-  }
-  const selection = updateQuestionnaireSelection(entries, {
-    selectedId: selectedQuestionnaireId,
-    pendingId: selectedQuestionnairePendingId,
-  });
-  selectedQuestionnaireId = selection.selectedId;
-  selectedQuestionnairePendingId = selection.pendingId;
-  if (selectedRetroSessionId !== focusedId) {
-    selectedRetroSessionId = focusedId;
-    selectedRetroId = null;
-    selectedRetroPendingId = null;
-  }
-  const retroSelection = updateRetroSelection(retroEntries, {
-    selectedId: selectedRetroId,
-    pendingId: selectedRetroPendingId,
-  });
-  selectedRetroId = retroSelection.selectedId;
-  selectedRetroPendingId = retroSelection.pendingId;
   if (feedbackSectionsSessionId !== focusedId) {
     feedbackSectionsSessionId = focusedId;
     feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
+    feedbackSelection = INITIAL_FEEDBACK_SELECTION_STATE;
   }
+  feedbackSelection = updateFeedbackSelection(
+    { questionnaires: entries, retros: retroEntries },
+    feedbackSelection,
+  );
   const sectionInput = {
     questionnaireEntries: entries,
     retroCount: retroEntries.length,
@@ -999,11 +983,14 @@ function renderQuestionsPaneForFocused(
   };
   feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
   const sections = buildFeedbackSections(sectionInput, feedbackSections);
-  const selectedId = selectedQuestionnaireId;
+  const selectEntry = (section: 'questionnaires' | 'retros', id: string): void => {
+    feedbackSelection = selectFeedbackEntry(feedbackSelection, { section, id });
+    feedbackSections = openFeedbackSection(feedbackSections, section);
+    render(false);
+  };
   const actions: QuestionnairePaneActions = {
     select: (id: string): void => {
-      selectedQuestionnaireId = id;
-      render(false);
+      selectEntry('questionnaires', id);
     },
     toggleSection: (sectionId): void => {
       feedbackSections = toggleFeedbackSection(feedbackSections, sectionId);
@@ -1020,8 +1007,7 @@ function renderQuestionsPaneForFocused(
       void dismissPendingQuestionnaire(focusedId, entry);
     },
     selectRetro: (id: string): void => {
-      selectedRetroId = id;
-      render(false);
+      selectEntry('retros', id);
     },
     retroDraftFor,
     storeRetroDraft: (entry: PendingRetro, draft: RetroDraft): void => {
@@ -1044,11 +1030,10 @@ function renderQuestionsPaneForFocused(
   const model: QuestionnairePaneModel = {
     pending,
     records,
-    selectedId,
     sections,
+    selected: feedbackSelection.selected,
     retroPending,
     retroRecords,
-    retroSelectedId: selectedRetroId,
     retroSubmitError:
       retroPending === null ? null : (retroSubmitErrors.get(retroPending.id) ?? null),
     actions,

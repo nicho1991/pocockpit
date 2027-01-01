@@ -5,12 +5,19 @@ import { describe, expect, it } from 'vitest';
 import {
   FEEDBACK_COPY,
   INITIAL_FEEDBACK_SECTIONS_STATE,
+  INITIAL_FEEDBACK_SELECTION_STATE,
   buildFeedbackSections,
+  openFeedbackSection,
+  resolveFeedbackSelection,
+  selectFeedbackEntry,
   toggleFeedbackSection,
   updateFeedbackSections,
+  updateFeedbackSelection,
 } from '../src/renderer/feedback-model';
 import { buildQuestionnaireEntries } from '../src/renderer/questionnaire-model';
+import { buildRetroEntries } from '../src/renderer/retro-model';
 import type { PendingQuestionnaire, QuestionnaireRecord } from '../src/shared/questionnaire';
+import type { PendingRetro, RetroRecord } from '../src/shared/retro';
 
 const root = path.resolve(__dirname, '..');
 const html = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
@@ -39,14 +46,30 @@ const ANSWERED: QuestionnaireRecord = {
   resolvedAt: '2025-01-02T00:00:00.000Z',
 };
 
+const PENDING_RETRO: PendingRetro = {
+  id: 'r-pending',
+  createdAt: '2025-01-04T00:00:00.000Z',
+  items: [{ title: 'Tighten the seam', finding: 'Evidence.' }],
+};
+
+const DISMISSED_RETRO: RetroRecord = {
+  id: 'r-dismissed',
+  status: 'Dismissed',
+  items: [{ title: 'Old item', finding: 'Old finding.' }],
+  createdAt: '2025-01-01T00:00:00.000Z',
+  resolvedAt: '2025-01-02T00:00:00.000Z',
+};
+
 describe('Feedback Tab copy', () => {
-  it('keeps the settled Feedback, Questionnaires and Retros labels', () => {
+  it('keeps the settled Feedback, Questionnaires, Retros and empty-state copy', () => {
     expect(FEEDBACK_COPY.tabLabel).toBe('Feedback');
+    expect(FEEDBACK_COPY.railLabel).toBe('Feedback');
     expect(FEEDBACK_COPY.questionnairesSection).toBe('Questionnaires');
     expect(FEEDBACK_COPY.retrosSection).toBe('Retros');
-    expect(FEEDBACK_COPY.retrosEmptyTitle.length).toBeGreaterThan(0);
-    expect(FEEDBACK_COPY.retrosEmptyBody.length).toBeGreaterThan(0);
-    expect(FEEDBACK_COPY.retrosEmptyTitle).not.toContain('Questions');
+    expect(FEEDBACK_COPY.emptyDetail).toBe(
+      'No Questionnaires or Retros yet — when the agent asks questions or runs a retro, they appear here.',
+    );
+    expect(FEEDBACK_COPY.emptyDetail).not.toContain('Questions');
   });
 });
 
@@ -114,6 +137,33 @@ describe('Feedback foldable sections', () => {
     ]);
   });
 
+  it('auto-expands every section holding a newly pending item while preserving manual folds', () => {
+    const bothPending = {
+      questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]),
+      retroCount: 2,
+      pendingRetroId: 'r-pending',
+    };
+    const expandedBoth = updateFeedbackSections(bothPending, INITIAL_FEEDBACK_SECTIONS_STATE);
+    expect(buildFeedbackSections(bothPending, expandedBoth).map((s) => s.expanded)).toEqual([
+      true,
+      true,
+    ]);
+
+    const retrosClosed = toggleFeedbackSection(expandedBoth, 'retros');
+    expect(buildFeedbackSections(bothPending, retrosClosed).map((s) => s.expanded)).toEqual([
+      true,
+      false,
+    ]);
+    expect(updateFeedbackSections(bothPending, retrosClosed)).toEqual(retrosClosed);
+
+    const reopened = openFeedbackSection(retrosClosed, 'retros');
+    expect(buildFeedbackSections(bothPending, reopened).map((s) => s.expanded)).toEqual([
+      true,
+      true,
+    ]);
+    expect(openFeedbackSection(reopened, 'retros')).toBe(reopened);
+  });
+
   it('toggles a section foldable and keeps manual folds while the pending item is unchanged', () => {
     const input = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
     const expanded = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
@@ -159,5 +209,122 @@ describe('Feedback foldable sections', () => {
     const resolvedState = updateFeedbackSections(resolvedInput, pendingState);
     expect(resolvedState.pendingSection).toBeNull();
     expect(buildFeedbackSections(resolvedInput, resolvedState)[0]?.pending).toBe(false);
+  });
+});
+
+describe('Shared Feedback selection', () => {
+  const lists = {
+    questionnaires: (
+      pending: PendingQuestionnaire | null,
+      records: readonly QuestionnaireRecord[],
+    ) => buildQuestionnaireEntries(pending, records),
+    retros: (pending: PendingRetro | null, records: readonly RetroRecord[]) =>
+      buildRetroEntries(pending, records),
+  };
+
+  it('defaults to a pending entry if any, else the first entry across both sections', () => {
+    const entries = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: lists.retros(PENDING_RETRO, [DISMISSED_RETRO]),
+    };
+    expect(resolveFeedbackSelection(entries, null)).toEqual({
+      section: 'questionnaires',
+      id: 'q-pending',
+    });
+
+    const retroOnlyPending = {
+      questionnaires: lists.questionnaires(null, [ANSWERED]),
+      retros: lists.retros(PENDING_RETRO, [DISMISSED_RETRO]),
+    };
+    expect(resolveFeedbackSelection(retroOnlyPending, null)).toEqual({
+      section: 'retros',
+      id: 'r-pending',
+    });
+
+    const historyOnly = {
+      questionnaires: lists.questionnaires(null, [ANSWERED]),
+      retros: lists.retros(null, [DISMISSED_RETRO]),
+    };
+    expect(resolveFeedbackSelection(historyOnly, null)).toEqual({
+      section: 'questionnaires',
+      id: 'q-answered',
+    });
+
+    const retrosOnly = {
+      questionnaires: lists.questionnaires(null, []),
+      retros: lists.retros(null, [DISMISSED_RETRO]),
+    };
+    expect(resolveFeedbackSelection(retrosOnly, null)).toEqual({
+      section: 'retros',
+      id: 'r-dismissed',
+    });
+
+    expect(resolveFeedbackSelection({ questionnaires: [], retros: [] }, null)).toBeNull();
+  });
+
+  it('keeps a clicked entry selected across sections while the pending items are unchanged', () => {
+    const entries = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: lists.retros(PENDING_RETRO, [DISMISSED_RETRO]),
+    };
+    const initial = updateFeedbackSelection(entries, INITIAL_FEEDBACK_SELECTION_STATE);
+    expect(initial.selected).toEqual({ section: 'questionnaires', id: 'q-pending' });
+
+    const clickedRetro = selectFeedbackEntry(initial, { section: 'retros', id: 'r-dismissed' });
+    expect(updateFeedbackSelection(entries, clickedRetro).selected).toEqual({
+      section: 'retros',
+      id: 'r-dismissed',
+    });
+    expect(resolveFeedbackSelection(entries, clickedRetro.selected)).toEqual({
+      section: 'retros',
+      id: 'r-dismissed',
+    });
+  });
+
+  it('selects a newly pending Questionnaire or Retro and falls back when a pending entry resolves', () => {
+    const history = {
+      questionnaires: lists.questionnaires(null, [ANSWERED]),
+      retros: lists.retros(null, [DISMISSED_RETRO]),
+    };
+    const historySelection = updateFeedbackSelection(history, INITIAL_FEEDBACK_SELECTION_STATE);
+    expect(historySelection.selected).toEqual({ section: 'questionnaires', id: 'q-answered' });
+
+    const withPendingRetro = {
+      questionnaires: history.questionnaires,
+      retros: lists.retros(PENDING_RETRO, [DISMISSED_RETRO]),
+    };
+    const retroSelection = updateFeedbackSelection(withPendingRetro, historySelection);
+    expect(retroSelection.selected).toEqual({ section: 'retros', id: 'r-pending' });
+
+    const withPendingQuestionnaire = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: withPendingRetro.retros,
+    };
+    const questionnaireSelection = updateFeedbackSelection(
+      withPendingQuestionnaire,
+      retroSelection,
+    );
+    expect(questionnaireSelection.selected).toEqual({
+      section: 'questionnaires',
+      id: 'q-pending',
+    });
+
+    const resolved = updateFeedbackSelection(withPendingRetro, questionnaireSelection);
+    expect(resolved.selected).toEqual({ section: 'retros', id: 'r-pending' });
+
+    const questionnaireOnly = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: [],
+    };
+    const pendingQuestionnaireSelected = updateFeedbackSelection(
+      questionnaireOnly,
+      INITIAL_FEEDBACK_SELECTION_STATE,
+    );
+    expect(
+      updateFeedbackSelection(
+        { questionnaires: lists.questionnaires(null, [ANSWERED]), retros: [] },
+        pendingQuestionnaireSelected,
+      ).selected,
+    ).toEqual({ section: 'questionnaires', id: 'q-answered' });
   });
 });
