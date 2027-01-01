@@ -64,7 +64,13 @@ export type StartWorkerMessage = Extract<MainToWorkerMessage, { readonly type: '
 
 export type WorkerToMainMessage =
   | { readonly type: 'output'; readonly data: string }
-  | { readonly type: 'ready'; readonly sessionId?: string; readonly sessionFile?: string }
+  | {
+      readonly type: 'ready';
+      readonly sessionId?: string;
+      readonly sessionFile?: string;
+      readonly agentTempDir?: string;
+    }
+  | { readonly type: 'agent-temp'; readonly agentTempDir: string }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
@@ -324,17 +330,26 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'ready') {
     const sessionId = value['sessionId'];
     const sessionFile = value['sessionFile'];
+    const agentTempDir = value['agentTempDir'];
     if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
       return null;
     }
     if (sessionFile !== undefined && !isNonEmptyString(sessionFile)) {
       return null;
     }
+    if (agentTempDir !== undefined && !isNonEmptyString(agentTempDir)) {
+      return null;
+    }
     return {
       type: 'ready',
       ...(sessionId !== undefined ? { sessionId } : {}),
       ...(sessionFile !== undefined ? { sessionFile } : {}),
+      ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     };
+  }
+  if (type === 'agent-temp') {
+    const agentTempDir = value['agentTempDir'];
+    return isNonEmptyString(agentTempDir) ? { type: 'agent-temp', agentTempDir } : null;
   }
   if (type === 'commands') {
     const commands = parseDraftCommands(value['commands']);

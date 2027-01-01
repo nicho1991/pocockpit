@@ -145,6 +145,7 @@ export interface SessionManager {
   notifyThemeChanged(mode: ThemeMode): void;
   refreshSandboxSnapshots(): void;
   hasGeneratingSessions(): boolean;
+  runningAgentTempDirs(): readonly string[];
   shutdown(): Promise<void>;
   onCatalogChanged(listener: (catalog: SessionCatalog) => void): () => void;
   onTerminalOutput(listener: (event: TerminalOutputEvent) => void): () => void;
@@ -179,6 +180,7 @@ interface SessionRuntime {
   readonly rejectCommands: (error: Error) => void;
   readySettled: boolean;
   commandsSettled: boolean;
+  agentTempDir: string | null;
   draft: boolean;
   commands: readonly DraftCommand[];
   generating: boolean;
@@ -459,7 +461,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'agent-temp') {
+        runtime.agentTempDir = message.agentTempDir;
+        return;
+      }
       if (message.type === 'ready') {
+        if (message.agentTempDir !== undefined) {
+          runtime.agentTempDir = message.agentTempDir;
+        }
         if (isCurrent() && message.sessionFile !== undefined && !runtime.readySettled) {
           runtime.readySettled = true;
           runtime.resolveReady(message.sessionFile);
@@ -700,6 +709,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       rejectCommands,
       readySettled: false,
       commandsSettled: false,
+      agentTempDir: null,
       draft,
       commands: EMPTY_DRAFT_COMMANDS,
       generating: false,
@@ -1502,6 +1512,15 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
       }
       return false;
+    },
+    runningAgentTempDirs(): readonly string[] {
+      const directories = new Set<string>();
+      for (const runtime of runtimes.values()) {
+        if (!runtime.exited && runtime.agentTempDir !== null) {
+          directories.add(runtime.agentTempDir);
+        }
+      }
+      return [...directories];
     },
     async shutdown(): Promise<void> {
       if (shuttingDown) {

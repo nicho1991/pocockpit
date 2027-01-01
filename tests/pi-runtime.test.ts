@@ -1113,11 +1113,36 @@ describe('startPiSession', () => {
     });
     activeSessions.push(session);
 
-    expect(events).toContainEqual({
+    const sessionEvent = events.find((event) => event.type === 'session');
+    expect(sessionEvent).toMatchObject({
       type: 'session',
       sessionId: 'sdk-1',
       sessionFile: '/pi/sdk-session.jsonl',
     });
+    expect(sessionEvent?.type === 'session' ? sessionEvent.agentTempDir : undefined).toMatch(
+      /\/pocockpit-agent-[A-Za-z0-9]+$/u,
+    );
+    expect(sessionEvent?.type === 'session' && existsSync(sessionEvent.agentTempDir ?? '')).toBe(
+      true,
+    );
+    await session.stop();
+  });
+
+  it('reports the sandbox agent temp dir before the pi runtime is created', async () => {
+    const reports: { readonly dir: string; readonly runtimeCreated: boolean }[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onAgentTempDir: (dir) => {
+        reports.push({ dir, runtimeCreated: piState.runtimeOptions !== null });
+      },
+    });
+    activeSessions.push(session);
+
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.dir).toMatch(/\/pocockpit-agent-[A-Za-z0-9]+$/u);
+    expect(reports[0]?.runtimeCreated).toBe(false);
+    expect(existsSync(reports[0]?.dir ?? '')).toBe(true);
     await session.stop();
   });
 
@@ -1145,11 +1170,13 @@ describe('startPiSession', () => {
     });
     activeSessions.push(session);
 
-    expect(events).toContainEqual({
-      type: 'session',
-      sessionId: 'a1',
-      sessionFile: '/pi/a1.jsonl',
-    });
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'session',
+        sessionId: 'a1',
+        sessionFile: '/pi/a1.jsonl',
+      }),
+    );
     expect(events).toContainEqual({ type: 'generating', generating: false });
     expect(events).toContainEqual({
       type: 'queue',

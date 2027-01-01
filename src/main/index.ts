@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
 import { mkdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { APP_CONFIG } from '../shared/app-config';
@@ -10,14 +10,18 @@ import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
+import { createFootprintScanner } from './footprint';
+import { resolvePiSubagentsTempRoot } from './footprint-app-temp';
+import { registerFootprintBridge } from './footprint-bridge';
 import { createWorkingDirectoryPicker } from './project-picker';
+import { runCommand } from './project-repos';
 import { registerQuestionnaireBridge } from './questionnaire-bridge';
 import { createQuestionnaireStore } from './questionnaire-store';
 import { discoverPiSessions } from './session-discovery';
 import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
 import { registerSandboxBridge } from './sandbox-bridge';
-import { createSandboxObserver } from './sandbox-observation';
+import { createSandboxObserver, runPodman } from './sandbox-observation';
 import { createSandboxCoordinator, resolveSandboxHarnessPath } from './sandbox-start';
 import type { SandboxStartSession } from './sandbox-start';
 import { registerSessionBridge } from './session-bridge';
@@ -105,7 +109,9 @@ if (!hasSingleInstanceLock) {
 
   void app.whenReady().then(() => {
     Menu.setApplicationMenu(null);
-    const stateStore = createStateStore(join(app.getPath('userData'), APP_STATE_FILENAME));
+    const home = homedir();
+    const statePath = join(app.getPath('userData'), APP_STATE_FILENAME);
+    const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
     const sessionStore = createSessionStore({
@@ -118,7 +124,7 @@ if (!hasSingleInstanceLock) {
         join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
         join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
       ]);
-    const sandboxEnvironment = resolveSandboxEnvironment(process.env, homedir());
+    const sandboxEnvironment = resolveSandboxEnvironment(process.env, home);
     let sandboxObserver: SandboxObserver | null = null;
     const manager = createSessionManager({
       store: sessionStore,
@@ -221,6 +227,86 @@ if (!hasSingleInstanceLock) {
       manager.refreshSandboxSnapshots();
     });
     observer.start();
+    const runtimeDir = process.env['XDG_RUNTIME_DIR']?.trim() ?? '';
+    const runtimeSnapshotDir =
+      runtimeDir.length > 0
+        ? join(runtimeDir, 'pocockpit-sandbox-snapshots')
+        : join(home, '.cache', 'pocockpit', 'pocockpit-sandbox-snapshots');
+    const systemTemp = tmpdir();
+    const configuredPiAgentDir = process.env['PI_CODING_AGENT_DIR']?.trim() ?? '';
+    const piAgentDir =
+      configuredPiAgentDir.length > 0 ? configuredPiAgentDir : join(home, '.pi', 'agent');
+    const footprintScanner = createFootprintScanner({
+      paths: {
+        appConfigDir: userDataDir,
+        stateFile: statePath,
+        home,
+        systemTemp,
+        sandboxCacheDir: join(sandboxEnvironment.HOME, '.cache', 'kde-sandbox'),
+        runtimeSnapshotDir,
+        projectDirectories: () => {
+          const catalog = stateStore.getCatalog();
+          if (catalog === null) {
+            return [];
+          }
+          const directories = catalog.projects
+            .map((project) => project.directory)
+            .filter((directory): directory is string => directory !== null);
+          return [...new Set(directories)];
+        },
+      },
+      runPodman,
+      runGit: runCommand,
+      projectCatalog: () => {
+        const catalog = stateStore.getCatalog();
+        if (catalog === null) {
+          return [];
+        }
+        return catalog.projects.map((project) => ({
+          directory: project.directory,
+          branch: project.branch,
+          archived: project.archived,
+        }));
+      },
+      sandboxEnvironment,
+      liveSandboxNames: () => {
+        const snapshot = observer.getSnapshot();
+        return [
+          ...snapshot.inventory.sandboxes
+            .filter((sandbox) => sandbox.state !== 'stopped')
+            .map((sandbox) => sandbox.name),
+          ...snapshot.draftSandboxes
+            .filter((draft) => draft.state !== 'failed')
+            .map((draft) => draft.sandboxName),
+        ];
+      },
+      sandboxAttachmentNames: () =>
+        Object.values(attachments.getAttachments().sessions)
+          .map((entry) => entry.sandboxName)
+          .filter((name): name is string => name !== undefined),
+      appTemp: {
+        piAgentDir,
+        piBashLogDir: systemTemp,
+        jitiCacheDir: join(systemTemp, 'jiti'),
+        nodeCompileCacheDir: join(systemTemp, 'node-compile-cache'),
+        subagentsTempRoot: resolvePiSubagentsTempRoot(systemTemp),
+        proofDir: join(home, 'workspace', 'proof'),
+        sessionCounts: () => {
+          const catalog = manager.snapshot();
+          const archivedProjectIds = new Set(
+            catalog.projects.filter((project) => project.archived).map((project) => project.id),
+          );
+          const archived = catalog.sessions.filter(
+            (session) =>
+              session.archived ||
+              (session.projectId !== null && archivedProjectIds.has(session.projectId)),
+          ).length;
+          return { total: catalog.sessions.length, archived };
+        },
+        runningAgentTempDirs: () => manager.runningAgentTempDirs(),
+      },
+    });
+    const footprintBridge = registerFootprintBridge(ipcMain, () => mainWindow, footprintScanner);
     void sandboxCoordinator.reconcileStaleSandboxes().catch((error: unknown) => {
       console.error('[pocockpit] failed to reconcile stale Sandboxes:', error);
     });
@@ -247,6 +333,7 @@ if (!hasSingleInstanceLock) {
     registerShutdownHook(() => {
       questionnaireBridge.dispose();
       themeBridge.dispose();
+      footprintBridge.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();
       observer.dispose();
