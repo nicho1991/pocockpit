@@ -69,13 +69,15 @@ describe('Project Overview view model consumption', () => {
     );
   });
 
-  it('defaults to the Project tab only on the first Catalog for a Project Session', () => {
+  it('defaults every focused Session to the Conversation tab on the first Catalog', () => {
     expect(rendererSource).toContain(
       'function initialMainTabForFocused(snapshot: CatalogSnapshot): MainTab',
     );
     const initial = functionBody(rendererSource, 'initialMainTabForFocused');
-    expect(initial).toContain("return 'project';");
-    expect(initial).toContain("return 'terminal';");
+    expect(initial).toContain('mainTabVisibility(');
+    expect(initial).toContain('.defaultTab');
+    expect(initial).not.toContain("return 'project';");
+    expect(initial).not.toContain("return 'terminal';");
     expect(rendererSource).toContain('let catalogLoaded = false;');
     expect(rendererSource).toContain('activeMainTab = mainTabForFocusChange({');
     const applyCatalog = functionBody(rendererSource, 'applyCatalog');

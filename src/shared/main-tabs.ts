@@ -1,10 +1,23 @@
 import type { Artifact } from './artifact';
 
-export const MAIN_TABS = ['project', 'terminal', 'questions', 'artifacts', 'sandboxes'] as const;
+export const MAIN_TABS = [
+  'project',
+  'conversation',
+  'questions',
+  'artifacts',
+  'sandboxes',
+  'terminal',
+] as const;
 
 export const PROJECT_SESSION_TABS = MAIN_TABS;
 
-export const UNGROUPED_SESSION_TABS = ['terminal', 'questions', 'artifacts', 'sandboxes'] as const;
+export const UNGROUPED_SESSION_TABS = [
+  'conversation',
+  'questions',
+  'artifacts',
+  'sandboxes',
+  'terminal',
+] as const;
 
 export type MainTab = (typeof MAIN_TABS)[number];
 
@@ -70,7 +83,7 @@ export function mainTabForFocusChange(input: MainTabFocusChangeInput): MainTab {
   if (input.pendingTab !== null) {
     return input.pendingTab;
   }
-  return input.firstCatalog ? input.initialTab : 'terminal';
+  return input.firstCatalog ? input.initialTab : 'conversation';
 }
 
 export function mainPaneMode(input: MainPaneStateInput): MainPaneMode {
@@ -112,7 +125,7 @@ function hiddenTabs(): MainTabVisibility {
   return {
     visible: false,
     tabs: [],
-    defaultTab: 'terminal',
+    defaultTab: 'conversation',
     projectEnabled: false,
     artifactsEnabled: false,
     questionsEnabled: false,
@@ -130,7 +143,7 @@ export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibil
     return {
       visible: true,
       tabs: UNGROUPED_SESSION_TABS,
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -144,7 +157,7 @@ export function mainTabVisibility(input: MainTabVisibilityInput): MainTabVisibil
   return {
     visible: true,
     tabs: projectEnabled ? PROJECT_SESSION_TABS : UNGROUPED_SESSION_TABS,
-    defaultTab: projectEnabled ? 'project' : 'terminal',
+    defaultTab: 'conversation',
     projectEnabled,
     artifactsEnabled: focused,
     questionsEnabled: focused,
@@ -158,13 +171,13 @@ export function resolveMainTab(
   projectEnabled = false,
 ): MainTab {
   if (activeTab === 'project' && !projectEnabled) {
-    return 'terminal';
+    return 'conversation';
   }
   if (activeTab === 'artifacts' && !artifactsEnabled) {
-    return 'terminal';
+    return 'conversation';
   }
   if (activeTab === 'questions' && !questionsEnabled) {
-    return 'terminal';
+    return 'conversation';
   }
   return activeTab;
 }

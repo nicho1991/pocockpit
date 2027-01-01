@@ -15,8 +15,8 @@ describe('Artifacts main-pane tab bar', () => {
     expect(rendererSource).toMatch(/mainTabs\.hidden = false/u);
   });
 
-  it('keeps Terminal as the default main tab', () => {
-    expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'terminal';/u);
+  it('keeps Conversation as the default main tab and Terminal available last', () => {
+    expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'conversation';/u);
   });
 
   it('loads stored Artifacts on launch for every Session', () => {
