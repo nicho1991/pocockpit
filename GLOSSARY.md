@@ -25,7 +25,7 @@ A pull request for one slice of a **Project**'s work that targets the **Project 
 _Avoid_: child PR, sub-PR, feature PR
 
 **Project Overview**:
-The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the read-only **Project TLDR**, then the **Category** list showing each **Category**'s **Session** count, latest activity, and derived **Current** highlight with spawn controls, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** list; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
+The main-pane view of a **Project**: an identity header showing the **Project** name, **Project Branch**, and **Project Directory**, then the read-only **Project TLDR**, then the **Category** list showing each **Category**'s **Session** count, the time of its most recent **Session**, its derived **Current** highlight, and a control to start a new **Draft Session** in that **Category**, then the editable **Project Note**, then **Repositories** with the **Project Pull Request** cards grouped by repo (plus conflict cards and the no-PR state). It has no **Sessions** section; the **Sidebar** is the only **Sessions** surface. Shown as the **Project Tab** while a **Session** of the **Project** is focused, and in the main pane when a **Project** is selected in the rail with no focused **Session**.
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
@@ -45,11 +45,15 @@ The full main-pane page that creates a **Project**, opened from the project rail
 _Avoid_: project creation dialog, new project modal, project wizard, inline project creation
 
 **Category**:
-One of the five fixed buckets a **Project**'s **Sessions** can be grouped under: **Explore**, **Prototype**, **Spec**, **Implement**, and **Retro**. Each **Category** has a default skill used to pre-fill a **Draft Session** spawned in it: **Explore** ← `grill-with-docs`, **Prototype** ← `prototype`, **Spec** ← `to-spec`, **Implement** ← `implement-spec`, and **Retro** ← `retro`. A **Session** belongs to at most one **Category**; membership is set when spawned in a **Category** or changed by the user from the **Sidebar**, never inferred. On the **Project Overview**, the **Category** of the **Project**'s most recently active **Session** is highlighted as **Current**.
-_Avoid_: workflow stage, stage, phase, label, tag
+One of the five fixed buckets a **Project**'s **Sessions** can be grouped under: `Explore`, `Prototype`, `Spec`, `Implement`, and `Retro`. Each **Category** has a default skill (see ADR 0012) used to pre-fill a **Draft Session** started in that **Category**. A **Session** belongs to at most one **Category**; membership is set when the **Draft Session** is started in a **Category** or changed by the user from the **Sidebar**, never inferred. On the **Project Overview**, the **Category** of the **Project**'s most recently active **Session** is highlighted as **Current**.
+_Avoid_: workflow stage, stage, phase, stage label
+
+**Current**:
+The **Category** of a **Project**'s most recently active **Session**, highlighted on the **Project Overview**. It is derived, not stored; a **Project** with no **Sessions** has no **Current** **Category**.
+_Avoid_: active stage, current stage
 
 **Uncategorised Session**:
-A **Session** in a **Project** that belongs to no **Category**, shown in the **Sidebar**'s `Other` bucket. A **Session** starts uncategorised when not spawned in a **Category** (including legacy and existing **Sessions**), until the user assigns one.
+A **Session** in a **Project** that belongs to no **Category**, shown in the **Sidebar**'s `Other` bucket. A **Session** is uncategorised when it was not started in a **Category**; existing and legacy **Sessions** are uncategorised until the user assigns one.
 _Avoid_: side session, misc session, loose session, unsorted session
 
 **Working Directory**:
@@ -133,7 +137,7 @@ The main-pane page for one **Archived Project**, opened from the **Archived Proj
 _Avoid_: archive view, archived project modal
 
 **Sidebar**:
-The left rail that groups **Sessions** under their **Projects** — within a **Project**, under their **Category** plus an `Other` bucket for **Uncategorised Sessions** — alongside a virtual **Ungrouped** section, and is the primary place to start, focus, or archive them. A **Session**'s **Category** can be changed from its menu.
+The left rail that groups **Sessions** under their **Projects** alongside a virtual **Ungrouped** section, and is the primary place to start, focus, or archive them. Within a **Project**, **Sessions** appear under their **Category** plus an `Other` bucket for **Uncategorised Sessions**; a **Session**'s **Category** can be changed from its menu.
 _Avoid_: explorer, panel, nav
 
 **Settings**:
@@ -188,5 +192,6 @@ _Avoid_: dangling sandbox
 ## Avoided terms
 
 - **Session** (unqualified): ambiguous between a host shell session, a **Sandbox**, a **Nested Desktop**, and a systemd user session. Name the specific concept instead.
+- **Workflow**, **Project Timeline**, **Round**, **Stage Entry**, **Stage Evidence**, **Stage Work Item**, **Side Session**: the superseded five-stage Timeline model; use **Category** and **Session** instead.
 
 `npm run check:glossary` machine-checks only the unambiguous `_Avoid_` subset (`sandbox link`, `sandbox binding`, `dangling`, `project root`) and verifies they stay listed above; the remaining avoided words are context-dependent and stay review judgement.
