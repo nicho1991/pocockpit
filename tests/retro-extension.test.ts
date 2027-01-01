@@ -45,9 +45,16 @@ const STALE_RECORD: RetroRecord = {
   status: 'Stale',
 };
 
-const INPUT: RetroInput = {
+const INPUT = {
   context: 'Wrap-up findings',
-  items: DISMISSED_RECORD.items,
+  items: [
+    {
+      title: 'Tighten the seam',
+      finding: 'Two modules own the same state.',
+      recommendation: 'Move ownership into the store.',
+    },
+    { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+  ],
 };
 
 function createToolContext(signal?: AbortSignal): ExtensionToolContext {
@@ -65,7 +72,10 @@ function resultText(result: {
   return result.content.map((entry) => (typeof entry.text === 'string' ? entry.text : '')).join('');
 }
 
-function renderCallRows(tool: ReturnType<typeof createRetroTool>, args: unknown): readonly string[] {
+function renderCallRows(
+  tool: ReturnType<typeof createRetroTool>,
+  args: unknown,
+): readonly string[] {
   const renderCall = tool.renderCall;
   if (renderCall === undefined) {
     throw new Error('renderCall was not defined');
@@ -255,13 +265,7 @@ describe('retro tool', () => {
   it('returns quiet non-error results for Dismissed and Stale records', async () => {
     for (const record of [DISMISSED_RECORD, STALE_RECORD]) {
       const tool = createRetroTool({ requestRetro: () => Promise.resolve(record) });
-      const result = await tool.execute(
-        'call-1',
-        INPUT,
-        undefined,
-        undefined,
-        createToolContext(),
-      );
+      const result = await tool.execute('call-1', INPUT, undefined, undefined, createToolContext());
 
       expect(result.isError).toBeUndefined();
       expect(resultText(result)).toBe(retroResultText(record));
@@ -341,7 +345,13 @@ describe('retro transcript renderers', () => {
         { isError: true },
       ),
     ).toEqual(['[retro] error']);
-    for (const details of [undefined, null, {}, { status: 'Unexpected' }, { status: 'Dismissed' }]) {
+    for (const details of [
+      undefined,
+      null,
+      {},
+      { status: 'Unexpected' },
+      { status: 'Dismissed' },
+    ]) {
       const rows = renderResultRows(tool, { content: [], details });
       expect(rows).toHaveLength(1);
       expect(rows[0]?.trim().length ?? 0).toBeGreaterThan(0);
@@ -378,7 +388,10 @@ describe('retro pi extension', () => {
 
   it('keeps the retro tool out of sandbox child extensions and subagent tool overrides', () => {
     const root = path.resolve(__dirname, '..');
-    const childSource = readFileSync(path.join(root, 'src/main/sandbox-child-extension.ts'), 'utf8');
+    const childSource = readFileSync(
+      path.join(root, 'src/main/sandbox-child-extension.ts'),
+      'utf8',
+    );
     const registrationSource = readFileSync(
       path.join(root, 'src/main/sandbox-child-registration.ts'),
       'utf8',

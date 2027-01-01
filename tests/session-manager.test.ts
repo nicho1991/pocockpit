@@ -9,6 +9,8 @@ import { createAttachmentStore } from '../src/main/attachment-store';
 import type { AttachmentStore } from '../src/main/attachment-store';
 import { createQuestionnaireStore } from '../src/main/questionnaire-store';
 import type { QuestionnaireStore } from '../src/main/questionnaire-store';
+import { createRetroStore } from '../src/main/retro-store';
+import type { RetroStore } from '../src/main/retro-store';
 import { createSessionManager } from '../src/main/session-manager';
 import type {
   SessionManager,
@@ -34,6 +36,8 @@ import type {
 } from '../src/shared/session-worker-protocol';
 import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from '../src/shared/questionnaire';
+import { RETROS_STATE_VERSION } from '../src/shared/retro';
+import type { PendingRetro, RetroRecord } from '../src/shared/retro';
 import { writePiTranscript } from './helpers/pi-transcript';
 import {
   PROJECT_BRANCH_ANIMALS,
@@ -132,6 +136,7 @@ interface Harness {
   readonly workers: FakeWorkers;
   readonly store: SessionStore;
   readonly questionnaires: QuestionnaireStore;
+  readonly retros: RetroStore;
   readonly statePath: string;
   readonly attachments: AttachmentStore;
   setNow(value: string): void;
@@ -205,6 +210,11 @@ function createHarness(
     now: () => currentNow,
     logError: () => undefined,
   });
+  const retros = createRetroStore({
+    appState,
+    now: () => currentNow,
+    logError: () => undefined,
+  });
   const store = createSessionStore({
     appState,
     discover: () => Promise.resolve(options.discovered ?? discoveredSessions),
@@ -223,6 +233,7 @@ function createHarness(
     workers,
     store,
     questionnaires,
+    retros,
     statePath,
     attachments,
     setNow(value) {
@@ -248,6 +259,7 @@ function createHarness(
     store,
     attachments,
     questionnaires,
+    retros,
     spawnWorker: workers.factory,
     directoryExists: (projectPath) => directories.has(projectPath),
     stopTimeoutMs: 50,
@@ -375,6 +387,225 @@ function pendingRecordOf(
     createdAt: pending.createdAt,
   };
 }
+
+const RETRO_CREATED_AT = '2025-01-15T11:00:00.000Z';
+
+function pendingRetro(
+  overrides: { readonly id?: string; readonly context?: string; readonly createdAt?: string } = {},
+): PendingRetro {
+  return {
+    id: overrides.id ?? 'r-1',
+    ...(overrides.context !== undefined ? { context: overrides.context } : {}),
+    items: [
+      {
+        title: 'Tighten the seam',
+        finding: 'Two modules own the same state.',
+        recommendation: 'Move ownership into the store.',
+      },
+      { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+    ],
+    createdAt: overrides.createdAt ?? RETRO_CREATED_AT,
+  };
+}
+
+function pendingRetroRecordOf(
+  overrides: { readonly id?: string; readonly context?: string; readonly createdAt?: string } = {},
+): RetroRecord {
+  const pending = pendingRetro(overrides);
+  return {
+    id: pending.id,
+    status: 'Pending',
+    ...(pending.context !== undefined ? { context: pending.context } : {}),
+    items: pending.items,
+    createdAt: pending.createdAt,
+  };
+}
+
+describe('Session Manager Retros', () => {
+  it('overlays a worker retro-pending onto the Session and records it in the store', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    const pending = pendingRetro({ id: 'r-1', context: 'Wrap-up' });
+    const notifications = harness.notifyCount();
+
+    alpha?.emit({ type: 'retro-pending', pending });
+
+    const record = pendingRetroRecordOf({ id: 'r-1', context: 'Wrap-up' });
+    expect(harness.retros.snapshot('a1')).toEqual({ sessionId: 'a1', records: [record] });
+    expect(harness.manager.getRetroSnapshot('a1')).toEqual({
+      sessionId: 'a1',
+      records: [record],
+    });
+    expect(harness.manager.getRetroSnapshot('b1')).toEqual({ sessionId: 'b1', records: [] });
+    expect(sessionOf(harness, 'a1')?.pendingRetro).toEqual(pending);
+    expect(sessionOf(harness, 'b1')?.pendingRetro).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+    const persisted = JSON.parse(readFileSync(harness.statePath, 'utf8')) as {
+      readonly retros?: unknown;
+      readonly questionnaires?: unknown;
+    };
+    expect(persisted.retros).toEqual({
+      version: RETROS_STATE_VERSION,
+      sessions: { a1: [record] },
+    });
+    expect(persisted.questionnaires).toBeUndefined();
+  });
+
+  it('ignores retro-pending from a Draft worker and rejects Draft dismissal', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/draft');
+    const prepared = harness.manager.prepareDraft('/work/draft');
+    const draftWorker = harness.workers.spawned.at(-1)?.worker;
+    draftWorker?.emit({ type: 'ready', sessionId: 'new-1', sessionFile: '/pi/new-1.jsonl' });
+    draftWorker?.emit({ type: 'commands', commands: [] });
+    await expect(prepared).resolves.toEqual([]);
+
+    draftWorker?.emit({ type: 'retro-pending', pending: pendingRetro() });
+
+    expect(harness.retros.snapshot('new-1').records).toEqual([]);
+    expect(harness.manager.dismissRetro('new-1', 'r-1')).toBe(false);
+    expect(draftWorker?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
+  });
+
+  it('dismisses a pending Retro, tells the agent the human skipped it, and keeps a Dismissed record', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-1', context: 'Context' }),
+    });
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    const notifications = harness.notifyCount();
+
+    expect(harness.manager.dismissRetro('a1', 'r-1')).toBe(true);
+
+    expect(alpha?.sent.filter((message) => message.type === 'retro-resolve')).toEqual([
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' },
+    ]);
+    expect(harness.retros.snapshot('a1').records).toEqual([
+      {
+        id: 'r-1',
+        status: 'Dismissed',
+        context: 'Context',
+        items: pendingRetro({ id: 'r-1', context: 'Context' }).items,
+        createdAt: RETRO_CREATED_AT,
+        resolvedAt: '2025-02-02T03:04:05.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro).toBeUndefined();
+    expect(harness.notifyCount()).toBe(notifications + 1);
+  });
+
+  it('rejects dismiss without a matching active Pending Retro', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+
+    expect(harness.manager.dismissRetro('a1', 'r-1')).toBe(false);
+    expect(harness.manager.dismissRetro('missing', 'r-1')).toBe(false);
+
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+    expect(harness.manager.dismissRetro('a1', 'r-wrong')).toBe(false);
+    expect(harness.manager.dismissRetro('b1', 'r-1')).toBe(false);
+    expect(alpha?.sent.some((message) => message.type === 'retro-resolve')).toBe(false);
+    expect(harness.retros.snapshot('a1').records).toEqual([pendingRetroRecordOf({ id: 'r-1' })]);
+  });
+
+  it('marks a Pending Retro Stale when the worker exits or the Session is archived', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-1', context: 'Context' }),
+    });
+
+    harness.setNow('2025-02-02T03:04:05.000Z');
+    alpha?.emit({ type: 'exited', code: 1 });
+
+    expect(harness.retros.snapshot('a1').records).toEqual([
+      {
+        ...pendingRetroRecordOf({ id: 'r-1', context: 'Context' }),
+        status: 'Stale',
+        resolvedAt: '2025-02-02T03:04:05.000Z',
+      },
+    ]);
+    expect(sessionOf(harness, 'a1')?.pendingRetro).toBeUndefined();
+  });
+
+  it('marks a Pending Retro Stale on archive, and a new Pending Retro supersedes an older one', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[2]?.worker ?? harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-old' }) });
+
+    harness.setNow('2025-02-03T00:00:00.000Z');
+    alpha?.emit({
+      type: 'retro-pending',
+      pending: pendingRetro({ id: 'r-new', createdAt: '2025-02-03T00:00:00.000Z' }),
+    });
+    let records = harness.retros.snapshot('a1').records;
+    expect(records.map((record) => [record.id, record.status])).toEqual([
+      ['r-new', 'Pending'],
+      ['r-old', 'Stale'],
+    ]);
+
+    harness.setNow('2025-02-04T00:00:00.000Z');
+    expect(await harness.manager.archiveSession('a1')).toBe(true);
+    records = harness.retros.snapshot('a1').records;
+    expect(records.map((record) => [record.id, record.status])).toEqual([
+      ['r-new', 'Stale'],
+      ['r-old', 'Stale'],
+    ]);
+  });
+
+  it('marks pending Retros Stale when the worker stops or is replaced', async () => {
+    const harness = createHarness();
+    harness.workers.autoExitOnStop = false;
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const first = harness.workers.spawned[0]?.worker;
+    first?.emit({ type: 'retro-pending', pending: pendingRetro({ id: 'r-1' }) });
+
+    await harness.manager.shutdown();
+
+    expect(harness.retros.snapshot('a1').records.map((record) => record.status)).toEqual(['Stale']);
+  });
+
+  it('normalizes a stored Pending Retro to Stale on load', async () => {
+    const harness = createHarness({
+      seedState: (statePath) => {
+        writeFileSync(
+          statePath,
+          JSON.stringify({
+            retros: {
+              version: RETROS_STATE_VERSION,
+              sessions: { a1: [pendingRetroRecordOf({ id: 'r-pending' })] },
+            },
+          }),
+          'utf8',
+        );
+      },
+    });
+    await refreshHarness(harness);
+
+    expect(harness.retros.snapshot('a1').records).toEqual([
+      {
+        ...pendingRetroRecordOf({ id: 'r-pending' }),
+        status: 'Stale',
+        resolvedAt: RETRO_CREATED_AT,
+      },
+    ]);
+  });
+});
 
 describe('Session Manager lifecycle', () => {
   it('starts idle with no worker processes', async () => {

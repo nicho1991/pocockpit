@@ -18,6 +18,7 @@ import type {
   WorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
+import type { RetroInput, RetroRecord } from '../src/shared/retro';
 
 interface FakePort extends WorkerMessagePort {
   readonly sent: WorkerToMainMessage[];
@@ -56,6 +57,7 @@ interface FakeSession {
       input: QuestionnaireInput,
       signal?: AbortSignal,
     ) => Promise<QuestionnaireRecord>;
+    readonly requestRetro?: (input: RetroInput, signal?: AbortSignal) => Promise<RetroRecord>;
     readonly requestProjectNotes?: () => Promise<string>;
     readonly requestProjectTldr?: () => Promise<string>;
     readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
@@ -1131,6 +1133,140 @@ describe('Session Worker wrapper', () => {
       id: pendingMessage.pending.id,
       outcome: 'Dismissed',
     });
+    await first;
+  });
+
+  it('posts a pending Retro and resolves it from a matching retro-resolve message', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestRetro = sessions[0]?.options.requestRetro;
+    if (requestRetro === undefined) {
+      throw new Error('worker did not pass a Retro requester to pi');
+    }
+    port.sent.length = 0;
+
+    const pendingPromise = requestRetro({
+      context: 'Wrap-up findings',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+    });
+    const pendingMessage = port.sent.find((message) => message.type === 'retro-pending');
+    if (pendingMessage?.type !== 'retro-pending') {
+      throw new Error('worker did not post the pending Retro');
+    }
+    expect(pendingMessage.pending).toEqual({
+      id: pendingMessage.pending.id,
+      context: 'Wrap-up findings',
+      items: [
+        {
+          title: 'Tighten the seam',
+          finding: 'Two modules own the same state.',
+          recommendation: 'Move ownership into the store.',
+        },
+        { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+      ],
+      createdAt: pendingMessage.pending.createdAt,
+    });
+    expect(pendingMessage.pending.id.trim().length).toBeGreaterThan(0);
+    expect(Number.isNaN(Date.parse(pendingMessage.pending.createdAt))).toBe(false);
+
+    port.emit({ type: 'retro-resolve', id: pendingMessage.pending.id, outcome: 'Dismissed' });
+    const record = await pendingPromise;
+    expect(record).toEqual({
+      id: pendingMessage.pending.id,
+      status: 'Dismissed',
+      context: 'Wrap-up findings',
+      items: pendingMessage.pending.items,
+      createdAt: pendingMessage.pending.createdAt,
+      resolvedAt: record.resolvedAt,
+    });
+    expect(Number.isNaN(Date.parse(record.resolvedAt ?? ''))).toBe(false);
+
+    const secondPromise = requestRetro({ items: [{ title: 'Next', finding: 'Next finding.' }] });
+    const pendingMessages = port.sent.filter((message) => message.type === 'retro-pending');
+    expect(pendingMessages).toHaveLength(2);
+    const secondPending = pendingMessages[1];
+    if (secondPending?.type !== 'retro-pending') {
+      throw new Error('worker did not post the second pending Retro');
+    }
+    port.emit({ type: 'retro-resolve', id: secondPending.pending.id, outcome: 'Dismissed' });
+    expect((await secondPromise).status).toBe('Dismissed');
+  });
+
+  it('settles a pending Retro as Stale and posts retro-stale on abort and stop', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestRetro = sessions[0]?.options.requestRetro;
+    if (requestRetro === undefined) {
+      throw new Error('worker did not pass a Retro requester to pi');
+    }
+    port.sent.length = 0;
+
+    const controller = new AbortController();
+    const pendingPromise = requestRetro(
+      { items: [{ title: 'First', finding: 'First finding.' }] },
+      controller.signal,
+    );
+    const pendingMessage = port.sent.find((message) => message.type === 'retro-pending');
+    if (pendingMessage?.type !== 'retro-pending') {
+      throw new Error('worker did not post the pending Retro');
+    }
+    port.sent.length = 0;
+
+    controller.abort();
+    const record = await pendingPromise;
+    expect(record.status).toBe('Stale');
+    expect(record.id).toBe(pendingMessage.pending.id);
+    expect(port.sent).toContainEqual({ type: 'retro-stale', id: pendingMessage.pending.id });
+
+    const secondPromise = requestRetro({
+      items: [{ title: 'Second', finding: 'Second finding.' }],
+    });
+    const secondPending = port.sent.filter((message) => message.type === 'retro-pending').at(-1);
+    if (secondPending?.type !== 'retro-pending') {
+      throw new Error('worker did not post the second pending Retro');
+    }
+    port.sent.length = 0;
+    port.emit({ type: 'stop' });
+    expect((await secondPromise).status).toBe('Stale');
+    expect(port.sent).toContainEqual({ type: 'retro-stale', id: secondPending.pending.id });
+  });
+
+  it('rejects a second concurrent Retro while one is pending without posting another', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const requestRetro = sessions[0]?.options.requestRetro;
+    if (requestRetro === undefined) {
+      throw new Error('worker did not pass a Retro requester to pi');
+    }
+    port.sent.length = 0;
+
+    const first = requestRetro({ items: [{ title: 'First', finding: 'First finding.' }] });
+    await expect(
+      requestRetro({ items: [{ title: 'Second', finding: 'Second finding.' }] }),
+    ).rejects.toThrow(/already pending/i);
+    expect(port.sent.filter((message) => message.type === 'retro-pending')).toHaveLength(1);
+
+    const pendingMessage = port.sent.find((message) => message.type === 'retro-pending');
+    if (pendingMessage?.type !== 'retro-pending') {
+      throw new Error('worker did not post the pending Retro');
+    }
+    port.emit({ type: 'retro-resolve', id: pendingMessage.pending.id, outcome: 'Dismissed' });
     await first;
   });
 

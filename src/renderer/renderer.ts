@@ -12,6 +12,7 @@ import { EMPTY_CATALOG } from '../shared/bridge';
 import type {
   CatalogSnapshot,
   QuestionnaireSnapshot,
+  RetroSnapshot,
   SessionArtifact,
   SessionTerminalOutput,
   WindowState,
@@ -47,6 +48,8 @@ import type {
   QuestionnaireDraft,
   QuestionnaireRecord,
 } from '../shared/questionnaire';
+import { createRetroDraft } from '../shared/retro';
+import type { PendingRetro, RetroDraft, RetroRecord } from '../shared/retro';
 import type { SandboxTerminateRequest } from '../shared/bridge';
 import { SHIFT_ENTER_SEQUENCE, messageHintFor, queueEntries } from '../shared/queue';
 import {
@@ -126,6 +129,7 @@ import {
 } from './feedback-model';
 import type { FeedbackSectionsState } from './feedback-model';
 import { buildQuestionnaireEntries, updateQuestionnaireSelection } from './questionnaire-model';
+import { buildRetroEntries, updateRetroSelection } from './retro-model';
 import { renderQuestionsPane } from './questions';
 import type { QuestionnairePaneActions, QuestionnairePaneModel } from './questions';
 import {
@@ -240,9 +244,15 @@ const sessionArtifacts = new Map<string, readonly Artifact[]>();
 const sessionQuestionnaires = new Map<string, readonly QuestionnaireRecord[]>();
 const questionnaireDrafts = new Map<string, QuestionnaireDraft>();
 const questionnaireSnapshotRequested = new Set<string>();
+const sessionRetros = new Map<string, readonly RetroRecord[]>();
+const retroDrafts = new Map<string, RetroDraft>();
+const retroSnapshotRequested = new Set<string>();
 let selectedQuestionnaireId: string | null = null;
 let selectedQuestionnairePendingId: string | null = null;
 let selectedQuestionnaireSessionId: string | null = null;
+let selectedRetroId: string | null = null;
+let selectedRetroPendingId: string | null = null;
+let selectedRetroSessionId: string | null = null;
 let feedbackSectionsSessionId: string | null = null;
 let feedbackSections: FeedbackSectionsState = INITIAL_FEEDBACK_SECTIONS_STATE;
 let activeMainTab: MainTab = 'terminal';
@@ -762,6 +772,72 @@ function applyQuestionnaireSnapshot(snapshot: QuestionnaireSnapshot): void {
   }
 }
 
+function retroDraftFor(pending: PendingRetro): RetroDraft {
+  const existing = retroDrafts.get(pending.id);
+  if (existing !== undefined) {
+    if (existing.fixes.length === pending.items.length) {
+      return existing;
+    }
+  }
+  const draft = createRetroDraft(pending);
+  retroDrafts.set(pending.id, draft);
+  return draft;
+}
+
+function ensureRetroSnapshot(sessionId: string | null): void {
+  if (sessionId === null || retroSnapshotRequested.has(sessionId)) {
+    return;
+  }
+  retroSnapshotRequested.add(sessionId);
+  const request = window.pocockpit.getRetroSnapshot(sessionId);
+  void request.then(applyRetroSnapshot).catch((error: unknown) => {
+    retroSnapshotRequested.delete(sessionId);
+    console.error('[pocockpit] failed to load Retro history:', error);
+  });
+}
+
+function applyRetroSnapshot(snapshot: RetroSnapshot): void {
+  sessionRetros.set(snapshot.sessionId, snapshot.records);
+  for (const record of snapshot.records) {
+    if (record.status !== 'Pending') {
+      retroDrafts.delete(record.id);
+    }
+  }
+  if (snapshot.sessionId === catalog.focusedSessionId) {
+    render(false);
+  }
+}
+
+function pruneResolvedRetroDrafts(snapshot: CatalogSnapshot): void {
+  const pendingIds = new Set<string>();
+  for (const session of snapshot.sessions) {
+    const pending = session.pendingRetro;
+    if (pending !== undefined) {
+      pendingIds.add(pending.id);
+    }
+  }
+  for (const id of [...retroDrafts.keys()]) {
+    if (!pendingIds.has(id)) {
+      retroDrafts.delete(id);
+    }
+  }
+}
+
+async function dismissPendingRetro(sessionId: string, pending: PendingRetro): Promise<void> {
+  let accepted = false;
+  try {
+    accepted = await window.pocockpit.dismissRetro(sessionId, pending.id);
+  } catch (error: unknown) {
+    console.error('[pocockpit] failed to dismiss the Retro:', error);
+  }
+  if (!accepted) {
+    return;
+  }
+  retroDrafts.delete(pending.id);
+  showToast('Retro dismissed');
+  render(false);
+}
+
 function pruneResolvedQuestionnaireDrafts(snapshot: CatalogSnapshot): void {
   const pendingIds = new Set<string>();
   for (const session of snapshot.sessions) {
@@ -826,9 +902,12 @@ function renderQuestionsPaneForFocused(
   focusedId: string,
   pending: PendingQuestionnaire | null,
   records: readonly QuestionnaireRecord[],
+  retroPending: PendingRetro | null,
+  retroRecords: readonly RetroRecord[],
 ): void {
   questionsPane.hidden = false;
   const entries = buildQuestionnaireEntries(pending, records);
+  const retroEntries = buildRetroEntries(retroPending, retroRecords);
   if (selectedQuestionnaireSessionId !== focusedId) {
     selectedQuestionnaireSessionId = focusedId;
     selectedQuestionnaireId = null;
@@ -840,11 +919,26 @@ function renderQuestionsPaneForFocused(
   });
   selectedQuestionnaireId = selection.selectedId;
   selectedQuestionnairePendingId = selection.pendingId;
+  if (selectedRetroSessionId !== focusedId) {
+    selectedRetroSessionId = focusedId;
+    selectedRetroId = null;
+    selectedRetroPendingId = null;
+  }
+  const retroSelection = updateRetroSelection(retroEntries, {
+    selectedId: selectedRetroId,
+    pendingId: selectedRetroPendingId,
+  });
+  selectedRetroId = retroSelection.selectedId;
+  selectedRetroPendingId = retroSelection.pendingId;
   if (feedbackSectionsSessionId !== focusedId) {
     feedbackSectionsSessionId = focusedId;
     feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
   }
-  const sectionInput = { questionnaireEntries: entries };
+  const sectionInput = {
+    questionnaireEntries: entries,
+    retroCount: retroEntries.length,
+    pendingRetroId: retroPending?.id ?? null,
+  };
   feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
   const sections = buildFeedbackSections(sectionInput, feedbackSections);
   const selectedId = selectedQuestionnaireId;
@@ -867,12 +961,26 @@ function renderQuestionsPaneForFocused(
     dismiss: (entry: PendingQuestionnaire): void => {
       void dismissPendingQuestionnaire(focusedId, entry);
     },
+    selectRetro: (id: string): void => {
+      selectedRetroId = id;
+      render(false);
+    },
+    retroDraftFor,
+    storeRetroDraft: (entry: PendingRetro, draft: RetroDraft): void => {
+      retroDrafts.set(entry.id, draft);
+    },
+    dismissRetro: (entry: PendingRetro): void => {
+      void dismissPendingRetro(focusedId, entry);
+    },
   };
   const model: QuestionnairePaneModel = {
     pending,
     records,
     selectedId,
     sections,
+    retroPending,
+    retroRecords,
+    retroSelectedId: selectedRetroId,
     actions,
   };
   renderQuestionsPane(questionsPane, model);
@@ -1215,6 +1323,9 @@ function syncMainPane(focusTerminal = true): void {
     pendingQuestionnaire,
     questionnaireRecords,
   );
+  const pendingRetro = focusedSession?.pendingRetro ?? null;
+  const retroRecords = focusedId === null ? [] : (sessionRetros.get(focusedId) ?? []);
+  const retroEntries = buildRetroEntries(pendingRetro, retroRecords);
   const resolvedTab = resolveMainTab(
     activeMainTab,
     visibility.artifactsEnabled,
@@ -1234,8 +1345,8 @@ function syncMainPane(focusTerminal = true): void {
     resolvedTab,
     artifacts,
     sandboxSnapshot.inventory.sandboxes.length,
-    questionnaireEntries.length,
-    pendingQuestionnaire !== null,
+    questionnaireEntries.length + retroEntries.length,
+    pendingQuestionnaire !== null || pendingRetro !== null,
   );
   mainTabs.hidden = false;
   artifactsTab.disabled = !visibility.artifactsEnabled;
@@ -1305,7 +1416,13 @@ function syncMainPane(focusTerminal = true): void {
     hideArtifactsPane();
     hideTerminalWaiting();
     if (focusedId !== null) {
-      renderQuestionsPaneForFocused(focusedId, pendingQuestionnaire, questionnaireRecords);
+      renderQuestionsPaneForFocused(
+        focusedId,
+        pendingQuestionnaire,
+        questionnaireRecords,
+        pendingRetro,
+        retroRecords,
+      );
     } else {
       hideQuestionsPane();
     }
@@ -4752,7 +4869,9 @@ function applyCatalog(snapshot: CatalogSnapshot): void {
   }
   contextMenu.close();
   pruneResolvedQuestionnaireDrafts(snapshot);
+  pruneResolvedRetroDrafts(snapshot);
   ensureQuestionnaireSnapshot(snapshot.focusedSessionId);
+  ensureRetroSnapshot(snapshot.focusedSessionId);
   render(focusChanged);
 }
 
@@ -4837,6 +4956,7 @@ window.addEventListener('beforeunload', () => {
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);
+window.pocockpit.onRetroChanged(applyRetroSnapshot);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
 window.pocockpit.onSandboxChanged(applySandboxSnapshot);
 void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);

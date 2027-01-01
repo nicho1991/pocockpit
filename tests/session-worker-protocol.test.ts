@@ -16,6 +16,20 @@ const PENDING_QUESTIONNAIRE = {
   createdAt: '2026-12-30T10:00:00.000Z',
 };
 
+const PENDING_RETRO = {
+  id: 'r-1',
+  context: 'Wrap-up findings',
+  items: [
+    {
+      title: 'Tighten the seam',
+      finding: 'Two modules own the same state.',
+      recommendation: 'Move ownership into the store.',
+    },
+    { title: 'Drop dead copy', finding: 'An obsolete label is still exported.' },
+  ],
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
 const SANDBOX_SNAPSHOT: WorkerSandboxSnapshot = {
   attachedName: 'alpha-abc123',
   state: 'live',
@@ -158,6 +172,9 @@ describe('parseMainToWorkerMessage', () => {
       }),
     ).toEqual({ type: 'questionnaire-resolve', id: 'q-3', outcome: 'Dismissed' });
     expect(
+      parseMainToWorkerMessage({ type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' }),
+    ).toEqual({ type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed' });
+    expect(
       parseMainToWorkerMessage({
         type: 'project-notes-response',
         requestId: 5,
@@ -293,6 +310,13 @@ describe('parseMainToWorkerMessage', () => {
         answers: [],
       },
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Dismissed', remarks: 'no' },
+      { type: 'retro-resolve' },
+      { type: 'retro-resolve', id: '', outcome: 'Dismissed' },
+      { type: 'retro-resolve', id: 7, outcome: 'Dismissed' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Pending' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Submitted' },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', fixes: ['x'] },
+      { type: 'retro-resolve', id: 'r-1', outcome: 'Dismissed', remarks: 'no' },
       { type: 'project-notes-response', payload: '{}' },
       { type: 'project-notes-response', requestId: 0, payload: '{}' },
       { type: 'project-notes-response', requestId: -1, payload: '{}' },
@@ -467,6 +491,14 @@ describe('parseWorkerToMainMessage', () => {
       type: 'questionnaire-stale',
       id: 'q-1',
     });
+    expect(parseWorkerToMainMessage({ type: 'retro-pending', pending: PENDING_RETRO })).toEqual({
+      type: 'retro-pending',
+      pending: PENDING_RETRO,
+    });
+    expect(parseWorkerToMainMessage({ type: 'retro-stale', id: 'r-1' })).toEqual({
+      type: 'retro-stale',
+      id: 'r-1',
+    });
     expect(parseWorkerToMainMessage({ type: 'project-notes-request', requestId: 11 })).toEqual({
       type: 'project-notes-request',
       requestId: 11,
@@ -557,6 +589,16 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'questionnaire-stale' },
       { type: 'questionnaire-stale', id: '' },
       { type: 'questionnaire-stale', id: 7 },
+      { type: 'retro-pending' },
+      { type: 'retro-pending', pending: null },
+      { type: 'retro-pending', pending: {} },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, id: '' } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [] } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, items: [{ title: 'x' }] } },
+      { type: 'retro-pending', pending: { ...PENDING_RETRO, context: '   ' } },
+      { type: 'retro-stale' },
+      { type: 'retro-stale', id: '' },
+      { type: 'retro-stale', id: 7 },
       { type: 'project-notes-request' },
       { type: 'project-notes-request', requestId: 0 },
       { type: 'project-notes-request', requestId: -1 },

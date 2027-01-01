@@ -27,12 +27,7 @@ import {
   toPendingRetro,
   validateRetroParams,
 } from '../src/shared/retro';
-import type {
-  PendingRetro,
-  RetroRecord,
-  RetroResolution,
-  RetrosState,
-} from '../src/shared/retro';
+import type { PendingRetro, RetroRecord, RetroResolution, RetrosState } from '../src/shared/retro';
 
 const CREATED_AT = '2026-12-30T10:00:00.000Z';
 const RESOLVED_AT = '2026-12-30T10:05:00.000Z';
@@ -122,7 +117,11 @@ describe('validateRetroParams', () => {
       validateRetroParams({ context: 'x'.repeat(RETRO_CONTEXT_MAX_LENGTH + 1), items: INPUT.items })
         .ok,
     ).toBe(false);
-    expect(validateRetroParams({ items: Array.from({ length: RETRO_MAX_ITEMS + 1 }, () => ({ title: 't', finding: 'f' })) }).ok).toBe(false);
+    expect(
+      validateRetroParams({
+        items: Array.from({ length: RETRO_MAX_ITEMS + 1 }, () => ({ title: 't', finding: 'f' })),
+      }).ok,
+    ).toBe(false);
     expect(validateRetroParams({ items: ['nope'] }).ok).toBe(false);
     expect(validateRetroParams({ items: [{ title: '', finding: 'f' }] }).ok).toBe(false);
     expect(validateRetroParams({ items: [{ title: 't', finding: '  ' }] }).ok).toBe(false);
@@ -309,7 +308,9 @@ describe('Retro result text, tool details and transcript rows', () => {
     expect(retroPendingTranscriptRow(2)).toBe('[retro] 1 pending · 2 items · awaiting your review');
     expect(retroDismissedTranscriptRow()).toBe('[retro] dismissed · continuing');
     expect(retroStaleTranscriptRow()).toBe('[retro] superseded');
-    expect(retroSubmittedTranscriptRow(DISMISSED)).toBe('[retro] 0 of 2 items accepted · continuing');
+    expect(retroSubmittedTranscriptRow(DISMISSED)).toBe(
+      '[retro] 0 of 2 items accepted · continuing',
+    );
   });
 });
 

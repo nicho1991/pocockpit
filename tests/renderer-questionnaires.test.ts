@@ -238,7 +238,7 @@ describe('Feedback tab shell', () => {
     expect(renderPane).toContain('feedback-sections');
     expect(renderPane).toContain('buildFeedbackSection(');
     expect(renderPane).toContain('buildQuestionnairesContent(');
-    expect(renderPane).toContain('buildRetrosEmptyState(');
+    expect(renderPane).toContain('buildRetrosContent(');
     const section = functionBody(questionsSource, 'buildFeedbackSection');
     expect(section).toContain('feedback-section-head');
     expect(section).toContain('aria-expanded');

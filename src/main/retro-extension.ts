@@ -20,12 +20,7 @@ import {
   retroToolDetails,
   validateRetroParams,
 } from '../shared/retro';
-import type {
-  RetroInput,
-  RetroItem,
-  RetroRecord,
-  RetroToolDetails,
-} from '../shared/retro';
+import type { RetroInput, RetroItem, RetroRecord, RetroToolDetails } from '../shared/retro';
 
 export const RETRO_TOOL_NAME = 'retro';
 

@@ -7,12 +7,7 @@ import {
   serializeRetrosState,
   staleRetroRecord,
 } from '../shared/retro';
-import type {
-  PendingRetro,
-  RetroRecord,
-  RetroResolution,
-  RetrosState,
-} from '../shared/retro';
+import type { PendingRetro, RetroRecord, RetroResolution, RetrosState } from '../shared/retro';
 import type { AppStateStore } from './app-state';
 
 export type RetroStoreErrorLogger = (message: string, error: unknown) => void;
@@ -67,8 +62,7 @@ export function createRetroStore(options: RetroStoreOptions): RetroStore {
   };
   const listeners = new Set<(snapshot: RetroSnapshot) => void>();
 
-  const recordsFor = (sessionId: string): readonly RetroRecord[] =>
-    state.sessions[sessionId] ?? [];
+  const recordsFor = (sessionId: string): readonly RetroRecord[] => state.sessions[sessionId] ?? [];
 
   const snapshotFor = (sessionId: string): RetroSnapshot => ({
     sessionId,

@@ -633,7 +633,7 @@ describe('startPiSession', () => {
   it('rejects retro calls with a clear error when no worker requester is passed', async () => {
     const session = await startSession();
     const fake = createFakeExtensionApi();
-    createRetroExtension({
+    await createRetroExtension({
       requestRetro: () => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)),
     })(fake.api);
     const tool = fake.registered[0];

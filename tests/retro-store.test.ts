@@ -129,7 +129,10 @@ describe('Retro store', () => {
     const harness = createHarness({ now: LATER_AT });
     harness.store.recordPending('a1', pendingRetro({ id: 'r-old' }));
 
-    const next = harness.store.recordPending('a1', pendingRetro({ id: 'r-new', createdAt: LATER_AT }));
+    const next = harness.store.recordPending(
+      'a1',
+      pendingRetro({ id: 'r-new', createdAt: LATER_AT }),
+    );
 
     const records = harness.store.snapshot('a1').records;
     expect(records.map((record) => [record.id, record.status])).toEqual([

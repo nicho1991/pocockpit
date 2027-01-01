@@ -1,0 +1,232 @@
+import type { BrowserWindow, IpcMain } from 'electron';
+import { describe, expect, it } from 'vitest';
+
+import { registerRetroBridge } from '../src/main/retro-bridge';
+import type { RetroBridgeController } from '../src/main/retro-bridge';
+import { EMPTY_RETRO_SNAPSHOT, IPC_CHANNELS, parseRetroSnapshot } from '../src/shared/bridge';
+import type { RetroSnapshot } from '../src/shared/bridge';
+import type { RetroRecord } from '../src/shared/retro';
+
+type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
+
+interface FakeWebContents {
+  readonly sent: { readonly channel: string; readonly payload: unknown }[];
+  send(channel: string, ...args: unknown[]): void;
+  isDestroyed(): boolean;
+}
+
+interface FakeIpc {
+  readonly handleHandlers: Map<string, EventListener>;
+  readonly removedHandlers: string[];
+  on(channel: string, listener: EventListener): void;
+  handle(channel: string, listener: EventListener): void;
+  removeHandler(channel: string): void;
+}
+
+function createFakeWebContents(): FakeWebContents {
+  const sent: { readonly channel: string; readonly payload: unknown }[] = [];
+  return {
+    sent,
+    send(channel, ...args) {
+      sent.push({ channel, payload: args[0] });
+    },
+    isDestroyed: () => false,
+  };
+}
+
+function requireHandle(fakeIpc: FakeIpc, channel: string): EventListener {
+  const listener = fakeIpc.handleHandlers.get(channel);
+  if (listener === undefined) {
+    throw new Error(`no IPC handler registered for ${channel}`);
+  }
+  return listener;
+}
+
+const pendingRecord: RetroRecord = {
+  id: 'r-pending',
+  status: 'Pending',
+  context: 'Wrap-up findings',
+  items: [
+    {
+      title: 'Tighten the seam',
+      finding: 'Two modules own the same state.',
+      recommendation: 'Move ownership into the store.',
+    },
+  ],
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
+const dismissedRecord: RetroRecord = {
+  id: 'r-dismissed',
+  status: 'Dismissed',
+  items: [{ title: 'Drop dead copy', finding: 'An obsolete label is still exported.' }],
+  createdAt: '2026-12-30T09:00:00.000Z',
+  resolvedAt: '2026-12-30T09:05:00.000Z',
+};
+
+interface Harness {
+  readonly sender: FakeWebContents;
+  readonly foreignSender: FakeWebContents;
+  readonly snapshot: RetroSnapshot;
+  readonly snapshotHandler: EventListener;
+  readonly dismissHandler: EventListener;
+  readonly snapshotRequests: string[];
+  readonly dismissRequests: { readonly sessionId: string; readonly id: string }[];
+  readonly emitChange: (snapshot: RetroSnapshot) => void;
+  readonly changeListenerCount: () => number;
+  readonly setDismissResult: (value: boolean) => void;
+  readonly dispose: () => void;
+  readonly removedHandlers: string[];
+}
+
+function createHarness(): Harness {
+  const sender = createFakeWebContents();
+  const foreignSender = createFakeWebContents();
+  const snapshot: RetroSnapshot = {
+    sessionId: 's1',
+    records: [pendingRecord, dismissedRecord],
+  };
+  const snapshotRequests: string[] = [];
+  const dismissRequests: { readonly sessionId: string; readonly id: string }[] = [];
+  let dismissResult = true;
+  const changeListeners = new Set<(snapshot: RetroSnapshot) => void>();
+  const controller: RetroBridgeController = {
+    getRetroSnapshot(sessionId) {
+      snapshotRequests.push(sessionId);
+      return snapshot;
+    },
+    dismissRetro(sessionId, id) {
+      dismissRequests.push({ sessionId, id });
+      return dismissResult;
+    },
+    onRetroChanged(listener) {
+      changeListeners.add(listener);
+      return () => {
+        changeListeners.delete(listener);
+      };
+    },
+  };
+  const handleHandlers = new Map<string, EventListener>();
+  const removedHandlers: string[] = [];
+  const fakeIpc: FakeIpc = {
+    handleHandlers,
+    removedHandlers,
+    on: () => undefined,
+    handle(channel, listener) {
+      handleHandlers.set(channel, listener);
+    },
+    removeHandler(channel) {
+      removedHandlers.push(channel);
+    },
+  };
+  const window = {
+    webContents: sender,
+    isDestroyed: () => false,
+  } as unknown as BrowserWindow;
+  const bridge = registerRetroBridge(fakeIpc as unknown as IpcMain, () => window, controller);
+  return {
+    sender,
+    foreignSender,
+    snapshot,
+    snapshotHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroSnapshot),
+    dismissHandler: requireHandle(fakeIpc, IPC_CHANNELS.retroDismiss),
+    snapshotRequests,
+    dismissRequests,
+    emitChange(nextSnapshot) {
+      for (const listener of [...changeListeners]) {
+        listener(nextSnapshot);
+      }
+    },
+    changeListenerCount: () => changeListeners.size,
+    setDismissResult(value) {
+      dismissResult = value;
+    },
+    dispose() {
+      bridge.dispose();
+    },
+    removedHandlers,
+  };
+}
+
+describe('retro bridge', () => {
+  it('rejects requests from any sender other than the main window', async () => {
+    const harness = createHarness();
+    const event = { sender: harness.foreignSender };
+
+    expect(await harness.snapshotHandler(event, { sessionId: 's1' })).toEqual(EMPTY_RETRO_SNAPSHOT);
+    expect(await harness.dismissHandler(event, { sessionId: 's1', id: 'r-pending' })).toBe(false);
+
+    expect(harness.snapshotRequests).toEqual([]);
+    expect(harness.dismissRequests).toEqual([]);
+  });
+
+  it('returns safe defaults for invalid payloads without calling the controller', async () => {
+    const harness = createHarness();
+    const event = { sender: harness.sender };
+
+    for (const payload of [undefined, null, 's1', [], {}, { sessionId: '' }, { sessionId: 7 }]) {
+      expect(await harness.snapshotHandler(event, payload)).toEqual(EMPTY_RETRO_SNAPSHOT);
+    }
+
+    for (const payload of [
+      undefined,
+      null,
+      'dismiss',
+      [],
+      {},
+      { sessionId: 's1' },
+      { sessionId: '', id: 'r-pending' },
+      { sessionId: 's1', id: '' },
+      { sessionId: 's1', id: 7 },
+    ]) {
+      expect(await harness.dismissHandler(event, payload)).toBe(false);
+    }
+
+    expect(harness.snapshotRequests).toEqual([]);
+    expect(harness.dismissRequests).toEqual([]);
+  });
+
+  it('returns the controller snapshot for the main window', async () => {
+    const harness = createHarness();
+
+    const payload = await harness.snapshotHandler({ sender: harness.sender }, { sessionId: 's1' });
+
+    expect(harness.snapshotRequests).toEqual(['s1']);
+    expect(parseRetroSnapshot(payload)).toEqual(harness.snapshot);
+  });
+
+  it('forwards exact dismiss arguments and returns the controller boolean', async () => {
+    const harness = createHarness();
+    const event = { sender: harness.sender };
+    const request = { sessionId: 's1', id: 'r-pending' };
+
+    expect(await harness.dismissHandler(event, request)).toBe(true);
+    expect(harness.dismissRequests).toEqual([request]);
+
+    harness.setDismissResult(false);
+    expect(await harness.dismissHandler(event, request)).toBe(false);
+    expect(harness.dismissRequests).toEqual([request, request]);
+  });
+
+  it('pushes controller changes to the main window and unsubscribes on dispose', () => {
+    const harness = createHarness();
+
+    harness.emitChange(harness.snapshot);
+
+    expect(harness.sender.sent).toEqual([
+      { channel: IPC_CHANNELS.retroChanged, payload: harness.snapshot },
+    ]);
+    expect(harness.foreignSender.sent).toEqual([]);
+    expect(harness.changeListenerCount()).toBe(1);
+
+    harness.dispose();
+
+    expect(harness.changeListenerCount()).toBe(0);
+    expect(harness.removedHandlers).toEqual(
+      expect.arrayContaining([IPC_CHANNELS.retroSnapshot, IPC_CHANNELS.retroDismiss]),
+    );
+    harness.sender.sent.length = 0;
+    harness.emitChange(harness.snapshot);
+    expect(harness.sender.sent).toEqual([]);
+  });
+});
