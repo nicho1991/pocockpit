@@ -77,6 +77,13 @@ export function translateSessionInput(data: string, generating: boolean): string
   if (data === ALT_ENTER_SEQUENCE) {
     return ENTER_SEQUENCE;
   }
+  // Conversation composer sends a whole message plus its submit sequence in one chunk.
+  if (data.endsWith(ALT_ENTER_SEQUENCE)) {
+    return `${data.slice(0, -ALT_ENTER_SEQUENCE.length)}${ENTER_SEQUENCE}`;
+  }
+  if (data.endsWith(ENTER_SEQUENCE)) {
+    return `${data.slice(0, -ENTER_SEQUENCE.length)}${ALT_ENTER_SEQUENCE}`;
+  }
   return data;
 }
 

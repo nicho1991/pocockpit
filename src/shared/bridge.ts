@@ -37,6 +37,8 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
+import { TALK_MESSAGE_MAX_LENGTH } from './conversation';
+import type { ConversationSnapshot } from './conversation';
 
 export {
   parseFootprintCleanupRequest,
@@ -50,6 +52,8 @@ export type {
 } from './footprint';
 
 export type { DraftCommand } from './draft-command';
+export { EMPTY_CONVERSATION_SNAPSHOT, parseConversationSnapshot } from './conversation';
+export type { ConversationSnapshot } from './conversation';
 
 export const IPC_CHANNELS = {
   terminalInput: 'terminal:input',
@@ -103,6 +107,9 @@ export const IPC_CHANNELS = {
   questionnaireChanged: 'questionnaire:changed',
   questionnaireSubmit: 'questionnaire:submit',
   questionnaireDismiss: 'questionnaire:dismiss',
+  conversationSnapshot: 'conversation:snapshot',
+  conversationChanged: 'conversation:changed',
+  conversationSend: 'conversation:send',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
 } as const;
@@ -291,6 +298,18 @@ export interface QuestionnaireDismissRequest {
   readonly id: string;
 }
 
+export type ConversationSendMode = 'send' | 'queue' | 'steer';
+
+export interface ConversationSnapshotRequest {
+  readonly sessionId: string;
+}
+
+export interface ConversationSendRequest {
+  readonly sessionId: string;
+  readonly text: string;
+  readonly mode: ConversationSendMode;
+}
+
 export const EMPTY_CATALOG: CatalogSnapshot = {
   projects: [],
   sessions: [],
@@ -359,6 +378,13 @@ export interface PocockpitBridge {
   ): Promise<boolean>;
   dismissQuestionnaire(sessionId: string, id: string): Promise<boolean>;
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): void;
+  getConversationSnapshot(sessionId: string): Promise<ConversationSnapshot>;
+  sendConversationMessage(
+    sessionId: string,
+    text: string,
+    mode?: ConversationSendMode,
+  ): Promise<boolean>;
+  onConversationChanged(listener: (snapshot: ConversationSnapshot) => void): () => void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
 }
@@ -1586,6 +1612,41 @@ export function parseQuestionnaireDismissRequest(
     return null;
   }
   return { sessionId, id };
+}
+
+function isConversationSendMode(value: unknown): value is ConversationSendMode {
+  return value === 'send' || value === 'queue' || value === 'steer';
+}
+
+export function parseConversationSnapshotRequest(
+  value: unknown,
+): ConversationSnapshotRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  return isNonEmptyString(sessionId) ? { sessionId } : null;
+}
+
+export function parseConversationSendRequest(value: unknown): ConversationSendRequest | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const sessionId = value['sessionId'];
+  const rawText = value['text'];
+  const mode = value['mode'];
+  if (
+    !isNonEmptyString(sessionId) ||
+    typeof rawText !== 'string' ||
+    !isConversationSendMode(mode)
+  ) {
+    return null;
+  }
+  const text = rawText.trim();
+  if (text.length === 0 || text.length > TALK_MESSAGE_MAX_LENGTH) {
+    return null;
+  }
+  return { sessionId, text, mode };
 }
 
 export function parseDraftSendResult(value: unknown): DraftSendResult | null {

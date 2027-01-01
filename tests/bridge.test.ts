@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   EMPTY_CATALOG,
+  EMPTY_CONVERSATION_SNAPSHOT,
   EMPTY_QUESTIONNAIRE_SNAPSHOT,
   IPC_CHANNELS,
   isClipboardText,
@@ -14,6 +15,9 @@ import {
   parseArtifactSnapshot,
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
+  parseConversationSendRequest,
+  parseConversationSnapshot,
+  parseConversationSnapshotRequest,
   parseCreateProjectRequest,
   parseDeleteProjectRequest,
   parseDraftCommandsResponse,
@@ -1278,6 +1282,94 @@ describe('Project archive IPC payloads', () => {
     for (const value of [null, undefined, {}, { projectId: '' }, { projectId: 7 }]) {
       expect(parseArchiveProjectRequest(value)).toBeNull();
       expect(parseUnarchiveProjectRequest(value)).toBeNull();
+    }
+  });
+});
+
+describe('Conversation IPC payloads', () => {
+  it('exposes distinct Conversation snapshot, change and send channels', () => {
+    expect(IPC_CHANNELS.conversationSnapshot).toBe('conversation:snapshot');
+    expect(IPC_CHANNELS.conversationChanged).toBe('conversation:changed');
+    expect(IPC_CHANNELS.conversationSend).toBe('conversation:send');
+    expect(EMPTY_CONVERSATION_SNAPSHOT).toEqual({
+      sessionId: '',
+      entries: [],
+      pendingQuestionnaire: null,
+      pendingRetro: null,
+      meter: null,
+      working: false,
+      legacyTurns: [],
+      legacy: false,
+    });
+  });
+
+  it('parses Conversation snapshot requests', () => {
+    expect(parseConversationSnapshotRequest({ sessionId: 's1' })).toEqual({ sessionId: 's1' });
+    for (const value of [null, undefined, 's1', [], {}, { sessionId: '' }, { sessionId: 7 }]) {
+      expect(parseConversationSnapshotRequest(value)).toBeNull();
+    }
+  });
+
+  it('parses Conversation send requests and enforces trimmed text and mode limits', () => {
+    expect(
+      parseConversationSendRequest({ sessionId: 's1', text: '  Hello  ', mode: 'send' }),
+    ).toEqual({ sessionId: 's1', text: 'Hello', mode: 'send' });
+    for (const mode of ['send', 'queue', 'steer']) {
+      expect(parseConversationSendRequest({ sessionId: 's1', text: 'Hello', mode })).not.toBeNull();
+    }
+    const base = { sessionId: 's1', text: 'Hello', mode: 'send' };
+    for (const value of [
+      null,
+      undefined,
+      'send',
+      [],
+      {},
+      { ...base, sessionId: '' },
+      { ...base, sessionId: 7 },
+      { ...base, text: '   ' },
+      { ...base, text: 7 },
+      { ...base, text: 'x'.repeat(8001) },
+      { ...base, mode: 'other' },
+      { ...base, mode: undefined },
+      { sessionId: 's1', text: 'Hello' },
+    ]) {
+      expect(parseConversationSendRequest(value)).toBeNull();
+    }
+  });
+
+  it('re-exports the shared Conversation snapshot parser', () => {
+    const snapshot = {
+      sessionId: 's1',
+      entries: [
+        {
+          id: 'm-1',
+          kind: 'agentMessage',
+          text: 'Hello',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      ],
+      pendingQuestionnaire: null,
+      pendingRetro: null,
+      meter: {
+        contextTokens: 38200,
+        contextWindow: 200000,
+        contextPercent: 19.1,
+        sessionTokens: 1234,
+      },
+      working: true,
+      legacyTurns: [],
+      legacy: false,
+    };
+    expect(parseConversationSnapshot(snapshot)).toEqual(snapshot);
+    expect(parseConversationSnapshot({ sessionId: '', entries: [] })).not.toBeNull();
+    for (const value of [
+      null,
+      undefined,
+      {},
+      { sessionId: 's1' },
+      { sessionId: 's1', entries: [{}] },
+    ]) {
+      expect(parseConversationSnapshot(value)).toBeNull();
     }
   });
 });
