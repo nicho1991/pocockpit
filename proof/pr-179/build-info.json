@@ -4,79 +4,79 @@
     {
       "path": "main/chunks/sandbox-agent-CxEhRGGH.js",
       "sha256": "54cf3030054280cb15399f3bb9ff64907d3f1b18ea744bef57b9d9aed9dbe5bd",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "mtime": 1798841641.9831872,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
       "path": "main/chunks/sandbox-extension-v9MLEtJQ.js",
       "sha256": "6d31d443414ac41e238d35dcdf942c376905e636f7881d9348a6a5c4ebf2b81d",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "mtime": 1798841641.9831872,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
-      "path": "main/chunks/session-worker-protocol-C8Y3W_gh.js",
-      "sha256": "17c33411076d50abecd965abe7b65e69edf8c3572f1fbce30cdea7918a6a5380",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "path": "main/chunks/session-worker-protocol-lnWgodAC.js",
+      "sha256": "3405c46e825918ff7a8282f0f526a06107ea817a53118d7885dbc62fcb0f19f8",
+      "mtime": 1798841641.9831872,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
       "path": "main/index.js",
-      "sha256": "52a1c6a39b1d2f7ced2b012b7fcf1c23a49427d2d764b5066e0b481b283af7c4",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "sha256": "17e2257d303797a3482f09aed83dd7d0f2e5c39cbc7e2ff56009b668272372ae",
+      "mtime": 1798841641.9831872,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
       "path": "main/sandbox-child-extension.js",
       "sha256": "5871fcbfd51ab1a74b6c45709fa3a782155db8d9edd9c5d2db07ddde6d44bd87",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "mtime": 1798841641.982895,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
       "path": "main/session-worker.js",
-      "sha256": "0413ce8c582e4396dbd7c62cc37fed9574ff4e54c3142ea3307081f68e1a8471",
-      "mtime": 1798839975.427837,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "sha256": "317f1e83babc4563803f89c01a347f4b3a46ca9eeba72489e00f35ce823dd236",
+      "mtime": 1798841641.982895,
+      "mtime_utc": "2027-01-01T22:14:01Z"
     },
     {
       "path": "preload/index.js",
-      "sha256": "bc86fb17df5812e76307b2be04247e74f2c8cc8b1cad35499133268d28281bf8",
-      "mtime": 1798839975.6218376,
-      "mtime_utc": "2027-01-01T21:46:15Z"
+      "sha256": "a7fde32c54a6712f58e10399f17b6dde826b27be4590f4b31a052db666616a3b",
+      "mtime": 1798841642.1561878,
+      "mtime_utc": "2027-01-01T22:14:02Z"
     },
     {
-      "path": "renderer/assets/index-B5QDlKa_.css",
-      "sha256": "479a65d261e2fad44485155c2a38ed36281e2559a6ce0ef2f941a3d5a9658efc",
-      "mtime": 1798839976.8618424,
-      "mtime_utc": "2027-01-01T21:46:16Z"
+      "path": "renderer/assets/index-B1sCts4z.js",
+      "sha256": "0452cce780d73dc824ee6aff9a7456f7bf5ff9f75ba41d2d4502a0d66f782468",
+      "mtime": 1798841643.2891922,
+      "mtime_utc": "2027-01-01T22:14:03Z"
     },
     {
-      "path": "renderer/assets/index-_7qQGG6q.js",
-      "sha256": "10b43476e29ece5b0531a501b26888b058d1cb444cde8dafa9f236d0a7079342",
-      "mtime": 1798839976.8618424,
-      "mtime_utc": "2027-01-01T21:46:16Z"
+      "path": "renderer/assets/index-CYQayOLF.css",
+      "sha256": "5b39023651a51123c028f363c6f659ba6944ce4f431cdde6447aaf0edde14a99",
+      "mtime": 1798841643.2881923,
+      "mtime_utc": "2027-01-01T22:14:03Z"
     },
     {
       "path": "renderer/assets/pocockpit-BaxB-tQF.svg",
       "sha256": "b28800563f1bf1ac569b88fb1d69b9ddacaa8d34494f4a80bab0f8a79bb436f5",
-      "mtime": 1798839976.8608425,
-      "mtime_utc": "2027-01-01T21:46:16Z"
+      "mtime": 1798841643.2881923,
+      "mtime_utc": "2027-01-01T22:14:03Z"
     },
     {
       "path": "renderer/index.html",
-      "sha256": "0c4eb7f2cbaa571488de7baf91f11dc39ad9a6905cf6de040c7327d0df8f3172",
-      "mtime": 1798839976.8618424,
-      "mtime_utc": "2027-01-01T21:46:16Z"
+      "sha256": "7123b62d9ace05297d5f8e5881ce33cbc1a5cd5673744ba75d113c0327fca1f5",
+      "mtime": 1798841643.2891922,
+      "mtime_utc": "2027-01-01T22:14:03Z"
     }
   ],
   "newest_source": {
-    "path": "src/main/session-worker.ts",
-    "mtime": 1798839902.9245603,
-    "mtime_utc": "2027-01-01T21:45:02Z"
+    "path": "src/main/conversation-extension.ts",
+    "mtime": 1798841385.014556,
+    "mtime_utc": "2027-01-01T22:09:45Z"
   },
   "newest_dist": {
-    "path": "renderer/assets/index-B5QDlKa_.css",
-    "mtime": 1798839976.8618424,
-    "mtime_utc": "2027-01-01T21:46:16Z"
+    "path": "renderer/assets/index-B1sCts4z.js",
+    "mtime": 1798841643.2891922,
+    "mtime_utc": "2027-01-01T22:14:03Z"
   },
   "git": {
     "available": false,

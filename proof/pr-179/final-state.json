@@ -18,6 +18,12 @@
     ],
     "sessions": [
       {
+        "id": "conv-working-session",
+        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-working-session.jsonl",
+        "archived": false,
+        "projectId": "p_conv_proof"
+      },
+      {
         "id": "conv-questionnaire-session",
         "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-questionnaire-session.jsonl",
         "archived": false,
@@ -26,12 +32,6 @@
       {
         "id": "conv-demo-empty",
         "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-demo-empty.jsonl",
-        "archived": false,
-        "projectId": "p_conv_proof"
-      },
-      {
-        "id": "conv-working-session",
-        "path": "/tmp/pi-conv-agent/sessions/proof/seed-conv-working-session.jsonl",
         "archived": false,
         "projectId": "p_conv_proof"
       },
@@ -51,7 +51,7 @@
     "sessions": {
       "conv-questionnaire-session": [
         {
-          "id": "07f70876-a809-4868-917e-f418fb277dba",
+          "id": "f0de9f53-3ef0-4e7e-838f-6e76d7447d77",
           "status": "Answered",
           "context": "Release scope check for the Conversation Tab proof.",
           "questions": [
@@ -66,8 +66,8 @@
               "answer": "A short retro next week"
             }
           ],
-          "createdAt": "2027-01-01T21:51:24.362Z",
-          "resolvedAt": "2027-01-01T21:51:34.188Z"
+          "createdAt": "2027-01-01T22:15:02.490Z",
+          "resolvedAt": "2027-01-01T22:15:14.869Z"
         }
       ]
     }
@@ -77,92 +77,92 @@
     "sessions": {
       "conv-demo-empty": [
         {
-          "id": "955fb2ad-9929-4524-8a83-46045260b993",
+          "id": "af4ac76d-c3df-4fed-b9e5-4ca9fde75095",
           "kind": "humanMessage",
           "text": "CONV-DEMO",
-          "createdAt": "2027-01-01T21:51:01.738Z"
+          "createdAt": "2027-01-01T22:14:35.108Z"
         },
         {
-          "id": "69060f0d-81c8-4343-bc81-234fb8f7ecb4",
+          "id": "41fe8b3e-ee6e-424a-94e9-520060203b35",
           "kind": "agentMessage",
           "text": "I will send two progress messages in order.",
-          "createdAt": "2027-01-01T21:51:01.905Z"
+          "createdAt": "2027-01-01T22:14:35.284Z"
         },
         {
-          "id": "fa221f14-54d1-4123-a27c-3ce0a90baade",
+          "id": "23a00b45-8738-4c5f-90f7-399e0ec8a96f",
           "kind": "agentMessage",
           "text": "Both messages sent in order.",
-          "createdAt": "2027-01-01T21:51:01.924Z"
+          "createdAt": "2027-01-01T22:14:35.300Z"
         },
         {
-          "id": "3206649c-2471-4732-83a4-ec75d34306f1",
+          "id": "915dfd1f-dd14-452f-8c1a-c36122d18d8b",
           "kind": "humanMessage",
           "text": "CONV-SILENT",
-          "createdAt": "2027-01-01T21:51:07.865Z"
+          "createdAt": "2027-01-01T22:14:41.715Z"
         },
         {
-          "id": "1136a8dc-6310-4fd8-8e7c-a6d4fc230fd9",
+          "id": "211f485a-3105-46ff-ad12-9f068857a1a8",
           "kind": "silentTurn",
           "text": "The agent ended its turn without a conversation message.",
-          "createdAt": "2027-01-01T21:51:07.879Z"
+          "createdAt": "2027-01-01T22:14:41.729Z"
         }
       ],
       "conv-questionnaire-session": [
         {
-          "id": "8a715176-bd96-4e8b-b0c4-c3615a99365a",
+          "id": "17e1e0ae-2b66-48dc-b36d-9cd37e7bd353",
           "kind": "humanMessage",
           "text": "CONV-QUESTIONNAIRE",
-          "createdAt": "2027-01-01T21:51:24.166Z"
+          "createdAt": "2027-01-01T22:15:02.315Z"
         },
         {
-          "id": "0a81a983-e08a-46c8-a65a-2223df451444",
+          "id": "bac39dae-55b3-421f-86c4-c1017741bf67",
           "kind": "agentMessage",
           "text": "Thanks - recorded your answers.",
-          "createdAt": "2027-01-01T21:51:34.204Z"
+          "createdAt": "2027-01-01T22:15:14.903Z"
         }
       ],
       "conv-working-session": [
         {
-          "id": "040ebc02-7152-444c-8007-29400b491308",
+          "id": "e6dce088-7964-4644-b1a1-3b3265d10856",
           "kind": "humanMessage",
           "text": "CONV-HOLD",
-          "createdAt": "2027-01-01T21:53:35.705Z"
+          "createdAt": "2027-01-01T22:15:52.102Z"
         },
         {
-          "id": "3209812f-4d23-4850-8f6d-d59812b45cd1",
+          "id": "e360ff67-d709-4e4e-a7ff-c78013da6f2c",
           "kind": "agentMessage",
           "text": "Working on your request.",
-          "createdAt": "2027-01-01T21:53:35.874Z"
+          "createdAt": "2027-01-01T22:15:52.270Z"
         },
         {
-          "id": "2ea34133-8eae-400e-9c40-fdb464baa8f9",
+          "id": "500344be-dda0-4789-83c6-91737319f26a",
           "kind": "humanMessage",
           "text": "queued follow-up",
-          "createdAt": "2027-01-01T21:53:40.912Z"
+          "createdAt": "2027-01-01T22:15:57.349Z"
         },
         {
-          "id": "2edeef7c-2751-43cc-859a-d9f577bb472e",
+          "id": "d0b0454c-5c75-466d-9ef6-1e2a1c8a9542",
           "kind": "humanMessage",
           "text": "steer now",
-          "createdAt": "2027-01-01T21:53:45.526Z"
+          "createdAt": "2027-01-01T22:16:01.929Z"
         },
         {
-          "id": "6ea12224-9be8-42ef-b7d8-9f12fb3eab3d",
+          "id": "4603e1c9-503a-4870-858c-e07cf5fe8dd2",
           "kind": "agentMessage",
           "text": "Hold request finished.",
-          "createdAt": "2027-01-01T21:53:55.893Z"
+          "createdAt": "2027-01-01T22:16:12.300Z"
         },
         {
-          "id": "ad938bf1-93d4-48b8-a92e-5f43aad70ccf",
+          "id": "f89c8a48-3b8d-4321-a4fe-59c64953b094",
           "kind": "agentMessage",
           "text": "Mock model reply to: steer now",
-          "createdAt": "2027-01-01T21:53:55.907Z"
+          "createdAt": "2027-01-01T22:16:12.340Z"
         },
         {
-          "id": "5800bc34-b363-45c4-92e1-82e052bc3910",
+          "id": "45f44ab5-e7da-4301-8816-4391fff23686",
           "kind": "agentMessage",
           "text": "Mock model reply to: queued follow-up",
-          "createdAt": "2027-01-01T21:53:55.970Z"
+          "createdAt": "2027-01-01T22:16:12.402Z"
         }
       ]
     }
