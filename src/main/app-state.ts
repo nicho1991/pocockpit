@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 
 import { parseAttachmentsState } from '../shared/attachment-store';
 import type { AttachmentsState } from '../shared/attachment-store';
+import { parseConversationsState } from '../shared/conversation';
+import type { ConversationsState } from '../shared/conversation';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import {
   normalizeProjectName,
@@ -42,6 +44,7 @@ export interface AppState {
   readonly catalog?: CatalogState;
   readonly attachments?: AttachmentsState;
   readonly questionnaires?: QuestionnairesState;
+  readonly conversations?: ConversationsState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -52,10 +55,12 @@ export interface AppStateStore {
   getCatalog(): CatalogState | null;
   getAttachments(): AttachmentsState | null;
   getQuestionnaires(): QuestionnairesState | null;
+  getConversations(): ConversationsState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
   saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
+  saveConversations(conversations: ConversationsState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -270,6 +275,7 @@ export function parseAppState(value: unknown): AppState | null {
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    conversations?: ConversationsState;
   } = {};
 
   const geometry = parseWindowGeometry(value['window']);
@@ -290,6 +296,11 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedQuestionnaires = parseQuestionnairesState(value['questionnaires']);
   if (parsedQuestionnaires !== null) {
     state.questionnaires = parsedQuestionnaires;
+  }
+
+  const parsedConversations = parseConversationsState(value['conversations']);
+  if (parsedConversations !== null) {
+    state.conversations = parsedConversations;
   }
 
   return state;
@@ -357,17 +368,20 @@ export function mergeAppState(
     readonly catalog?: CatalogState;
     readonly attachments?: AttachmentsState;
     readonly questionnaires?: QuestionnairesState;
+    readonly conversations?: ConversationsState;
   },
 ): AppState {
   const window = patch.window ?? current?.window;
   const catalog = patch.catalog ?? current?.catalog;
   const attachments = patch.attachments ?? current?.attachments;
   const questionnaires = patch.questionnaires ?? current?.questionnaires;
+  const conversations = patch.conversations ?? current?.conversations;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    conversations?: ConversationsState;
   } = {};
   if (window !== undefined) {
     next.window = window;
@@ -380,6 +394,9 @@ export function mergeAppState(
   }
   if (questionnaires !== undefined) {
     next.questionnaires = questionnaires;
+  }
+  if (conversations !== undefined) {
+    next.conversations = conversations;
   }
   return next;
 }
@@ -404,6 +421,9 @@ export function createStateStore(
     getQuestionnaires() {
       return readState()?.questionnaires ?? null;
     },
+    getConversations() {
+      return readState()?.conversations ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
@@ -415,6 +435,9 @@ export function createStateStore(
     },
     saveQuestionnaires(questionnaires) {
       return writeAppState(statePath, mergeAppState(readState(), { questionnaires }), logError);
+    },
+    saveConversations(conversations) {
+      return writeAppState(statePath, mergeAppState(readState(), { conversations }), logError);
     },
   };
 }

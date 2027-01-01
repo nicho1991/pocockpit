@@ -20,6 +20,38 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
+  [
+    'src/main/conversation-legacy.ts:readLegacyTranscript',
+    'Conversation contract consumed by the Session manager/Conversation bridge track (#178); Ticket A ships the module first',
+  ],
+  [
+    'src/main/conversation-store.ts:createConversationStore',
+    'Conversation contract consumed by src/main/index.ts and Session manager in the Conversation wiring track (#178); Ticket A ships the store first',
+  ],
+  [
+    'src/shared/conversation.ts:EMPTY_CONVERSATION_SNAPSHOT',
+    'Conversation IPC fallback consumed by the bridge/preload/renderer track (#178); Ticket A ships the shared model first',
+  ],
+  [
+    'src/shared/conversation.ts:formatConversationMeter',
+    'Conversation renderer meter formatting consumed by the Conversation Tab renderer track (#178)',
+  ],
+  [
+    'src/shared/conversation.ts:formatPendingRetroSummary',
+    'Conversation renderer copy consumed by the pending Retro card in the Conversation Tab renderer track (#178)',
+  ],
+  [
+    'src/shared/conversation.ts:formatResolvedQuestionnaireLine',
+    'Conversation renderer copy consumed by resolved Questionnaire lines in the Conversation Tab track (#178)',
+  ],
+  [
+    'src/shared/conversation.ts:parseConversationSnapshot',
+    'Conversation IPC parser consumed by the bridge/preload track (#178)',
+  ],
+  [
+    'src/shared/conversation.ts:validateTalkParams',
+    'Conversation talk payload validation consumed by the talk extension and worker track (#178)',
+  ],
 ]);
 
 function listSourceFiles(directory) {
