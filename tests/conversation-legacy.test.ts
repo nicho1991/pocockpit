@@ -3,7 +3,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { projectLegacyTranscript, readLegacyTranscript } from '../src/main/conversation-legacy';
+import {
+  projectLegacyTranscript,
+  projectLegacyTranscriptBefore,
+  readLegacyTranscript,
+} from '../src/main/conversation-legacy';
 import type { LegacyTurn } from '../src/shared/conversation';
 
 const cleanups: (() => void)[] = [];
@@ -212,6 +216,44 @@ describe('projectLegacyTranscript', () => {
   });
 });
 
+describe('projectLegacyTranscriptBefore', () => {
+  it('keeps only entries strictly before the cutoff and tolerates missing timestamps', () => {
+    const content = jsonl([
+      header(),
+      {
+        ...(userEntry('e1', 'Old prompt') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:00:01.000Z',
+      },
+      {
+        ...(assistantEntry('e2', [text('Old answer.')], 'stop') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:00:02.000Z',
+      },
+      {
+        ...(userEntry('e3', 'New prompt') as Record<string, unknown>),
+        timestamp: '2025-06-01T00:00:01.000Z',
+      },
+      {
+        ...(assistantEntry('e4', [text('New answer.')], 'stop') as Record<string, unknown>),
+        timestamp: '2025-06-01T00:00:02.000Z',
+      },
+      {
+        type: 'message',
+        id: 'e5',
+        parentId: null,
+        message: { role: 'user', content: 'Untimestamped legacy' },
+      },
+    ]);
+
+    expect(projectLegacyTranscriptBefore(content, '2025-06-01T00:00:00.000Z')).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+      { role: 'user', text: 'Untimestamped legacy' },
+    ]);
+    // Without a cutoff the existing full projection is unchanged.
+    expect(projectLegacyTranscript(content)).toHaveLength(5);
+  });
+});
+
 describe('readLegacyTranscript', () => {
   it('reads and projects a pi JSONL file', async () => {
     const directory = tempDirectory();
@@ -236,6 +278,35 @@ describe('readLegacyTranscript', () => {
   it('returns an empty list for a missing file', async () => {
     const directory = tempDirectory();
     await expect(readLegacyTranscript(path.join(directory, 'missing.jsonl'))).resolves.toEqual([]);
+  });
+
+  it('applies an optional cutoff when reading from disk', async () => {
+    const directory = tempDirectory();
+    const filePath = path.join(directory, 'session.jsonl');
+    writeFileSync(
+      filePath,
+      jsonl([
+        header(),
+        {
+          ...(userEntry('e1', 'Old prompt') as Record<string, unknown>),
+          timestamp: '2025-01-01T00:00:01.000Z',
+        },
+        {
+          ...(assistantEntry('e2', [text('Old answer.')], 'stop') as Record<string, unknown>),
+          timestamp: '2025-01-01T00:00:02.000Z',
+        },
+        {
+          ...(userEntry('e3', 'New prompt') as Record<string, unknown>),
+          timestamp: '2025-06-01T00:00:01.000Z',
+        },
+      ]),
+      'utf8',
+    );
+
+    expect(await readLegacyTranscript(filePath, '2025-06-01T00:00:00.000Z')).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+    ]);
   });
 
   it('returns an empty list when the path is unreadable', async () => {

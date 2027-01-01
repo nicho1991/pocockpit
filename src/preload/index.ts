@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   EMPTY_CATALOG,
+  EMPTY_CONVERSATION_SNAPSHOT,
   IPC_CHANNELS,
   isClipboardText,
   isProjectSelection,
@@ -11,6 +12,9 @@ import {
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
   parseCreateProjectDetailsRequest,
+  parseConversationSendRequest,
+  parseConversationSnapshot,
+  parseConversationSnapshotRequest,
   parseCreateProjectResult,
   parseDeleteProjectRequest,
   parseDraftCommandsResponse,
@@ -57,12 +61,14 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
+import type { ConversationSnapshot } from '../shared/conversation';
 import { PROJECT_CREATE_FAILED_ERROR, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
+  ConversationSendMode,
   CreateProjectDetailsRequest,
   CreateProjectResult,
   DraftCommand,
@@ -590,6 +596,52 @@ const bridge: PocockpitBridge = {
         listener(snapshot);
       }
     });
+  },
+  async getConversationSnapshot(sessionId: string): Promise<ConversationSnapshot> {
+    const request = parseConversationSnapshotRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Conversation snapshot request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSnapshot, request);
+      return parseConversationSnapshot(payload) ?? EMPTY_CONVERSATION_SNAPSHOT;
+    } catch {
+      return EMPTY_CONVERSATION_SNAPSHOT;
+    }
+  },
+  async sendConversationMessage(
+    sessionId: string,
+    text: string,
+    mode: ConversationSendMode = 'send',
+  ): Promise<boolean> {
+    const request = parseConversationSendRequest({ sessionId, text, mode });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Conversation message request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSend, request);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  onConversationChanged(listener): () => void {
+    const handler = (_event: unknown, payload: unknown): void => {
+      const snapshot = parseConversationSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    };
+    ipcRenderer.on(IPC_CHANNELS.conversationChanged, handler);
+    const removable = ipcRenderer as {
+      readonly removeListener?: (
+        channel: string,
+        listener: (event: unknown, payload: unknown) => void,
+      ) => void;
+    };
+    return () => {
+      removable.removeListener?.(IPC_CHANNELS.conversationChanged, handler);
+    };
   },
   async scanFootprint(): Promise<FootprintScanResult> {
     try {

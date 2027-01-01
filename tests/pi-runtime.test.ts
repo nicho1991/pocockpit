@@ -15,6 +15,8 @@ import {
   QUESTIONNAIRE_HARNESS_NOTE,
   QUESTIONNAIRE_TOOL_NAME,
 } from '../src/main/questionnaire-extension';
+import { TALK_HARNESS_NOTE, TALK_TOOL_NAME } from '../src/main/conversation-extension';
+import type { ConversationMeter } from '../src/shared/conversation';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { SANDBOX_PROMPT_TEXT, SANDBOX_TOOL_NAMES } from '../src/shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
@@ -64,6 +66,17 @@ function questionnaireExtensionFactory(): unknown {
   return factory;
 }
 
+function talkExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) => typeof candidate === 'function' && candidate.name === 'talkExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('talk extension factory was not registered');
+  }
+  return factory;
+}
+
 function projectExtensionFactory(): unknown {
   const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
   const factory = factories.find(
@@ -85,13 +98,27 @@ interface FakeSession {
   queue: { steering: string[]; followUp: string[] };
   queueCalls: string[];
   renamed: string[];
+  sessionManager?: {
+    getSessionFile?: () => string | undefined;
+    getSessionId?: () => string;
+    getLeafId?: () => string | null;
+    getEntryCount?: () => number;
+  };
+  model?: unknown;
+  routedModel?: { readonly model?: unknown };
+  getSessionStats?: () => unknown;
+  getContextUsage?: () => unknown;
   emit(event: { readonly type: string; [key: string]: unknown }): void;
 }
 
 interface FakeRuntime {
   readonly diagnostics: string[];
   readonly modelFallbackMessage: string | undefined;
-  readonly session?: FakeSession;
+  session?: FakeSession;
+  rebindSession?: ((session: FakeSession) => Promise<void>) | undefined;
+  rebindCalls: number;
+  setRebindSession(rebind?: (session: FakeSession) => Promise<void>): void;
+  triggerRebind(session: FakeSession): Promise<void>;
   takeUnreportedDiagnostics(): string[];
   dispose(): Promise<void>;
 }
@@ -260,7 +287,7 @@ function createFakeSession(
     followUp: ['follow-1'],
   },
 ): FakeSession {
-  const listeners: ((event: { readonly type: string }) => void)[] = [];
+  const listeners = new Set<(event: { readonly type: string }) => void>();
   const session: FakeSession = {
     file,
     streaming: false,
@@ -268,7 +295,7 @@ function createFakeSession(
     queueCalls: [],
     renamed: [],
     emit(event) {
-      for (const listener of listeners) {
+      for (const listener of [...listeners]) {
         listener(event);
       }
     },
@@ -311,8 +338,10 @@ function createFakeSession(
       session.renamed.push(name);
     },
     subscribe: (listener: (event: { readonly type: string }) => void) => {
-      listeners.push(listener);
-      return () => undefined;
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
     },
   });
 }
@@ -326,10 +355,20 @@ function createFakeRuntime(
   } = {},
 ): FakeRuntime {
   const diagnostics = options.diagnostics ?? [];
-  return {
+  const runtime: FakeRuntime = {
     diagnostics,
     modelFallbackMessage: options.modelFallbackMessage,
     ...(options.session !== undefined ? { session: options.session } : {}),
+    rebindSession: undefined,
+    rebindCalls: 0,
+    setRebindSession(rebind) {
+      runtime.rebindSession = rebind;
+    },
+    triggerRebind(session) {
+      runtime.session = session;
+      runtime.rebindCalls += 1;
+      return runtime.rebindSession?.(session) ?? Promise.resolve();
+    },
     takeUnreportedDiagnostics: () => diagnostics,
     dispose: (): Promise<void> => {
       piState.disposeCalls += 1;
@@ -339,6 +378,7 @@ function createFakeRuntime(
       return Promise.resolve();
     },
   };
+  return runtime;
 }
 
 function requireInteractiveRuntime(): FakeRuntime {
@@ -472,6 +512,7 @@ describe('startPiSession', () => {
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      TALK_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const artifactFactory = artifactExtensionFactory();
@@ -507,6 +548,7 @@ describe('startPiSession', () => {
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      TALK_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const fake = createFakeExtensionApi();
@@ -567,6 +609,42 @@ describe('startPiSession', () => {
     expect(note).toContain('terminal tui');
   });
 
+  it('registers the Conversation talk extension and harness note, forwarding message calls', async () => {
+    const messages: string[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      requestConversationMessage: (text) => {
+        messages.push(text);
+      },
+    });
+    activeSessions.push(session);
+
+    expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
+      ARTIFACT_HARNESS_NOTE,
+      QUESTIONNAIRE_HARNESS_NOTE,
+      TALK_HARNESS_NOTE,
+      PROJECT_TLDR_HARNESS_NOTE,
+    ]);
+    const fake = createFakeExtensionApi();
+    await (talkExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+    expect(fake.registered.map((tool) => tool.name)).toEqual([TALK_TOOL_NAME]);
+    const tool = fake.registered[0];
+    if (tool === undefined) {
+      throw new Error('talk tool was not registered');
+    }
+    const result = await tool.execute(
+      'call-1',
+      { mode: 'message', text: 'Working on it.' },
+      undefined,
+      undefined,
+      {} as unknown as ExtensionToolContext,
+    );
+    expect(result.isError).toBe(false);
+    expect(messages).toEqual(['Working on it.']);
+    await session.stop();
+  });
+
   it('registers the Project extension with live prompt context, current_project, all_projects, project_notes, set_project_tldr and project_tldr tools', async () => {
     let project: ProjectSummary | null = { id: 'p_acme', name: 'Acme', archived: false };
     let payload = '{"projects":[{"id":"p_acme","name":"Acme"}],"sessions":[]}';
@@ -620,6 +698,7 @@ describe('startPiSession', () => {
     expect(piState.resourceLoaderOptions?.appendSystemPrompt).toEqual([
       ARTIFACT_HARNESS_NOTE,
       QUESTIONNAIRE_HARNESS_NOTE,
+      TALK_HARNESS_NOTE,
       PROJECT_TLDR_HARNESS_NOTE,
     ]);
     const event = {
@@ -1192,6 +1271,194 @@ describe('startPiSession', () => {
     expect(events.at(-1)).toEqual({ type: 'queue', steering: ['s'], followUp: ['f'] });
 
     await session.stop();
+  });
+
+  it('forwards Session token and context stats at boundaries and only when changed', async () => {
+    interface StatsState {
+      sessionId: string;
+      leafId: string;
+      entryCount: number;
+      sessionTokens: number;
+      usage:
+        | {
+            readonly tokens: number | null;
+            readonly contextWindow: number;
+            readonly percent: number | null;
+          }
+        | undefined;
+      calls: number;
+    }
+    const state: StatsState = {
+      sessionId: 'a1',
+      leafId: 'e1',
+      entryCount: 1,
+      sessionTokens: 1234,
+      usage: { tokens: 38200, contextWindow: 200000, percent: 19.1 },
+      calls: 0,
+    };
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    Object.assign(fakeSession, {
+      sessionManager: {
+        getSessionFile: () => fakeSession.file,
+        getSessionId: () => state.sessionId,
+        getLeafId: () => state.leafId,
+        getEntryCount: () => state.entryCount,
+      },
+      getSessionId: () => state.sessionId,
+      getSessionStats: () => {
+        state.calls += 1;
+        return { tokens: { total: state.sessionTokens } };
+      },
+      getContextUsage: () => state.usage,
+    });
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+
+    const initialMeter: ConversationMeter = {
+      contextTokens: 38200,
+      contextWindow: 200000,
+      contextPercent: 19.1,
+      sessionTokens: 1234,
+    };
+    expect(events).toContainEqual({ type: 'stats', meter: initialMeter });
+    expect(state.calls).toBe(1);
+
+    // Same session identity, leaf and entry count: memoized with no duplicate emit.
+    fakeSession.emit({ type: 'agent_settled' });
+    fakeSession.emit({ type: 'message_end' });
+    fakeSession.emit({ type: 'entry_appended', entry: {} });
+    expect(state.calls).toBe(1);
+    expect(events.filter((event) => event.type === 'stats')).toHaveLength(1);
+
+    state.entryCount = 2;
+    state.leafId = 'e2';
+    state.sessionTokens = 2000;
+    state.usage = { tokens: 39000, contextWindow: 200000, percent: 19.5 };
+    fakeSession.emit({ type: 'entry_appended', entry: {} });
+    expect(state.calls).toBe(2);
+    expect(events.filter((event) => event.type === 'stats').at(-1)).toEqual({
+      type: 'stats',
+      meter: {
+        contextTokens: 39000,
+        contextWindow: 200000,
+        contextPercent: 19.5,
+        sessionTokens: 2000,
+      },
+    });
+
+    fakeSession.emit({ type: 'message_end' });
+    expect(state.calls).toBe(2);
+    expect(events.filter((event) => event.type === 'stats')).toHaveLength(2);
+
+    // After compaction pi reports null context tokens and percent until the next response.
+    state.entryCount = 3;
+    state.usage = { tokens: null, contextWindow: 200000, percent: null };
+    fakeSession.emit({ type: 'compaction_end' });
+    expect(events.filter((event) => event.type === 'stats').at(-1)).toEqual({
+      type: 'stats',
+      meter: {
+        contextTokens: null,
+        contextWindow: 200000,
+        contextPercent: null,
+        sessionTokens: 2000,
+      },
+    });
+
+    // Missing context usage maps to nulls and a missing stats method to zero session tokens.
+    state.entryCount = 4;
+    state.usage = undefined;
+    fakeSession.emit({ type: 'agent_settled' });
+    expect(events.filter((event) => event.type === 'stats').at(-1)).toEqual({
+      type: 'stats',
+      meter: {
+        contextTokens: null,
+        contextWindow: null,
+        contextPercent: null,
+        sessionTokens: 2000,
+      },
+    });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
+
+    await session.stop();
+  });
+
+  it('rebinds session subscriptions and stats after pi replaces the Session', async () => {
+    const fakeA = createFakeSession('/pi/a1.jsonl');
+    Object.assign(fakeA, {
+      sessionManager: {
+        getSessionFile: () => '/pi/a1.jsonl',
+        getSessionId: () => 'a1',
+        getLeafId: () => 'e1',
+        getEntryCount: () => 1,
+      },
+      getSessionStats: () => ({ tokens: { total: 100 } }),
+      getContextUsage: () => ({ tokens: 1000, contextWindow: 10000, percent: 10 }),
+    });
+    const runtime = createFakeRuntime({ session: fakeA });
+    piState.runtime = runtime;
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    expect(runtime.rebindSession).toBeTypeOf('function');
+    const beforeRebind = events.length;
+
+    const fakeB = createFakeSession('/pi/b2.jsonl');
+    Object.assign(fakeB, {
+      sessionManager: {
+        getSessionFile: () => '/pi/b2.jsonl',
+        getSessionId: () => 'b2',
+        getLeafId: () => 'f1',
+        getEntryCount: () => 5,
+      },
+      getSessionId: () => 'b2',
+      getSessionStats: () => ({ tokens: { total: 5000 } }),
+      getContextUsage: () => ({ tokens: 10000, contextWindow: 100000, percent: 10 }),
+    });
+    await runtime.triggerRebind(fakeB);
+
+    const rebindEvents = events.slice(beforeRebind);
+    expect(rebindEvents).toContainEqual(
+      expect.objectContaining({ type: 'session', sessionId: 'b2', sessionFile: '/pi/b2.jsonl' }),
+    );
+    expect(rebindEvents).toContainEqual({
+      type: 'stats',
+      meter: {
+        contextTokens: 10000,
+        contextWindow: 100000,
+        contextPercent: 10,
+        sessionTokens: 5000,
+      },
+    });
+    expect(rebindEvents).toContainEqual({
+      type: 'queue',
+      steering: ['steer-1'],
+      followUp: ['follow-1'],
+    });
+    expect(rebindEvents).toContainEqual({ type: 'generating', generating: false });
+
+    // Old session listeners are unsubscribed; the new session's events flow.
+    const afterRebind = events.length;
+    fakeA.emit({ type: 'agent_start' });
+    expect(events.length).toBe(afterRebind);
+    fakeB.streaming = true;
+    fakeB.emit({ type: 'agent_start' });
+    expect(events.at(-1)).toEqual({ type: 'generating', generating: true });
+
+    await session.stop();
+    expect(runtime.rebindSession).toBeUndefined();
+    const afterStop = events.length;
+    fakeB.emit({ type: 'agent_start' });
+    expect(events.length).toBe(afterStop);
   });
 
   it('settles generating deterministically on agent_start and agent_settled regardless of isStreaming', async () => {

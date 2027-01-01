@@ -7,6 +7,8 @@ import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './p
 import { WorkerTerminal } from './worker-terminal';
 import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
+import { CONVERSATION_SILENT_TURN_TEXT } from '../shared/conversation';
+import type { ConversationRecord } from '../shared/conversation';
 import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
@@ -45,6 +47,9 @@ const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = n
   'exited',
   'rename-result',
   'questionnaire-stale',
+  // The last Conversation messages (including the silent-turn safety net) may settle as a turn ends.
+  'conversation-message',
+  'conversation-stats',
 ]);
 
 interface PendingQuestionnaireState {
@@ -104,6 +109,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let nextSetProjectTldrRequestId = 1;
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
+  let turnActive = false;
+  let turnHadAgentMessage = false;
   const pendingProjectStates = new Map<number, PendingPayloadRequest>();
   const pendingProjectNotes = new Map<number, PendingPayloadRequest>();
   const pendingProjectTldrs = new Map<number, PendingPayloadRequest>();
@@ -216,6 +223,43 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         ...(projectId !== undefined ? { projectId } : {}),
       }),
     );
+  };
+
+  const postConversationRecord = (record: ConversationRecord): void => {
+    post({ type: 'conversation-message', record });
+  };
+
+  const requestConversationMessage = (text: string): void => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    turnActive = true;
+    turnHadAgentMessage = true;
+    postConversationRecord({
+      id: randomUUID(),
+      kind: 'agentMessage',
+      text: trimmed,
+      createdAt: new Date().toISOString(),
+    });
+  };
+
+  const maybePostSilentTurn = (): void => {
+    if (!turnActive) {
+      return;
+    }
+    const hadAgentMessage = turnHadAgentMessage;
+    turnActive = false;
+    turnHadAgentMessage = false;
+    if (hadAgentMessage || pendingQuestionnaire !== null) {
+      return;
+    }
+    postConversationRecord({
+      id: randomUUID(),
+      kind: 'silentTurn',
+      text: CONVERSATION_SILENT_TURN_TEXT,
+      createdAt: new Date().toISOString(),
+    });
   };
 
   const settlePendingQuestionnaireStale = (): void => {
@@ -344,6 +388,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     if (finished) {
       return;
     }
+    maybePostSilentTurn();
     finished = true;
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
@@ -381,8 +426,20 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       return;
     }
     if (event.type === 'generating') {
+      if (event.generating) {
+        if (!turnActive) {
+          turnActive = true;
+          turnHadAgentMessage = false;
+        }
+      } else {
+        maybePostSilentTurn();
+      }
       generating = event.generating;
       post({ type: 'state', generating, queue });
+      return;
+    }
+    if (event.type === 'stats') {
+      post({ type: 'conversation-stats', meter: event.meter });
       return;
     }
     queue = { steering: [...event.steering], followUp: [...event.followUp] };
@@ -461,6 +518,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   const stopHandle = async (): Promise<void> => {
     stopRequested = true;
     failPendingProjectStates();
+    maybePostSilentTurn();
     settlePendingQuestionnaireStale();
     failPendingProjectNotes();
     failPendingProjectTldrs();
@@ -500,6 +558,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           projectContext: () => projectContext,
           requestProjectState,
           requestQuestionnaire,
+          requestConversationMessage,
           requestProjectNotes,
           requestProjectTldr,
           requestSetProjectTldr,

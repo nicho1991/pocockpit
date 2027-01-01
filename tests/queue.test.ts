@@ -45,6 +45,13 @@ describe('translateSessionInput', () => {
     expect(translateSessionInput('line one\rline two', true)).toBe('line one\rline two');
     expect(translateSessionInput('typed', true)).toBe('typed');
   });
+
+  it('swaps a trailing submit sequence on a whole Conversation message chunk while generating', () => {
+    expect(translateSessionInput('hello\r', true)).toBe('hello\x1b\r');
+    expect(translateSessionInput('hello\x1b\r', true)).toBe('hello\r');
+    expect(translateSessionInput('hello\r', false)).toBe('hello\r');
+    expect(translateSessionInput('hello\x1b\r', false)).toBe('hello\x1b\r');
+  });
 });
 
 describe('queue projection', () => {

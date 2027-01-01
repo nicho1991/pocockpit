@@ -8,6 +8,8 @@ import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerArtifactBridge } from './artifact-bridge';
 import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
+import { registerConversationBridge } from './conversation-bridge';
+import { createConversationStore } from './conversation-store';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
 import { createFootprintScanner } from './footprint';
@@ -114,6 +116,7 @@ if (!hasSingleInstanceLock) {
     const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
+    const conversations = createConversationStore({ appState: stateStore, questionnaires });
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
@@ -130,6 +133,7 @@ if (!hasSingleInstanceLock) {
       store: sessionStore,
       attachments,
       questionnaires,
+      conversations,
       spawnWorker: createUtilityProcessWorkerFactory(),
       sandboxSnapshotFor: (sessionId) =>
         workerSandboxSnapshotFor(
@@ -179,6 +183,7 @@ if (!hasSingleInstanceLock) {
       openExternal: (url) => shell.openExternal(url),
     });
     const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
+    const conversationBridge = registerConversationBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
       openPath: (target) => shell.openPath(target),
@@ -332,6 +337,7 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(() => {
       questionnaireBridge.dispose();
+      conversationBridge.dispose();
       themeBridge.dispose();
       footprintBridge.dispose();
       sandboxCoordinator.dispose();

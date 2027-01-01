@@ -1,5 +1,7 @@
 import { parseArtifact } from './artifact';
 import type { Artifact } from './artifact';
+import { parseConversationMeter, parseConversationRecord } from './conversation';
+import type { ConversationMeter, ConversationRecord } from './conversation';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
@@ -81,6 +83,8 @@ export type WorkerToMainMessage =
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'questionnaire-pending'; readonly pending: PendingQuestionnaire }
   | { readonly type: 'questionnaire-stale'; readonly id: string }
+  | { readonly type: 'conversation-message'; readonly record: ConversationRecord }
+  | { readonly type: 'conversation-stats'; readonly meter: ConversationMeter }
   | { readonly type: 'error'; readonly message: string }
   | { readonly type: 'rename-result'; readonly requestId: number; readonly ok: true }
   | {
@@ -387,6 +391,19 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'questionnaire-stale') {
     const id = value['id'];
     return isNonEmptyString(id) ? { type: 'questionnaire-stale', id } : null;
+  }
+  if (type === 'conversation-message') {
+    // Only the agent or the silent-turn safety net may author Conversation records from a worker;
+    // human messages are recorded by the main process so a worker can never spoof or duplicate them.
+    const record = parseConversationRecord(value['record']);
+    if (record === null || record.kind === 'humanMessage') {
+      return null;
+    }
+    return { type: 'conversation-message', record };
+  }
+  if (type === 'conversation-stats') {
+    const meter = parseConversationMeter(value['meter']);
+    return meter === null ? null : { type: 'conversation-stats', meter };
   }
   if (type === 'error') {
     const message = value['message'];
