@@ -437,6 +437,36 @@ describe('Session Worker wrapper', () => {
     expect(inputs).toEqual(['\r', '\x1b\r', '\r', '\x1b[27;2;13~', '\r']);
   });
 
+  it('swaps a trailing submit only for Conversation-origin chunks while generating', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let emitEvent: ((event: PiSessionEvent) => void) | undefined;
+    const startSession: SessionStarter = (startOptions) => {
+      emitEvent = startOptions.onEvent;
+      startOptions.terminal.start(
+        (data) => inputs.push(data),
+        () => undefined,
+      );
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
+        stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
+      });
+    };
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    emitEvent?.({ type: 'generating', generating: true });
+    port.emit({ type: 'input', data: 'hello\x1b\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'pasted line\r' });
+    await tick();
+
+    expect(inputs).toEqual(['hello\r', 'pasted line\r']);
+  });
+
   it('writes terminal output back to the main process in order', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();
@@ -779,7 +809,6 @@ describe('Session Worker wrapper', () => {
       queue: { steering: [], followUp: [] },
     });
 
-    // A repeated settled event does not post a second silent-turn line.
     session.onEvent?.({ type: 'generating', generating: false });
     expect(port.sent.filter((message) => message.type === 'conversation-message')).toHaveLength(1);
   });
@@ -1200,7 +1229,6 @@ describe('Session Worker wrapper', () => {
     expect(record.resolvedAt).toBeDefined();
     expect(Number.isNaN(Date.parse(record.resolvedAt ?? ''))).toBe(false);
 
-    // The pending slot is cleared, so a second Questionnaire can be asked.
     const secondPromise = requestQuestionnaire({
       questions: [{ prompt: 'Third?' }, { prompt: 'Fourth?' }],
     });

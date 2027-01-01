@@ -12,6 +12,8 @@ import {
   formatConversationMeter,
   formatPendingRetroSummary,
   formatResolvedQuestionnaireLine,
+  metersEqual,
+  questionCountLabel,
   parseConversationMeter,
   parseConversationRecord,
   parseConversationSnapshot,
@@ -89,6 +91,9 @@ describe('conversation constants and copy', () => {
     expect(CONVERSATION_COPY.legacyLabel).toBe('Legacy transcript · Earlier turn · read-only');
     expect(CONVERSATION_COPY.working).toBe('Working…');
     expect(CONVERSATION_COPY.empty).toBe('No conversation yet');
+    expect(CONVERSATION_COPY.emptyBody).toBe(
+      'Messages you and the agent write will show up here. The agent\u2019s work still runs in Terminal.',
+    );
     expect(CONVERSATION_COPY.composerPlaceholder).toBe('Describe what should happen next…');
     expect(CONVERSATION_COPY.pendingQuestionnaireHeader).toBe('Pending Questionnaire');
     expect(CONVERSATION_COPY.pendingRetroHeader).toBe('Pending Retro');
@@ -99,6 +104,21 @@ describe('conversation constants and copy', () => {
     expect(CONVERSATION_COPY.contextUnavailable).toBe('Context unavailable');
     expect(CONVERSATION_COPY.idleHint).toBe(IDLE_HINT);
     expect(CONVERSATION_COPY.queueHint).toBe(QUEUE_HINT);
+  });
+
+  it('shares the question count label and meter comparison helpers', () => {
+    expect(questionCountLabel(1)).toBe('1 question');
+    expect(questionCountLabel(2)).toBe('2 questions');
+    const meter: ConversationMeter = {
+      contextTokens: 1,
+      contextWindow: 2,
+      contextPercent: 3,
+      sessionTokens: 4,
+    };
+    expect(metersEqual(meter, { ...meter })).toBe(true);
+    expect(metersEqual(meter, { ...meter, sessionTokens: 5 })).toBe(false);
+    expect(metersEqual(null, meter)).toBe(false);
+    expect(metersEqual(null, null)).toBe(true);
   });
 
   it('formats the pending Retro summary with the settled suffix', () => {

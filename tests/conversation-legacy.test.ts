@@ -249,8 +249,58 @@ describe('projectLegacyTranscriptBefore', () => {
       { role: 'assistant', text: 'Old answer.' },
       { role: 'user', text: 'Untimestamped legacy' },
     ]);
-    // Without a cutoff the existing full projection is unchanged.
     expect(projectLegacyTranscript(content)).toHaveLength(5);
+  });
+});
+
+describe('projectLegacyTranscriptBefore with excludeTurn', () => {
+  it('cuts at the start of the turn containing the first Conversation record', () => {
+    const content = jsonl([
+      header(),
+      {
+        ...(userEntry('e1', 'Old prompt') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:00:01.000Z',
+      },
+      {
+        ...(assistantEntry('e2', [text('Old answer.')], 'stop') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:00:02.000Z',
+      },
+      {
+        ...(userEntry('e3', 'New prompt') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:01:01.000Z',
+      },
+      {
+        ...(assistantEntry('e4', [text('New answer.')], 'stop') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:01:02.000Z',
+      },
+    ]);
+
+    expect(projectLegacyTranscriptBefore(content, '2025-01-01T00:01:03.000Z', true)).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+    ]);
+    expect(projectLegacyTranscriptBefore(content, '2025-01-01T00:01:03.000Z')).toEqual([
+      { role: 'user', text: 'Old prompt' },
+      { role: 'assistant', text: 'Old answer.' },
+      { role: 'user', text: 'New prompt' },
+      { role: 'assistant', text: 'New answer.' },
+    ]);
+  });
+
+  it('drops every timestamped entry when no user prompt precedes the cutoff', () => {
+    const content = jsonl([
+      header(),
+      {
+        ...(userEntry('e1', 'New prompt') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:01:01.000Z',
+      },
+      {
+        ...(assistantEntry('e2', [text('New answer.')], 'stop') as Record<string, unknown>),
+        timestamp: '2025-01-01T00:01:02.000Z',
+      },
+    ]);
+
+    expect(projectLegacyTranscriptBefore(content, '2025-01-01T00:00:30.000Z', true)).toEqual([]);
   });
 });
 

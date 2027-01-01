@@ -37,8 +37,8 @@ import {
   parseQuestionnaireRecord,
 } from './questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from './questionnaire';
-import { TALK_MESSAGE_MAX_LENGTH } from './conversation';
-import type { ConversationSnapshot } from './conversation';
+import { TALK_MESSAGE_MAX_LENGTH, isConversationSendMode } from './conversation';
+import type { ConversationSendMode, ConversationSnapshot } from './conversation';
 
 export {
   parseFootprintCleanupRequest,
@@ -298,7 +298,7 @@ export interface QuestionnaireDismissRequest {
   readonly id: string;
 }
 
-export type ConversationSendMode = 'send' | 'queue' | 'steer';
+export type { ConversationSendMode } from './conversation';
 
 export interface ConversationSnapshotRequest {
   readonly sessionId: string;
@@ -384,7 +384,7 @@ export interface PocockpitBridge {
     text: string,
     mode?: ConversationSendMode,
   ): Promise<boolean>;
-  onConversationChanged(listener: (snapshot: ConversationSnapshot) => void): () => void;
+  onConversationChanged(listener: (snapshot: ConversationSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
 }
@@ -1612,10 +1612,6 @@ export function parseQuestionnaireDismissRequest(
     return null;
   }
   return { sessionId, id };
-}
-
-function isConversationSendMode(value: unknown): value is ConversationSendMode {
-  return value === 'send' || value === 'queue' || value === 'steer';
 }
 
 export function parseConversationSnapshotRequest(

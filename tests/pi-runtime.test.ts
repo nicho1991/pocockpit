@@ -1329,7 +1329,6 @@ describe('startPiSession', () => {
     expect(events).toContainEqual({ type: 'stats', meter: initialMeter });
     expect(state.calls).toBe(1);
 
-    // Same session identity, leaf and entry count: memoized with no duplicate emit.
     fakeSession.emit({ type: 'agent_settled' });
     fakeSession.emit({ type: 'message_end' });
     fakeSession.emit({ type: 'entry_appended', entry: {} });
@@ -1340,21 +1339,26 @@ describe('startPiSession', () => {
     state.leafId = 'e2';
     state.sessionTokens = 2000;
     state.usage = { tokens: 39000, contextWindow: 200000, percent: 19.5 };
-    fakeSession.emit({ type: 'entry_appended', entry: {} });
+    fakeSession.emit({ type: 'turn_end' });
     expect(state.calls).toBe(2);
+    state.entryCount = 3;
+    state.leafId = 'e3';
+    state.sessionTokens = 2500;
+    fakeSession.emit({ type: 'entry_appended', entry: {} });
+    expect(state.calls).toBe(3);
     expect(events.filter((event) => event.type === 'stats').at(-1)).toEqual({
       type: 'stats',
       meter: {
         contextTokens: 39000,
         contextWindow: 200000,
         contextPercent: 19.5,
-        sessionTokens: 2000,
+        sessionTokens: 2500,
       },
     });
 
     fakeSession.emit({ type: 'message_end' });
-    expect(state.calls).toBe(2);
-    expect(events.filter((event) => event.type === 'stats')).toHaveLength(2);
+    expect(state.calls).toBe(3);
+    expect(events.filter((event) => event.type === 'stats')).toHaveLength(3);
 
     // After compaction pi reports null context tokens and percent until the next response.
     state.entryCount = 3;
@@ -1366,7 +1370,7 @@ describe('startPiSession', () => {
         contextTokens: null,
         contextWindow: 200000,
         contextPercent: null,
-        sessionTokens: 2000,
+        sessionTokens: 2500,
       },
     });
 
@@ -1380,7 +1384,7 @@ describe('startPiSession', () => {
         contextTokens: null,
         contextWindow: null,
         contextPercent: null,
-        sessionTokens: 2000,
+        sessionTokens: 2500,
       },
     });
     expect(events.at(-1)).toEqual({ type: 'generating', generating: false });
@@ -1446,7 +1450,6 @@ describe('startPiSession', () => {
     });
     expect(rebindEvents).toContainEqual({ type: 'generating', generating: false });
 
-    // Old session listeners are unsubscribed; the new session's events flow.
     const afterRebind = events.length;
     fakeA.emit({ type: 'agent_start' });
     expect(events.length).toBe(afterRebind);

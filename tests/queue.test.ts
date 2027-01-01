@@ -43,14 +43,17 @@ describe('translateSessionInput', () => {
   it('keeps Shift+Enter and pasted text untouched while generating', () => {
     expect(translateSessionInput(SHIFT_ENTER_SEQUENCE, true)).toBe(SHIFT_ENTER_SEQUENCE);
     expect(translateSessionInput('line one\rline two', true)).toBe('line one\rline two');
+    expect(translateSessionInput('pasted line\r', true)).toBe('pasted line\r');
+    expect(translateSessionInput('pasted line\x1b\r', true)).toBe('pasted line\x1b\r');
     expect(translateSessionInput('typed', true)).toBe('typed');
   });
 
   it('swaps a trailing submit sequence on a whole Conversation message chunk while generating', () => {
-    expect(translateSessionInput('hello\r', true)).toBe('hello\x1b\r');
-    expect(translateSessionInput('hello\x1b\r', true)).toBe('hello\r');
-    expect(translateSessionInput('hello\r', false)).toBe('hello\r');
-    expect(translateSessionInput('hello\x1b\r', false)).toBe('hello\x1b\r');
+    expect(translateSessionInput('hello\r', true, true)).toBe('hello\x1b\r');
+    expect(translateSessionInput('hello\x1b\r', true, true)).toBe('hello\r');
+    expect(translateSessionInput('hello\r', false, true)).toBe('hello\r');
+    expect(translateSessionInput('hello\x1b\r', false, true)).toBe('hello\x1b\r');
+    expect(translateSessionInput('hello\r', true)).toBe('hello\r');
   });
 });
 

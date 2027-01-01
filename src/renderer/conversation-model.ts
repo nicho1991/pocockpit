@@ -3,6 +3,7 @@ import {
   formatClockTime,
   formatConversationMeter,
   formatPendingRetroSummary,
+  questionCountLabel,
   formatResolvedQuestionnaireLine,
 } from '../shared/conversation';
 import type {
@@ -50,7 +51,6 @@ export interface ConversationViewItem {
   readonly text: string;
   readonly timestamp: string | null;
   readonly meta?: string;
-  readonly context?: string;
   readonly questions?: readonly string[];
   readonly action?: ConversationCardAction;
 }
@@ -98,6 +98,7 @@ export interface ConversationViewModel {
   readonly working: boolean;
   readonly workingLabel: string;
   readonly emptyTitle: string | null;
+  readonly emptyBody: string | null;
   readonly steeringSent: boolean;
   readonly queue: ConversationQueueModel;
   readonly pendingKind: 'questionnaire' | 'retro' | null;
@@ -112,26 +113,18 @@ export interface ConversationViewModelInput {
   readonly slashMenu?: ConversationSlashMenuModel | null | undefined;
 }
 
-function questionCountLabel(count: number): string {
-  return `${String(count)} ${count === 1 ? 'question' : 'questions'}`;
-}
-
 function pendingQuestionnaireItem(pending: PendingQuestionnaire): ConversationViewItem {
   const count = pending.questions.length;
   const context = pending.context?.trim() ?? '';
-  const meta =
-    context.length > 0
-      ? `${questionCountLabel(count)} · ${context}`
-      : `${questionCountLabel(count)} · awaiting your answer`;
+  const note = context.length > 0 ? context : `${questionCountLabel(count)} · awaiting your answer`;
   return {
     id: pending.id,
     kind: 'pendingQuestionnaire',
     label: null,
     header: CONVERSATION_COPY.pendingQuestionnaireHeader,
-    text: meta,
-    meta,
+    text: note,
+    meta: note,
     timestamp: formatClockTime(pending.createdAt),
-    ...(context.length > 0 ? { context } : {}),
     questions: pending.questions.map((question) => question.prompt),
     action: {
       label: CONVERSATION_COPY.answerInQuestions,
@@ -282,6 +275,7 @@ export function buildConversationViewModel(
     working,
     workingLabel: CONVERSATION_COPY.working,
     emptyTitle: state === 'empty' ? CONVERSATION_COPY.empty : null,
+    emptyBody: state === 'empty' ? CONVERSATION_COPY.emptyBody : null,
     steeringSent: input.steeringSent === true,
     queue: buildQueueModel(input.queue),
     pendingKind,

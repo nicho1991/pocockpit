@@ -14,7 +14,7 @@ import type {
   SessionArtifact,
   TerminalSize,
 } from '../shared/bridge';
-import { TALK_MESSAGE_MAX_LENGTH } from '../shared/conversation';
+import { TALK_MESSAGE_MAX_LENGTH, isConversationSendMode } from '../shared/conversation';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
@@ -341,19 +341,21 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const findSession = (sessionId: string): SessionSummary | undefined =>
     store.snapshot().sessions.find((entry) => entry.id === sessionId);
 
-  const earliestConversationCutoff = (sessionId: string): string | null => {
+  const earliestConversationRecord = (
+    sessionId: string,
+  ): { readonly at: string; readonly startsTurn: boolean } | null => {
     const records = conversations.records(sessionId);
-    let earliest: string | null = null;
+    let earliest: { readonly at: string; readonly startsTurn: boolean } | null = null;
     let earliestTime = Number.POSITIVE_INFINITY;
     for (const record of records) {
       const parsed = Date.parse(record.createdAt);
       if (Number.isFinite(parsed)) {
         if (parsed < earliestTime) {
           earliestTime = parsed;
-          earliest = record.createdAt;
+          earliest = { at: record.createdAt, startsTurn: record.kind === 'humanMessage' };
         }
       } else {
-        earliest ??= record.createdAt;
+        earliest ??= { at: record.createdAt, startsTurn: record.kind === 'humanMessage' };
       }
     }
     return earliest;
@@ -361,8 +363,24 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
   const legacyCache = new Map<string, string>();
 
-  const legacyKeyFor = (sessionId: string, sessionPath: string): string =>
-    `${sessionPath}\u0000${earliestConversationCutoff(sessionId) ?? ''}`;
+  const legacyFileSignature = (sessionPath: string): string => {
+    try {
+      const info = statSync(sessionPath);
+      return `${String(info.mtimeMs)}:${String(info.size)}`;
+    } catch {
+      return 'missing';
+    }
+  };
+
+  const legacyKeyFor = (sessionId: string, sessionPath: string): string => {
+    const cutoff = earliestConversationRecord(sessionId);
+    return [
+      sessionPath,
+      cutoff?.at ?? '',
+      cutoff?.startsTurn === true ? '1' : '0',
+      legacyFileSignature(sessionPath),
+    ].join(',');
+  };
 
   const legacyInFlight = new Map<string, Promise<void>>();
 
@@ -389,13 +407,18 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (current === undefined) {
         return;
       }
-      const cutoff = earliestConversationCutoff(sessionId);
-      const turns = await readLegacyTranscript(current.path, cutoff ?? undefined);
+      const cutoff = earliestConversationRecord(sessionId);
+      const turns = await readLegacyTranscript(
+        current.path,
+        cutoff?.at,
+        cutoff !== null && !cutoff.startsTurn,
+      );
       const latest = findSession(sessionId);
       if (latest?.path !== current.path) {
         return;
       }
-      if ((earliestConversationCutoff(sessionId) ?? '') !== (cutoff ?? '')) {
+      const latestCutoff = earliestConversationRecord(sessionId);
+      if (latestCutoff?.at !== cutoff?.at || latestCutoff?.startsTurn !== cutoff?.startsTurn) {
         return;
       }
       legacyCache.set(sessionId, legacyKeyFor(sessionId, current.path));
@@ -522,7 +545,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         return;
       }
       if (message.type === 'conversation-message') {
-        if (runtime.draft || seenConversationIds.has(message.record.id)) {
+        if (
+          runtimes.get(sessionId) !== runtime ||
+          runtime.draft ||
+          seenConversationIds.has(message.record.id)
+        ) {
           return;
         }
         seenConversationIds.add(message.record.id);
@@ -534,10 +561,11 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
             text: message.record.text,
           });
         }
+        void refreshLegacy(sessionId);
         return;
       }
       if (message.type === 'conversation-stats') {
-        if (!runtime.draft) {
+        if (runtimes.get(sessionId) === runtime && !runtime.draft) {
           conversations.setRuntime(sessionId, { meter: message.meter });
         }
         return;
@@ -1701,8 +1729,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       if (normalized.length === 0 || normalized.length > TALK_MESSAGE_MAX_LENGTH) {
         return false;
       }
-      const rawMode: unknown = mode;
-      if (rawMode !== 'send' && rawMode !== 'queue' && rawMode !== 'steer') {
+      if (!isConversationSendMode(mode)) {
         return false;
       }
       if (questionnaires.pendingRecord(sessionId) !== null) {
@@ -1714,11 +1741,16 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
       const sequence = runtime.generating && mode === 'steer' ? ALT_ENTER_SEQUENCE : ENTER_SEQUENCE;
       try {
-        runtime.worker.postMessage({ type: 'input', data: `${normalized}${sequence}` });
+        runtime.worker.postMessage({
+          type: 'input',
+          data: `${normalized}${sequence}`,
+          origin: 'conversation',
+        });
       } catch {
         return false;
       }
       conversations.appendMessage(sessionId, { kind: 'humanMessage', text: normalized });
+      void refreshLegacy(sessionId);
       return true;
     },
     onConversationChanged(listener) {
