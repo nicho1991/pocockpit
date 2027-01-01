@@ -262,9 +262,11 @@ describe('AttachmentStore persistence', () => {
       getCatalog: () => null,
       getAttachments: () => null,
       getQuestionnaires: () => null,
+      getConversations: () => null,
       saveWindowGeometry: () => true,
       saveCatalog: () => true,
       saveQuestionnaires: () => true,
+      saveConversations: () => true,
       saveAttachments(attachments) {
         writes.push(attachments);
         if (failuresLeft > 0) {
