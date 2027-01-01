@@ -1,0 +1,3764 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocockpit — Retro UI (PROTOTYPE)</title>
+<style>
+/* ============================================================
+   PROTOTYPE — throwaway UI exploration, not app source.
+   Visual tokens and frame mirror src/renderer/style.css.
+   ============================================================ */
+:root {
+  color-scheme: dark;
+  --titlebar-height: 36px;
+  --titlebar-bg: #181b22;
+  --titlebar-border: #2a2f3a;
+  --titlebar-fg: #e6e9ef;
+  --titlebar-muted: #c9ced8;
+  --focus-ring: #3daee9;
+  --app-bg: #12141a;
+  --surface: #171a21;
+  --surface-2: #1b1f27;
+  --border: #2a2f3a;
+  --border-strong: #3a4150;
+  --text: #e6e9ef;
+  --text-muted: #9aa3b2;
+  --hover: rgba(255, 255, 255, 0.06);
+  --selected: rgba(61, 174, 233, 0.16);
+  --accent: #3daee9;
+  --accent-hover: #61c0f0;
+  --accent-fg: #07131b;
+  --green: #98c379;
+  --amber: #e5c07b;
+  --red: #e06c75;
+  --term-green: #98c379;
+  --term-magenta: #c678dd;
+  --term-cyan: #56b6c2;
+  --rail-width: 56px;
+  --session-list-width: 240px;
+  --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  --scrim: rgba(6, 8, 12, 0.62);
+  --shadow: rgba(0, 0, 0, 0.5);
+  --proto-border: #c678dd;
+  --proto-bg: #17131f;
+  --proto-fg: #f3e7ff;
+  --proto-muted: #b9a9c9;
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--app-bg);
+  color: var(--text);
+  overflow: hidden;
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
+  min-width: 1120px;
+}
+[hidden] { display: none !important; }
+button, input, textarea { font: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+h1, h2, h3, p { margin: 0; }
+.pre-wrap { white-space: pre-wrap; word-break: break-word; }
+
+/* ---------- App frame ---------- */
+.titlebar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  flex: 0 0 var(--titlebar-height);
+  height: var(--titlebar-height);
+  padding: 0 10px;
+  background: var(--titlebar-bg);
+  border-bottom: 1px solid var(--titlebar-border);
+  user-select: none;
+}
+.titlebar-left { display: flex; align-items: center; gap: 9px; }
+.app-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+.app-title { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; color: var(--titlebar-fg); }
+.proto-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 8px;
+  border: 1px dashed var(--proto-border);
+  border-radius: 999px;
+  background: rgba(198, 120, 221, 0.14);
+  color: #e9c7ff;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.window-controls { justify-self: end; display: flex; gap: 2px; }
+.window-control {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--titlebar-muted);
+  font-size: 13px;
+}
+.app-body { display: flex; flex: 1 1 auto; min-height: 0; min-width: 0; }
+
+/* project rail */
+.project-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 var(--rail-width);
+  width: var(--rail-width);
+  padding: 8px 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+  overflow-y: auto;
+}
+.rail-projects { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.rail-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+.rail-btn.selected { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+.rail-attention {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.rail-add { color: var(--text-muted); font-weight: 500; }
+.rail-foot { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-top: auto; }
+.rail-settings { background: var(--surface-2); color: var(--text-muted); }
+
+/* session list */
+.session-list {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 var(--session-list-width);
+  width: var(--session-list-width);
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.session-list-head { flex: 0 0 auto; padding: 8px; border-bottom: 1px solid var(--border); }
+.session-list-head-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.session-head-text { min-width: 0; }
+.project-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.project-path {
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.project-branch {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--term-cyan);
+  font-family: var(--mono);
+  font-size: 9.5px;
+}
+.mini-icon-btn {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1;
+}
+.session-list-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px 6px 150px;
+}
+.session-row { display: flex; align-items: flex-start; gap: 7px; padding: 6px 7px; border-radius: 5px; }
+.session-row.focused { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+.row-glyph { display: flex; align-items: center; justify-content: center; width: 12px; height: 16px; flex: 0 0 12px; }
+.plain-dot { display: block; width: 5px; height: 5px; border-radius: 50%; background: var(--border-strong); }
+.attention-dot { display: block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.row-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.row-title { overflow: hidden; font-size: 12.5px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.session-row.focused .row-title { font-weight: 600; }
+.row-meta { font-size: 11px; color: var(--text-muted); }
+
+/* main pane */
+.main-pane { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; min-height: 0; background: var(--app-bg); }
+.session-header { flex: 0 0 auto; padding: 9px 16px 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.session-header-meta { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.project-pill {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pill-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.session-title-row { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; }
+.session-title { overflow: hidden; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.header-branch {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--term-cyan);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+.workdir-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+.workdir-inline code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.main-tab-bar {
+  display: flex;
+  align-items: stretch;
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.main-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.main-tab:hover { color: var(--text); }
+.main-tab.active { color: var(--text); }
+.main-tab.active::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+.tab-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.main-tab.active .tab-count { border-color: var(--accent); color: var(--accent); }
+.tab-count.pending { border-color: var(--accent); color: var(--accent); background: rgba(61, 174, 233, 0.14); }
+.main-content {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: 88px; /* prototype chrome safe band */
+}
+.main-content > * { flex: 1 1 auto; min-width: 0; min-height: 0; }
+
+/* buttons */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.btn:hover { background: var(--hover); }
+.btn-primary { border-color: var(--accent); background: var(--accent); color: var(--accent-fg); }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-redo { border-color: rgba(198, 120, 221, 0.55); background: rgba(198, 120, 221, 0.14); color: #e6c7f5; }
+.btn-redo:hover { background: rgba(198, 120, 221, 0.24); }
+.btn:disabled { opacity: 0.45; cursor: default; }
+.btn:disabled:hover { background: var(--surface-2); }
+.btn-primary:disabled:hover { background: var(--accent); }
+.btn-small { height: 26px; padding: 0 9px; border-radius: 5px; font-size: 11.5px; }
+
+/* ---------- Questions tab shared ---------- */
+.questions-pane { display: flex; min-width: 0; min-height: 0; background: var(--app-bg); }
+
+.fold-section { margin-bottom: 6px; }
+.fold-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-align: left;
+  text-transform: uppercase;
+}
+.fold-head:hover { background: var(--hover); color: var(--text); }
+.fold-chevron { flex: 0 0 auto; width: 10px; color: var(--text-muted); font-size: 11px; }
+.fold-title { flex: 0 0 auto; }
+.fold-count {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.fold-pending-dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.fold-list { display: flex; flex-direction: column; gap: 2px; }
+
+.questionnaire-status {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.questionnaire-status.pending { border-color: rgba(61, 174, 233, 0.5); background: rgba(61, 174, 233, 0.14); color: var(--accent); }
+.questionnaire-status.answered,
+.questionnaire-status.submitted { border-color: rgba(152, 195, 121, 0.42); background: rgba(152, 195, 121, 0.12); color: var(--green); }
+.questionnaire-status.redone { border-color: rgba(198, 120, 221, 0.5); background: rgba(198, 120, 221, 0.13); color: var(--term-magenta); }
+.questionnaire-status.stale { border-color: rgba(229, 192, 123, 0.42); background: rgba(229, 192, 123, 0.12); color: var(--amber); }
+.questionnaire-status.dismissed { border-color: var(--border-strong); background: var(--surface-2); color: var(--text-muted); }
+.variant-b .b-banner .questionnaire-status { height: 22px; padding: 0 9px; font-size: 11.5px; }
+.record-kind-label { font-size: 14.5px; font-weight: 600; }
+.c-head .record-kind-label { font-size: 14px; font-weight: 700; }
+.record-item-num { color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; font-weight: 400; }
+.pending-dot-row {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Status pill and history record content shared by all variants */
+.questionnaire-detail-head { margin-bottom: 14px; }
+.questionnaire-detail-title { display: flex; align-items: center; gap: 9px; font-size: 14.5px; font-weight: 600; }
+.questionnaire-pending-dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.questionnaire-detail-time { margin-left: auto; color: var(--text-muted); font-family: var(--mono); font-size: 11px; font-weight: 400; white-space: nowrap; }
+.questionnaire-context-note { margin-top: 7px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.questionnaire-readonly-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.questionnaire-record-note {
+  margin: 9px 0 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.questionnaire-record-note.submitted { border-color: rgba(152, 195, 121, 0.35); color: #bfe0b1; }
+.questionnaire-record-note.redone { border-color: rgba(198, 120, 221, 0.35); color: #e6c7f5; }
+.questionnaire-record-note.stale { border-color: rgba(229, 192, 123, 0.35); color: #efd6a8; }
+.questionnaire-record-note.dismissed { color: var(--text-muted); }
+
+.questionnaire-question { padding: 14px 0 16px; border-top: 1px solid var(--border); }
+.questionnaire-question-number { margin: 0 0 6px; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
+.questionnaire-prompt { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 1.5; }
+.questionnaire-recommendation {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 11px 0 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-left: 2px solid rgba(61, 174, 233, 0.55);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.questionnaire-recommendation-main { flex: 1; min-width: 0; }
+.questionnaire-recommendation-label {
+  display: block;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.questionnaire-recommendation-text { margin: 2px 0 0; color: var(--text); font-size: 12.5px; line-height: 1.45; }
+.questionnaire-recommendation .btn { flex: 0 0 auto; }
+.questionnaire-answer-input,
+.questionnaire-remarks-input {
+  display: block;
+  width: 100%;
+  min-height: 38px;
+  margin-top: 11px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--app-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+}
+.questionnaire-answer-input::placeholder,
+.questionnaire-remarks-input::placeholder,
+.text-input::placeholder { color: var(--text-muted); opacity: 1; }
+.questionnaire-answer-input:focus,
+.questionnaire-remarks-input:focus,
+.text-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--accent); }
+.questionnaire-remarks { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
+.questionnaire-remarks-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.questionnaire-remarks .questionnaire-remarks-input { margin-top: 0; }
+.questionnaire-detail-footer { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding-top: 16px; }
+.questionnaire-record-list { margin: 0; padding: 0; list-style: none; }
+.questionnaire-record-item { padding: 13px 0; border-top: 1px solid var(--border); }
+.questionnaire-record-item:first-child { padding-top: 2px; border-top: 0; }
+.questionnaire-record-prompt { font-size: 13px; font-weight: 600; line-height: 1.5; }
+.questionnaire-record-recommendation { margin: 5px 0 0; color: var(--text-muted); font-size: 12px; }
+.questionnaire-record-finding { margin: 5px 0 0; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.questionnaire-record-answer {
+  margin-top: 9px;
+  padding: 9px 11px;
+  border-left: 2px solid var(--border-strong);
+  border-radius: 0 6px 6px 0;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.questionnaire-record-answer.accepted { border-left-color: var(--green); }
+.questionnaire-record-answer.blank { color: var(--text-muted); font-style: italic; }
+.questionnaire-record-answer-label,
+.questionnaire-record-remarks-label {
+  display: block;
+  margin-bottom: 3px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.questionnaire-record-answer p, .questionnaire-record-remarks p { margin: 0; }
+.questionnaire-record-remarks {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.record-block { margin-top: 4px; }
+.record-section-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.skipped-excluded-note { margin-top: 10px; color: var(--text-muted); font-size: 11.5px; font-style: italic; }
+.record-empty-remarks { margin-top: 12px; color: var(--text-muted); font-size: 12px; font-style: italic; }
+.followup-link-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.record-additions { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+.record-addition {
+  margin-top: 8px;
+  padding: 9px 11px;
+  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border-radius: 6px;
+  background: rgba(229, 192, 123, 0.05);
+}
+.record-addition-desc { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.record-addition-note { margin-top: 3px; color: var(--text-muted); font-size: 12px; }
+
+/* ---------- Variant A: classic master-detail ---------- */
+.variant-a .questions-rail {
+  display: flex;
+  flex: 0 0 280px;
+  flex-direction: column;
+  width: 280px;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.questions-rail-head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: baseline;
+  gap: 8px;
+  padding: 11px 12px 9px;
+  border-bottom: 1px solid var(--border);
+}
+.questions-rail-label { flex: 1; color: var(--text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+.questions-rail-count { color: var(--text-muted); font-size: 11px; }
+.questions-rail-scroll { flex: 1; min-height: 0; overflow: auto; padding: 8px 8px 16px; }
+.variant-a .questionnaire-row,
+.variant-a .qa-row {
+  display: block;
+  width: 100%;
+  margin-bottom: 6px;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.variant-a .questionnaire-row:hover { background: var(--hover); }
+.variant-a .questionnaire-row.selected { border-color: rgba(61, 174, 233, 0.45); background: var(--selected); }
+.questionnaire-row-top { display: flex; align-items: center; gap: 7px; }
+.questionnaire-row-time { margin-left: auto; color: var(--text-muted); font-family: var(--mono); font-size: 10px; white-space: nowrap; }
+.questionnaire-row-snippet {
+  display: -webkit-box;
+  margin-top: 6px;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.questionnaire-row.selected .questionnaire-row-snippet { color: var(--text); }
+.questionnaire-row-meta { display: block; margin-top: 6px; color: var(--text-muted); font-size: 10.5px; }
+.variant-a .questions-detail { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.variant-a .questions-detail-column { max-width: 680px; padding: 18px 22px 32px; }
+
+/* pending retro shared bits */
+.retro-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.retro-item-top .questionnaire-question-number { margin: 0; }
+.retro-item-card.accepted .questionnaire-question-number { color: var(--green); }
+.item-state {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+.item-state.accepted { border-color: rgba(152, 195, 121, 0.45); background: rgba(152, 195, 121, 0.13); color: var(--green); }
+.item-state.skipped { border-color: var(--border); color: var(--text-muted); }
+.retro-finding { margin: 7px 0 0; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.carried-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 0;
+  padding: 2px 7px;
+  border: 1px solid rgba(61, 174, 233, 0.32);
+  border-radius: 999px;
+  background: rgba(61, 174, 233, 0.08);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.carried-note.muted { border-color: var(--border); background: transparent; color: var(--text-muted); font-weight: 500; }
+.addition-origin-note {
+  display: inline-flex;
+  margin: 8px 0 0;
+  padding: 2px 7px;
+  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border-radius: 999px;
+  color: var(--amber);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+.no-reco-note { margin: 9px 0 0; color: var(--text-muted); font-size: 12px; font-style: italic; }
+.followup-note {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(198, 120, 221, 0.35);
+  border-radius: 6px;
+  background: rgba(198, 120, 221, 0.07);
+  color: var(--text-muted);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.followup-note strong { color: #e6c7f5; }
+.followup-note ul { margin: 4px 0 0; padding-left: 16px; }
+.followup-note li { margin-top: 2px; }
+.submit-hint { color: var(--text-muted); font-size: 11.5px; line-height: 1.4; }
+.retro-footer .submit-hint { margin-right: auto; max-width: 300px; }
+.field-label {
+  display: block;
+  margin-top: 9px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.text-input {
+  display: block;
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--app-bg);
+  color: var(--text);
+  font-size: 12.5px;
+}
+.additions-section {
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px dashed rgba(229, 192, 123, 0.45);
+  border-radius: 8px;
+  background: rgba(229, 192, 123, 0.05);
+}
+.additions-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.additions-head-text { min-width: 0; }
+.additions-title { color: var(--amber); font-size: 12.5px; font-weight: 700; line-height: 1.4; }
+.additions-sub { margin-top: 4px; color: var(--text-muted); font-size: 11.5px; line-height: 1.45; }
+.additions-head .btn { flex: 0 0 auto; }
+.additions-empty { margin-top: 10px; color: var(--text-muted); font-size: 12px; font-style: italic; }
+.additions-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.addition-card { padding: 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.addition-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.addition-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px dashed rgba(229, 192, 123, 0.5);
+  border-radius: 999px;
+  color: var(--amber);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.addition-card .field-label { margin-top: 6px; }
+.addition-card .text-input { margin-top: 4px; }
+.add-item-btn { border-color: rgba(229, 192, 123, 0.5); color: var(--amber); }
+.add-item-btn:hover { background: rgba(229, 192, 123, 0.1); }
+
+/* handoff panel */
+.handoff-panel {
+  margin-top: 18px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.handoff-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.handoff-head-text { min-width: 0; }
+.handoff-title { font-size: 13px; font-weight: 700; }
+.handoff-meta { margin-top: 3px; color: var(--text-muted); font-size: 11px; line-height: 1.4; }
+.handoff-head .btn { flex: 0 0 auto; }
+.handoff-doc { display: flex; flex-direction: column; gap: 12px; padding: 12px 13px 14px; }
+.handoff-field { min-width: 0; }
+.handoff-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.handoff-prompt {
+  margin: 0;
+  padding: 10px 11px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.handoff-context, .handoff-remarks { color: var(--text); font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+.handoff-items { margin: 0; padding-left: 18px; }
+.handoff-item { margin-top: 7px; }
+.handoff-item:first-child { margin-top: 0; }
+.handoff-item-title { color: var(--text); font-size: 12.5px; font-weight: 600; }
+.handoff-item-finding, .handoff-item-fix { margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+.handoff-item-fix { color: var(--text); }
+
+/* ---------- Variant B: task / inbox triage ---------- */
+.variant-b .b-rail {
+  display: flex;
+  flex: 0 0 264px;
+  flex-direction: column;
+  width: 264px;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.b-rail-head { flex: 0 0 auto; padding: 11px 12px 10px; border-bottom: 1px solid var(--border); }
+.b-rail-kicker { display: block; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.b-rail-title { margin-top: 3px; font-size: 14px; font-weight: 700; }
+.b-rail-sub { margin-top: 3px; color: var(--text-muted); font-size: 11px; }
+.b-rail-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 8px 8px 16px; }
+.variant-b .fold-section { margin-bottom: 8px; }
+.variant-b .fold-head {
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.variant-b .fold-section.is-open > .fold-head { border-color: rgba(61, 174, 233, 0.35); background: rgba(61, 174, 233, 0.08); color: var(--text); }
+.variant-b .fold-list { gap: 6px; margin: 6px 0 10px; }
+.b-row {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  text-align: left;
+}
+.b-row:hover { background: var(--hover); }
+.b-row.status-pending { border-left-color: var(--accent); }
+.b-row.status-answered, .b-row.status-submitted { border-left-color: var(--green); }
+.b-row.status-redone { border-left-color: var(--term-magenta); }
+.b-row.status-stale { border-left-color: var(--amber); }
+.b-row.status-dismissed { border-left-color: var(--border-strong); }
+.b-row.selected { border-color: rgba(61, 174, 233, 0.55); border-left-color: var(--accent); background: var(--selected); }
+.b-row-top { display: flex; align-items: center; gap: 6px; }
+.b-row-time { margin-left: auto; color: var(--text-muted); font-family: var(--mono); font-size: 9.5px; white-space: nowrap; }
+.b-row-snippet { display: -webkit-box; margin-top: 6px; overflow: hidden; color: var(--text); font-size: 12px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.b-row-meta { display: block; margin-top: 5px; color: var(--text-muted); font-size: 10.5px; }
+.variant-b .b-main { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; min-height: 0; background: var(--app-bg); }
+.b-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 12px; min-height: 0; overflow: auto; padding: 14px 18px 20px; }
+.b-banner { padding: 13px 15px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.b-banner-top { display: flex; align-items: center; gap: 8px; }
+.b-banner-title { margin: 0; font-size: 15px; font-weight: 700; }
+.b-banner-context { margin-top: 7px; color: var(--text-muted); font-size: 12.5px; line-height: 1.5; }
+.b-progress { margin-top: 12px; }
+.b-progress-top { display: flex; flex-wrap: wrap; gap: 12px; font-size: 11px; }
+.b-progress-count.accepted { color: var(--green); font-weight: 700; }
+.b-progress-count.skipped { color: var(--text-muted); font-weight: 600; }
+.b-progress-count.additions { color: var(--amber); font-weight: 700; }
+.b-progress-track { height: 6px; margin-top: 6px; overflow: hidden; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
+.b-progress-fill { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--green)); transition: width 0.15s ease; }
+.b-cards { display: flex; flex-direction: column; gap: 10px; }
+.b-card { overflow: hidden; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.b-card.accepted { border-left-color: var(--green); }
+.b-card.skipped { border-left-color: var(--border-strong); }
+.b-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.b-card-head:hover { background: var(--hover); }
+.b-card-num { flex: 0 0 auto; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
+.b-card-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.b-chevron { flex: 0 0 auto; color: var(--text-muted); font-size: 11px; }
+.b-card-body { padding: 2px 14px 14px; border-top: 1px solid var(--border); }
+.b-card-body .retro-finding { margin-top: 10px; }
+.b-card-body .field-label { margin-top: 12px; }
+.b-card-body .questionnaire-answer-input { margin-top: 6px; }
+.variant-b .additions-section { margin-top: 2px; border-radius: 10px; background: var(--surface); }
+.variant-b .questionnaire-remarks { margin-top: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); }
+.b-footer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.25);
+}
+.b-footer .submit-hint { flex: 1 1 220px; }
+.b-footer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.b-readout { display: flex; flex-direction: column; gap: 10px; }
+.b-readout-card { padding: 11px 13px; border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: 10px; background: var(--surface); }
+.b-readout-card.accepted { border-left-color: var(--green); }
+.b-readout-card .questionnaire-record-answer { background: var(--surface-2); }
+.b-readout-card .questionnaire-record-remarks { margin-top: 10px; padding-top: 10px; }
+
+/* ---------- Variant C: dense workspace / two-pane review ---------- */
+.variant-c .c-rail {
+  display: flex;
+  flex: 0 0 232px;
+  flex-direction: column;
+  width: 232px;
+  min-height: 0;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+.c-rail-head { display: flex; flex: 0 0 auto; align-items: baseline; gap: 8px; padding: 10px 10px 8px; border-bottom: 1px solid var(--border); }
+.c-rail-label { flex: 1; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.c-rail-count { color: var(--text-muted); font-family: var(--mono); font-size: 10px; }
+.c-rail-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 6px 5px 16px; }
+.variant-c .fold-section { margin-bottom: 4px; }
+.variant-c .fold-head { padding: 6px 6px; font-size: 9.5px; }
+.variant-c .fold-list { gap: 1px; padding-left: 2px; }
+.variant-c .questionnaire-status { height: 16px; padding: 0 5px; font-size: 9px; letter-spacing: 0.02em; }
+.c-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.c-row:hover { background: var(--hover); }
+.c-row.selected { border-color: rgba(61, 174, 233, 0.45); background: var(--selected); }
+.c-row-dot { flex: 0 0 6px; width: 6px; height: 6px; margin-top: 5px; border-radius: 50%; background: var(--border-strong); }
+.c-row.status-pending .c-row-dot { background: var(--accent); }
+.c-row.status-answered .c-row-dot, .c-row.status-submitted .c-row-dot { background: var(--green); }
+.c-row.status-redone .c-row-dot { background: var(--term-magenta); }
+.c-row.status-stale .c-row-dot { background: var(--amber); }
+.c-row-main { flex: 1; min-width: 0; }
+.c-row-top { display: flex; align-items: center; gap: 5px; }
+.c-row-time { margin-left: auto; color: var(--text-muted); font-family: var(--mono); font-size: 9px; white-space: nowrap; }
+.c-row-snippet { display: -webkit-box; margin-top: 3px; overflow: hidden; color: var(--text-muted); font-size: 11px; line-height: 1.35; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
+.c-row.selected .c-row-snippet { color: var(--text); }
+.c-middle { flex: 1 1 380px; min-width: 0; min-height: 0; overflow: auto; padding: 13px 15px 22px; }
+.c-middle-single { flex: 1 1 auto; }
+.c-single-column { max-width: 680px; }
+.c-head { margin-bottom: 10px; }
+.c-head-top { display: flex; align-items: center; gap: 8px; }
+.c-head-title { margin: 0; font-size: 14px; font-weight: 700; }
+.c-head-context { margin-top: 6px; color: var(--text-muted); font-size: 12px; line-height: 1.5; }
+.c-head .questionnaire-readonly-flag { margin-top: 6px; }
+.c-head .questionnaire-record-note { margin: 8px 0 10px; }
+.c-ledger { overflow: hidden; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.c-ledger-row { display: flex; gap: 10px; padding: 11px 12px; border-top: 1px solid var(--border); background: var(--surface); }
+.c-ledger-row:first-child { border-top: 0; }
+.c-ledger-row.accepted { box-shadow: inset 2px 0 0 var(--green); }
+.c-ledger-row.skipped { box-shadow: inset 2px 0 0 var(--border-strong); }
+.c-ledger-num { flex: 0 0 22px; padding-top: 2px; color: var(--text-muted); font-family: var(--mono); font-size: 10.5px; }
+.c-ledger-body { flex: 1; min-width: 0; }
+.c-ledger-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.c-ledger-title { margin: 0; font-size: 13px; font-weight: 600; line-height: 1.4; }
+.c-ledger-row .retro-finding { margin-top: 5px; font-size: 12px; }
+.ledger-rec-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-left: 2px solid rgba(61, 174, 233, 0.55);
+  border-radius: 5px;
+  background: var(--surface-2);
+}
+.ledger-rec { flex: 1; min-width: 0; }
+.ledger-rec-summary { color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; }
+.ledger-rec-text { margin: 4px 0 0; color: var(--text); font-size: 12px; line-height: 1.45; }
+.ledger-rec-row .btn { flex: 0 0 auto; }
+.ledger-answer { margin-top: 8px; }
+.variant-c .additions-section { margin-top: 12px; padding: 10px; border-radius: 8px; background: var(--surface); }
+.variant-c .additions-title { font-size: 12px; }
+.variant-c .additions-sub { font-size: 11px; }
+.variant-c .questionnaire-remarks { margin-top: 12px; }
+.c-readout { display: flex; flex-direction: column; gap: 8px; }
+.c-readout-row { padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.c-preview {
+  display: flex;
+  flex: 0 0 328px;
+  flex-direction: column;
+  width: 328px;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+}
+.c-preview-head { flex: 0 0 auto; padding: 11px 12px 9px; border-bottom: 1px solid var(--border); }
+.c-preview-eyebrow { display: block; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.c-preview-title { margin-top: 3px; font-size: 13px; font-weight: 700; }
+.c-preview-scroll { display: flex; flex: 1 1 auto; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; padding: 10px 12px 14px; }
+.c-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.c-stat { display: flex; flex-direction: column; gap: 2px; padding: 8px 9px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.c-stat strong { font-family: var(--mono); font-size: 16px; font-weight: 700; }
+.c-stat span { color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.c-stat.accepted strong { color: var(--green); }
+.c-stat.skipped strong { color: var(--text-muted); }
+.c-stat.additions strong { color: var(--amber); }
+.c-stat.remarks strong { color: var(--text); }
+.c-preview-section { min-width: 0; }
+.c-preview-label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+.c-prompt-preview {
+  margin: 0;
+  padding: 8px 9px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--app-bg);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.c-preview-warning { color: var(--amber); font-size: 11px; line-height: 1.45; }
+.c-preview-ok { color: var(--green); font-size: 11px; line-height: 1.45; }
+.c-preview-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.c-action-row { display: flex; gap: 6px; }
+.c-action-row .btn { flex: 1; }
+.c-submit-btn { width: 100%; }
+.c-preview .handoff-panel { margin-top: 0; }
+.c-preview .handoff-head { padding: 9px 10px; }
+.c-preview .handoff-doc { padding: 10px; gap: 10px; }
+.c-preview .handoff-prompt { max-height: 190px; font-size: 10px; }
+.c-preview .handoff-items { padding-left: 16px; }
+.c-preview .handoff-item-title { font-size: 12px; }
+.c-preview .handoff-item-finding, .c-preview .handoff-item-fix { font-size: 11px; }
+
+/* ---------- Mock terminal / other tabs ---------- */
+.terminal-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #0d0f14; }
+.term-notice {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border-bottom: 1px solid rgba(61, 174, 233, 0.3);
+  background: rgba(61, 174, 233, 0.1);
+  font-size: 12.5px;
+}
+.term-notice .btn { margin-left: auto; flex: 0 0 auto; }
+.mock-terminal { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 16px; color: #d5dae3; font-family: var(--mono); font-size: 12px; line-height: 1.65; }
+.term-line { white-space: pre-wrap; word-break: break-word; }
+.term-line.dim { color: var(--text-muted); }
+.term-line.accent { color: var(--term-cyan); }
+.term-line.ok { color: var(--term-green); }
+.placeholder-pane { display: flex; min-width: 0; min-height: 0; overflow: auto; padding: 18px 22px; }
+.placeholder-card {
+  max-width: 680px;
+  padding: 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.placeholder-card h2 { margin-bottom: 6px; color: var(--text); font-size: 14px; }
+.empty-detail { padding: 28px 4px; color: var(--text-muted); font-size: 12.5px; }
+
+/* ---------- Prototype chrome (not part of the design) ---------- */
+.proto-switcher {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px dashed var(--proto-border);
+  border-radius: 999px;
+  background: var(--proto-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: var(--proto-fg);
+  font-family: var(--mono);
+  transform: translateX(-50%);
+}
+.proto-switcher button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #5d4a6e;
+  border-radius: 50%;
+  background: #221a2d;
+  color: var(--proto-fg);
+  font-size: 15px;
+  line-height: 1;
+}
+.proto-switcher button:hover { border-color: var(--proto-border); background: #2c2139; }
+.proto-switcher button:focus-visible { outline: 2px solid var(--proto-border); outline-offset: 1px; }
+.proto-switcher-label { min-width: 216px; padding: 0 4px; text-align: center; font-size: 11.5px; font-weight: 600; white-space: nowrap; }
+.proto-state-panel {
+  position: fixed;
+  left: 10px;
+  bottom: 12px;
+  z-index: 300;
+  width: 276px;
+  padding: 9px 10px;
+  border: 1px dashed var(--proto-border);
+  border-radius: 10px;
+  background: var(--proto-bg);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  color: var(--proto-fg);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+}
+.proto-state-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: #e9c7ff; font-size: 9px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+.proto-state-head span:last-child { color: var(--proto-muted); font-weight: 500; letter-spacing: 0; text-transform: none; }
+.proto-state-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; color: #d9d2e6; }
+.proto-state-grid b { color: #fff; font-weight: 700; }
+.proto-state-submit { margin-top: 5px; color: #ffd28a; }
+.proto-state-submit.ok { color: #a8e6a1; }
+.proto-state-submit.none { color: var(--proto-muted); }
+.proto-scenario-label { margin-top: 8px; padding-top: 6px; border-top: 1px dashed rgba(198, 120, 221, 0.35); color: var(--proto-muted); font-size: 8.5px; letter-spacing: 0.08em; text-transform: uppercase; }
+.proto-scenario-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 5px; }
+.proto-scenario-btn {
+  padding: 4px 5px;
+  border: 1px solid #4e3d60;
+  border-radius: 5px;
+  background: #221a2d;
+  color: #e9dff5;
+  font: inherit;
+  font-size: 9.5px;
+  line-height: 1.25;
+  text-align: left;
+}
+.proto-scenario-btn:hover { border-color: var(--proto-border); }
+.proto-scenario-btn.active { border-color: var(--proto-border); background: rgba(198, 120, 221, 0.23); color: #fff; font-weight: 700; }
+.proto-scenario-btn:focus-visible { outline: 2px solid var(--proto-border); outline-offset: 1px; }
+.toast {
+  position: fixed;
+  top: 46px;
+  right: 16px;
+  z-index: 400;
+  max-width: 360px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  box-shadow: 0 8px 22px var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* draft session mock overlay */
+.proto-overlay { position: fixed; inset: 0; z-index: 500; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.proto-overlay-scrim { position: absolute; inset: 0; background: var(--scrim); }
+.draft-session-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(760px, 100%);
+  max-height: min(780px, 100%);
+  overflow: auto;
+  padding: 16px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 24px 60px var(--shadow);
+}
+.draft-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.draft-panel-title-row { display: flex; align-items: center; gap: 8px; }
+.draft-panel-title { font-size: 15px; font-weight: 700; }
+.proto-mock-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border: 1px dashed var(--proto-border);
+  border-radius: 999px;
+  color: #e9c7ff;
+  font-family: var(--mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.draft-panel-sub { margin-top: 4px; color: var(--text-muted); font-size: 12px; line-height: 1.45; }
+.draft-meta { display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); font-size: 11.5px; }
+.draft-meta-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.draft-meta-label { color: var(--text-muted); font-size: 9.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.draft-meta-value { color: var(--text); overflow-wrap: anywhere; }
+.draft-meta-value code { color: var(--term-cyan); font-family: var(--mono); font-size: 11px; }
+.draft-prompt-label { display: block; margin-bottom: 5px; color: var(--text-muted); font-size: 10.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase; }
+.draft-prompt-input {
+  display: block;
+  width: 100%;
+  min-height: 240px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  resize: vertical;
+}
+.draft-prompt-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--accent); }
+.draft-panel-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.draft-panel-note { margin-right: auto; color: var(--text-muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<header class="titlebar">
+  <div class="titlebar-left">
+    <span class="app-mark" aria-hidden="true">p</span>
+    <h1 class="app-title">Pocockpit</h1>
+    <span class="proto-badge">Prototype · Retro UI</span>
+  </div>
+  <div class="window-controls" aria-hidden="true">
+    <span class="window-control">–</span>
+    <span class="window-control">□</span>
+    <span class="window-control">×</span>
+  </div>
+</header>
+<div class="app-body">
+  <nav class="project-rail" aria-label="Projects">
+    <div class="rail-projects">
+      <span class="rail-btn selected" title="Retro UI">R<span class="rail-attention" id="rail-attention"></span></span>
+      <span class="rail-btn" title="Sandbox polish">S</span>
+      <span class="rail-btn" title="Docs cleanup">D</span>
+      <span class="rail-btn rail-add" title="New Project">+</span>
+    </div>
+    <div class="rail-foot">
+      <span class="rail-btn rail-settings" title="Settings" aria-hidden="true">⚙</span>
+    </div>
+  </nav>
+  <aside class="session-list" aria-label="Sessions">
+    <div class="session-list-head">
+      <div class="session-list-head-top">
+        <div class="session-head-text">
+          <div class="project-title">Retro UI</div>
+          <div class="project-path">/home/nicholas/workspace/pocockpit</div>
+          <div class="project-branch">feat/slate-lagos-otter</div>
+        </div>
+        <span class="mini-icon-btn" title="New Session" aria-hidden="true">+</span>
+      </div>
+    </div>
+    <div class="session-list-scroll">
+      <div class="session-row focused">
+        <div class="row-glyph"><span class="attention-dot" id="session-attention"></span></div>
+        <div class="row-main">
+          <div class="row-title">Questions tab — Retro form</div>
+          <div class="row-meta">pi · focused</div>
+        </div>
+      </div>
+      <div class="session-row">
+        <div class="row-glyph"><span class="plain-dot"></span></div>
+        <div class="row-main">
+          <div class="row-title">Retro handoff follow-up</div>
+          <div class="row-meta">pi · idle</div>
+        </div>
+      </div>
+      <div class="session-row">
+        <div class="row-glyph"><span class="plain-dot"></span></div>
+        <div class="row-main">
+          <div class="row-title">Questions list polish</div>
+          <div class="row-meta">pi · idle</div>
+        </div>
+      </div>
+    </div>
+  </aside>
+  <main class="main-pane">
+    <header class="session-header">
+      <div class="session-header-meta">
+        <span class="project-pill"><span class="pill-dot"></span><span class="pill-label">Retro UI</span></span>
+        <div class="session-title-row"><h2 class="session-title">Questions tab — Retro form</h2></div>
+        <span class="header-branch">feat/slate-lagos-otter</span>
+        <span class="workdir-inline"><code>/home/nicholas/workspace/pocockpit</code></span>
+      </div>
+    </header>
+    <div class="main-tab-bar" role="tablist" aria-label="Main pane view" id="main-tabs">
+      <button class="main-tab" type="button" role="tab" data-tab="project" aria-selected="false">Project</button>
+      <button class="main-tab" type="button" role="tab" data-tab="terminal" aria-selected="false">Terminal</button>
+      <button class="main-tab active" type="button" role="tab" data-tab="questions" aria-selected="true">Questions <span class="tab-count" id="questions-tab-count">0</span></button>
+      <button class="main-tab" type="button" role="tab" data-tab="artifacts" aria-selected="false">Artifacts</button>
+      <button class="main-tab" type="button" role="tab" data-tab="sandboxes" aria-selected="false">Sandboxes</button>
+    </div>
+    <div id="main-content" class="main-content" role="tabpanel" aria-label="Main pane"></div>
+  </main>
+</div>
+<div id="overlay-root"></div>
+<div id="proto-state" class="proto-state-panel" aria-label="Prototype state"></div>
+<div class="proto-switcher" role="group" aria-label="Prototype variant switcher">
+  <button type="button" id="variant-prev" aria-label="Previous variant">‹</button>
+  <span class="proto-switcher-label" id="variant-label">A (Classic master-detail)</span>
+  <button type="button" id="variant-next" aria-label="Next variant">›</button>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<script>
+(function () {
+  'use strict';
+
+  const PROJECT = {
+    name: 'Retro UI',
+    branch: 'feat/slate-lagos-otter',
+    directory: '/home/nicholas/workspace/pocockpit',
+  };
+
+  const VARIANTS = {
+    A: { key: 'A', name: 'Classic master-detail' },
+    B: { key: 'B', name: 'Task inbox' },
+    C: { key: 'C', name: 'Dense workspace' },
+  };
+  const VARIANT_ORDER = ['A', 'B', 'C'];
+
+  const SCENARIOS = [
+    { key: 'pending-retro', label: 'Pending Retro' },
+    { key: 'after-redo', label: 'After Submit & redo' },
+    { key: 'submitted', label: 'Submitted' },
+    { key: 'dismissed-stale', label: 'Dismissed / Stale' },
+    { key: 'pending-questionnaire', label: 'Pending Questionnaire' },
+  ];
+
+  const RETRO_PLACEHOLDER = 'Write the fix to accept this Retro Item, or leave blank to skip…';
+  const QUESTIONNAIRE_PLACEHOLDER = 'Leave blank to skip this question…';
+
+  let addSeq = 1;
+  let recordSeq = 1;
+  let toastTimer = null;
+
+  const state = {
+    variant: 'A',
+    scenario: 'pending-retro',
+    activeTab: 'questions',
+    selectedId: null,
+    expanded: { questionnaires: false, retros: false },
+    questionnaires: { pending: null, records: [] },
+    retros: { pending: null, records: [] },
+    terminalLines: [],
+    terminalNotice: null,
+    overlay: null,
+    ui: { closedBItems: new Set() },
+  };
+
+  // ---------- small helpers ----------
+
+  function h(tag, props, ...children) {
+    const node = document.createElement(tag);
+    if (props) {
+      for (const [key, value] of Object.entries(props)) {
+        if (value === null || value === undefined) continue;
+        if (key === 'class') node.className = value;
+        else if (key === 'text') node.textContent = String(value);
+        else if (key === 'on') {
+          for (const [eventName, handler] of Object.entries(value)) node.addEventListener(eventName, handler);
+        } else if (key === 'style') {
+          node.style.cssText = String(value);
+        } else if (key === 'for' || key === 'role' || key.startsWith('aria-') || key.startsWith('data-')) {
+          node.setAttribute(key, String(value));
+        } else if (key in node) {
+          node[key] = value;
+        } else {
+          node.setAttribute(key, String(value));
+        }
+      }
+    }
+    appendChildren(node, children);
+    return node;
+  }
+
+  function appendChildren(parent, children) {
+    for (const child of children.flat(Infinity)) {
+      if (child === null || child === undefined || child === false) continue;
+      if (child instanceof Node) parent.append(child);
+      else parent.append(document.createTextNode(String(child)));
+    }
+  }
+
+  function pad2(value) {
+    return String(value).padStart(2, '0');
+  }
+
+  function plural(count, singular, pluralForm) {
+    return count === 1 ? singular : (pluralForm || `${singular}s`);
+  }
+
+  function nowLabel() {
+    const d = new Date();
+    return `Today · ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
+  function nextAddId() {
+    return `add-${addSeq++}`;
+  }
+
+  function cloneDraft(draft) {
+    return {
+      answers: (draft.answers || []).slice(),
+      remarks: draft.remarks || '',
+      additions: (draft.additions || []).map((addition) => ({ ...addition })),
+    };
+  }
+
+  // ---------- domain seeds ----------
+
+  function buildHandoffData(context, items, answers, remarks) {
+    const accepted = [];
+    items.forEach((item, index) => {
+      const fix = String((answers || [])[index] || '').trim();
+      if (fix.length > 0) {
+        accepted.push({ index, title: item.title, finding: item.finding, finalFix: fix });
+      }
+    });
+    const skippedCount = items.length - accepted.length;
+    const trimmedRemarks = String(remarks || '').trim();
+    const lines = [];
+    lines.push(`You are the fixing Session for Project "${PROJECT.name}" on branch ${PROJECT.branch}.`);
+    lines.push('');
+    lines.push('Apply the accepted Retro Items below and continue the work.');
+    lines.push('');
+    lines.push(`Context note: ${context || '(none)'}`);
+    lines.push('');
+    lines.push('Accepted Retro Items:');
+    accepted.forEach((item, index) => {
+      lines.push(`${index + 1}. ${item.title}`);
+      lines.push(`   Finding: ${item.finding}`);
+      lines.push(`   Final fix: ${item.finalFix}`);
+    });
+    lines.push('');
+    lines.push('Remarks from the human:');
+    lines.push(trimmedRemarks.length > 0 ? trimmedRemarks : '(none)');
+    return { resumePrompt: lines.join('\n'), accepted, acceptedCount: accepted.length, skippedCount };
+  }
+
+  function makeSubmittedRecord({ id, createdAt, resolvedAt, context, items, draft, followUpOf }) {
+    const record = {
+      id,
+      status: 'Submitted',
+      createdAt,
+      resolvedAt,
+      context,
+      items: items.map((item) => ({ ...item })),
+      answers: (draft.answers || []).slice(),
+      remarks: draft.remarks || '',
+      additions: [],
+      followUpOf: followUpOf || null,
+    };
+    record.handoff = buildHandoffData(record.context, record.items, record.answers, record.remarks);
+    return record;
+  }
+
+  function makeRedoneRecord({ id, createdAt, resolvedAt, context, items, draft }) {
+    return {
+      id,
+      status: 'Redone',
+      createdAt,
+      resolvedAt,
+      context,
+      items: items.map((item) => ({ ...item })),
+      answers: (draft.answers || []).slice(),
+      remarks: draft.remarks || '',
+      additions: (draft.additions || []).map((addition) => ({ ...addition })),
+      followUpId: null,
+    };
+  }
+
+  function makeClosedRecord({ id, status, createdAt, resolvedAt, context, items }) {
+    return {
+      id,
+      status,
+      createdAt,
+      resolvedAt,
+      context,
+      items: items.map((item) => ({ ...item })),
+      answers: [],
+      remarks: '',
+      additions: [],
+      followUpId: null,
+    };
+  }
+
+  function seedQuestionnaireRecords() {
+    return [
+      {
+        id: 'questionnaire-dismissed',
+        status: 'Dismissed',
+        createdAt: 'Today · 09:29',
+        resolvedAt: 'Today · 09:31',
+        context: 'Naming check for the handoff document.',
+        questions: [
+          {
+            id: 'qd-1',
+            prompt: 'Do we call the generated document a "Retro Handoff" or "Retro Summary"?',
+            recommendation: 'Use "Retro Handoff" everywhere.',
+            answer: '',
+          },
+        ],
+        remarks: '',
+      },
+      {
+        id: 'questionnaire-answered',
+        status: 'Answered',
+        createdAt: 'Today · 09:10',
+        resolvedAt: 'Today · 09:12',
+        context: 'Two quick calls before I wire the Questions Tab master-detail layout.',
+        questions: [
+          {
+            id: 'qa-1',
+            prompt: 'Should Retros share the Questions Tab with Questionnaires, or get their own tab?',
+            recommendation: 'Keep both in the Questions Tab as two foldable sections.',
+            answer: 'Two foldable sections in the existing Questions Tab.',
+          },
+          {
+            id: 'qa-2',
+            prompt: 'Which statuses should a Retro history record show?',
+            recommendation: 'Submitted, Redone, Dismissed, and Stale.',
+            answer: 'Submitted, Redone, Dismissed, Stale — plus Pending for the open one.',
+          },
+        ],
+        remarks: 'Keep the tab label as Questions.',
+      },
+      {
+        id: 'questionnaire-stale',
+        status: 'Stale',
+        createdAt: 'Today · 08:50',
+        resolvedAt: 'Today · 08:55',
+        context: 'Question about the old flat Questions list before it was replaced.',
+        questions: [
+          {
+            id: 'qs-1',
+            prompt: 'Should the old flat list stay sorted newest-first?',
+            recommendation: 'Keep newest-first ordering.',
+            answer: '',
+          },
+        ],
+        remarks: '',
+      },
+    ];
+  }
+
+  function pendingQuestionnaireSeed() {
+    return {
+      id: 'questionnaire-pending',
+      status: 'Pending',
+      createdAt: 'Today · 10:36',
+      context: 'Before I touch the Questions Tab list, two quick calls on how Retros should sit beside Questionnaires.',
+      questions: [
+        {
+          id: 'qp-1',
+          prompt: 'When both a pending Questionnaire and a pending Retro exist, which should open first?',
+          recommendation: 'Open the most recently created pending item and auto-expand both sections so neither is hidden.',
+        },
+        {
+          id: 'qp-2',
+          prompt: 'Should skipped Retro Items appear in the read-only Submitted Retro view?',
+          recommendation: 'Exclude skipped items from the handoff and show only a skipped count.',
+        },
+      ],
+      draft: { answers: ['', ''], remarks: '' },
+    };
+  }
+
+  function freshPendingRetro() {
+    return {
+      id: 'retro-pending',
+      status: 'Pending',
+      createdAt: 'Today · 10:42',
+      context: 'Quick retro on the Questions Tab master-detail pass before we cut the slice PR — focus on the foldable sections, the pending form, and the handoff.',
+      items: [
+        {
+          id: 'fresh-i1',
+          title: 'Pending section auto-expand fights the user',
+          finding: 'Expanding the pending section on every store refresh collapses a section the human just opened to inspect history. Reproduced on the Questions Tab after Submit & redo.',
+          recommendation: 'Track expansion as UI state keyed by section, and auto-expand only when the pending item id changes, not on every render.',
+        },
+        {
+          id: 'fresh-i2',
+          title: 'Retro Handoff drops the agent context note',
+          finding: 'The generated resume prompt contains the accepted fixes and Remarks but omits the original context note, so the fixing Session loses why the retro happened.',
+          recommendation: 'Include the context note under a "Context note" heading in the Retro Handoff document and in the fixing Draft Session prompt.',
+        },
+        {
+          id: 'fresh-i3',
+          title: 'Additions render among ordinary Retro Items',
+          finding: 'A Retro Addition is drawn in the same ordered list as Retro Items and looks accepted once typed into, which hides the fact it never reaches the handoff.',
+          recommendation: 'Render additions in a separate "Your additions — sent for investigation" section with a "to investigate — not part of handoff" marker, and disable Submit while any are present.',
+        },
+        {
+          id: 'fresh-i4',
+          title: 'Skipped Retro Items leak into history summary',
+          finding: 'Skipped Retro Items still appear in the submitted record, so reopening a Submitted Retro makes it look like every item was agreed.',
+          recommendation: 'Exclude skipped items from the Retro Handoff and show only accepted items in the read-only Submitted Retro.',
+        },
+      ],
+      draft: { answers: ['', '', '', ''], remarks: '', additions: [] },
+      followUp: null,
+    };
+  }
+
+  function seedRetroRecords() {
+    const submittedItems = [
+      {
+        id: 'submitted-i1',
+        title: 'Split the rail into two foldable sections',
+        finding: 'Follow-up to your redo: the Questions Tab needs two foldable headers with counts, and the section holding the pending item should open by default.',
+        recommendation: 'Add Questionnaires and Retros headers with counts and auto-expand the pending section.',
+      },
+      {
+        id: 'submitted-i2',
+        title: 'Disable Submit with zero accepted items',
+        finding: 'Follow-up to your redo: an empty submit would write an empty handoff.',
+        recommendation: 'Disable Submit when every fix field is blank and show an inline hint.',
+      },
+      {
+        id: 'submitted-i3',
+        title: 'Add a follow-up after Submit & redo that carries answers',
+        finding: 'Re-presented Retro Addition from your last redo: "Add a follow-up after Submit & redo that carries my answers". Your note: "Re-ask every item and keep skipped ones blank." Agent finding: the redo loop had no way to carry prior answers into the next Retro.',
+        recommendation: 'On Submit & redo, open a follow-up Pending Retro with previous answers pre-filled, skipped items blank, and additions re-presented as ordinary Retro Items.',
+      },
+      {
+        id: 'submitted-i4',
+        title: 'Group Retro Additions in the rail',
+        finding: 'A human-authored Retro Addition is mixed into the ordinary Retro Items list.',
+        recommendation: 'Render additions in a separate "Your additions — sent for investigation" section.',
+      },
+    ];
+    const submittedDraft = {
+      answers: [
+        'Add two foldable section headers (Questionnaires, Retros) with counts; auto-expand only the section holding the pending item.',
+        'Disable Submit when every fix field is blank, with an inline hint to accept at least one item.',
+        'On Submit & redo, open a follow-up Pending Retro with previous answers pre-filled, skipped items left blank, and additions re-presented as ordinary Retro Items.',
+        '',
+      ],
+      remarks: 'Follow-up items carry my earlier fixes; keep the handoff short.',
+      additions: [],
+    };
+    const submitted = makeSubmittedRecord({
+      id: 'retro-submitted',
+      createdAt: 'Today · 09:58',
+      resolvedAt: 'Today · 10:05',
+      context: 'Follow-up after your Submit & redo: I split the rail into foldables, disabled Submit at zero accepted items, and turned your addition into an ordinary Retro Item. One earlier item stayed blank and was excluded.',
+      items: submittedItems,
+      draft: submittedDraft,
+      followUpOf: 'retro-redone-seed',
+    });
+
+    const redoneItems = [
+      {
+        id: 'redone-i1',
+        title: 'Questions and Retros share one flat list',
+        finding: 'The rail mixes Questionnaires and Retros with no grouping, so history records scroll the pending form off-screen.',
+        recommendation: 'Split the rail into two foldable sections with counts for Questionnaires and Retros.',
+      },
+      {
+        id: 'redone-i2',
+        title: 'Submit stays enabled with zero accepted items',
+        finding: 'Nothing stops a human from submitting a Retro that accepts no items, which produces an empty handoff.',
+        recommendation: 'Disable Submit until at least one Retro Item has non-empty fix text.',
+      },
+    ];
+    const redoneDraft = {
+      answers: [
+        'Split the rail into foldable Questionnaires and Retros sections with counts, and auto-expand the section holding the pending item.',
+        '',
+      ],
+      remarks: 'Also move additions into their own section on the next pass.',
+      additions: [
+        {
+          id: 'seed-add-1',
+          description: 'Add a follow-up after Submit & redo that carries my answers',
+          note: 'Re-ask every item and keep skipped ones blank.',
+        },
+      ],
+    };
+    const redone = makeRedoneRecord({
+      id: 'retro-redone-seed',
+      createdAt: 'Today · 09:44',
+      resolvedAt: 'Today · 09:52',
+      context: 'First pass on the Questions Tab before the foldable sections landed. Tell me what to fix in the list and the handoff.',
+      items: redoneItems,
+      draft: redoneDraft,
+    });
+    redone.followUpId = 'retro-submitted';
+
+    const dismissed = makeClosedRecord({
+      id: 'retro-dismissed-seed',
+      status: 'Dismissed',
+      createdAt: 'Today · 09:20',
+      resolvedAt: 'Today · 09:24',
+      context: 'Optional retro on the Terminal waiting banner. Skip if it is already covered.',
+      items: [
+        {
+          id: 'dismissed-i1',
+          title: 'Waiting banner wording is too long',
+          finding: 'The banner under the terminal wraps to two lines at 1280px.',
+          recommendation: 'Shorten the copy to one sentence.',
+        },
+        {
+          id: 'dismissed-i2',
+          title: 'Open Questions button is duplicated',
+          finding: 'The banner and the tab bar both expose the same action.',
+          recommendation: 'Keep only the banner button.',
+        },
+      ],
+    });
+
+    const stale = makeClosedRecord({
+      id: 'retro-stale-seed',
+      status: 'Stale',
+      createdAt: 'Today · 08:20',
+      resolvedAt: 'Today · 08:38',
+      context: 'Retro from the aborted session about the old sidebar list.',
+      items: [
+        {
+          id: 'stale-i1',
+          title: 'Archived sessions still show pending dot',
+          finding: 'The sidebar row keeps the amber waiting dot after archiving.',
+          recommendation: 'Clear the waiting state when archiving.',
+        },
+      ],
+    });
+
+    return [submitted, redone, dismissed, stale];
+  }
+
+  function seedTerminalLines() {
+    return [
+      'pi session · Retro UI · /home/nicholas/workspace/pocockpit',
+      'branch feat/slate-lagos-otter',
+      '',
+      'assistant  Questions Tab pass is ready for review. Retro items are in the Questions tab.',
+      'assistant  Asking for a Retro before we cut the slice PR.',
+      '',
+    ];
+  }
+
+  // ---------- entries ----------
+
+  function questionnaireEntries() {
+    const entries = [];
+    const pending = state.questionnaires.pending;
+    if (pending) {
+      const count = pending.questions.length;
+      entries.push({
+        kind: 'questionnaire',
+        id: pending.id,
+        status: 'Pending',
+        pending: true,
+        timestamp: pending.createdAt,
+        snippet: pending.questions[0] ? pending.questions[0].prompt : '',
+        meta: `${count} ${plural(count, 'question')} · awaiting your answer`,
+        pendingObj: pending,
+      });
+    }
+    for (const record of state.questionnaires.records) {
+      const count = record.questions.length;
+      let meta;
+      if (record.status === 'Answered') {
+        const answered = record.questions.filter((q) => String(q.answer || '').trim().length > 0).length;
+        meta = `${count} ${plural(count, 'question')} · ${answered} of ${count} answered`;
+      } else if (record.status === 'Dismissed') {
+        meta = `${count} ${plural(count, 'question')} · skipped`;
+      } else {
+        meta = `${count} ${plural(count, 'question')} · superseded while pending`;
+      }
+      entries.push({
+        kind: 'questionnaire',
+        id: record.id,
+        status: record.status,
+        pending: false,
+        timestamp: record.resolvedAt || record.createdAt,
+        snippet: record.questions[0] ? record.questions[0].prompt : '',
+        meta,
+        record,
+      });
+    }
+    return entries;
+  }
+
+  function retroEntries() {
+    const entries = [];
+    const pending = state.retros.pending;
+    if (pending) {
+      const count = pending.items.length;
+      entries.push({
+        kind: 'retro',
+        id: pending.id,
+        status: 'Pending',
+        pending: true,
+        timestamp: pending.createdAt,
+        snippet: pending.items[0] ? pending.items[0].title : '',
+        meta: `${count} ${plural(count, 'item')} · awaiting your review`,
+        pendingObj: pending,
+      });
+    }
+    for (const record of state.retros.records) {
+      const count = record.items.length;
+      let meta;
+      if (record.status === 'Submitted') {
+        const accepted = record.handoff ? record.handoff.acceptedCount : acceptedFromRecord(record).length;
+        meta = `${count} ${plural(count, 'item')} · ${accepted} accepted`;
+      } else if (record.status === 'Redone') {
+        meta = `${count} ${plural(count, 'item')} · sent back for redo`;
+      } else if (record.status === 'Dismissed') {
+        meta = `${count} ${plural(count, 'item')} · skipped without handoff`;
+      } else {
+        meta = `${count} ${plural(count, 'item')} · superseded while pending`;
+      }
+      entries.push({
+        kind: 'retro',
+        id: record.id,
+        status: record.status,
+        pending: false,
+        timestamp: record.resolvedAt || record.createdAt,
+        snippet: record.items[0] ? record.items[0].title : '',
+        meta,
+        record,
+      });
+    }
+    return entries;
+  }
+
+  function acceptedFromRecord(record) {
+    if (record.handoff) return record.handoff.accepted;
+    const out = [];
+    const answers = record.answers || [];
+    record.items.forEach((item, index) => {
+      const fix = String(answers[index] || '').trim();
+      if (fix.length > 0) out.push({ index, title: item.title, finding: item.finding, finalFix: fix });
+    });
+    return out;
+  }
+
+  function findEntryById(id) {
+    if (!id) return null;
+    return [...questionnaireEntries(), ...retroEntries()].find((entry) => entry.id === id) || null;
+  }
+
+  function entryLabel(entry) {
+    const noun = entry.kind === 'retro' ? 'Retro' : 'Questionnaire';
+    return entry.pending ? `Pending ${noun}` : `${entry.status} ${noun}`;
+  }
+
+  function selectedEntryFrom(qEntries, rEntries) {
+    const all = [...qEntries, ...rEntries];
+    let found = all.find((entry) => entry.id === state.selectedId) || null;
+    if (!found) {
+      found = all.find((entry) => entry.pending) || all[0] || null;
+      state.selectedId = found ? found.id : null;
+    }
+    return found;
+  }
+
+  function pendingTotal() {
+    return (state.questionnaires.pending ? 1 : 0) + (state.retros.pending ? 1 : 0);
+  }
+
+  // ---------- draft calculations ----------
+
+  function retroCounts(pending) {
+    const draft = pending.draft;
+    let accepted = 0;
+    pending.items.forEach((item, index) => {
+      if (String((draft.answers || [])[index] || '').trim().length > 0) accepted += 1;
+    });
+    const skipped = pending.items.length - accepted;
+    const additions = (draft.additions || []).length;
+    const remarksLen = (draft.remarks || '').length;
+    const reasons = [];
+    if (additions > 0) reasons.push('Use Submit & redo to send your additions to the agent first.');
+    if (accepted === 0) reasons.push('Accept at least one Retro Item to submit.');
+    return { accepted, skipped, additions, remarksLen, reasons };
+  }
+
+  function footerHint(counts) {
+    if (counts.reasons.length > 0) return counts.reasons[0];
+    return `${counts.accepted} accepted · ${counts.skipped} skipped — Submit writes the Retro Handoff.`;
+  }
+
+  function isRetroItemAccepted(pending, index) {
+    return String((pending.draft.answers || [])[index] || '').trim().length > 0;
+  }
+
+  // ---------- shared status/record builders ----------
+
+  function statusPill(status) {
+    return h('span', { class: `questionnaire-status ${status.toLowerCase()}`, text: status });
+  }
+
+  function acceptedCountOf(record) {
+    return acceptedFromRecord(record).length;
+  }
+
+  function readOnlyFlag(record) {
+    if (record.status === 'Submitted') {
+      const accepted = record.handoff ? record.handoff.acceptedCount : acceptedCountOf(record);
+      const skipped = record.handoff ? record.handoff.skippedCount : 0;
+      return `Read-only record · ${record.items.length} ${plural(record.items.length, 'item')} · ${accepted} accepted${skipped > 0 ? ` · ${skipped} skipped excluded` : ''}`;
+    }
+    if (record.status === 'Redone') {
+      return `Read-only record · ${record.items.length} ${plural(record.items.length, 'item')} · sent back with Submit & redo`;
+    }
+    return `Read-only record · ${record.items.length} ${plural(record.items.length, 'item')} · no handoff`;
+  }
+
+  function recordStatusNote(record) {
+    if (record.status === 'Submitted') {
+      return 'Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the handoff.';
+    }
+    if (record.status === 'Redone') {
+      return 'Redone — sent back to the agent with Submit & redo. No Retro Handoff was written; the follow-up Pending Retro carries your answers.';
+    }
+    if (record.status === 'Dismissed') {
+      return 'Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.';
+    }
+    return 'Stale — superseded because the Session ended while this Retro was pending. No Retro Handoff was written.';
+  }
+
+  function buildRetroRecordHead(record) {
+    return h('header', { class: 'questionnaire-detail-head retro-record-head' },
+      h('div', { class: 'questionnaire-detail-title' },
+        statusPill(record.status),
+        h('span', { class: 'record-kind-label', text: 'Retro' }),
+        h('span', { class: 'questionnaire-detail-time', text: record.resolvedAt || record.createdAt }),
+      ),
+      record.context ? h('p', { class: 'questionnaire-context-note', text: record.context }) : null,
+      h('p', { class: 'questionnaire-readonly-flag', text: readOnlyFlag(record) }),
+      h('p', { class: `questionnaire-record-note ${record.status.toLowerCase()}`, text: recordStatusNote(record) }),
+    );
+  }
+
+  function buildPendingRetroHead(pending) {
+    return h('header', { class: 'questionnaire-detail-head' },
+      h('div', { class: 'questionnaire-detail-title' },
+        h('span', { class: 'questionnaire-pending-dot', 'aria-hidden': 'true' }),
+        h('span', { text: 'Pending Retro' }),
+        h('span', { class: 'questionnaire-detail-time', text: pending.createdAt }),
+      ),
+      pending.context ? h('p', { class: 'questionnaire-context-note', text: pending.context }) : null,
+      buildFollowUpNote(pending),
+    );
+  }
+
+  function buildFollowUpNote(pending) {
+    if (!pending.followUp) return null;
+    const f = pending.followUp;
+    const dropped = f.dropped || [];
+    const additionCount = f.additionCount || 0;
+    const summary = `Carried ${f.carriedCount} answered ${plural(f.carriedCount, 'item')}, kept ${f.skippedKept} skipped ${plural(f.skippedKept, 'item')} blank, re-presented ${additionCount} Retro ${plural(additionCount, 'Addition')} as ordinary Retro ${plural(additionCount, 'Item')} with a finding and recommendation${dropped.length ? `, dropped ${dropped.length} obsolete ${plural(dropped.length, 'item')}` : ''}.`;
+    return h('div', { class: 'followup-note' },
+      h('strong', { text: 'Follow-up after Submit & redo. ' }),
+      summary,
+      dropped.length > 0
+        ? h('ul', {}, dropped.map((entry) => h('li', { text: `Dropped as obsolete: ${entry.title} — ${entry.reason}` })))
+        : null,
+    );
+  }
+
+  function buildItemStateBadge(index) {
+    const pending = state.retros.pending;
+    const accepted = pending ? isRetroItemAccepted(pending, index) : false;
+    return h('span', {
+      class: `item-state ${accepted ? 'accepted' : 'skipped'}`,
+      'data-role': 'item-badge',
+      'data-item-index': String(index),
+      text: accepted ? 'Accepted' : 'Skipped',
+    });
+  }
+
+  function buildItemOriginNotes(item) {
+    const nodes = [];
+    if (item.carried) nodes.push(h('p', { class: 'carried-note', text: 'Carried from your previous answer' }));
+    if (item.previouslySkipped) nodes.push(h('p', { class: 'carried-note muted', text: 'Skipped previously — kept blank for this pass' }));
+    if (item.fromAddition) nodes.push(h('p', { class: 'addition-origin-note', text: 'Re-presented from your Retro Addition — now an ordinary Retro Item' }));
+    return nodes;
+  }
+
+  function buildRecommendationCard(item, index) {
+    return h('div', { class: 'questionnaire-recommendation retro-recommendation' },
+      h('div', { class: 'questionnaire-recommendation-main' },
+        h('span', { class: 'questionnaire-recommendation-label', text: 'Recommendation' }),
+        h('p', { class: 'questionnaire-recommendation-text', text: item.recommendation }),
+      ),
+      h('button', {
+        class: 'btn btn-small questionnaire-use-recommendation',
+        type: 'button',
+        text: 'Use recommendation',
+        on: { click: () => applyRetroRecommendation(index) },
+      }),
+    );
+  }
+
+  function applyRetroRecommendation(index) {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const item = pending.items[index];
+    if (!item || !item.recommendation) return;
+    const text = item.recommendation.trim();
+    pending.draft.answers[index] = text;
+    const textarea = document.querySelector(`[data-answer-index="${index}"]`);
+    if (textarea) {
+      textarea.value = text;
+      textarea.focus();
+      textarea.setSelectionRange(text.length, text.length);
+    }
+    refreshLive();
+  }
+
+  function buildAdditionCard(addition) {
+    return h('div', { class: 'addition-card', 'data-addition-id': addition.id },
+      h('div', { class: 'addition-card-head' },
+        h('span', { class: 'addition-tag', text: 'to investigate — not part of handoff' }),
+        h('button', {
+          class: 'btn btn-small addition-remove',
+          type: 'button',
+          text: 'Remove',
+          'aria-label': `Remove addition: ${addition.description || 'untitled addition'}`,
+          on: { click: () => removeAddition(addition.id) },
+        }),
+      ),
+      h('label', { class: 'field-label', for: `add-desc-${addition.id}`, text: 'Short description' }),
+      h('input', {
+        id: `add-desc-${addition.id}`,
+        class: 'text-input',
+        type: 'text',
+        placeholder: 'What should the agent look into?',
+        value: addition.description,
+        'data-addition-field': 'description',
+        on: { input: (event) => { addition.description = event.target.value; refreshLive(); } },
+      }),
+      h('label', { class: 'field-label', for: `add-note-${addition.id}`, text: 'Optional note' }),
+      h('input', {
+        id: `add-note-${addition.id}`,
+        class: 'text-input',
+        type: 'text',
+        placeholder: 'Context or constraint for the agent (optional)',
+        value: addition.note,
+        'data-addition-field': 'note',
+        on: { input: (event) => { addition.note = event.target.value; refreshLive(); } },
+      }),
+    );
+  }
+
+  function buildAdditionsSection() {
+    const pending = state.retros.pending;
+    const additions = pending.draft.additions || [];
+    return h('section', { class: 'additions-section', 'aria-label': 'Your additions' },
+      h('div', { class: 'additions-head' },
+        h('div', { class: 'additions-head-text' },
+          h('h3', { class: 'additions-title', text: 'Your additions — sent for investigation' }),
+          h('p', { class: 'additions-sub', text: 'Retro Additions are never accepted here and never go into the handoff. Use Submit & redo to send them to the agent.' }),
+        ),
+        h('button', { class: 'btn btn-small add-item-btn', type: 'button', text: '+ Add item', on: { click: addAddition } }),
+      ),
+      additions.length === 0
+        ? h('p', { class: 'additions-empty', text: 'No additions yet. Use Add item to ask the agent to investigate something on Submit & redo.' })
+        : h('div', { class: 'additions-list' }, additions.map((addition) => buildAdditionCard(addition))),
+    );
+  }
+
+  function addAddition() {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const addition = { id: nextAddId(), description: '', note: '' };
+    pending.draft.additions.push(addition);
+    render();
+    const input = document.querySelector(`[data-addition-id="${addition.id}"] input`);
+    if (input) input.focus();
+  }
+
+  function removeAddition(id) {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const saved = captureScroll();
+    pending.draft.additions = pending.draft.additions.filter((addition) => addition.id !== id);
+    render();
+    restoreScroll(saved);
+  }
+
+  function captureScroll() {
+    const selectors = ['.questions-rail-scroll', '.b-rail-scroll', '.c-rail-scroll', '.questions-detail', '.b-scroll', '.c-middle', '.c-preview-scroll'];
+    return selectors.map((selector) => {
+      const node = document.querySelector(selector);
+      return { selector, top: node ? node.scrollTop : 0 };
+    });
+  }
+
+  function restoreScroll(saved) {
+    for (const entry of saved) {
+      const node = document.querySelector(entry.selector);
+      if (node && entry.top > 0) node.scrollTop = entry.top;
+    }
+  }
+
+  function toggleFoldSection(key) {
+    const saved = captureScroll();
+    state.expanded[key] = !state.expanded[key];
+    render();
+    restoreScroll(saved);
+  }
+
+  function buildRemarksField() {
+    const pending = state.retros.pending;
+    const id = `retro-remarks-${pending.id}`;
+    return h('div', { class: 'questionnaire-remarks retro-remarks' },
+      h('label', { class: 'questionnaire-remarks-label', for: id, text: 'Remarks' }),
+      h('textarea', {
+        id,
+        class: 'questionnaire-remarks-input',
+        rows: 2,
+        placeholder: 'Anything else about this Retro (optional)…',
+        value: pending.draft.remarks || '',
+        on: { input: (event) => { pending.draft.remarks = event.target.value; refreshLive(); } },
+      }),
+    );
+  }
+
+  function buildPendingFooter() {
+    const pending = state.retros.pending;
+    const counts = retroCounts(pending);
+    return h('footer', { class: 'questionnaire-detail-footer retro-footer' },
+      h('span', { class: 'submit-hint', 'data-role': 'submit-hint', text: footerHint(counts) }),
+      h('button', { class: 'btn questionnaire-dismiss', type: 'button', text: 'Dismiss', on: { click: handleRetroDismiss } }),
+      h('button', { class: 'btn btn-redo', type: 'button', text: 'Submit & redo', on: { click: handleRetroRedo } }),
+      h('button', {
+        class: 'btn btn-primary questionnaire-submit',
+        type: 'button',
+        text: 'Submit',
+        disabled: counts.reasons.length > 0,
+        'data-role': 'submit-btn',
+        on: { click: handleRetroSubmit },
+      }),
+    );
+  }
+
+  function buildAcceptedReadOnly(record) {
+    const accepted = acceptedFromRecord(record);
+    return h('div', { class: 'record-block' },
+      h('span', { class: 'record-section-label', text: 'Accepted Retro Items' }),
+      h('ol', { class: 'questionnaire-record-list' },
+        accepted.map((item, index) => h('li', { class: 'questionnaire-record-item' },
+          h('p', { class: 'questionnaire-record-prompt' },
+            h('span', { class: 'record-item-num', text: `${pad2(index + 1)} ` }),
+            item.title,
+          ),
+          h('p', { class: 'questionnaire-record-finding', text: `Finding: ${item.finding}` }),
+          h('div', { class: 'questionnaire-record-answer accepted' },
+            h('span', { class: 'questionnaire-record-answer-label', text: 'Final fix' }),
+            h('p', { class: 'pre-wrap', text: item.finalFix }),
+          ),
+        )),
+      ),
+      record.handoff && record.handoff.skippedCount > 0
+        ? h('p', { class: 'skipped-excluded-note', text: `${record.handoff.skippedCount} skipped ${plural(record.handoff.skippedCount, 'Retro Item')} excluded from the handoff.` })
+        : null,
+      record.remarks && record.remarks.trim()
+        ? h('div', { class: 'questionnaire-record-remarks' },
+            h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+            h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+          )
+        : h('p', { class: 'record-empty-remarks', text: 'No Remarks.' }),
+    );
+  }
+
+  function buildRedoneReadOnly(record) {
+    const items = record.items.map((item, index) => {
+      const fix = String((record.answers || [])[index] || '').trim();
+      return h('li', { class: 'questionnaire-record-item' },
+        h('p', { class: 'questionnaire-record-prompt' },
+          h('span', { class: 'record-item-num', text: `${pad2(index + 1)} ` }),
+          item.title,
+        ),
+        h('p', { class: 'questionnaire-record-finding', text: `Finding: ${item.finding}` }),
+        fix
+          ? h('div', { class: 'questionnaire-record-answer accepted' },
+              h('span', { class: 'questionnaire-record-answer-label', text: 'Sent back fix' }),
+              h('p', { class: 'pre-wrap', text: fix }),
+            )
+          : h('div', { class: 'questionnaire-record-answer blank', text: 'Skipped — left blank and sent back as skipped.' }),
+      );
+    });
+    const additions = (record.additions || []).map((addition) => h('div', { class: 'record-addition' },
+      h('span', { class: 'addition-tag', text: 'to investigate — not part of handoff' }),
+      h('p', { class: 'record-addition-desc', text: addition.description || '(untitled addition)' }),
+      addition.note ? h('p', { class: 'record-addition-note', text: `Note: ${addition.note}` }) : null,
+    ));
+    return h('div', { class: 'record-block' },
+      h('span', { class: 'record-section-label', text: 'Items sent back with Submit & redo' }),
+      h('ol', { class: 'questionnaire-record-list' }, items),
+      additions.length > 0
+        ? h('div', { class: 'record-additions' },
+            h('span', { class: 'record-section-label', text: 'Your additions — sent for investigation' }),
+            additions,
+          )
+        : null,
+      record.remarks && record.remarks.trim()
+        ? h('div', { class: 'questionnaire-record-remarks' },
+            h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+            h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+          )
+        : null,
+    );
+  }
+
+  function buildClosedSummary(record) {
+    return h('div', { class: 'record-block' },
+      h('span', { class: 'record-section-label', text: record.status === 'Stale' ? 'Retro Items (never answered)' : 'Retro Items (dismissed without answers)' }),
+      h('ol', { class: 'questionnaire-record-list' },
+        record.items.map((item, index) => h('li', { class: 'questionnaire-record-item' },
+          h('p', { class: 'questionnaire-record-prompt' },
+            h('span', { class: 'record-item-num', text: `${pad2(index + 1)} ` }),
+            item.title,
+          ),
+          h('p', { class: 'questionnaire-record-finding', text: `Finding: ${item.finding}` }),
+        )),
+      ),
+    );
+  }
+
+  function buildFollowUpButton(record) {
+    if (!record.followUpId) return null;
+    const target = findEntryById(record.followUpId);
+    if (!target) return null;
+    return h('div', { class: 'followup-link-row' },
+      h('button', {
+        class: 'btn btn-small',
+        type: 'button',
+        text: `Open follow-up ${entryLabel(target)}`,
+        on: { click: () => selectEntry(target.id) },
+      }),
+    );
+  }
+
+  function buildHandoffFields(record) {
+    const handoff = record.handoff;
+    return h('div', { class: 'handoff-doc' },
+      h('div', { class: 'handoff-field' },
+        h('span', { class: 'handoff-label', text: 'Resume prompt' }),
+        h('pre', { class: 'handoff-prompt', text: handoff.resumePrompt }),
+      ),
+      h('div', { class: 'handoff-field' },
+        h('span', { class: 'handoff-label', text: 'Context note' }),
+        h('p', { class: 'handoff-context', text: record.context || '(none)' }),
+      ),
+      h('div', { class: 'handoff-field' },
+        h('span', { class: 'handoff-label', text: 'Accepted Retro Items' }),
+        h('ol', { class: 'handoff-items' },
+          handoff.accepted.map((item) => h('li', { class: 'handoff-item' },
+            h('p', { class: 'handoff-item-title', text: item.title }),
+            h('p', { class: 'handoff-item-finding', text: `Finding: ${item.finding}` }),
+            h('p', { class: 'handoff-item-fix', text: `Final fix: ${item.finalFix}` }),
+          )),
+        ),
+      ),
+      h('div', { class: 'handoff-field' },
+        h('span', { class: 'handoff-label', text: 'Remarks' }),
+        h('p', { class: 'handoff-remarks', text: record.remarks && record.remarks.trim() ? record.remarks.trim() : 'No Remarks.' }),
+      ),
+    );
+  }
+
+  function buildHandoffPanel(record) {
+    const handoff = record.handoff;
+    return h('section', { class: 'handoff-panel', 'aria-label': 'Retro Handoff' },
+      h('div', { class: 'handoff-head' },
+        h('div', { class: 'handoff-head-text' },
+          h('h3', { class: 'handoff-title', text: 'Retro Handoff' }),
+          h('p', { class: 'handoff-meta', text: `Generated for a fresh fixing Draft Session · ${handoff.acceptedCount} accepted ${plural(handoff.acceptedCount, 'item')} · ${handoff.skippedCount} skipped excluded` }),
+        ),
+        h('button', {
+          class: 'btn btn-primary btn-small open-draft-btn',
+          type: 'button',
+          text: 'Open fixing Draft Session',
+          on: { click: () => openDraftSessionOverlay(record) },
+        }),
+      ),
+      buildHandoffFields(record),
+    );
+  }
+
+  // ---------- foldable section list + rows ----------
+
+  function buildFoldSection(variant, key, label, entries) {
+    const expanded = Boolean(state.expanded[key]);
+    const pendingCount = entries.filter((entry) => entry.status === 'Pending').length;
+    const head = h('button', {
+      class: 'fold-head',
+      type: 'button',
+      'aria-expanded': String(expanded),
+      on: {
+        click: () => toggleFoldSection(key),
+      },
+    },
+      h('span', { class: 'fold-chevron', 'aria-hidden': 'true', text: expanded ? '▾' : '▸' }),
+      h('span', { class: 'fold-title', text: label }),
+      pendingCount > 0 ? h('span', { class: 'fold-pending-dot', title: `${pendingCount} pending`, 'aria-label': `${pendingCount} pending` }) : null,
+      h('span', { class: 'fold-count', text: String(entries.length) }),
+    );
+    const list = expanded
+      ? h('div', { class: 'fold-list', role: 'list' }, entries.map((entry) => buildRow(variant, entry)))
+      : null;
+    return h('section', { class: `fold-section fold-${key}${expanded ? ' is-open' : ''}` }, head, list);
+  }
+
+  function buildRow(variant, entry) {
+    if (variant === 'A') return buildRowA(entry);
+    if (variant === 'B') return buildRowB(entry);
+    return buildRowC(entry);
+  }
+
+  function buildRowA(entry) {
+    const selected = state.selectedId === entry.id;
+    return h('button', {
+      class: `questionnaire-row${selected ? ' selected' : ''}${entry.status === 'Pending' ? ' pending' : ''}${entry.kind === 'retro' ? ' retro-row' : ''}`,
+      type: 'button',
+      'aria-pressed': String(selected),
+      'data-entry-id': entry.id,
+      on: { click: () => selectEntry(entry.id) },
+    },
+      h('span', { class: 'questionnaire-row-top' },
+        entry.status === 'Pending' ? h('span', { class: 'pending-dot-row', 'aria-hidden': 'true' }) : null,
+        statusPill(entry.status),
+        h('span', { class: 'questionnaire-row-time', text: entry.timestamp }),
+      ),
+      h('span', { class: 'questionnaire-row-snippet', text: entry.snippet }),
+      h('span', { class: 'questionnaire-row-meta', text: entry.meta }),
+    );
+  }
+
+  function buildRowB(entry) {
+    const selected = state.selectedId === entry.id;
+    return h('button', {
+      class: `b-row status-${entry.status.toLowerCase()}${selected ? ' selected' : ''}`,
+      type: 'button',
+      'aria-pressed': String(selected),
+      'data-entry-id': entry.id,
+      on: { click: () => selectEntry(entry.id) },
+    },
+      h('span', { class: 'b-row-top' },
+        entry.status === 'Pending' ? h('span', { class: 'pending-dot-row', 'aria-hidden': 'true' }) : null,
+        statusPill(entry.status),
+        h('span', { class: 'b-row-time', text: entry.timestamp }),
+      ),
+      h('span', { class: 'b-row-snippet', text: entry.snippet }),
+      h('span', { class: 'b-row-meta', text: entry.meta }),
+    );
+  }
+
+  function buildRowC(entry) {
+    const selected = state.selectedId === entry.id;
+    return h('button', {
+      class: `c-row status-${entry.status.toLowerCase()}${selected ? ' selected' : ''}`,
+      type: 'button',
+      'aria-pressed': String(selected),
+      'data-entry-id': entry.id,
+      on: { click: () => selectEntry(entry.id) },
+    },
+      h('span', { class: 'c-row-dot', 'aria-hidden': 'true' }),
+      h('span', { class: 'c-row-main' },
+        h('span', { class: 'c-row-top' },
+          entry.status === 'Pending' ? h('span', { class: 'pending-dot-row', 'aria-hidden': 'true' }) : null,
+          statusPill(entry.status),
+          h('span', { class: 'c-row-time', text: entry.timestamp }),
+        ),
+        h('span', { class: 'c-row-snippet', text: entry.snippet }),
+      ),
+    );
+  }
+
+  function selectEntry(id) {
+    state.selectedId = id;
+    if (state.activeTab !== 'questions') state.activeTab = 'questions';
+    const entry = findEntryById(id);
+    if (entry) {
+      if (entry.kind === 'questionnaire') state.expanded.questionnaires = true;
+      else state.expanded.retros = true;
+    }
+    render();
+  }
+
+  // ---------- variant A ----------
+
+  function renderQuestionsA() {
+    const qEntries = questionnaireEntries();
+    const rEntries = retroEntries();
+    const rail = h('aside', { class: 'questions-rail', 'aria-label': 'Questions' },
+      h('div', { class: 'questions-rail-head' },
+        h('span', { class: 'questions-rail-label', text: 'Questions' }),
+        h('span', { class: 'questions-rail-count', text: String(qEntries.length + rEntries.length) }),
+      ),
+      h('div', { class: 'questions-rail-scroll' },
+        buildFoldSection('A', 'questionnaires', 'Questionnaires', qEntries),
+        buildFoldSection('A', 'retros', 'Retros', rEntries),
+      ),
+    );
+    const entry = selectedEntryFrom(qEntries, rEntries);
+    const column = h('div', { class: 'questions-detail-column' });
+    if (!entry) {
+      column.append(emptyDetail());
+    } else if (entry.kind === 'retro') {
+      column.append(entry.pending ? buildPendingRetroA(entry.pendingObj) : buildRetroRecordA(entry.record));
+    } else {
+      column.append(buildQuestionnaireDetail(entry));
+    }
+    return h('div', { class: 'questions-pane variant-a' }, rail, h('div', { class: 'questions-detail' }, column));
+  }
+
+  function buildPendingRetroA(pending) {
+    const wrap = h('div', { class: 'questionnaire-detail pending-retro-detail' }, buildPendingRetroHead(pending));
+    pending.items.forEach((item, index) => {
+      const accepted = isRetroItemAccepted(pending, index);
+      const textarea = h('textarea', {
+        class: 'questionnaire-answer-input',
+        rows: 2,
+        placeholder: RETRO_PLACEHOLDER,
+        'aria-label': `Accepted fix for Retro Item ${index + 1}: ${item.title}`,
+        'data-answer-index': String(index),
+        value: (pending.draft.answers || [])[index] || '',
+        on: { input: (event) => { pending.draft.answers[index] = event.target.value; refreshLive(); } },
+      });
+      wrap.append(h('section', {
+        class: `questionnaire-question retro-item-card ${accepted ? 'accepted' : 'skipped'}`,
+        'data-role': 'item-card',
+        'data-item-index': String(index),
+      },
+        h('div', { class: 'retro-item-top' },
+          h('p', { class: 'questionnaire-question-number', text: pad2(index + 1) }),
+          buildItemStateBadge(index),
+        ),
+        h('p', { class: 'questionnaire-prompt', text: item.title }),
+        h('p', { class: 'retro-finding', text: item.finding }),
+        buildItemOriginNotes(item),
+        item.recommendation ? buildRecommendationCard(item, index) : h('p', { class: 'no-reco-note', text: 'No recommendation given.' }),
+        textarea,
+      ));
+    });
+    wrap.append(buildAdditionsSection(), buildRemarksField(), buildPendingFooter());
+    return wrap;
+  }
+
+  function buildRetroRecordA(record) {
+    const wrap = h('div', { class: `questionnaire-detail retro-record retro-status-${record.status.toLowerCase()}` }, buildRetroRecordHead(record));
+    if (record.status === 'Submitted') {
+      wrap.append(buildAcceptedReadOnly(record), buildHandoffPanel(record));
+    } else if (record.status === 'Redone') {
+      wrap.append(buildRedoneReadOnly(record));
+      const link = buildFollowUpButton(record);
+      if (link) wrap.append(link);
+    } else {
+      wrap.append(buildClosedSummary(record));
+    }
+    return wrap;
+  }
+
+  // ---------- variant B ----------
+
+  function renderQuestionsB() {
+    const qEntries = questionnaireEntries();
+    const rEntries = retroEntries();
+    const rail = h('aside', { class: 'b-rail', 'aria-label': 'Questions inbox' },
+      h('div', { class: 'b-rail-head' },
+        h('span', { class: 'b-rail-kicker', text: 'Questions tab' }),
+        h('div', { class: 'b-rail-title', text: 'Triage inbox' }),
+        h('div', { class: 'b-rail-sub', text: `${qEntries.length + rEntries.length} records · pending first` }),
+      ),
+      h('div', { class: 'b-rail-scroll' },
+        buildFoldSection('B', 'questionnaires', 'Questionnaires', qEntries),
+        buildFoldSection('B', 'retros', 'Retros', rEntries),
+      ),
+    );
+    const entry = selectedEntryFrom(qEntries, rEntries);
+    let main;
+    if (!entry) {
+      main = h('div', { class: 'b-main' }, h('div', { class: 'b-scroll' }, emptyDetail()));
+    } else if (entry.kind === 'retro') {
+      main = entry.pending ? buildPendingRetroB(entry.pendingObj) : buildRetroRecordB(entry.record);
+    } else {
+      main = h('div', { class: 'b-main' }, h('div', { class: 'b-scroll' }, buildQuestionnaireDetail(entry)));
+    }
+    return h('div', { class: 'questions-pane variant-b' }, rail, main);
+  }
+
+  function buildBProgress(pending) {
+    const counts = retroCounts(pending);
+    const total = pending.items.length || 1;
+    const pct = Math.round((counts.accepted / total) * 100);
+    return [
+      h('div', { class: 'b-progress-top' },
+        h('span', { class: 'b-progress-count accepted', text: `${counts.accepted} accepted` }),
+        h('span', { class: 'b-progress-count skipped', text: `${counts.skipped} skipped` }),
+        counts.additions > 0
+          ? h('span', { class: 'b-progress-count additions', text: `${counts.additions} ${plural(counts.additions, 'addition')}` })
+          : null,
+      ),
+      h('div', { class: 'b-progress-track' },
+        h('span', { class: 'b-progress-fill', style: `width:${pct}%` }),
+      ),
+    ];
+  }
+
+  function buildRetroCardB(pending, item, index) {
+    const accepted = isRetroItemAccepted(pending, index);
+    const key = `${pending.id}:${item.id}`;
+    const closed = state.ui.closedBItems.has(key);
+    const bodyId = `b-card-body-${pending.id}-${index}`;
+    const answerId = `b-answer-${pending.id}-${index}`;
+    const chevron = h('span', { class: 'b-chevron', 'aria-hidden': 'true', text: closed ? '▸' : '▾' });
+    const body = h('div', { class: 'b-card-body', id: bodyId, hidden: closed },
+      h('p', { class: 'retro-finding', text: item.finding }),
+      buildItemOriginNotes(item),
+      item.recommendation ? buildRecommendationCard(item, index) : h('p', { class: 'no-reco-note', text: 'No recommendation given.' }),
+      h('label', { class: 'field-label', for: answerId, text: 'Accepted fix — leave blank to skip' }),
+      h('textarea', {
+        id: answerId,
+        class: 'questionnaire-answer-input',
+        rows: 2,
+        placeholder: RETRO_PLACEHOLDER,
+        'data-answer-index': String(index),
+        value: (pending.draft.answers || [])[index] || '',
+        on: { input: (event) => { pending.draft.answers[index] = event.target.value; refreshLive(); } },
+      }),
+    );
+    const head = h('button', {
+      class: 'b-card-head',
+      type: 'button',
+      'aria-expanded': String(!closed),
+      'aria-controls': bodyId,
+      on: {
+        click: () => {
+          if (state.ui.closedBItems.has(key)) state.ui.closedBItems.delete(key);
+          else state.ui.closedBItems.add(key);
+          const nowClosed = state.ui.closedBItems.has(key);
+          body.hidden = nowClosed;
+          head.setAttribute('aria-expanded', String(!nowClosed));
+          chevron.textContent = nowClosed ? '▸' : '▾';
+        },
+      },
+    },
+      h('span', { class: 'b-card-num', text: pad2(index + 1) }),
+      h('span', { class: 'b-card-title', text: item.title }),
+      buildItemStateBadge(index),
+      chevron,
+    );
+    return h('article', {
+      class: `b-card ${accepted ? 'accepted' : 'skipped'}`,
+      'data-role': 'item-card',
+      'data-item-index': String(index),
+    }, head, body);
+  }
+
+  function buildPendingRetroB(pending) {
+    const counts = retroCounts(pending);
+    const scroll = h('div', { class: 'b-scroll', id: 'b-scroll' },
+      h('header', { class: 'b-banner pending-retro-banner' },
+        h('div', { class: 'b-banner-top' },
+          h('span', { class: 'questionnaire-pending-dot', 'aria-hidden': 'true' }),
+          h('h2', { class: 'b-banner-title', text: 'Pending Retro' }),
+          h('span', { class: 'questionnaire-detail-time', text: pending.createdAt }),
+        ),
+        pending.context ? h('p', { class: 'b-banner-context', text: pending.context }) : null,
+        buildFollowUpNote(pending),
+        h('div', { class: 'b-progress', id: 'b-progress' }, buildBProgress(pending)),
+      ),
+      h('div', { class: 'b-cards' }, pending.items.map((item, index) => buildRetroCardB(pending, item, index))),
+      buildAdditionsSection(),
+      buildRemarksField(),
+    );
+    const footer = h('footer', { class: 'b-footer' },
+      h('span', { class: 'submit-hint', 'data-role': 'submit-hint', text: footerHint(counts) }),
+      h('div', { class: 'b-footer-actions' },
+        h('button', { class: 'btn', type: 'button', text: 'Dismiss', on: { click: handleRetroDismiss } }),
+        h('button', { class: 'btn btn-redo', type: 'button', text: 'Submit & redo', on: { click: handleRetroRedo } }),
+        h('button', {
+          class: 'btn btn-primary',
+          type: 'button',
+          text: 'Submit',
+          disabled: counts.reasons.length > 0,
+          'data-role': 'submit-btn',
+          on: { click: handleRetroSubmit },
+        }),
+      ),
+    );
+    return h('div', { class: 'b-main pending-retro-b' }, scroll, footer);
+  }
+
+  function buildRetroRecordB(record) {
+    const head = h('header', { class: 'b-banner retro-record-banner' },
+      h('div', { class: 'b-banner-top' },
+        statusPill(record.status),
+        h('h2', { class: 'b-banner-title', text: 'Retro' }),
+        h('span', { class: 'questionnaire-detail-time', text: record.resolvedAt || record.createdAt }),
+      ),
+      record.context ? h('p', { class: 'b-banner-context', text: record.context }) : null,
+      h('p', { class: 'questionnaire-readonly-flag', text: readOnlyFlag(record) }),
+      h('p', { class: `questionnaire-record-note ${record.status.toLowerCase()}`, text: recordStatusNote(record) }),
+    );
+    const scroll = h('div', { class: 'b-scroll' }, head);
+    if (record.status === 'Submitted') {
+      const accepted = acceptedFromRecord(record);
+      scroll.append(h('div', { class: 'b-readout' }, accepted.map((item, index) => h('article', { class: 'b-readout-card accepted' },
+        h('p', { class: 'questionnaire-record-prompt' },
+          h('span', { class: 'record-item-num', text: `${pad2(index + 1)} ` }),
+          item.title,
+        ),
+        h('p', { class: 'questionnaire-record-finding', text: `Finding: ${item.finding}` }),
+        h('div', { class: 'questionnaire-record-answer accepted' },
+          h('span', { class: 'questionnaire-record-answer-label', text: 'Final fix' }),
+          h('p', { class: 'pre-wrap', text: item.finalFix }),
+        ),
+      ))));
+      if (record.handoff && record.handoff.skippedCount > 0) {
+        scroll.append(h('p', { class: 'skipped-excluded-note', text: `${record.handoff.skippedCount} skipped ${plural(record.handoff.skippedCount, 'Retro Item')} excluded from the handoff.` }));
+      }
+      if (record.remarks && record.remarks.trim()) {
+        scroll.append(h('div', { class: 'questionnaire-record-remarks' },
+          h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+          h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+        ));
+      } else {
+        scroll.append(h('p', { class: 'record-empty-remarks', text: 'No Remarks.' }));
+      }
+      scroll.append(buildHandoffPanel(record));
+      const footer = h('footer', { class: 'b-footer' },
+        h('span', { class: 'submit-hint', text: `Retro Handoff ready · ${record.handoff.acceptedCount} accepted ${plural(record.handoff.acceptedCount, 'item')} · ${PROJECT.branch}` }),
+        h('div', { class: 'b-footer-actions' },
+          h('button', { class: 'btn btn-primary', type: 'button', text: 'Open fixing Draft Session', on: { click: () => openDraftSessionOverlay(record) } }),
+        ),
+      );
+      return h('div', { class: 'b-main' }, scroll, footer);
+    }
+    if (record.status === 'Redone') {
+      scroll.append(buildRedoneReadOnly(record));
+      const target = record.followUpId ? findEntryById(record.followUpId) : null;
+      if (target) {
+        const footer = h('footer', { class: 'b-footer' },
+          h('span', { class: 'submit-hint', text: 'Sent back with Submit & redo — no Retro Handoff was written.' }),
+          h('div', { class: 'b-footer-actions' },
+            h('button', { class: 'btn', type: 'button', text: `Open follow-up ${entryLabel(target)}`, on: { click: () => selectEntry(target.id) } }),
+          ),
+        );
+        return h('div', { class: 'b-main' }, scroll, footer);
+      }
+      return h('div', { class: 'b-main' }, scroll);
+    }
+    scroll.append(buildClosedSummary(record));
+    return h('div', { class: 'b-main' }, scroll);
+  }
+
+  // ---------- variant C ----------
+
+  function renderQuestionsC() {
+    const qEntries = questionnaireEntries();
+    const rEntries = retroEntries();
+    const rail = h('aside', { class: 'c-rail', 'aria-label': 'Questions timeline' },
+      h('div', { class: 'c-rail-head' },
+        h('span', { class: 'c-rail-label', text: 'Questions timeline' }),
+        h('span', { class: 'c-rail-count', text: String(qEntries.length + rEntries.length) }),
+      ),
+      h('div', { class: 'c-rail-scroll' },
+        buildFoldSection('C', 'questionnaires', 'Questionnaires', qEntries),
+        buildFoldSection('C', 'retros', 'Retros', rEntries),
+      ),
+    );
+    const entry = selectedEntryFrom(qEntries, rEntries);
+    let middle;
+    let preview = null;
+    if (!entry) {
+      middle = h('div', { class: 'c-middle c-middle-single' }, emptyDetail());
+    } else if (entry.kind === 'retro') {
+      if (entry.pending) {
+        const parts = buildPendingRetroC(entry.pendingObj);
+        middle = parts.middle;
+        preview = parts.preview;
+      } else {
+        const parts = buildRetroRecordC(entry.record);
+        middle = parts.middle;
+        preview = parts.preview;
+      }
+    } else {
+      middle = h('div', { class: 'c-middle c-middle-single' },
+        h('div', { class: 'c-single-column' }, buildQuestionnaireDetail(entry)),
+      );
+    }
+    const nodes = [rail, middle];
+    if (preview) nodes.push(preview);
+    return h('div', { class: `questions-pane variant-c${preview ? '' : ' no-preview'}` }, nodes);
+  }
+
+  function buildLedgerRowC(pending, item, index) {
+    const accepted = isRetroItemAccepted(pending, index);
+    const recBlock = item.recommendation
+      ? h('div', { class: 'ledger-rec-row' },
+          h('details', { class: 'ledger-rec', open: true },
+            h('summary', { class: 'ledger-rec-summary', text: 'Recommendation' }),
+            h('p', { class: 'ledger-rec-text', text: item.recommendation }),
+          ),
+          h('button', {
+            class: 'btn btn-small questionnaire-use-recommendation',
+            type: 'button',
+            text: 'Use recommendation',
+            on: { click: () => applyRetroRecommendation(index) },
+          }),
+        )
+      : h('p', { class: 'no-reco-note', text: 'No recommendation given.' });
+    return h('section', {
+      class: `c-ledger-row ${accepted ? 'accepted' : 'skipped'}`,
+      'data-role': 'item-card',
+      'data-item-index': String(index),
+    },
+      h('div', { class: 'c-ledger-num', text: pad2(index + 1) }),
+      h('div', { class: 'c-ledger-body' },
+        h('div', { class: 'c-ledger-top' },
+          h('h3', { class: 'c-ledger-title', text: item.title }),
+          buildItemStateBadge(index),
+        ),
+        h('p', { class: 'retro-finding', text: item.finding }),
+        buildItemOriginNotes(item),
+        recBlock,
+        h('textarea', {
+          class: 'questionnaire-answer-input ledger-answer',
+          rows: 2,
+          placeholder: 'Accepted fix — blank skips this item…',
+          'aria-label': `Accepted fix for Retro Item ${index + 1}: ${item.title}`,
+          'data-answer-index': String(index),
+          value: (pending.draft.answers || [])[index] || '',
+          on: { input: (event) => { pending.draft.answers[index] = event.target.value; refreshLive(); } },
+        }),
+      ),
+    );
+  }
+
+  function buildCStats(stats) {
+    return h('div', { class: 'c-stats' },
+      h('div', { class: 'c-stat accepted' }, h('strong', { text: String(stats.accepted) }), h('span', { text: 'Accepted' })),
+      h('div', { class: 'c-stat skipped' }, h('strong', { text: String(stats.skipped) }), h('span', { text: 'Skipped' })),
+      h('div', { class: 'c-stat additions' }, h('strong', { text: String(stats.additions) }), h('span', { text: 'Additions' })),
+      h('div', { class: 'c-stat remarks' }, h('strong', { text: String(stats.remarksLen) }), h('span', { text: 'Remarks chars' })),
+    );
+  }
+
+  function buildCPreviewContent(pending) {
+    const counts = retroCounts(pending);
+    const previewPrompt = buildHandoffData(pending.context, pending.items, pending.draft.answers, pending.draft.remarks).resumePrompt;
+    const warnings = [];
+    if (counts.additions > 0) {
+      warnings.push(`${counts.additions} Retro ${plural(counts.additions, 'Addition')} present — not part of the handoff; Submit & redo sends ${counts.additions === 1 ? 'it' : 'them'} to the agent first.`);
+    }
+    if (counts.accepted === 0) warnings.push('No accepted items yet — accept at least one Retro Item to enable Submit and complete the Retro Handoff.');
+    return [
+      h('div', { class: 'c-preview-head' },
+        h('span', { class: 'c-preview-eyebrow', text: 'Handoff preview / state' }),
+        h('h3', { class: 'c-preview-title', text: 'Retro Handoff preview' }),
+      ),
+      h('div', { class: 'c-preview-scroll' },
+        buildCStats(counts),
+        h('div', { class: 'c-preview-section' },
+          h('span', { class: 'c-preview-label', text: 'Resume prompt (live)' }),
+          h('pre', { class: 'c-prompt-preview', text: previewPrompt }),
+        ),
+        warnings.length > 0
+          ? h('p', { class: 'c-preview-warning', text: warnings.join(' ') })
+          : h('p', { class: 'c-preview-ok', text: `Ready — ${counts.accepted} accepted ${plural(counts.accepted, 'item')} will go into the Retro Handoff.` }),
+      ),
+      h('div', { class: 'c-preview-actions' },
+        h('span', { class: 'submit-hint', 'data-role': 'submit-hint', text: footerHint(counts) }),
+        h('div', { class: 'c-action-row' },
+          h('button', { class: 'btn', type: 'button', text: 'Dismiss', on: { click: handleRetroDismiss } }),
+          h('button', { class: 'btn btn-redo', type: 'button', text: 'Submit & redo', on: { click: handleRetroRedo } }),
+        ),
+        h('button', {
+          class: 'btn btn-primary c-submit-btn',
+          type: 'button',
+          text: 'Submit',
+          disabled: counts.reasons.length > 0,
+          'data-role': 'submit-btn',
+          on: { click: handleRetroSubmit },
+        }),
+      ),
+    ];
+  }
+
+  function buildPendingRetroC(pending) {
+    const middle = h('div', { class: 'c-middle', id: 'c-middle' },
+      h('header', { class: 'c-head' },
+        h('div', { class: 'c-head-top' },
+          h('span', { class: 'questionnaire-pending-dot', 'aria-hidden': 'true' }),
+          h('h2', { class: 'c-head-title', text: 'Pending Retro' }),
+          h('span', { class: 'questionnaire-detail-time', text: pending.createdAt }),
+        ),
+        pending.context ? h('p', { class: 'c-head-context', text: pending.context }) : null,
+        buildFollowUpNote(pending),
+      ),
+      h('div', { class: 'c-ledger' }, pending.items.map((item, index) => buildLedgerRowC(pending, item, index))),
+      buildAdditionsSection(),
+      buildRemarksField(),
+    );
+    const preview = h('aside', { class: 'c-preview', id: 'c-preview', 'aria-label': 'Handoff preview and state' }, buildCPreviewContent(pending));
+    return { middle, preview };
+  }
+
+  function buildCRecordMiddleBody(record) {
+    if (record.status === 'Submitted') {
+      const accepted = acceptedFromRecord(record);
+      const nodes = [
+        h('div', { class: 'record-section-label', text: 'Accepted Retro Items' }),
+        h('div', { class: 'c-ledger' }, accepted.map((item, index) => h('section', { class: 'c-ledger-row accepted' },
+          h('div', { class: 'c-ledger-num', text: pad2(index + 1) }),
+          h('div', { class: 'c-ledger-body' },
+            h('h3', { class: 'c-ledger-title', text: item.title }),
+            h('p', { class: 'retro-finding', text: `Finding: ${item.finding}` }),
+            h('div', { class: 'questionnaire-record-answer accepted' },
+              h('span', { class: 'questionnaire-record-answer-label', text: 'Final fix' }),
+              h('p', { class: 'pre-wrap', text: item.finalFix }),
+            ),
+          ),
+        ))),
+      ];
+      if (record.handoff && record.handoff.skippedCount > 0) {
+        nodes.push(h('p', { class: 'skipped-excluded-note', text: `${record.handoff.skippedCount} skipped ${plural(record.handoff.skippedCount, 'Retro Item')} excluded from the handoff.` }));
+      }
+      if (record.remarks && record.remarks.trim()) {
+        nodes.push(h('div', { class: 'questionnaire-record-remarks' },
+          h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+          h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+        ));
+      } else {
+        nodes.push(h('p', { class: 'record-empty-remarks', text: 'No Remarks.' }));
+      }
+      return nodes;
+    }
+    if (record.status === 'Redone') {
+      const rows = record.items.map((item, index) => {
+        const fix = String((record.answers || [])[index] || '').trim();
+        return h('section', { class: `c-ledger-row ${fix ? 'accepted' : 'skipped'}` },
+          h('div', { class: 'c-ledger-num', text: pad2(index + 1) }),
+          h('div', { class: 'c-ledger-body' },
+            h('h3', { class: 'c-ledger-title', text: item.title }),
+            h('p', { class: 'retro-finding', text: `Finding: ${item.finding}` }),
+            fix
+              ? h('div', { class: 'questionnaire-record-answer accepted' },
+                  h('span', { class: 'questionnaire-record-answer-label', text: 'Sent back fix' }),
+                  h('p', { class: 'pre-wrap', text: fix }),
+                )
+              : h('div', { class: 'questionnaire-record-answer blank', text: 'Skipped — left blank and sent back as skipped.' }),
+          ),
+        );
+      });
+      const nodes = [
+        h('div', { class: 'record-section-label', text: 'Items sent back with Submit & redo' }),
+        h('div', { class: 'c-ledger' }, rows),
+      ];
+      if ((record.additions || []).length > 0) {
+        nodes.push(h('div', { class: 'record-additions' },
+          h('span', { class: 'record-section-label', text: 'Your additions — sent for investigation' }),
+          record.additions.map((addition) => h('div', { class: 'record-addition' },
+            h('span', { class: 'addition-tag', text: 'to investigate — not part of handoff' }),
+            h('p', { class: 'record-addition-desc', text: addition.description || '(untitled addition)' }),
+            addition.note ? h('p', { class: 'record-addition-note', text: `Note: ${addition.note}` }) : null,
+          )),
+        ));
+      }
+      if (record.remarks && record.remarks.trim()) {
+        nodes.push(h('div', { class: 'questionnaire-record-remarks' },
+          h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+          h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+        ));
+      }
+      return nodes;
+    }
+    return [
+      h('div', { class: 'record-section-label', text: record.status === 'Stale' ? 'Retro Items (never answered)' : 'Retro Items (dismissed without answers)' }),
+      h('div', { class: 'c-ledger' }, record.items.map((item, index) => h('section', { class: 'c-ledger-row skipped' },
+        h('div', { class: 'c-ledger-num', text: pad2(index + 1) }),
+        h('div', { class: 'c-ledger-body' },
+          h('h3', { class: 'c-ledger-title', text: item.title }),
+          h('p', { class: 'retro-finding', text: `Finding: ${item.finding}` }),
+        ),
+      ))),
+    ];
+  }
+
+  function buildCRecordPreview(record) {
+    const acceptedCount = record.status === 'Submitted'
+      ? record.handoff.acceptedCount
+      : (record.answers || []).filter((answer) => String(answer || '').trim().length > 0).length;
+    const stats = record.status === 'Submitted'
+      ? {
+          accepted: record.handoff.acceptedCount,
+          skipped: record.handoff.skippedCount,
+          additions: 0,
+          remarksLen: (record.remarks || '').length,
+        }
+      : record.status === 'Redone'
+        ? {
+            accepted: acceptedCount,
+            skipped: record.items.length - acceptedCount,
+            additions: (record.additions || []).length,
+            remarksLen: (record.remarks || '').length,
+          }
+        : {
+            accepted: 0,
+            skipped: record.items.length,
+            additions: 0,
+            remarksLen: 0,
+          };
+    const title = record.status === 'Submitted' ? 'Retro Handoff' : `${record.status} Retro state`;
+    const scrollChildren = [buildCStats(stats)];
+    if (record.status === 'Submitted') {
+      scrollChildren.push(buildHandoffFields(record));
+      scrollChildren.push(h('p', { class: 'c-preview-ok', text: `Written for Project ${PROJECT.name} · ${PROJECT.branch}.` }));
+    } else if (record.status === 'Redone') {
+      scrollChildren.push(h('p', { class: 'c-preview-warning', text: 'No Retro Handoff was written — this record was sent back to the agent with Submit & redo.' }));
+    } else {
+      scrollChildren.push(h('p', { class: 'c-preview-warning', text: `No Retro Handoff — ${record.status.toLowerCase()} without a submission.` }));
+    }
+    let actionNodes;
+    if (record.status === 'Submitted') {
+      actionNodes = [
+        h('button', {
+          class: 'btn btn-primary c-submit-btn',
+          type: 'button',
+          text: 'Open fixing Draft Session',
+          on: { click: () => openDraftSessionOverlay(record) },
+        }),
+      ];
+    } else if (record.status === 'Redone') {
+      const target = record.followUpId ? findEntryById(record.followUpId) : null;
+      actionNodes = target
+        ? [
+            h('span', { class: 'submit-hint', text: 'Follow-up after Submit & redo' }),
+            h('button', {
+              class: 'btn c-submit-btn',
+              type: 'button',
+              text: `Open follow-up ${entryLabel(target)}`,
+              on: { click: () => selectEntry(target.id) },
+            }),
+          ]
+        : [h('span', { class: 'submit-hint', text: 'No follow-up record in this prototype state.' })];
+    } else {
+      actionNodes = [h('span', { class: 'submit-hint', text: record.status === 'Stale' ? 'Stale — superseded while pending.' : 'Dismissed — no handoff written.' })];
+    }
+    return h('aside', { class: 'c-preview', 'aria-label': 'Retro Handoff state' },
+      h('div', { class: 'c-preview-head' },
+        h('span', { class: 'c-preview-eyebrow', text: 'Handoff preview / state' }),
+        h('h3', { class: 'c-preview-title', text: title }),
+      ),
+      h('div', { class: 'c-preview-scroll' }, scrollChildren),
+      h('div', { class: 'c-preview-actions' }, actionNodes),
+    );
+  }
+
+  function buildRetroRecordC(record) {
+    const middle = h('div', { class: 'c-middle' },
+      h('header', { class: 'c-head' },
+        h('div', { class: 'c-head-top' },
+          statusPill(record.status),
+          h('h2', { class: 'c-head-title', text: 'Retro' }),
+          h('span', { class: 'questionnaire-detail-time', text: record.resolvedAt || record.createdAt }),
+        ),
+        record.context ? h('p', { class: 'c-head-context', text: record.context }) : null,
+        h('p', { class: 'questionnaire-readonly-flag', text: readOnlyFlag(record) }),
+        h('p', { class: `questionnaire-record-note ${record.status.toLowerCase()}`, text: recordStatusNote(record) }),
+      ),
+      buildCRecordMiddleBody(record),
+    );
+    return { middle, preview: buildCRecordPreview(record) };
+  }
+
+  // ---------- questionnaires (shared detail) ----------
+
+  function buildQuestionnaireDetail(entry) {
+    if (entry.pending) return buildPendingQuestionnaire(entry.pendingObj);
+    return buildQuestionnaireRecord(entry.record);
+  }
+
+  function buildPendingQuestionnaire(pending) {
+    const draft = pending.draft;
+    const wrap = h('div', { class: 'questionnaire-detail pending-questionnaire-detail' },
+      h('header', { class: 'questionnaire-detail-head' },
+        h('div', { class: 'questionnaire-detail-title' },
+          h('span', { class: 'questionnaire-pending-dot', 'aria-hidden': 'true' }),
+          h('span', { text: 'Pending Questionnaire' }),
+          h('span', { class: 'questionnaire-detail-time', text: pending.createdAt }),
+        ),
+        pending.context ? h('p', { class: 'questionnaire-context-note', text: pending.context }) : null,
+      ),
+    );
+    pending.questions.forEach((question, index) => {
+      const textarea = h('textarea', {
+        class: 'questionnaire-answer-input',
+        rows: 2,
+        placeholder: QUESTIONNAIRE_PLACEHOLDER,
+        'aria-label': `Answer to question ${index + 1}: ${question.prompt}`,
+        'data-q-answer-index': String(index),
+        value: draft.answers[index] || '',
+        on: { input: (event) => { draft.answers[index] = event.target.value; refreshLive(); } },
+      });
+      const block = h('section', { class: 'questionnaire-question' },
+        h('p', { class: 'questionnaire-question-number', text: pad2(index + 1) }),
+        h('p', { class: 'questionnaire-prompt', text: question.prompt }),
+      );
+      if (question.recommendation) {
+        block.append(h('div', { class: 'questionnaire-recommendation' },
+          h('div', { class: 'questionnaire-recommendation-main' },
+            h('span', { class: 'questionnaire-recommendation-label', text: 'Recommendation' }),
+            h('p', { class: 'questionnaire-recommendation-text', text: question.recommendation }),
+          ),
+          h('button', {
+            class: 'btn btn-small questionnaire-use-recommendation',
+            type: 'button',
+            text: 'Use recommendation',
+            on: { click: () => applyQuestionnaireRecommendation(index) },
+          }),
+        ));
+      }
+      block.append(textarea);
+      wrap.append(block);
+    });
+    const remarksId = `pending-q-remarks-${pending.id}`;
+    wrap.append(h('div', { class: 'questionnaire-remarks' },
+      h('label', { class: 'questionnaire-remarks-label', for: remarksId, text: 'Remarks' }),
+      h('textarea', {
+        id: remarksId,
+        class: 'questionnaire-remarks-input',
+        rows: 2,
+        placeholder: 'Anything else about this Questionnaire (optional)…',
+        value: draft.remarks || '',
+        on: { input: (event) => { draft.remarks = event.target.value; refreshLive(); } },
+      }),
+    ));
+    wrap.append(h('footer', { class: 'questionnaire-detail-footer' },
+      h('button', { class: 'btn questionnaire-dismiss', type: 'button', text: 'Dismiss', on: { click: handleQuestionnaireDismiss } }),
+      h('button', { class: 'btn btn-primary questionnaire-submit', type: 'button', text: 'Submit', on: { click: handleQuestionnaireSubmit } }),
+    ));
+    return wrap;
+  }
+
+  function applyQuestionnaireRecommendation(index) {
+    const pending = state.questionnaires.pending;
+    if (!pending) return;
+    const question = pending.questions[index];
+    if (!question || !question.recommendation) return;
+    const text = question.recommendation.trim();
+    pending.draft.answers[index] = text;
+    const textarea = document.querySelector(`[data-q-answer-index="${index}"]`);
+    if (textarea) {
+      textarea.value = text;
+      textarea.focus();
+      textarea.setSelectionRange(text.length, text.length);
+    }
+    refreshLive();
+  }
+
+  function buildQuestionnaireRecord(record) {
+    const head = h('header', { class: 'questionnaire-detail-head' },
+      h('div', { class: 'questionnaire-detail-title' },
+        statusPill(record.status),
+        h('span', { class: 'record-kind-label', text: 'Questionnaire' }),
+        h('span', { class: 'questionnaire-detail-time', text: record.resolvedAt || record.createdAt }),
+      ),
+      record.context ? h('p', { class: 'questionnaire-context-note', text: record.context }) : null,
+      h('p', { class: 'questionnaire-readonly-flag', text: `Read-only record · ${record.questions.length} ${plural(record.questions.length, 'question')}` }),
+      record.status === 'Stale' ? h('p', { class: 'questionnaire-record-note stale', text: 'Superseded — the Session ended while this Questionnaire was pending.' }) : null,
+      record.status === 'Dismissed' ? h('p', { class: 'questionnaire-record-note dismissed', text: 'Dismissed — you skipped it without answering.' }) : null,
+    );
+    const list = h('ol', { class: 'questionnaire-record-list' }, record.questions.map((question, index) => {
+      const item = h('li', { class: 'questionnaire-record-item' },
+        h('p', { class: 'questionnaire-record-prompt' },
+          h('span', { class: 'record-item-num', text: `${pad2(index + 1)} ` }),
+          question.prompt,
+        ),
+        h('p', { class: 'questionnaire-record-recommendation', text: question.recommendation ? `Recommendation: ${question.recommendation}` : 'No recommendation given.' }),
+      );
+      if (record.status === 'Answered') {
+        const answer = String(question.answer || '').trim();
+        item.append(answer
+          ? h('div', { class: 'questionnaire-record-answer accepted' },
+              h('span', { class: 'questionnaire-record-answer-label', text: 'Answer' }),
+              h('p', { class: 'pre-wrap', text: question.answer }),
+            )
+          : h('div', { class: 'questionnaire-record-answer blank', text: 'Left blank — question skipped.' }));
+      }
+      return item;
+    }));
+    const wrap = h('div', { class: 'questionnaire-detail questionnaire-record' }, head, list);
+    if (record.remarks && record.remarks.trim()) {
+      wrap.append(h('div', { class: 'questionnaire-record-remarks' },
+        h('span', { class: 'questionnaire-record-remarks-label', text: 'Remarks' }),
+        h('p', { class: 'pre-wrap', text: record.remarks.trim() }),
+      ));
+    }
+    return wrap;
+  }
+
+  function emptyDetail() {
+    return h('p', { class: 'empty-detail', text: 'No Questionnaires or Retros yet — when the agent asks questions or runs a retro, they appear here.' });
+  }
+
+  // ---------- actions & state transitions ----------
+
+  function submitRetroRecord(pending) {
+    const record = makeSubmittedRecord({
+      id: `retro-submitted-${++recordSeq}`,
+      createdAt: pending.createdAt,
+      resolvedAt: nowLabel(),
+      context: pending.context,
+      items: pending.items,
+      draft: pending.draft,
+      followUpOf: pending.followUp ? pending.followUp.fromRetroId : null,
+    });
+    state.retros.records.unshift(record);
+    state.retros.pending = null;
+    state.selectedId = record.id;
+    state.expanded.retros = true;
+    state.activeTab = 'terminal';
+    state.terminalNotice = 'Retro Handoff written — open Questions to review the Submitted Retro.';
+    state.terminalLines.push(`[retro] Submitted Retro — ${record.handoff.acceptedCount} accepted, ${record.handoff.skippedCount} skipped (excluded)`);
+    state.terminalLines.push(`[retro] Retro Handoff written for fixing Draft Session — Project ${PROJECT.name} · ${PROJECT.branch}`);
+    state.terminalLines.push('[retro] Resume prompt ready — open Questions to review the Submitted Retro');
+    return record;
+  }
+
+  function followUpContext({ carriedCount, skippedKept, additionCount, droppedCount }) {
+    const parts = [];
+    if (carriedCount > 0) parts.push(`carried your previous answer on ${carriedCount} ${plural(carriedCount, 'item')}`);
+    if (skippedKept > 0) parts.push(`kept ${skippedKept} skipped ${plural(skippedKept, 'item')} blank`);
+    if (additionCount > 0) parts.push(`re-presented ${additionCount} Retro ${plural(additionCount, 'Addition')} as ordinary Retro ${plural(additionCount, 'Item')} with a finding and recommendation`);
+    if (droppedCount > 0) parts.push(`dropped ${droppedCount} ${plural(droppedCount, 'item')} the redo made obsolete`);
+    const detail = parts.length > 0 ? parts.join(', ') : 're-asked the Retro Items';
+    return `Follow-up after your Submit & redo. I ${detail}.`;
+  }
+
+  function buildFollowUpPending(source, draft, redoneId, options = {}) {
+    const obsolete = options.obsoleteTitles instanceof Set ? options.obsoleteTitles : new Set();
+    const items = [];
+    const answers = [];
+    let carriedCount = 0;
+    let skippedKept = 0;
+    source.items.forEach((item, index) => {
+      if (obsolete.has(item.title)) return;
+      const previous = String((draft.answers || [])[index] || '').trim();
+      const next = { ...item };
+      delete next.carried;
+      delete next.previouslySkipped;
+      delete next.fromAddition;
+      delete next.additionNote;
+      if (previous.length > 0) {
+        next.carried = true;
+        carriedCount += 1;
+      } else {
+        next.previouslySkipped = true;
+        skippedKept += 1;
+      }
+      items.push(next);
+      answers.push(previous);
+    });
+    let additionCount = 0;
+    (draft.additions || []).forEach((addition, index) => {
+      const description = String(addition.description || '').trim();
+      if (description.length === 0) return;
+      const note = String(addition.note || '').trim();
+      additionCount += 1;
+      items.push({
+        id: `${redoneId}-addition-${index + 1}`,
+        title: description,
+        finding: `Re-presented Retro Addition from your redo: "${description}".${note ? ` Your note: "${note}".` : ''} Agent finding: investigated and confirmed there is a real gap here to close.`,
+        recommendation: note
+          ? `Address this addition using your note — ${note}`
+          : `Address "${description}" in the code and docs, then verify the affected surface.`,
+        fromAddition: true,
+        additionNote: note || null,
+      });
+      answers.push('');
+    });
+    const dropped = options.dropped || [];
+    const context = options.context || followUpContext({ carriedCount, skippedKept, additionCount, droppedCount: dropped.length });
+    return {
+      id: options.id || `retro-followup-${++recordSeq}`,
+      status: 'Pending',
+      createdAt: options.createdAt || nowLabel(),
+      context,
+      items,
+      draft: { answers, remarks: '', additions: [] },
+      followUp: {
+        fromRetroId: redoneId,
+        carriedCount,
+        skippedKept,
+        additionCount,
+        additionItemIds: items.filter((item) => item.fromAddition).map((item) => item.id),
+        dropped,
+      },
+    };
+  }
+
+  function redoRetroRecord(pending, options = {}) {
+    const redone = makeRedoneRecord({
+      id: options.redoneId || `retro-redone-${++recordSeq}`,
+      createdAt: pending.createdAt,
+      resolvedAt: options.resolvedAt || nowLabel(),
+      context: pending.context,
+      items: pending.items,
+      draft: pending.draft,
+    });
+    const followUp = buildFollowUpPending(pending, pending.draft, redone.id, options.followUp || {});
+    redone.followUpId = followUp.id;
+    state.retros.records.unshift(redone);
+    state.retros.pending = followUp;
+    state.selectedId = followUp.id;
+    state.expanded.retros = true;
+    state.activeTab = 'questions';
+    const acceptedCount = redone.answers.filter((answer) => String(answer || '').trim().length > 0).length;
+    state.terminalNotice = 'Retro sent back with Submit & redo — follow-up Pending Retro received in Questions.';
+    state.terminalLines.push(`[retro] Submit & redo — ${acceptedCount} accepted ${plural(acceptedCount, 'fix')}, ${redone.items.length - acceptedCount} skipped, ${redone.additions.length} ${plural(redone.additions.length, 'addition')} sent back`);
+    state.terminalLines.push('[retro] Follow-up Pending Retro received (no Retro Handoff written)');
+    return { redone, followUp };
+  }
+
+  function handleRetroSubmit() {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const counts = retroCounts(pending);
+    if (counts.reasons.length > 0) {
+      toast(counts.reasons[0]);
+      return;
+    }
+    state.scenario = null;
+    submitRetroRecord(pending);
+    toast('Retro submitted — Retro Handoff written. Pane returned to Terminal; open Questions to review it.');
+    render();
+  }
+
+  function handleRetroRedo() {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const additionCount = (pending.draft.additions || []).filter((addition) => String(addition.description || '').trim().length > 0).length;
+    state.scenario = null;
+    redoRetroRecord(pending);
+    toast(`Retro sent back with Submit & redo — follow-up Pending Retro received.${additionCount > 0 ? ` ${additionCount} ${plural(additionCount, 'addition')} re-presented as ordinary Retro ${plural(additionCount, 'Item')}.` : ''}`);
+    render();
+  }
+
+  function handleRetroDismiss() {
+    const pending = state.retros.pending;
+    if (!pending) return;
+    const record = makeClosedRecord({
+      id: `retro-dismissed-${++recordSeq}`,
+      status: 'Dismissed',
+      createdAt: pending.createdAt,
+      resolvedAt: nowLabel(),
+      context: pending.context,
+      items: pending.items,
+    });
+    state.retros.records.unshift(record);
+    state.retros.pending = null;
+    state.selectedId = record.id;
+    state.expanded.retros = true;
+    state.scenario = null;
+    state.terminalLines.push('[retro] Dismissed Retro — no Retro Handoff written');
+    toast('Retro dismissed — no Retro Handoff was written.');
+    render();
+  }
+
+  function handleQuestionnaireSubmit() {
+    const pending = state.questionnaires.pending;
+    if (!pending) return;
+    const record = {
+      id: `questionnaire-answered-${++recordSeq}`,
+      status: 'Answered',
+      createdAt: pending.createdAt,
+      resolvedAt: nowLabel(),
+      context: pending.context,
+      questions: pending.questions.map((question, index) => ({
+        ...question,
+        answer: String((pending.draft.answers || [])[index] || '').trim(),
+      })),
+      remarks: pending.draft.remarks || '',
+    };
+    state.questionnaires.records.unshift(record);
+    state.questionnaires.pending = null;
+    state.selectedId = record.id;
+    state.expanded.questionnaires = true;
+    state.scenario = null;
+    toast('Questionnaire submitted — answers sent back to the Session.');
+    render();
+  }
+
+  function handleQuestionnaireDismiss() {
+    const pending = state.questionnaires.pending;
+    if (!pending) return;
+    const record = {
+      id: `questionnaire-dismissed-${++recordSeq}`,
+      status: 'Dismissed',
+      createdAt: pending.createdAt,
+      resolvedAt: nowLabel(),
+      context: pending.context,
+      questions: pending.questions.map((question) => ({ ...question, answer: '' })),
+      remarks: '',
+    };
+    state.questionnaires.records.unshift(record);
+    state.questionnaires.pending = null;
+    state.selectedId = record.id;
+    state.expanded.questionnaires = true;
+    state.scenario = null;
+    toast('Questionnaire dismissed — no answers were sent.');
+    render();
+  }
+
+  // ---------- scenario setup ----------
+
+  function scenarioBase() {
+    return {
+      questionnaires: { pending: null, records: seedQuestionnaireRecords() },
+      retros: { pending: freshPendingRetro(), records: seedRetroRecords() },
+      terminalLines: seedTerminalLines(),
+      terminalNotice: null,
+    };
+  }
+
+  function scriptRedoDraft() {
+    return {
+      answers: [
+        'Tie auto-expand to the pending item id: only expand a section when its pending item first arrives, so a section the human opened on purpose stays open.',
+        'Carry the agent context note into the Retro Handoff and the fixing Draft Session resume prompt under a "Context note" heading.',
+        '',
+        '',
+      ],
+      remarks: 'Keep the fix small — the list behaviour and the handoff path are all this slice needs.',
+      additions: [
+        {
+          id: nextAddId(),
+          description: 'Document the handoff file name and where it is written',
+          note: 'Mention the exact path under the session scratch dir.',
+        },
+      ],
+    };
+  }
+
+  function scriptSubmitDraft() {
+    return {
+      answers: [
+        'Track section expansion as UI state keyed by section id; auto-expand a section only when a new pending item arrives, not on every render.',
+        'Include the agent context note in the Retro Handoff under a "Context note" heading and in the fixing Draft Session resume prompt.',
+        '',
+        '',
+      ],
+      remarks: 'Ship just the list expansion and handoff fixes in this slice; leave the rest for the next pass.',
+      additions: [],
+    };
+  }
+
+  function autoExpandForState(reset) {
+    if (!reset) return;
+    const hasPendingQ = Boolean(state.questionnaires.pending);
+    const hasPendingR = Boolean(state.retros.pending);
+    const qEntries = questionnaireEntries();
+    const rEntries = retroEntries();
+    const selected = [...qEntries, ...rEntries].find((entry) => entry.id === state.selectedId) || null;
+    state.expanded = { questionnaires: false, retros: false };
+    if (hasPendingQ) state.expanded.questionnaires = true;
+    if (hasPendingR) state.expanded.retros = true;
+    if (!hasPendingQ && !hasPendingR && selected) {
+      if (selected.kind === 'questionnaire') state.expanded.questionnaires = true;
+      else state.expanded.retros = true;
+    }
+  }
+
+  function applyScenario(key) {
+    state.scenario = key;
+    state.overlay = null;
+    window.clearTimeout(toastTimer);
+    const toastNode = document.getElementById('toast');
+    if (toastNode) toastNode.hidden = true;
+    addSeq = 1;
+    recordSeq = 1;
+    state.ui.closedBItems = new Set();
+    const base = scenarioBase();
+    state.questionnaires = base.questionnaires;
+    state.retros = base.retros;
+    state.terminalLines = base.terminalLines;
+    state.terminalNotice = null;
+    state.activeTab = 'questions';
+    state.expanded = { questionnaires: false, retros: false };
+
+    if (key === 'pending-retro') {
+      state.selectedId = state.retros.pending.id;
+    } else if (key === 'after-redo') {
+      const pending = state.retros.pending;
+      pending.draft = cloneDraft(scriptRedoDraft(pending));
+      redoRetroRecord(pending, {
+        redoneId: 'retro-redone-2',
+        resolvedAt: 'Today · 11:02',
+        followUp: {
+          id: 'retro-pending-followup',
+          createdAt: 'Today · 11:05',
+          obsoleteTitles: new Set(['Skipped Retro Items leak into history summary']),
+          dropped: [
+            {
+              title: 'Skipped Retro Items leak into history summary',
+              reason: 'The redo already excludes skipped items from the handoff and history summary.',
+            },
+          ],
+          context: 'Follow-up after your Submit & redo. I carried your 2 accepted fixes, kept the skipped item blank, dropped 1 item the redo made obsolete, and re-presented your Retro Addition as an ordinary Retro Item with a finding and recommendation.',
+        },
+      });
+    } else if (key === 'submitted') {
+      const pending = state.retros.pending;
+      pending.draft = cloneDraft(scriptSubmitDraft(pending));
+      submitRetroRecord(pending);
+    } else if (key === 'dismissed-stale') {
+      const pending = state.retros.pending;
+      const record = makeClosedRecord({
+        id: 'retro-dismissed-2',
+        status: 'Dismissed',
+        createdAt: pending.createdAt,
+        resolvedAt: 'Today · 10:48',
+        context: pending.context,
+        items: pending.items,
+      });
+      state.retros.records.unshift(record);
+      state.retros.pending = null;
+      state.selectedId = record.id;
+      state.terminalLines.push('[retro] Dismissed Retro — no Retro Handoff written');
+    } else if (key === 'pending-questionnaire') {
+      state.retros.pending = null;
+      state.questionnaires.pending = pendingQuestionnaireSeed();
+      state.selectedId = state.questionnaires.pending.id;
+    }
+    autoExpandForState(true);
+    render();
+  }
+
+  // ---------- live updates ----------
+
+  function refreshLive() {
+    const pending = state.retros.pending;
+    if (pending) {
+      const draft = pending.draft;
+      pending.items.forEach((item, index) => {
+        const accepted = String((draft.answers || [])[index] || '').trim().length > 0;
+        document.querySelectorAll(`[data-role="item-card"][data-item-index="${index}"]`).forEach((card) => {
+          card.classList.toggle('accepted', accepted);
+          card.classList.toggle('skipped', !accepted);
+        });
+        document.querySelectorAll(`[data-role="item-badge"][data-item-index="${index}"]`).forEach((badge) => {
+          badge.textContent = accepted ? 'Accepted' : 'Skipped';
+          badge.classList.toggle('accepted', accepted);
+          badge.classList.toggle('skipped', !accepted);
+        });
+      });
+      const counts = retroCounts(pending);
+      document.querySelectorAll('[data-role="submit-hint"]').forEach((node) => { node.textContent = footerHint(counts); });
+      document.querySelectorAll('[data-role="submit-btn"]').forEach((node) => { node.disabled = counts.reasons.length > 0; });
+      const progress = document.getElementById('b-progress');
+      if (progress) progress.replaceChildren(...buildBProgress(pending));
+      const preview = document.getElementById('c-preview');
+      if (preview) {
+        const previousScroll = preview.querySelector('.c-preview-scroll');
+        const top = previousScroll ? previousScroll.scrollTop : 0;
+        preview.replaceChildren(...buildCPreviewContent(pending));
+        const nextScroll = preview.querySelector('.c-preview-scroll');
+        if (nextScroll) nextScroll.scrollTop = top;
+      }
+    }
+    renderProtoChrome();
+  }
+
+  // ---------- prototype chrome ----------
+
+  function buildProtoStateContent() {
+    const pending = state.retros.pending;
+    const counts = pending ? retroCounts(pending) : null;
+    const pendingQuestionnaire = state.questionnaires.pending;
+    const grid = h('div', { class: 'proto-state-grid' },
+      h('div', {}, 'accepted: ', h('b', { text: counts ? String(counts.accepted) : '—' })),
+      h('div', {}, 'skipped: ', h('b', { text: counts ? String(counts.skipped) : '—' })),
+      h('div', {}, 'additions: ', h('b', { text: counts ? String(counts.additions) : '—' })),
+      h('div', {}, 'remarks: ', h('b', { text: counts ? `${counts.remarksLen} chars` : '—' })),
+    );
+    let submitLine;
+    if (!pending) {
+      submitLine = h('div', { class: 'proto-state-submit none', text: 'submit: no pending Retro' });
+    } else if (counts.reasons.length > 0) {
+      submitLine = h('div', { class: 'proto-state-submit', text: `submit disabled — ${counts.reasons.join(' · ')}` });
+    } else {
+      submitLine = h('div', { class: 'proto-state-submit ok', text: 'submit: enabled' });
+    }
+    const scenarioButtons = SCENARIOS.map((scenario) => h('button', {
+      class: `proto-scenario-btn${state.scenario === scenario.key ? ' active' : ''}`,
+      type: 'button',
+      'aria-pressed': String(state.scenario === scenario.key),
+      text: scenario.label,
+      on: { click: () => applyScenario(scenario.key) },
+    }));
+    return [
+      h('div', { class: 'proto-state-head' },
+        h('span', { text: 'Prototype state' }),
+        h('span', { text: 'in-memory · not persisted' }),
+      ),
+      grid,
+      pendingQuestionnaire
+        ? h('div', { style: 'margin-top:4px;color:#d9d2e6', text: `pending questionnaire: ${(pendingQuestionnaire.draft.answers || []).filter((answer) => String(answer || '').trim().length > 0).length} of ${pendingQuestionnaire.questions.length} answered` })
+        : null,
+      submitLine,
+      h('div', { class: 'proto-scenario-label', text: 'Scenario (prototype only)' }),
+      h('div', { class: 'proto-scenario-grid' }, scenarioButtons),
+    ];
+  }
+
+  function renderProtoChrome() {
+    const variant = VARIANTS[state.variant];
+    document.getElementById('variant-label').textContent = `${variant.key} (${variant.name})`;
+    document.getElementById('proto-state').replaceChildren(...buildProtoStateContent().filter(Boolean));
+  }
+
+  function syncVariantUrl() {
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('variant', state.variant);
+      window.history.replaceState(null, '', url.toString());
+    } catch (error) {
+      try {
+        window.history.replaceState(null, '', `?variant=${state.variant}`);
+      } catch (fallbackError) {
+        // Some browsers block history updates for file:// documents; variant still works in memory.
+      }
+    }
+  }
+
+  function setVariant(key, syncUrl) {
+    if (!VARIANTS[key] || key === state.variant) return;
+    state.variant = key;
+    if (syncUrl) syncVariantUrl();
+    render();
+  }
+
+  function cycleVariant(delta) {
+    const index = VARIANT_ORDER.indexOf(state.variant);
+    const next = VARIANT_ORDER[(index + delta + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+    setVariant(next, true);
+  }
+
+  function toast(message) {
+    const node = document.getElementById('toast');
+    node.textContent = message;
+    node.hidden = false;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => { node.hidden = true; }, 3600);
+  }
+
+  // ---------- draft session mock overlay ----------
+
+  function openDraftSessionOverlay(record) {
+    state.overlay = { record };
+    renderOverlay();
+  }
+
+  function closeOverlay() {
+    if (!state.overlay) return;
+    state.overlay = null;
+    renderOverlay();
+  }
+
+  function draftMetaItem(label, value, mono) {
+    return h('div', { class: 'draft-meta-item' },
+      h('span', { class: 'draft-meta-label', text: label }),
+      h('span', { class: 'draft-meta-value' }, mono ? h('code', { text: value }) : value),
+    );
+  }
+
+  function renderOverlay() {
+    const root = document.getElementById('overlay-root');
+    if (!state.overlay) {
+      root.replaceChildren();
+      return;
+    }
+    const record = state.overlay.record;
+    const prompt = record.handoff ? record.handoff.resumePrompt : '';
+    const panel = h('div', {
+      class: 'draft-session-panel',
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-labelledby': 'draft-panel-title',
+    },
+      h('div', { class: 'draft-panel-head' },
+        h('div', { class: 'draft-panel-head-text' },
+          h('div', { class: 'draft-panel-title-row' },
+            h('h2', { id: 'draft-panel-title', class: 'draft-panel-title', text: 'Draft Session' }),
+            h('span', { class: 'proto-mock-tag', text: 'Prototype mock' }),
+          ),
+          h('p', { class: 'draft-panel-sub', text: 'Pre-filled from the Retro Handoff as a fresh fixing Session in the same Project. This overlay is prototype-only.' }),
+        ),
+        h('button', { class: 'btn btn-small', type: 'button', text: 'Close', 'aria-label': 'Close Draft Session mock', on: { click: closeOverlay } }),
+      ),
+      h('div', { class: 'draft-meta' },
+        draftMetaItem('Project', PROJECT.name, false),
+        draftMetaItem('Project Branch', PROJECT.branch, true),
+        draftMetaItem('Working Directory', PROJECT.directory, true),
+      ),
+      h('div', { class: 'draft-prompt' },
+        h('label', { class: 'draft-prompt-label', for: 'draft-prompt-input', text: 'Prompt' }),
+        h('textarea', {
+          id: 'draft-prompt-input',
+          class: 'draft-prompt-input',
+          rows: 12,
+          value: prompt,
+          'aria-label': 'Draft Session prompt',
+        }),
+      ),
+      h('div', { class: 'draft-panel-footer' },
+        h('span', { class: 'draft-panel-note', text: 'Mock only — a real Draft Session would open in the main pane; Start is disabled here.' }),
+        h('button', { class: 'btn', type: 'button', text: 'Close', on: { click: closeOverlay } }),
+        h('button', { class: 'btn btn-primary', type: 'button', text: 'Start Session', disabled: true, title: 'Not wired in the prototype' }),
+      ),
+    );
+    const overlay = h('div', { class: 'proto-overlay' },
+      h('div', { class: 'proto-overlay-scrim', on: { click: closeOverlay } }),
+      panel,
+    );
+    root.replaceChildren(overlay);
+    window.requestAnimationFrame(() => {
+      const promptInput = document.getElementById('draft-prompt-input');
+      if (promptInput) {
+        promptInput.focus();
+        promptInput.setSelectionRange(0, 0);
+        promptInput.scrollTop = 0;
+      }
+    });
+  }
+
+  // ---------- main render ----------
+
+  function renderTabs() {
+    document.querySelectorAll('#main-tabs .main-tab').forEach((button) => {
+      const active = button.dataset.tab === state.activeTab;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+    const count = pendingTotal();
+    const badge = document.getElementById('questions-tab-count');
+    badge.textContent = String(count);
+    badge.classList.toggle('pending', count > 0);
+    const railDot = document.getElementById('rail-attention');
+    if (railDot) railDot.hidden = count === 0;
+    const sessionDot = document.getElementById('session-attention');
+    if (sessionDot) sessionDot.hidden = count === 0;
+  }
+
+  function renderTerminalPane() {
+    const pane = h('div', { class: 'terminal-pane' });
+    if (state.terminalNotice) {
+      pane.append(h('div', { class: 'term-notice', role: 'status' },
+        h('span', { text: state.terminalNotice }),
+        h('button', {
+          class: 'btn btn-primary btn-small',
+          type: 'button',
+          text: 'Open Questions',
+          on: { click: () => { state.activeTab = 'questions'; render(); } },
+        }),
+      ));
+    }
+    const term = h('div', { class: 'mock-terminal', role: 'log', 'aria-label': 'Terminal (mock)' });
+    state.terminalLines.forEach((line) => {
+      const cls = line.startsWith('[retro]') ? 'term-line ok' : line.startsWith('assistant') ? 'term-line' : 'term-line dim';
+      term.append(h('div', { class: cls, text: line.length > 0 ? line : ' ' }));
+    });
+    pane.append(term);
+    return pane;
+  }
+
+  function renderPlaceholderPane(tab) {
+    const descriptions = {
+      project: 'The Project Overview is frame dressing for this prototype — the exploration lives in the Questions tab.',
+      artifacts: 'Artifacts is not part of this prototype — the exploration lives in the Questions tab.',
+      sandboxes: 'Sandboxes is not part of this prototype — the exploration lives in the Questions tab.',
+    };
+    const titles = { project: 'Project', artifacts: 'Artifacts', sandboxes: 'Sandboxes' };
+    return h('div', { class: 'placeholder-pane' },
+      h('div', { class: 'placeholder-card' },
+        h('h2', { text: titles[tab] || tab }),
+        h('p', { text: descriptions[tab] || 'Not part of this prototype.' }),
+      ),
+    );
+  }
+
+  function renderMain() {
+    const host = document.getElementById('main-content');
+    if (state.activeTab === 'questions') host.replaceChildren(renderQuestionsPane());
+    else if (state.activeTab === 'terminal') host.replaceChildren(renderTerminalPane());
+    else host.replaceChildren(renderPlaceholderPane(state.activeTab));
+  }
+
+  function renderQuestionsPane() {
+    if (state.variant === 'A') return renderQuestionsA();
+    if (state.variant === 'B') return renderQuestionsB();
+    return renderQuestionsC();
+  }
+
+  function render() {
+    renderTabs();
+    renderMain();
+    renderProtoChrome();
+    renderOverlay();
+  }
+
+  // ---------- init ----------
+
+  function init() {
+    const params = new URLSearchParams(window.location.search);
+    const requested = String(params.get('variant') || 'A').toUpperCase();
+    state.variant = VARIANTS[requested] ? requested : 'A';
+
+    document.getElementById('variant-prev').addEventListener('click', () => cycleVariant(-1));
+    document.getElementById('variant-next').addEventListener('click', () => cycleVariant(1));
+    document.getElementById('main-tabs').addEventListener('click', (event) => {
+      const button = event.target.closest('.main-tab');
+      if (!button) return;
+      const tab = button.dataset.tab;
+      if (!tab || tab === state.activeTab) return;
+      state.activeTab = tab;
+      render();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && state.overlay) {
+        event.preventDefault();
+        closeOverlay();
+        return;
+      }
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (state.overlay) return;
+      event.preventDefault();
+      cycleVariant(event.key === 'ArrowRight' ? 1 : -1);
+    });
+
+    applyScenario('pending-retro');
+    syncVariantUrl();
+  }
+
+  init();
+})();
+</script>
+</body>
+</html>
