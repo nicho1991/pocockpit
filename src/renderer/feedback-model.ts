@@ -22,20 +22,13 @@ export interface FeedbackPendingIds {
   readonly retros: string | null;
 }
 
-interface FeedbackPendingSection {
-  readonly id: FeedbackSectionId;
-  readonly itemId: string;
-}
-
 export interface FeedbackSectionsState {
   readonly expanded: readonly FeedbackSectionId[];
-  readonly pendingSection: FeedbackPendingSection | null;
   readonly pendingIds: FeedbackPendingIds;
 }
 
 export const INITIAL_FEEDBACK_SECTIONS_STATE: FeedbackSectionsState = {
   expanded: [],
-  pendingSection: null,
   pendingIds: { questionnaires: null, retros: null },
 };
 
@@ -78,15 +71,22 @@ function pendingIdsOf(input: FeedbackSectionInput): FeedbackPendingIds {
   };
 }
 
-function pendingSectionOf(input: FeedbackSectionInput): FeedbackPendingSection | null {
+export function initialFeedbackSections(
+  input: FeedbackSectionInput,
+  selected: FeedbackSelectionRef | null,
+): FeedbackSectionsState {
   const pendingIds = pendingIdsOf(input);
+  const expanded: FeedbackSectionId[] = [];
   if (pendingIds.questionnaires !== null) {
-    return { id: 'questionnaires', itemId: pendingIds.questionnaires };
+    expanded.push('questionnaires');
   }
   if (pendingIds.retros !== null) {
-    return { id: 'retros', itemId: pendingIds.retros };
+    expanded.push('retros');
   }
-  return null;
+  if (expanded.length === 0 && selected !== null) {
+    expanded.push(selected.section);
+  }
+  return { expanded, pendingIds };
 }
 
 export function updateFeedbackSections(
@@ -94,7 +94,6 @@ export function updateFeedbackSections(
   previous: FeedbackSectionsState,
 ): FeedbackSectionsState {
   const pendingIds = pendingIdsOf(input);
-  const pendingSection = pendingSectionOf(input);
   let expanded = previous.expanded;
   if (
     pendingIds.questionnaires !== null &&
@@ -110,7 +109,7 @@ export function updateFeedbackSections(
   ) {
     expanded = [...expanded, 'retros'];
   }
-  return { expanded, pendingSection, pendingIds };
+  return { expanded, pendingIds };
 }
 
 export function toggleFeedbackSection(

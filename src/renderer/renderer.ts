@@ -128,6 +128,7 @@ import {
   INITIAL_FEEDBACK_SECTIONS_STATE,
   INITIAL_FEEDBACK_SELECTION_STATE,
   buildFeedbackSections,
+  initialFeedbackSections,
   openFeedbackSection,
   selectFeedbackEntry,
   toggleFeedbackSection,
@@ -967,11 +968,12 @@ function renderQuestionsPaneForFocused(
   questionsPane.hidden = false;
   const entries = buildQuestionnaireEntries(pending, records);
   const retroEntries = buildRetroEntries(retroPending, retroRecords);
-  if (feedbackSectionsSessionId !== focusedId) {
+  const resetFeedbackSession = feedbackSectionsSessionId !== focusedId;
+  if (resetFeedbackSession) {
     feedbackSectionsSessionId = focusedId;
-    feedbackSections = INITIAL_FEEDBACK_SECTIONS_STATE;
     feedbackSelection = INITIAL_FEEDBACK_SELECTION_STATE;
   }
+  const previousSelected = feedbackSelection.selected;
   feedbackSelection = updateFeedbackSelection(
     { questionnaires: entries, retros: retroEntries },
     feedbackSelection,
@@ -981,7 +983,19 @@ function renderQuestionsPaneForFocused(
     retroCount: retroEntries.length,
     pendingRetroId: retroPending?.id ?? null,
   };
-  feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
+  if (resetFeedbackSession) {
+    feedbackSections = initialFeedbackSections(sectionInput, feedbackSelection.selected);
+  } else {
+    feedbackSections = updateFeedbackSections(sectionInput, feedbackSections);
+    const selected = feedbackSelection.selected;
+    if (feedbackSections.expanded.length === 0 && selected !== null) {
+      const selectionChanged =
+        previousSelected?.section !== selected.section || previousSelected.id !== selected.id;
+      if (selectionChanged) {
+        feedbackSections = openFeedbackSection(feedbackSections, selected.section);
+      }
+    }
+  }
   const sections = buildFeedbackSections(sectionInput, feedbackSections);
   const selectEntry = (section: 'questionnaires' | 'retros', id: string): void => {
     feedbackSelection = selectFeedbackEntry(feedbackSelection, { section, id });

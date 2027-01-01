@@ -8,7 +8,6 @@ import type { PendingRetro, RetroRecord, RetroStatus } from '../shared/retro';
 import { formatQuestionnaireTimestamp } from './questionnaire-model';
 
 export const RETRO_COPY = {
-  railTitle: 'Retros',
   pendingHeader: 'Pending Retro',
   recommendationLabel: 'Recommendation',
   useRecommendation: 'Use recommendation',
@@ -54,8 +53,10 @@ export const RETRO_COPY = {
   submittedNote:
     'Submitted — the Retro Handoff was written for a fresh fixing Draft Session. Skipped Retro Items are excluded from the handoff.',
   noRecommendation: 'No recommendation given.',
-  staleNote: 'Superseded — the Session ended while this Retro was pending.',
-  dismissedNote: 'Dismissed — you skipped it without submitting.',
+  staleNote:
+    'Stale — superseded because the Session ended while this Retro was pending. No Retro Handoff was written.',
+  dismissedNote:
+    'Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.',
   redoneNote:
     'Redone — sent back to the agent with Submit & redo. No Retro Handoff was written; the follow-up Pending Retro carries your answers.',
   retroHandoffTitle: 'Retro Handoff',
@@ -120,12 +121,12 @@ function recordSummary(record: RetroRecord): string {
     return 'superseded while pending';
   }
   if (record.status === 'Dismissed') {
-    return 'skipped';
+    return 'skipped without handoff';
   }
   if (record.status === 'Redone') {
     return 'sent back for redo';
   }
-  return `${String(retroAcceptedCount(record))} of ${String(record.items.length)} accepted`;
+  return `${String(retroAcceptedCount(record))} accepted`;
 }
 
 export function retroEntryLabel(entry: RetroEntry): string {

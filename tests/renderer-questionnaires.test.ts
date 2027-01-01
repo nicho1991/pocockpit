@@ -63,13 +63,8 @@ const PENDING_RECORD: QuestionnaireRecord = {
 };
 
 describe('Questionnaire copy', () => {
-  it('keeps the settled empty state, form, record notes and indicators verbatim', () => {
-    expect(QUESTIONNAIRE_COPY.emptyTitle).toBe('No Questionnaires yet.');
-    expect(QUESTIONNAIRE_COPY.emptyBody).toBe(
-      "When the agent asks several questions at once, they'll show up here — pending first, answered ones listed under it.",
-    );
+  it('keeps the settled form, record notes and indicators verbatim', () => {
     expect(QUESTIONNAIRE_COPY.pendingHeader).toBe('Pending Questionnaire');
-    expect(QUESTIONNAIRE_COPY.railTitle).toBe('Questionnaires');
     expect(QUESTIONNAIRE_COPY.answerPlaceholder).toBe('Leave blank to skip this question…');
     expect(QUESTIONNAIRE_COPY.remarksLabel).toBe('Remarks');
     expect(QUESTIONNAIRE_COPY.remarksPlaceholder).toBe(
@@ -168,7 +163,8 @@ describe('Feedback tab shell', () => {
 
   it('renders one master-detail shell with foldable rail sections and a single empty state', () => {
     const renderPane = functionBody(questionsSource, 'renderQuestionsPane');
-    expect(renderPane).toContain('questions-pane variant-a');
+    expect(renderPane).toContain("createElement('div', 'questions-pane')");
+    expect(renderPane).not.toContain('variant-a');
     expect(renderPane).toContain('buildQuestionnaireEntries(');
     expect(renderPane).toContain('buildRetroEntries(');
     expect(renderPane).toContain('buildFeedbackRail(');
@@ -219,6 +215,28 @@ describe('Feedback tab shell', () => {
     expect(row).toContain('questionnaire-row-snippet');
     expect(row).toContain('questionnaire-row-meta');
     expect(row).toContain('entry.timestamp');
+  });
+
+  it('preserves rail and detail scroll positions across Feedback re-renders', () => {
+    const renderPane = functionBody(questionsSource, 'renderQuestionsPane');
+    const replaceIndex = renderPane.indexOf('container.replaceChildren(root);');
+    expect(replaceIndex).toBeGreaterThan(-1);
+    const railCaptureIndex = renderPane.indexOf(
+      "container.querySelector<HTMLElement>('.questions-rail-scroll')?.scrollTop",
+    );
+    const detailCaptureIndex = renderPane.indexOf(
+      "container.querySelector<HTMLElement>('.questions-detail')?.scrollTop",
+    );
+    expect(railCaptureIndex).toBeGreaterThan(-1);
+    expect(detailCaptureIndex).toBeGreaterThan(-1);
+    expect(railCaptureIndex).toBeLessThan(replaceIndex);
+    expect(detailCaptureIndex).toBeLessThan(replaceIndex);
+    expect(renderPane.indexOf('railScroll.scrollTop = previousRailScroll')).toBeGreaterThan(
+      replaceIndex,
+    );
+    expect(renderPane.indexOf('detailScroll.scrollTop = previousDetailScroll')).toBeGreaterThan(
+      replaceIndex,
+    );
   });
 
   it('renders the pending form with header, recommendations, textareas, remarks and footer', () => {

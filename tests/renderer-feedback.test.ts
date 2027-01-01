@@ -7,6 +7,7 @@ import {
   INITIAL_FEEDBACK_SECTIONS_STATE,
   INITIAL_FEEDBACK_SELECTION_STATE,
   buildFeedbackSections,
+  initialFeedbackSections,
   openFeedbackSection,
   resolveFeedbackSelection,
   selectFeedbackEntry,
@@ -90,20 +91,56 @@ describe('Feedback Tab rename', () => {
 });
 
 describe('Feedback foldable sections', () => {
-  it('starts both sections collapsed when nothing is pending', () => {
-    const input = { questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]) };
-    const state = updateFeedbackSections(input, INITIAL_FEEDBACK_SECTIONS_STATE);
-    const sections = buildFeedbackSections(input, state);
-
-    expect(sections).toEqual([
+  it('opens the selected history section on load and nothing when there are no entries', () => {
+    const historyInput = { questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]) };
+    const historyState = initialFeedbackSections(historyInput, {
+      section: 'questionnaires',
+      id: 'q-answered',
+    });
+    expect(buildFeedbackSections(historyInput, historyState)).toEqual([
       {
         id: 'questionnaires',
         label: 'Questionnaires',
         count: 1,
         pending: false,
-        expanded: false,
+        expanded: true,
       },
       { id: 'retros', label: 'Retros', count: 0, pending: false, expanded: false },
+    ]);
+
+    const retrosSelected = initialFeedbackSections(historyInput, {
+      section: 'retros',
+      id: 'r-dismissed',
+    });
+    expect(retrosSelected.expanded).toEqual(['retros']);
+
+    const collapsed = toggleFeedbackSection(historyState, 'questionnaires');
+    expect(updateFeedbackSections(historyInput, collapsed)).toEqual(collapsed);
+
+    const emptyState = initialFeedbackSections({ questionnaireEntries: [] }, null);
+    expect(emptyState.expanded).toEqual([]);
+  });
+
+  it('opens the pending section(s) on load before the selected entry section', () => {
+    const input = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
+    const state = initialFeedbackSections(input, { section: 'questionnaires', id: 'q-pending' });
+    const sections = buildFeedbackSections(input, state);
+
+    expect(
+      sections.map((section) => [section.id, section.count, section.pending, section.expanded]),
+    ).toEqual([
+      ['questionnaires', 2, true, true],
+      ['retros', 0, false, false],
+    ]);
+
+    const bothPending = {
+      questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]),
+      retroCount: 2,
+      pendingRetroId: 'r-pending',
+    };
+    expect(initialFeedbackSections(bothPending, null).expanded).toEqual([
+      'questionnaires',
+      'retros',
     ]);
   });
 
@@ -203,11 +240,11 @@ describe('Feedback foldable sections', () => {
   it('clears the pending marker once the pending item resolves', () => {
     const pendingInput = { questionnaireEntries: buildQuestionnaireEntries(PENDING, [ANSWERED]) };
     const pendingState = updateFeedbackSections(pendingInput, INITIAL_FEEDBACK_SECTIONS_STATE);
-    expect(pendingState.pendingSection).toEqual({ id: 'questionnaires', itemId: 'q-pending' });
+    expect(buildFeedbackSections(pendingInput, pendingState)[0]?.pending).toBe(true);
 
     const resolvedInput = { questionnaireEntries: buildQuestionnaireEntries(null, [ANSWERED]) };
     const resolvedState = updateFeedbackSections(resolvedInput, pendingState);
-    expect(resolvedState.pendingSection).toBeNull();
+    expect(resolvedState.pendingIds.questionnaires).toBeNull();
     expect(buildFeedbackSections(resolvedInput, resolvedState)[0]?.pending).toBe(false);
   });
 });
@@ -326,5 +363,38 @@ describe('Shared Feedback selection', () => {
         pendingQuestionnaireSelected,
       ).selected,
     ).toEqual({ section: 'questionnaires', id: 'q-answered' });
+  });
+
+  it('lets a second pending id replacing the first in the same section claim selection', () => {
+    const first = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: [],
+    };
+    const firstSelection = updateFeedbackSelection(first, INITIAL_FEEDBACK_SELECTION_STATE);
+    expect(firstSelection.selected).toEqual({ section: 'questionnaires', id: 'q-pending' });
+
+    const replaced = {
+      questionnaires: lists.questionnaires({ ...PENDING, id: 'q-next' }, [ANSWERED]),
+      retros: [],
+    };
+    expect(updateFeedbackSelection(replaced, firstSelection).selected).toEqual({
+      section: 'questionnaires',
+      id: 'q-next',
+    });
+  });
+
+  it('falls back to a pending entry when the selected id is unknown', () => {
+    const entries = {
+      questionnaires: lists.questionnaires(PENDING, [ANSWERED]),
+      retros: lists.retros(PENDING_RETRO, [DISMISSED_RETRO]),
+    };
+    const unknownSelection = {
+      ...INITIAL_FEEDBACK_SELECTION_STATE,
+      selected: { section: 'questionnaires' as const, id: 'q-missing' },
+    };
+    expect(updateFeedbackSelection(entries, unknownSelection).selected).toEqual({
+      section: 'questionnaires',
+      id: 'q-pending',
+    });
   });
 });

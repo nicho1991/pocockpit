@@ -6,12 +6,8 @@ import type {
 } from '../shared/questionnaire';
 
 export const QUESTIONNAIRE_COPY = {
-  railTitle: 'Questionnaires',
   pendingHeader: 'Pending Questionnaire',
   recordKind: 'Questionnaire',
-  emptyTitle: 'No Questionnaires yet.',
-  emptyBody:
-    "When the agent asks several questions at once, they'll show up here — pending first, answered ones listed under it.",
   answerPlaceholder: 'Leave blank to skip this question…',
   answerLabelPrefix: 'Answer to question ',
   remarksLabel: 'Remarks',

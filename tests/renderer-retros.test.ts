@@ -103,6 +103,12 @@ describe('Retro settled copy', () => {
     expect(RETRO_COPY.handoffFilePrefix).toBe('Handoff file: ');
     expect(RETRO_COPY.openFixingDraftSession).toBe('Open fixing Draft Session');
     expect(RETRO_COPY.showHandoffFile).toBe('Show handoff file');
+    expect(RETRO_COPY.staleNote).toBe(
+      'Stale — superseded because the Session ended while this Retro was pending. No Retro Handoff was written.',
+    );
+    expect(RETRO_COPY.dismissedNote).toBe(
+      'Dismissed — closed without a Retro Handoff. The agent was told you skipped this Retro.',
+    );
     expect(retroHandoffFileLine('/home/user/.pi/agent/handoffs/pocockpit.md')).toBe(
       'Handoff file: /home/user/.pi/agent/handoffs/pocockpit.md',
     );
@@ -122,8 +128,24 @@ describe('Retro entry helpers', () => {
     expect(entries[0]?.meta).toBe('2 items · awaiting your review');
     expect(entries[0]?.snippet).toBe('Tighten the seam');
     expect(entries[1]?.meta).toBe('1 item · superseded while pending');
-    expect(entries[2]?.meta).toBe('2 items · skipped');
+    expect(entries[2]?.meta).toBe('2 items · skipped without handoff');
     expect(entries.every((entry) => entry.timestamp.length > 0)).toBe(true);
+  });
+
+  it('summarises Submitted entries by accepted count', () => {
+    const submitted: RetroRecord = {
+      id: 'r-submitted',
+      status: 'Submitted',
+      items: [
+        { title: 'Tighten the seam', finding: 'Evidence.', acceptedFix: 'Ship it' },
+        { title: 'Drop dead copy', finding: 'Evidence.' },
+      ],
+      createdAt: '2025-01-01T00:00:00.000Z',
+      resolvedAt: '2025-01-02T00:00:00.000Z',
+    };
+    const entries = buildRetroEntries(null, [submitted]);
+
+    expect(entries[0]?.meta).toBe('2 items · 1 accepted');
   });
 
   it('links a Redone history entry to its follow-up Retro with a selectable label', () => {
@@ -387,13 +409,16 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(detail).toContain('record-block');
     expect(detail).toContain('record-section-label');
     expect(detail).toContain('RETRO_COPY.acceptedSectionLabel');
-    expect(detail).toContain('record-item-num');
-    expect(detail).toContain('questionnaire-record-finding');
-    expect(detail).toContain('questionnaire-record-answer accepted');
+    expect(detail).toContain('buildRetroRecordItem(');
     expect(detail).toContain('RETRO_COPY.finalFixLabel');
     expect(detail).toContain('RETRO_COPY.submittedNote');
     expect(detail).toContain('skipped-excluded-note');
     expect(detail).toContain('buildRetroRemarks(record, true)');
+    const item = functionBody(questionsSource, 'buildRetroRecordItem');
+    expect(item).toContain('record-item-num');
+    expect(item).toContain('questionnaire-record-finding');
+    expect(item).toContain('questionnaire-record-answer accepted');
+    expect(item).toContain('RETRO_COPY.findingPrefix');
     expect(styleSource).toContain('.handoff-panel');
     expect(styleSource).toContain('.handoff-details summary');
     expect(styleSource).toContain('.handoff-file code');
@@ -407,6 +432,7 @@ describe('Feedback Tab Retro rendering guards', () => {
     expect(detail).toContain('buildRetroReadOnlyFlag(record)');
     expect(detail).toContain('RETRO_COPY.redoneFixLabel');
     expect(detail).toContain('RETRO_COPY.redoneSkipped');
+    expect(detail).toContain('buildRetroRecordItem(');
     expect(detail).toContain('buildRetroFollowUpLink(followUp, actions)');
     expect(detail).toContain('buildRetroRecordAddition(');
     expect(detail).toContain('RETRO_COPY.additionsHeading');

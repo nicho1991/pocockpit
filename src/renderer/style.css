@@ -3880,68 +3880,11 @@ button.sbx-session-prefix {
   line-height: 1.5;
 }
 
-.carried-note {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 8px 0 0;
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
-.carried-note.muted {
-  border-color: var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
-.addition-origin-note {
-  display: inline-flex;
-  margin: 8px 0 0;
-  padding: 2px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-2);
-  color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 600;
-}
-
 .no-reco-note {
   margin: 9px 0 0;
   color: var(--text-muted);
   font-size: 12px;
   font-style: italic;
-}
-
-.followup-note {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.followup-note strong {
-  color: var(--text);
-}
-
-.followup-note ul {
-  margin: 4px 0 0;
-  padding-left: 16px;
-}
-
-.followup-note li {
-  margin-top: 2px;
 }
 
 .pending-retro-detail .field-label {
