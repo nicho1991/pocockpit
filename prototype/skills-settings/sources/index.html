@@ -1,0 +1,1240 @@
+<!doctype html>
+<!-- Prototype: three variants of the Settings → Skills content inside the existing Settings dialog, switchable via ?variant=A|B|C and ?state=empty|add|ready|update|conflict. Question: what should the Skills section look like? -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Prototype — Settings → Skills</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --app-bg: #12141a;
+        --surface: #171a21;
+        --surface-2: #1b1f27;
+        --border: #2a2f3a;
+        --border-strong: #3a4150;
+        --text: #e6e9ef;
+        --muted: #9aa3b2;
+        --accent: #3daee9;
+        --accent-hover: #61c0f0;
+        --accent-fg: #07131b;
+        --green: #98c379;
+        --amber: #e5c07b;
+        --red: #e06c75;
+        --selected: rgba(61, 174, 233, 0.16);
+        --hover: rgba(255, 255, 255, 0.06);
+        --scrim: rgba(6, 8, 12, 0.62);
+        --shadow: rgba(0, 0, 0, 0.5);
+        --titlebar-bg: #181b22;
+        --titlebar-border: #2a2f3a;
+        --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+        font-family: 'Noto Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; min-height: 100%; }
+      body {
+        background:
+          radial-gradient(1100px 500px at 15% -10%, rgba(61, 174, 233, 0.09), transparent 60%),
+          #0d0f13;
+        color: var(--text);
+        padding-bottom: 88px;
+      }
+      button { font: inherit; color: inherit; }
+
+      /* Prototype chrome — deliberately not part of the design. */
+      .proto-bar {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 14px 28px 0;
+        padding: 9px 14px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 10px;
+        background: rgba(21, 24, 32, 0.75);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .proto-tag {
+        padding: 2px 7px;
+        border-radius: 4px;
+        background: var(--amber);
+        color: #1a1405;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        font-size: 10px;
+      }
+      .proto-title { color: var(--text); font-weight: 600; }
+      .proto-hint { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .state-picker { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+      .state-chip {
+        padding: 4px 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11.5px;
+        cursor: pointer;
+      }
+      .state-chip:hover { color: var(--text); border-color: var(--border-strong); }
+      .state-chip[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: rgba(61, 174, 233, 0.16);
+        color: var(--accent);
+      }
+
+      .stage {
+        display: flex;
+        justify-content: center;
+        padding: 16px 28px 0;
+      }
+
+      /* Pocockpit mock window */
+      .app-window {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        width: min(1160px, calc(100vw - 56px));
+        height: min(720px, calc(100vh - 150px));
+        min-height: 590px;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+        background: var(--app-bg);
+        overflow: hidden;
+        box-shadow: 0 24px 60px var(--shadow);
+      }
+      .pc-titlebar {
+        display: grid;
+        grid-template-columns: 1fr auto 1fr;
+        align-items: center;
+        flex: 0 0 36px;
+        padding: 0 10px;
+        background: var(--titlebar-bg);
+        border-bottom: 1px solid var(--titlebar-border);
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .pc-titlebar .pc-app { color: var(--text); }
+      .pc-window-controls { justify-self: end; display: flex; gap: 14px; color: var(--muted); font-size: 12px; }
+      .app-body { display: flex; flex: 1 1 auto; min-height: 0; }
+      .project-rail {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        flex: 0 0 56px;
+        padding: 8px 0;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .rail-btn {
+        display: grid;
+        place-items: center;
+        width: 36px;
+        height: 36px;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 12px;
+        font-weight: 700;
+      }
+      .rail-btn.selected { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+      .rail-foot { margin-top: auto; display: flex; flex-direction: column; gap: 6px; }
+      .rail-settings.active { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+      .session-list {
+        flex: 0 0 220px;
+        padding: 12px 10px;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .session-list h2 {
+        margin: 0 0 8px 6px;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .pc-session {
+        padding: 7px 8px;
+        border-radius: 6px;
+        font-size: 12px;
+        color: var(--muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .pc-session.active { background: var(--selected); color: var(--text); }
+      .main-pane {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding: 16px 18px;
+        background: var(--app-bg);
+      }
+      .pc-terminal {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: #b8c0cd;
+        opacity: 0.55;
+      }
+      .pc-terminal .dim { color: #6f7a8a; }
+      .pc-terminal .accent { color: var(--accent); }
+
+      /* Existing Settings dialog shell */
+      .settings-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--scrim);
+        backdrop-filter: blur(2px);
+      }
+      .settings-dialog {
+        display: flex;
+        flex-direction: column;
+        width: min(760px, 100%);
+        height: min(520px, 100%);
+        border: 1px solid var(--border-strong);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: 0 24px 60px var(--shadow);
+        overflow: hidden;
+      }
+      .settings-head {
+        display: flex;
+        align-items: center;
+        flex: 0 0 auto;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .settings-head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+      .settings-close {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        margin-left: auto;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 13px;
+      }
+      .settings-dialog-body { display: flex; flex: 1; min-height: 0; }
+      .settings-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        flex: 0 0 180px;
+        padding: 10px 8px;
+        border-right: 1px solid var(--border);
+        background: var(--surface);
+      }
+      .settings-nav-label {
+        padding: 0 8px 6px;
+        font-size: 10.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .settings-section-btn {
+        width: 100%;
+        padding: 7px 8px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text);
+        font-size: 12.5px;
+        text-align: left;
+      }
+      .settings-section-btn.active {
+        border-color: var(--border-strong);
+        background: var(--selected);
+        color: var(--accent);
+        font-weight: 600;
+      }
+      .settings-content {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: auto;
+        padding: 20px 22px;
+      }
+
+      /* Shared prototype atoms */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 6px 10px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        font-size: 12px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .btn-sm { padding: 4px 8px; font-size: 11.5px; }
+      .btn-primary { background: var(--accent); color: var(--accent-fg); font-weight: 600; }
+      .btn-primary:hover { background: var(--accent-hover); }
+      .btn-ghost { background: transparent; border-color: var(--border); color: var(--muted); }
+      .btn-ghost:hover { color: var(--text); border-color: var(--border-strong); }
+      .btn-danger { background: transparent; border-color: rgba(224, 108, 117, 0.5); color: var(--red); }
+      .btn-danger:hover { background: rgba(224, 108, 117, 0.12); }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .pill::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: currentColor;
+      }
+      .pill-green { color: var(--green); border-color: rgba(152, 195, 121, 0.4); background: rgba(152, 195, 121, 0.08); }
+      .pill-amber { color: var(--amber); border-color: rgba(229, 192, 123, 0.4); background: rgba(229, 192, 123, 0.08); }
+      .pill-red { color: var(--red); border-color: rgba(224, 108, 117, 0.45); background: rgba(224, 108, 117, 0.08); }
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        max-width: 145px;
+        padding: 1px 6px;
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        background: var(--surface-2);
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .notice {
+        margin-top: 10px;
+        padding: 8px 10px;
+        border: 1px solid rgba(61, 174, 233, 0.35);
+        border-radius: 8px;
+        background: rgba(61, 174, 233, 0.08);
+        color: #b8d9ed;
+        font-size: 11.5px;
+        line-height: 1.45;
+      }
+      .error-card {
+        margin-top: 10px;
+        padding: 10px 11px;
+        border: 1px solid rgba(224, 108, 117, 0.5);
+        border-radius: 8px;
+        background: rgba(224, 108, 117, 0.09);
+      }
+      .error-card h4 { margin: 0 0 4px; font-size: 12px; color: var(--red); }
+      .error-card p { margin: 0 0 6px; font-size: 11.5px; line-height: 1.45; color: var(--text); }
+      .error-card ul { margin: 0 0 8px; padding-left: 16px; font-family: var(--mono); font-size: 10.5px; color: #f0b6bb; }
+      .error-card li { margin: 2px 0; }
+      .error-actions { display: flex; gap: 6px; }
+      .section-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 16px 0 8px;
+      }
+      .section-head:first-child { margin-top: 0; }
+      .section-head h4 {
+        margin: 0;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .count-badge { color: var(--muted); font-size: 10.5px; }
+      .skill-row {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        padding: 5px 6px;
+        border-radius: 5px;
+      }
+      .skill-row:hover { background: var(--hover); }
+      .skill-name { font-family: var(--mono); font-size: 11.5px; color: var(--text); white-space: nowrap; }
+      .skill-desc { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+      .skill-source { flex: 0 0 auto; }
+      .form-field { display: flex; flex-direction: column; gap: 4px; }
+      .form-field label { font-size: 11px; color: var(--muted); }
+      .input {
+        width: 100%;
+        padding: 7px 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: 6px;
+        background: var(--app-bg);
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 11.5px;
+      }
+      .input::placeholder { color: #667080; }
+      .form-hint { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+      .form-actions { display: flex; gap: 6px; margin-top: 10px; }
+      .form-card {
+        padding: 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 9px;
+        background: var(--surface-2);
+      }
+      .form-card h4 { margin: 0 0 8px; font-size: 12px; }
+      .form-grid { display: flex; flex-direction: column; gap: 9px; }
+
+      /* Variant A — stacked sections */
+      .sk-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+      .sk-title { margin: 0; font-size: 15px; font-weight: 600; }
+      .sk-sub { margin: 3px 0 0; font-size: 11px; color: var(--muted); }
+      .sk-head-actions { display: flex; gap: 6px; flex: 0 0 auto; }
+      .source-card {
+        padding: 10px 11px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--surface-2);
+      }
+      .source-head { display: flex; align-items: center; gap: 7px; }
+      .source-name { font-size: 12.5px; font-weight: 600; }
+      .source-branch { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+      .source-head .pill { margin-left: auto; }
+      .source-meta { margin: 5px 0 0; font-size: 11px; color: var(--muted); }
+      .source-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+      .empty-card {
+        padding: 16px 14px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 9px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .empty-card p { margin: 0 0 9px; }
+      .skills-group { margin-top: 12px; }
+      .skills-group:first-of-type { margin-top: 0; }
+      .group-head { display: flex; align-items: center; gap: 7px; margin: 12px 0 4px; }
+      .group-head h4 { margin: 0; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+      .group-head .tag { margin-left: auto; }
+
+      /* Variant B — master-detail split */
+      .variant-b { display: flex; flex-direction: column; height: 100%; margin: -20px -22px; overflow: hidden; }
+      .b-head { display: flex; align-items: center; justify-content: space-between; padding: 11px 14px; border-bottom: 1px solid var(--border); flex: 0 0 auto; }
+      .b-head h3 { margin: 0; font-size: 13px; font-weight: 600; }
+      .b-split { display: flex; flex: 1 1 auto; min-height: 0; }
+      .b-nav {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        flex: 0 0 158px;
+        padding: 10px 7px;
+        border-right: 1px solid var(--border);
+        background: var(--surface-2);
+        overflow: auto;
+      }
+      .b-nav-label { padding: 6px 6px 3px; font-size: 10px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+      .b-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        width: 100%;
+        padding: 7px 7px;
+        border: 1px solid transparent;
+        border-radius: 6px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        color: var(--text);
+        font-size: 11.5px;
+      }
+      .b-item:hover { background: var(--hover); }
+      .b-item.active { border-color: var(--border-strong); background: var(--selected); color: var(--accent); }
+      .b-item-sub { font-size: 10px; color: var(--muted); }
+      .b-item.active .b-item-sub { color: var(--accent); opacity: 0.8; }
+      .b-detail { flex: 1 1 auto; min-width: 0; overflow: auto; padding: 14px 15px; }
+      .b-detail h3 { margin: 0; font-size: 14px; font-weight: 600; }
+      .b-detail-sub { margin: 4px 0 0; font-size: 11px; color: var(--muted); }
+      .b-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+      .b-detail-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+      .b-empty-note {
+        margin-top: 10px;
+        padding: 9px 10px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 8px;
+        color: var(--muted);
+        font-size: 11.5px;
+        line-height: 1.45;
+      }
+
+      /* Variant C — table first / source strip */
+      .c-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+      .c-source-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 8px;
+        padding: 7px 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface-2);
+        font-size: 11.5px;
+      }
+      .c-source-name { font-weight: 600; }
+      .c-source-meta { font-size: 10.5px; color: var(--muted); flex: 1 1 auto; min-width: 90px; }
+      .c-source-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+      .c-empty-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 10px;
+        border: 1px dashed var(--border-strong);
+        border-radius: 7px;
+        color: var(--muted);
+        font-size: 11.5px;
+      }
+      .c-add-form { margin-top: 8px; }
+      .c-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 14px 0 7px; }
+      .c-toolbar h4 { margin: 0; font-size: 11px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+      .c-filters { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+      .filter-chip {
+        padding: 2px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 10.5px;
+        cursor: pointer;
+      }
+      .filter-chip[aria-pressed='true'] { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+      .c-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+      .c-table th {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding: 5px 6px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-align: left;
+        text-transform: uppercase;
+      }
+      .c-table td { padding: 4px 6px; border-bottom: 1px solid rgba(42, 47, 58, 0.55); vertical-align: top; }
+      .c-table tr:hover td { background: var(--hover); }
+      .c-col-skill { width: 47%; }
+      .c-col-origin { width: 19%; }
+      .c-col-source { width: 34%; }
+      .c-skill-name { display: block; font-family: var(--mono); font-size: 11px; color: var(--text); }
+      .c-skill-desc { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--muted); }
+      .origin-badge { display: inline-block; padding: 1px 5px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); font-size: 10px; white-space: nowrap; }
+      .origin-managed { color: var(--accent); border-color: rgba(61, 174, 233, 0.35); }
+      .origin-user { color: var(--green); border-color: rgba(152, 195, 121, 0.35); }
+      .origin-package { color: var(--amber); border-color: rgba(229, 192, 123, 0.35); }
+      .origin-project { color: #c678dd; border-color: rgba(198, 120, 221, 0.35); }
+
+      /* Floating variant switcher */
+      .floating-switcher {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        z-index: 100;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border: 1px solid var(--border-strong);
+        border-radius: 999px;
+        background: #232834;
+        box-shadow: 0 8px 26px rgba(0, 0, 0, 0.55);
+        transform: translateX(-50%);
+        font-size: 12px;
+        color: var(--text);
+      }
+      .floating-switcher button {
+        display: grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 50%;
+        background: transparent;
+        color: var(--text);
+        cursor: pointer;
+      }
+      .floating-switcher button:hover { background: var(--hover); border-color: var(--border-strong); }
+      .floating-switcher .sw-label { min-width: 170px; text-align: center; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <header class="proto-bar">
+      <span class="proto-tag">PROTOTYPE</span>
+      <span class="proto-title">Settings → Skills</span>
+      <span class="proto-hint" id="proto-hint"></span>
+      <div class="state-picker" id="state-picker" role="group" aria-label="Demo state"></div>
+    </header>
+
+    <main class="stage">
+      <div class="app-window">
+        <div class="pc-titlebar">
+          <span></span>
+          <span class="pc-app">Pocockpit</span>
+          <div class="pc-window-controls"><span>—</span><span>□</span><span>✕</span></div>
+        </div>
+        <div class="app-body">
+          <nav class="project-rail" aria-label="Projects">
+            <button class="rail-btn selected" type="button" title="workspace">W</button>
+            <button class="rail-btn" type="button" title="pocockpit">P</button>
+            <button class="rail-btn" type="button" title="deepco">D</button>
+            <button class="rail-btn" type="button" title="stripe_tax">S</button>
+            <div class="rail-foot">
+              <button class="rail-btn" type="button" title="Toggle sidebar">‹</button>
+              <button class="rail-btn" type="button" title="New session">+</button>
+              <button class="rail-btn rail-settings active" type="button" title="Close settings">⚙</button>
+            </div>
+          </nav>
+          <aside class="session-list" aria-label="Sessions">
+            <h2>workspace</h2>
+            <div class="pc-session active">Skills migration handoff</div>
+            <div class="pc-session">Repo sweep and cleanup</div>
+            <div class="pc-session">Wayfinder issue triage</div>
+          </aside>
+          <div class="main-pane">
+            <div class="pc-terminal">
+              <span><span class="accent">›</span> working in workspace</span>
+              <span class="dim">Model: deepseek-v4.1-flash · high</span>
+              <span>...</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-backdrop">
+          <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+            <div class="settings-head">
+              <h2 id="settings-title">Settings</h2>
+              <button class="settings-close" type="button" aria-label="Close settings">✕</button>
+            </div>
+            <div class="settings-dialog-body">
+              <nav class="settings-nav" aria-label="Settings sections">
+                <div class="settings-nav-label">Sections</div>
+                <button class="settings-section-btn" type="button">General</button>
+                <button class="settings-section-btn" type="button">Appearance</button>
+                <button class="settings-section-btn active" type="button" aria-pressed="true">Skills</button>
+              </nav>
+              <div class="settings-content" id="skills-content"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <div class="floating-switcher" role="group" aria-label="Prototype variant switcher">
+      <button id="prev-variant" type="button" aria-label="Previous variant">←</button>
+      <span class="sw-label" id="variant-label"></span>
+      <button id="next-variant" type="button" aria-label="Next variant">→</button>
+    </div>
+
+    <script>
+      const MANAGED = [["ask-matt","Ask which skill or flow fits your situation. A router over the skills in this repo."],["claude-handoff","Hand the current conversation off to a fresh background agent that picks up the work immediately."],["code-review","Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (does the code …"],["codebase-design","Shared vocabulary for designing deep modules. Use when the user wants to design or improve a module's interface, find…"],["diagnosing-bugs","Diagnosis loop for hard bugs and performance regressions. Use when the user says \"diagnose\"/\"debug this\", or reports …"],["domain-modeling","Build and sharpen a project's domain model. Use when discussing codebase terminology, writing or editing a GLOSSARY.m…"],["ea","Your executive assistant: hand it anything, it remembers what it learns, and you never manage its context."],["git-guardrails-claude-code","Set up Claude Code hooks to block dangerous git commands (push, reset --hard, clean, branch -D, etc.) before they exe…"],["grill-me","A relentless interview to sharpen a plan or design."],["grill-with-docs","A relentless interview to sharpen a plan or design, which also creates docs (ADR's and glossary) as we go."],["grilling","Grill the user relentlessly about a plan, decision, or idea. Use when the user wants to stress-test their thinking, o…"],["handoff","Write a portable handoff document for another agent to pick up."],["implement","Implement a piece of work based on a spec or set of tickets."],["implement-spec","Implement the result of /to-spec and /to-tickets in code."],["improve-codebase-architecture","Scan a codebase for deepening opportunities, present them as a visual HTML report, then grill through whichever one y…"],["loop-me","Grill me about specs for the workflows I want to build, within this workspace."],["migrate-to-shoehorn","Migrate test files from `as` type assertions to @total-typescript/shoehorn. Use when user mentions shoehorn, wants to…"],["perfect-docs","The target state for a library's documentation site: quick starts, Learn, Guides and Reference, one home per fact, co…"],["pr","Use when writing a PR body."],["prototype","Build a throwaway prototype to answer a design question. Use when the user wants to sanity-check whether a state mode…"],["research","Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Us…"],["retro","Conduct a retrospective on a coding session."],["scaffold-exercises","Create exercise directory structures with sections, problems, solutions, and explainers that pass linting. Use when u…"],["setup-matt-pocock-skills","Configure this repo for the engineering skills: set up its issue tracker, triage label vocabulary, and domain doc lay…"],["setup-ts-deep-modules","Wire dependency-cruiser into a TypeScript repo so each package is a deep module, with implementation hidden in subfol…"],["software-factory","Shared language for designing a software factory: the tasks it runs and the services it plugs into."],["tdd","Test-driven development. Use when the user wants to build features or fix bugs test-first, mentions \"red-green-refact…"],["teach","Teach the user a new skill or concept, within this workspace."],["to-questionnaire","Turn a decision you can't fully answer into a questionnaire for someone else to fill in."],["to-spec","Turn the current conversation into a spec and publish it to the project issue tracker: no interview, just synthesis o…"],["to-tickets","Break a plan, spec, or the current conversation into a set of tracer-bullet tickets, each declaring its blocking edge…"],["triage","Move issues and external PRs through a state machine of triage roles, categorise, verify, grill if needed, and write …"],["wait-what","Stop. That last message did not land: re-pitch it."],["wayfinder","Plan a huge chunk of work (more than one agent session can hold) as a shared map of decision tickets on your issue tr…"],["wizard","Generate an interactive bash wizard that walks a human through steps only they can perform. Use when provisioning inf…"],["writing-beats","Writing, exploit; assemble raw material into a journey of beats, grounding each term before a beat leans on it."],["writing-for-agents","Writing documents for agents. Use when creating or editing skills, or modifying AGENTS.md or CLAUDE.md."],["writing-fragments","Writing, explore: mine raw fragments, no structure yet."],["writing-shape","Writing, exploit: shape raw material into an article, paragraph by paragraph."]];
+
+      const OTHER_GROUPS = [
+        {
+          id: 'user',
+          label: 'Other user skills',
+          short: 'User',
+          badgeClass: 'origin-user',
+          sourceTag: '~/.agents/skills',
+          skills: [
+            {
+              name: 'find-skills',
+              description: 'Helps users discover and install agent skills when they ask questions like “how do I do X”.',
+            },
+          ],
+        },
+        {
+          id: 'package',
+          label: 'Package skills',
+          short: 'Package',
+          badgeClass: 'origin-package',
+          sourceTag: 'pi-subagents',
+          skills: [
+            {
+              name: 'council-mode',
+              description: 'Run a bounded supervisor-mediated advisor council. Use for /council or advisor debates.',
+            },
+          ],
+        },
+        {
+          id: 'project',
+          label: 'Project skills',
+          short: 'Project',
+          badgeClass: 'origin-project',
+          sourceTag: 'workspace',
+          skills: [
+            {
+              name: 'workspace-repo-status',
+              description: 'List open issues and open pull requests across all workspace repos, with labels and assignees.',
+            },
+          ],
+        },
+      ];
+
+      const MANAGED_SKILLS = MANAGED.map(([name, description]) => ({ name, description }));
+
+      const STATE_LABELS = {
+        empty: 'No sources',
+        add: 'Add source',
+        ready: 'Configured',
+        update: 'Update available',
+        conflict: 'Conflict',
+      };
+      const STATE_ORDER = ['empty', 'add', 'ready', 'update', 'conflict'];
+
+      const VARIANTS = [
+        { key: 'A', name: 'Stacked sections', hint: 'Sources first as cards, then installed skills grouped by origin.' },
+        { key: 'B', name: 'Master–detail', hint: 'Source list beside a detail pane; All installed shows every origin.' },
+        { key: 'C', name: 'Skill table', hint: 'Compact source strip above a filterable installed-skills table.' },
+      ];
+
+      const BASE_SOURCE = {
+        repo: 'nicho1991/skills',
+        url: 'git@github.com:nicho1991/skills.git',
+        branch: 'local',
+        updateRef: 'upstream/main',
+        commit: 'd5f2bc6',
+        lastChecked: '2 min ago',
+      };
+
+      function stateConfig(state) {
+        if (state === 'empty') {
+          return { source: null, addForm: false, total: 3 };
+        }
+        if (state === 'add') {
+          return { source: null, addForm: true, total: 3 };
+        }
+        if (state === 'update') {
+          return {
+            source: {
+              ...BASE_SOURCE,
+              status: 'update',
+              lastChecked: 'just now',
+              behind: 2,
+              changes: ['implement', 'domain-modeling', 'setup-matt-pocock-skills'],
+            },
+            total: 42,
+          };
+        }
+        if (state === 'conflict') {
+          return {
+            source: {
+              ...BASE_SOURCE,
+              status: 'conflict',
+              lastChecked: 'just now',
+              conflicts: [
+                'skills/productivity/grilling/SKILL.md',
+                'skills/productivity/handoff/SKILL.md',
+              ],
+            },
+            total: 42,
+          };
+        }
+        return {
+          source: {
+            ...BASE_SOURCE,
+            status: 'ready',
+            notice: 'Updated 2 min ago — new Sessions use these skills; running Sessions need /reload.',
+          },
+          total: 42,
+        };
+      }
+
+      const STATUS_META = {
+        ready: { label: 'Up to date', className: 'pill-green' },
+        update: { label: 'Update available', className: 'pill-amber' },
+        conflict: { label: 'Update blocked', className: 'pill-red' },
+      };
+
+      function esc(value) {
+        return String(value)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+      }
+
+      function statusPill(status) {
+        const meta = STATUS_META[status];
+        return meta ? `<span class="pill ${meta.className}">${meta.label}</span>` : '';
+      }
+
+      function sourceMeta(source) {
+        const bits = [`branch ${esc(source.branch)}`, `${esc(source.updateRef)} @ ${esc(source.commit)}`];
+        if (source.status === 'update') bits.push(`${source.behind} commits behind`);
+        bits.push(`checked ${esc(source.lastChecked)}`);
+        return bits.join(' · ');
+      }
+
+      function sourceNotices(source) {
+        if (source.status === 'update') {
+          return `<div class="notice">Upstream has 2 new commits touching: ${source.changes.map(esc).join(', ')}. Local edits are kept by rebasing onto ${esc(source.updateRef)}.</div>`;
+        }
+        if (source.status === 'conflict') {
+          return `<div class="error-card">
+            <h4>Update stopped — ${source.conflicts.length} conflicting files</h4>
+            <p>Your previous skills are still active. Upstream changed files you have customized:</p>
+            <ul>${source.conflicts.map((file) => `<li>${esc(file)}</li>`).join('')}</ul>
+            <div class="error-actions">
+              <button class="btn btn-primary btn-sm" type="button" data-action="open-session">Open in Session</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-action="dismiss-conflict">Dismiss</button>
+            </div>
+          </div>`;
+        }
+        if (source.status === 'ready' && source.notice) {
+          return `<div class="notice">${esc(source.notice)}</div>`;
+        }
+        return '';
+      }
+
+      function sourceActions(source, compact = false) {
+        const size = compact ? ' btn-sm' : '';
+        const pieces = [];
+        if (source.status === 'update') {
+          pieces.push(`<button class="btn btn-primary${size}" type="button" data-action="update">Update</button>`);
+        }
+        pieces.push(`<button class="btn btn-ghost${size}" type="button" data-action="check">Check for updates</button>`);
+        if (!compact) {
+          pieces.push(`<button class="btn btn-danger${size}" type="button" data-action="remove">Remove</button>`);
+        }
+        return pieces.join('');
+      }
+
+      function addSourceForm(compact = false, cancelAction = 'cancel-add') {
+        if (compact) {
+          return `<div class="form-card c-add-form">
+            <div class="form-grid">
+              <div class="form-field">
+                <label for="add-url-c">Repository URL</label>
+                <input class="input" id="add-url-c" placeholder="git@github.com:nicho1991/skills.git" />
+              </div>
+              <div class="form-field">
+                <label for="add-branch-c">Branch</label>
+                <input class="input" id="add-branch-c" placeholder="local" />
+              </div>
+              <p class="form-hint">Clones into Pocockpit app data and links its skills into ~/.agents/skills. Uses your existing git credentials.</p>
+              <div class="form-actions">
+                <button class="btn btn-primary btn-sm" type="button" data-action="confirm-add">Add source</button>
+                <button class="btn btn-ghost btn-sm" type="button" data-action="${cancelAction}">Cancel</button>
+              </div>
+            </div>
+          </div>`;
+        }
+        return `<div class="form-card">
+          <h4>Add skill source</h4>
+          <div class="form-grid">
+            <div class="form-field">
+              <label for="add-url">Repository URL</label>
+              <input class="input" id="add-url" placeholder="git@github.com:nicho1991/skills.git" />
+            </div>
+            <div class="form-field">
+              <label for="add-branch">Branch</label>
+              <input class="input" id="add-branch" placeholder="local" />
+            </div>
+            <p class="form-hint">Pocockpit clones the repo into its app data and links its skills into ~/.agents/skills. Uses your existing git credentials; failures show git’s error message.</p>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="button" data-action="confirm-add">Add source</button>
+              <button class="btn btn-ghost" type="button" data-action="${cancelAction}">Cancel</button>
+            </div>
+          </div>
+        </div>`;
+      }
+
+      function skillRowsA(skills, sourceTag) {
+        return skills
+          .map(
+            (skill) => `<div class="skill-row">
+              <span class="skill-name">${esc(skill.name)}</span>
+              <span class="skill-desc">${esc(skill.description)}</span>
+              <span class="tag skill-source" title="${esc(sourceTag)}">${esc(sourceTag)}</span>
+            </div>`,
+          )
+          .join('');
+      }
+
+      function installedGroupsA(cfg) {
+        const groups = [];
+        if (cfg.source) {
+          groups.push(`<div class="skills-group">
+            <div class="group-head">
+              <h4>Managed · ${esc(cfg.source.repo)}</h4>
+              <span class="count-badge">${MANAGED_SKILLS.length}</span>
+              <span class="tag">${esc(cfg.source.repo)}</span>
+            </div>
+            ${skillRowsA(MANAGED_SKILLS, cfg.source.repo)}
+          </div>`);
+        }
+        for (const group of OTHER_GROUPS) {
+          groups.push(`<div class="skills-group">
+            <div class="group-head">
+              <h4>${esc(group.label)}</h4>
+              <span class="count-badge">${group.skills.length}</span>
+              <span class="tag">${esc(group.sourceTag)}</span>
+            </div>
+            ${skillRowsA(group.skills, group.sourceTag)}
+          </div>`);
+        }
+        return groups.join('');
+      }
+
+      function renderA(state, cfg) {
+        let sourceBlock;
+        if (cfg.addForm) {
+          sourceBlock = addSourceForm(false);
+        } else if (cfg.source === null) {
+          sourceBlock = `<div class="empty-card">
+            <p>No skill sources yet. Add a git repo to manage its skills and check for updates.</p>
+            <button class="btn btn-primary btn-sm" type="button" data-action="add">Add source</button>
+          </div>`;
+        } else {
+          const s = cfg.source;
+          sourceBlock = `<div class="source-card">
+            <div class="source-head">
+              <span class="source-name">${esc(s.repo)}</span>
+              <span class="source-branch">${esc(s.branch)}</span>
+              ${statusPill(s.status)}
+            </div>
+            <p class="source-meta">${esc(sourceMeta(s))}</p>
+            <div class="source-actions">${sourceActions(s)}</div>
+            ${sourceNotices(s)}
+          </div>`;
+        }
+        return `<div class="variant-a">
+          <div class="sk-head">
+            <div>
+              <h3 class="sk-title">Skills</h3>
+              <p class="sk-sub">Manage skill sources and see what Pi loads.</p>
+            </div>
+            <div class="sk-head-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-action="add">Add source</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-action="check">Check for updates</button>
+            </div>
+          </div>
+          <div class="section-head"><h4>Sources</h4></div>
+          ${sourceBlock}
+          <div class="section-head">
+            <h4>Installed skills</h4>
+            <span class="count-badge">${cfg.total}</span>
+          </div>
+          ${installedGroupsA(cfg)}
+        </div>`;
+      }
+
+      function renderB(state, cfg, ui) {
+        const hasSource = cfg.source !== null;
+        const selected = cfg.addForm ? 'add' : ui.selection === 'all' || !hasSource ? 'all' : 'source';
+        let leftItems = '';
+        if (hasSource) {
+          const s = cfg.source;
+          const dot = s.status === 'ready' ? '●' : s.status === 'update' ? '●' : '●';
+          leftItems += `<div class="b-nav-label">Sources</div>
+            <button class="b-item${selected === 'source' ? ' active' : ''}" type="button" data-action="select-source">
+              <span>${esc(s.repo)}</span>
+              <span class="b-item-sub">${dot} ${esc(STATUS_META[s.status].label)} · ${esc(s.branch)}</span>
+            </button>`;
+        } else {
+          leftItems += `<div class="b-nav-label">Sources</div>
+            <div class="b-item-sub" style="padding:6px 7px;">No sources yet</div>`;
+        }
+        leftItems += `<button class="btn btn-ghost btn-sm" style="margin-top:8px;" type="button" data-action="add">+ Add source</button>
+          <div class="b-nav-label">Installed</div>
+          <button class="b-item${selected === 'all' ? ' active' : ''}" type="button" data-action="select-all">
+            <span>All installed skills</span>
+            <span class="b-item-sub">${cfg.total} loaded</span>
+          </button>`;
+
+        let right = '';
+        if (cfg.addForm) {
+          right = `<h3>Add skill source</h3>
+            <p class="b-detail-sub">Clone a git repo into Pocockpit app data and link its skills.</p>
+            <div style="margin-top:12px;">${addSourceForm(false)}</div>`;
+        } else if (selected === 'all' || !hasSource) {
+          const groups = [];
+          if (hasSource) {
+            groups.push(`<div class="skills-group">
+              <div class="group-head"><h4>Managed · ${esc(cfg.source.repo)}</h4><span class="count-badge">${MANAGED_SKILLS.length}</span></div>
+              ${MANAGED_SKILLS.map((skill) => `<div class="skill-row"><span class="skill-name">${esc(skill.name)}</span><span class="skill-desc">${esc(skill.description)}</span></div>`).join('')}
+            </div>`);
+          }
+          for (const group of OTHER_GROUPS) {
+            groups.push(`<div class="skills-group">
+              <div class="group-head"><h4>${esc(group.label)}</h4><span class="count-badge">${group.skills.length}</span><span class="tag">${esc(group.sourceTag)}</span></div>
+              ${group.skills.map((skill) => `<div class="skill-row"><span class="skill-name">${esc(skill.name)}</span><span class="skill-desc">${esc(skill.description)}</span></div>`).join('')}
+            </div>`);
+          }
+          right = `<div class="b-detail-head">
+              <div>
+                <h3>All installed skills</h3>
+                <p class="b-detail-sub">${cfg.total} skills Pi can load for this Project.</p>
+              </div>
+            </div>
+            ${!hasSource ? `<div class="b-empty-note">No skill sources yet. Add a git repo to manage its skills and check for updates.</div>` : ''}
+            <div style="margin-top:12px;">${groups.join('')}</div>`;
+        } else {
+          const s = cfg.source;
+          right = `<div class="b-detail-head">
+              <div>
+                <h3>${esc(s.repo)}</h3>
+                <p class="b-detail-sub">${esc(sourceMeta(s))}</p>
+              </div>
+              ${statusPill(s.status)}
+            </div>
+            <div class="b-detail-actions">${sourceActions(s)}</div>
+            ${sourceNotices(s)}
+            <div class="section-head"><h4>Skills from this source</h4><span class="count-badge">${MANAGED_SKILLS.length}</span></div>
+            ${MANAGED_SKILLS.map((skill) => `<div class="skill-row"><span class="skill-name">${esc(skill.name)}</span><span class="skill-desc">${esc(skill.description)}</span></div>`).join('')}`;
+        }
+
+        return `<div class="variant-b">
+          <div class="b-head">
+            <h3>Skills</h3>
+            <span class="count-badge">${cfg.total} skills loaded</span>
+          </div>
+          <div class="b-split">
+            <nav class="b-nav" aria-label="Sources and installed groups">${leftItems}</nav>
+            <section class="b-detail">${right}</section>
+          </div>
+        </div>`;
+      }
+
+      function renderC(state, cfg, ui) {
+        let top;
+        if (cfg.addForm) {
+          top = addSourceForm(true);
+        } else if (!cfg.source) {
+          top = `<div class="c-empty-strip">
+            <span>No skill sources yet.</span>
+            <button class="btn btn-ghost btn-sm" type="button" data-action="add">Add source</button>
+          </div>`;
+        } else {
+          const s = cfg.source;
+          top = `<div class="c-source-row">
+            <span class="c-source-name">${esc(s.repo)}</span>
+            <span class="tag">${esc(s.branch)}</span>
+            ${statusPill(s.status)}
+            <span class="c-source-meta">${esc(sourceMeta(s))}</span>
+            <div class="c-source-actions">${sourceActions(s, true)}<button class="btn btn-danger btn-sm" type="button" data-action="remove">Remove</button></div>
+          </div>
+          ${sourceNotices(s)}`;
+        }
+
+        const rows = [];
+        if (cfg.source) {
+          for (const skill of MANAGED_SKILLS) {
+            rows.push({
+              group: 'managed',
+              skill,
+              originLabel: 'Managed',
+              badgeClass: 'origin-managed',
+              source: cfg.source.repo,
+            });
+          }
+        }
+        for (const group of OTHER_GROUPS) {
+          for (const skill of group.skills) {
+            rows.push({
+              group: group.id,
+              skill,
+              originLabel: group.short,
+              badgeClass: group.badgeClass,
+              source: group.sourceTag,
+            });
+          }
+        }
+        const filtered = ui.filter === 'all' ? rows : rows.filter((row) => row.group === ui.filter);
+        const counts = {
+          all: rows.length,
+          managed: cfg.source ? MANAGED_SKILLS.length : 0,
+          user: OTHER_GROUPS[0].skills.length,
+          package: OTHER_GROUPS[1].skills.length,
+          project: OTHER_GROUPS[2].skills.length,
+        };
+        const filters = [['all', 'All'], ['managed', 'Managed'], ['user', 'User'], ['package', 'Package'], ['project', 'Project']]
+          .map(
+            ([key, label]) => `<button class="filter-chip" type="button" data-action="filter" data-filter="${key}" aria-pressed="${ui.filter === key}">${label} ${counts[key]}</button>`,
+          )
+          .join('');
+
+        return `<div class="variant-c">
+          <div class="c-head">
+            <div>
+              <h3 class="sk-title">Skills</h3>
+              <p class="sk-sub">Manage skill sources and see what Pi loads.</p>
+            </div>
+            <div class="sk-head-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-action="add">Add source</button>
+              <button class="btn btn-ghost btn-sm" type="button" data-action="check">Check for updates</button>
+            </div>
+          </div>
+          ${top}
+          <div class="c-toolbar">
+            <h4>Installed skills</h4>
+            <span class="count-badge">${filtered.length} shown</span>
+            <div class="c-filters" role="group" aria-label="Filter installed skills">${filters}</div>
+          </div>
+          <table class="c-table">
+            <thead>
+              <tr><th class="c-col-skill">Skill</th><th class="c-col-origin">Origin</th><th class="c-col-source">Source</th></tr>
+            </thead>
+            <tbody>
+              ${filtered
+                .map(
+                  (row) => `<tr>
+                    <td>
+                      <span class="c-skill-name">${esc(row.skill.name)}</span>
+                      <span class="c-skill-desc">${esc(row.skill.description)}</span>
+                    </td>
+                    <td><span class="origin-badge ${row.badgeClass}">${row.originLabel}</span></td>
+                    <td><span class="tag" title="${esc(row.source)}">${esc(row.source)}</span></td>
+                  </tr>`,
+                )
+                .join('')}
+            </tbody>
+          </table>
+        </div>`;
+      }
+
+      const content = document.getElementById('skills-content');
+      const statePicker = document.getElementById('state-picker');
+      const variantLabel = document.getElementById('variant-label');
+      const protoHint = document.getElementById('proto-hint');
+
+      function readParams() {
+        const params = new URLSearchParams(location.search);
+        const rawVariant = (params.get('variant') || 'B').toUpperCase();
+        const variant = VARIANTS.some((v) => v.key === rawVariant) ? rawVariant : 'B';
+        const rawState = params.get('state') || 'ready';
+        const state = STATE_ORDER.includes(rawState) ? rawState : 'ready';
+        return { variant, state };
+      }
+
+      const initial = readParams();
+      let variant = initial.variant;
+      let state = initial.state;
+      let addReturnState = 'empty';
+      let filter = 'all';
+      const ui = { selection: 'all' };
+
+      function syncUrl() {
+        const params = new URLSearchParams(location.search);
+        params.set('variant', variant);
+        params.set('state', state);
+        history.replaceState(null, '', '?' + params.toString());
+      }
+
+      function renderStatePicker() {
+        statePicker.replaceChildren(
+          ...STATE_ORDER.map((key) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'state-chip';
+            button.textContent = STATE_LABELS[key];
+            button.setAttribute('aria-pressed', String(key === state));
+            button.addEventListener('click', () => {
+              state = key;
+              addReturnState = 'empty';
+              filter = 'all';
+              ui.selection = 'all';
+              syncUrl();
+              render();
+            });
+            return button;
+          }),
+        );
+      }
+
+      function render() {
+        const cfg = stateConfig(state);
+        const meta = VARIANTS.find((entry) => entry.key === variant);
+        protoHint.textContent = meta.hint;
+        variantLabel.textContent = `${variant} (${meta.name})`;
+        renderStatePicker();
+        if (variant === 'A') {
+          content.innerHTML = renderA(state, cfg);
+        } else if (variant === 'B') {
+          content.innerHTML = renderB(state, cfg, ui);
+        } else {
+          content.innerHTML = renderC(state, cfg, ui);
+        }
+      }
+
+      function cycleVariant(offset) {
+        const index = VARIANTS.findIndex((entry) => entry.key === variant);
+        const nextIndex = (index + offset + VARIANTS.length) % VARIANTS.length;
+        variant = VARIANTS[nextIndex].key;
+        syncUrl();
+        render();
+      }
+
+      content.addEventListener('click', (event) => {
+        const target = event.target instanceof Element ? event.target.closest('[data-action]') : null;
+        if (!(target instanceof HTMLElement)) return;
+        const action = target.dataset['action'];
+        if (action === 'add') {
+          addReturnState = state;
+          state = 'add';
+          filter = 'all';
+          ui.selection = 'all';
+          syncUrl();
+          render();
+        } else if (action === 'cancel-add') {
+          state = addReturnState;
+          syncUrl();
+          render();
+        } else if (action === 'confirm-add') {
+          state = 'ready';
+          syncUrl();
+          render();
+        } else if (action === 'dismiss-conflict') {
+          state = 'ready';
+          syncUrl();
+          render();
+        } else if (action === 'select-source') {
+          ui.selection = 'source';
+          render();
+        } else if (action === 'select-all') {
+          ui.selection = 'all';
+          render();
+        } else if (action === 'filter') {
+          filter = target.dataset['filter'] || 'all';
+          render();
+        }
+      });
+
+      document.getElementById('prev-variant').addEventListener('click', () => cycleVariant(-1));
+      document.getElementById('next-variant').addEventListener('click', () => cycleVariant(1));
+      document.addEventListener('keydown', (event) => {
+        const target = event.target;
+        if (
+          target instanceof HTMLElement &&
+          (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        ) {
+          return;
+        }
+        if (event.key === 'ArrowLeft') cycleVariant(-1);
+        if (event.key === 'ArrowRight') cycleVariant(1);
+      });
+
+      render();
+    </script>
+  </body>
+</html>
