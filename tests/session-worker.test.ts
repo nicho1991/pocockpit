@@ -20,6 +20,7 @@ import type {
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { CONVERSATION_SILENT_TURN_TEXT } from '../src/shared/conversation';
 import type { RetroInput, RetroRecord } from '../src/shared/retro';
+import type { SkillPresentation } from '../src/shared/skills';
 
 interface FakePort extends WorkerMessagePort {
   readonly sent: WorkerToMainMessage[];
@@ -64,12 +65,14 @@ interface FakeSession {
     readonly requestProjectTldr?: () => Promise<string>;
     readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
     readonly onAgentTempDir?: (dir: string) => void;
+    readonly skillPreferences?: SkillPresentation;
   };
   readonly onEvent: ((event: PiSessionEvent) => void) | undefined;
   readonly handle: PiSessionHandle;
   readonly removed: { readonly kind: string; readonly index: number; readonly text: string }[];
   readonly submitted: string[];
   readonly renamed: string[];
+  readonly presentations: SkillPresentation[];
   stopped: boolean;
   resolveDone(): void;
   rejectDone(error: Error): void;
@@ -100,6 +103,7 @@ function createStarter(
     const removed: { readonly kind: string; readonly index: number; readonly text: string }[] = [];
     const submitted: string[] = [];
     const renamed: string[] = [];
+    const presentations: SkillPresentation[] = [];
     const session: FakeSession = {
       terminal: startOptions.terminal,
       options: startOptions,
@@ -120,6 +124,9 @@ function createStarter(
           renamed.push(name);
           options.onSetSessionName?.(name);
         },
+        setSkillPresentation: (presentation) => {
+          presentations.push(presentation);
+        },
         removeQueuedMessage: (kind, index, text) => {
           removed.push({ kind, index, text });
           return options.onRemove !== undefined ? options.onRemove(session) : Promise.resolve(true);
@@ -128,6 +135,7 @@ function createStarter(
       removed,
       submitted,
       renamed,
+      presentations,
       stopped: false,
       resolveDone: () => {
         resolveDone();
@@ -186,6 +194,49 @@ describe('Session Worker wrapper', () => {
     expect(sessions[0]?.terminal.rows).toBe(30);
     expect(port.sent[0]).toEqual({ type: 'output', data: '\x1b[?2004h' });
     expect(exits).toEqual([]);
+  });
+
+  it('passes start skill preferences to pi and applies live presentation updates without restarting', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+
+    port.emit(
+      startMessage({ skillPreferences: { order: 'commands', disabledSkills: ['hidden'] } }),
+    );
+    await tick();
+    expect(sessions[0]?.options.skillPreferences).toEqual({
+      order: 'commands',
+      disabledSkills: ['hidden'],
+    });
+
+    port.emit({
+      type: 'skills-presentation',
+      order: 'skills',
+      disabledSkills: ['grill-me'],
+    });
+    await tick();
+
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]?.presentations).toEqual([{ order: 'skills', disabledSkills: ['grill-me'] }]);
+    expect(port.sent.some((message) => message.type === 'error')).toBe(false);
+  });
+
+  it('defaults skill preferences when the start message omits them and ignores invalid presentation updates', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+
+    port.emit(startMessage());
+    await tick();
+    expect(sessions[0]?.options.skillPreferences).toEqual({
+      order: 'skills',
+      disabledSkills: [],
+    });
+
+    port.emit({ type: 'skills-presentation', order: 'sideways' } as unknown as MainToWorkerMessage);
+    await tick();
+    expect(sessions[0]?.presentations).toEqual([]);
   });
 
   it('starts a brand-new pi Session with the requested id and no prompt', async () => {
@@ -396,6 +447,7 @@ describe('Session Worker wrapper', () => {
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
         setSessionName: () => undefined,
+        setSkillPresentation: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -436,6 +488,7 @@ describe('Session Worker wrapper', () => {
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
         setSessionName: () => undefined,
+        setSkillPresentation: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -470,6 +523,7 @@ describe('Session Worker wrapper', () => {
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
         setSessionName: () => undefined,
+        setSkillPresentation: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });
@@ -502,6 +556,7 @@ describe('Session Worker wrapper', () => {
         done: new Promise<void>(() => undefined),
         submitPrompt: () => Promise.resolve(),
         setSessionName: () => undefined,
+        setSkillPresentation: () => undefined,
         stop: () => Promise.resolve(),
         removeQueuedMessage: () => Promise.resolve(false),
       });

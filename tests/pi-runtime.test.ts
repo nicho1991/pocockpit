@@ -95,6 +95,18 @@ function projectExtensionFactory(): unknown {
   return factory;
 }
 
+function skillAutocompleteExtensionFactory(): unknown {
+  const factories = piState.resourceLoaderOptions?.extensionFactories ?? [];
+  const factory = factories.find(
+    (candidate) =>
+      typeof candidate === 'function' && candidate.name === 'skillAutocompleteExtension',
+  );
+  if (factory === undefined) {
+    throw new Error('Skill autocomplete extension factory was not registered');
+  }
+  return factory;
+}
+
 async function runArtifactFactory(fake: FakeExtensionApi): Promise<void> {
   await (artifactExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
 }
@@ -150,11 +162,19 @@ interface PiMockState {
   providerCommands: unknown;
   interactiveSession: unknown;
   resourceLoaderOptions: ResourceLoaderOptionsCapture | null;
+  applyOverridesCalls: Record<string, unknown>[];
 }
 
 interface ResourceLoaderOptionsCapture {
   readonly extensionFactories?: readonly unknown[];
   readonly appendSystemPrompt?: readonly string[];
+  readonly skillsOverride?: (base: {
+    readonly skills: readonly { readonly name: string }[];
+    readonly diagnostics: readonly unknown[];
+  }) => {
+    readonly skills: readonly { readonly name: string }[];
+    readonly diagnostics: readonly unknown[];
+  };
 }
 
 const piState = vi.hoisted((): PiMockState => ({
@@ -177,6 +197,7 @@ const piState = vi.hoisted((): PiMockState => ({
   providerCommands: [],
   interactiveSession: null,
   resourceLoaderOptions: null,
+  applyOverridesCalls: [],
 }));
 
 vi.mock('@earendil-works/pi-coding-agent', () => {
@@ -252,7 +273,11 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
     }) => {
       piState.resourceLoaderOptions = options.resourceLoaderOptions ?? null;
       return Promise.resolve({
-        settingsManager: { applyOverrides: () => undefined },
+        settingsManager: {
+          applyOverrides: (overrides: Record<string, unknown>) => {
+            piState.applyOverridesCalls.push(overrides);
+          },
+        },
         diagnostics: [],
       });
     },
@@ -442,6 +467,7 @@ beforeEach(() => {
   piState.providerCommands = [];
   piState.interactiveSession = null;
   piState.resourceLoaderOptions = null;
+  piState.applyOverridesCalls = [];
 });
 
 afterEach(async () => {
@@ -535,6 +561,81 @@ describe('startPiSession', () => {
     await (artifactFactory as (pi: ExtensionAPI) => void | Promise<void>)(fakePi.api);
     expect(fakePi.registered.map((tool) => tool.name)).toEqual([PRESENT_ARTIFACT_TOOL_NAME]);
 
+    await session.stop();
+  });
+
+  it('filters disabled skills, pins the five-row autocomplete cap, and updates live presentation', async () => {
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      skillPreferences: { order: 'commands', disabledSkills: ['hidden', 'grill-me'] },
+    });
+    activeSessions.push(session);
+
+    expect(piState.applyOverridesCalls).toContainEqual({
+      fullscreenScrollbar: 'always',
+      autocompleteMaxVisible: 5,
+    });
+    const skillsOverride = piState.resourceLoaderOptions?.skillsOverride;
+    if (skillsOverride === undefined) {
+      throw new Error('skillsOverride was not registered');
+    }
+    const diagnostics = [{ type: 'warning', message: 'keep me' }];
+    expect(
+      skillsOverride({
+        skills: [{ name: 'grill-me' }, { name: 'hidden' }, { name: 'notes' }],
+        diagnostics,
+      }),
+    ).toEqual({ skills: [{ name: 'notes' }], diagnostics });
+
+    const fake = createFakeExtensionApi();
+    await (skillAutocompleteExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(
+      fake.api,
+    );
+    const wrappers: ((current: unknown) => unknown)[] = [];
+    const ctx = {
+      ui: {
+        addAutocompleteProvider: (factory: (current: unknown) => unknown) => {
+          wrappers.push(factory);
+        },
+      },
+    };
+    await fake.startHandler?.({ type: 'session_start', reason: 'startup' }, ctx);
+    expect(wrappers).toHaveLength(1);
+    const baseProvider = {
+      getSuggestions: () =>
+        Promise.resolve({
+          items: [
+            { value: 'model', label: 'model', description: 'Select a model' },
+            { value: 'skill:grill-me', label: 'skill:grill-me', description: '[skill] Grill' },
+            { value: 'skill:notes', label: 'skill:notes', description: '[u] Notes' },
+          ],
+          prefix: '/',
+        }),
+      applyCompletion: () => ({ lines: [], cursorLine: 0, cursorCol: 0 }),
+    };
+    const wrapper = wrappers[0]?.(baseProvider) as {
+      getSuggestions(
+        lines: string[],
+        cursorLine: number,
+        cursorCol: number,
+        options: { signal: AbortSignal },
+      ): Promise<{ items: { value: string; description?: string }[] } | null>;
+    };
+    const signal = new AbortController().signal;
+    const initial = await wrapper.getSuggestions(['/'], 0, 1, { signal });
+    expect(initial?.items.map((item) => item.value)).toEqual(['model', 'skill:notes']);
+
+    session.setSkillPresentation({ order: 'skills', disabledSkills: ['notes'] });
+    const updated = await wrapper.getSuggestions(['/'], 0, 1, { signal });
+    expect(updated?.items.map((item) => item.value)).toEqual(['skill:grill-me', 'model']);
+    expect(updated?.items[0]?.description).toBe('Skill — Grill');
+    expect(
+      skillsOverride({
+        skills: [{ name: 'grill-me' }, { name: 'notes' }],
+        diagnostics: [],
+      }).skills.map((skill) => skill.name),
+    ).toEqual(['grill-me']);
     await session.stop();
   });
 

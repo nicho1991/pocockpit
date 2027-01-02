@@ -48,6 +48,9 @@ import { errorMessage } from './error-message';
 import { createPiInteractiveAdapter } from './pi-interactive-adapter';
 import type { PiInteractiveAdapter } from './pi-interactive-adapter';
 import { interceptProcessExit } from './process-exit';
+import { createSkillAutocompleteExtension } from './skill-autocomplete-extension';
+import { normalizeSkillPresentation } from '../shared/skills';
+import type { SkillPresentation } from '../shared/skills';
 
 const PI_CODING_AGENT_PACKAGE = '@earendil-works/pi-coding-agent';
 const PI_SUBAGENTS_PACKAGE = 'pi-subagents';
@@ -93,12 +96,14 @@ export interface StartPiSessionOptions {
   readonly requestProjectTldr?: () => Promise<string>;
   readonly requestSetProjectTldr?: (paragraph: string) => Promise<string>;
   readonly onAgentTempDir?: (dir: string) => void;
+  readonly skillPreferences?: SkillPresentation;
 }
 
 export interface PiSessionHandle {
   readonly done: Promise<void>;
   submitPrompt(text: string): Promise<void>;
   setSessionName(name: string): void;
+  setSkillPresentation(presentation: SkillPresentation): void;
   stop(): Promise<void>;
   removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean>;
 }
@@ -143,6 +148,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const requestConversationMessage = options.requestConversationMessage ?? ((): void => undefined);
   const requestRetro =
     options.requestRetro ?? (() => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)));
+  let skillPresentation = normalizeSkillPresentation(options.skillPreferences);
 
   const createRuntime: CreateAgentSessionRuntimeFactory = async ({
     cwd,
@@ -189,7 +195,17 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
             readSnapshot: readSandboxSnapshot,
             ...(childExtensionPath !== undefined ? { childExtensionPath } : {}),
           }),
+          createSkillAutocompleteExtension({
+            readPresentation: () => skillPresentation,
+          }),
         ],
+        skillsOverride: (base) => {
+          const disabled = new Set(skillPresentation.disabledSkills);
+          return {
+            skills: base.skills.filter((skill) => !disabled.has(skill.name)),
+            diagnostics: base.diagnostics,
+          };
+        },
         appendSystemPrompt: [
           ARTIFACT_HARNESS_NOTE,
           QUESTIONNAIRE_HARNESS_NOTE,
@@ -200,8 +216,11 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         ...(additionalExtensionPaths.length > 0 ? { additionalExtensionPaths } : {}),
       },
     });
-    // Runtime-only override: the mouse policy drops all-motion tracking, so keep the scrollbar visible.
-    services.settingsManager.applyOverrides({ fullscreenScrollbar: 'always' });
+    // Runtime-only overrides: keep the scrollbar visible, and pin the terminal autocomplete viewport to five rows.
+    services.settingsManager.applyOverrides({
+      fullscreenScrollbar: 'always',
+      autocompleteMaxVisible: 5,
+    });
     const created = await pi.createAgentSessionFromServices({
       services,
       sessionManager,
@@ -363,6 +382,9 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         throw new Error('Pi session is unavailable');
       }
       session.setSessionName(name);
+    },
+    setSkillPresentation(presentation: SkillPresentation): void {
+      skillPresentation = normalizeSkillPresentation(presentation);
     },
     async removeQueuedMessage(kind: QueueKind, index: number, text: string): Promise<boolean> {
       const session = (runtime as unknown as { readonly session?: SessionQueueApi }).session;

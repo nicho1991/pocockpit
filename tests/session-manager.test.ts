@@ -40,6 +40,7 @@ import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
 import type { PendingQuestionnaire, QuestionnaireRecord } from '../src/shared/questionnaire';
 import { RETROS_STATE_VERSION } from '../src/shared/retro';
 import type { PendingRetro, RetroRecord } from '../src/shared/retro';
+import type { SkillPresentation } from '../src/shared/skills';
 import { writePiTranscript } from './helpers/pi-transcript';
 import {
   PROJECT_BRANCH_ANIMALS,
@@ -177,6 +178,8 @@ afterEach(() => {
   }
 });
 
+const defaultSkillPreferences: SkillPresentation = { order: 'skills', disabledSkills: [] };
+
 const discoveredAlpha: DiscoveredSession = {
   id: 'a1',
   path: '/pi/a1.jsonl',
@@ -214,6 +217,7 @@ function createHarness(
     readonly repoDeps?: ProjectRepoDeps;
     readonly random?: () => number;
     readonly retroHandoffWriter?: (handoffsDir: string, now: () => string) => RetroHandoffWriter;
+    readonly getSkillPreferences?: () => SkillPresentation;
   } = {},
 ): Harness {
   const directory = tempDirectory();
@@ -303,6 +307,9 @@ function createHarness(
       : {}),
     ...(options.repoDeps !== undefined ? { repoDeps: options.repoDeps } : {}),
     ...(options.random !== undefined ? { random: options.random } : {}),
+    ...(options.getSkillPreferences !== undefined
+      ? { getSkillPreferences: options.getSkillPreferences }
+      : {}),
     createSessionId: () => `new-${String(nextSession++)}`,
     now: () => new Date(currentNow),
     confirmArchive: (request) => {
@@ -903,6 +910,7 @@ describe('Session Manager lifecycle', () => {
       resumeFile: '/pi/a1.jsonl',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(harness.workers.spawned[0]?.worker.sent[0]).toEqual({
       type: 'start',
@@ -910,6 +918,7 @@ describe('Session Manager lifecycle', () => {
       resumeFile: '/pi/a1.jsonl',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(sessionOf(harness, 'a1')?.running).toBe(true);
     expect(sessionOf(harness, 'a1')?.generating).toBe(false);
@@ -1260,6 +1269,7 @@ describe('Session Manager archiving', () => {
       resumeFile: '/pi/a1.jsonl',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     const resumed = harness.workers.spawned[1]?.worker;
     const nextArtifact = {
@@ -2238,6 +2248,7 @@ describe('Session Manager Draft sends', () => {
       cwd: '/work/brand-new',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(spawned?.worker.sent[0]).toEqual({
       type: 'start',
@@ -2245,6 +2256,7 @@ describe('Session Manager Draft sends', () => {
       sessionId: 'new-1',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
     expect(readAppState(harness.statePath, () => undefined)).toEqual(before);
@@ -2368,6 +2380,7 @@ describe('Session Manager Draft sends', () => {
       cwd: '/work/brand-new',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(spawned?.worker.sent[0]).toEqual({
       type: 'start',
@@ -2375,6 +2388,7 @@ describe('Session Manager Draft sends', () => {
       sessionId: 'new-1',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     spawned?.worker.emit({
       type: 'ready',
@@ -2716,6 +2730,7 @@ describe('Session Manager Draft command preparation', () => {
       cwd: '/work/brand-new',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(spawned?.worker.sent[0]).toEqual({
       type: 'start',
@@ -2723,6 +2738,7 @@ describe('Session Manager Draft command preparation', () => {
       sessionId: 'new-1',
       cols: 80,
       rows: 24,
+      skillPreferences: defaultSkillPreferences,
     });
     expect(commands).toEqual(draftCommands);
     expect(harness.manager.snapshot().sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
@@ -4762,5 +4778,87 @@ describe('Session Manager project_tldr requests', () => {
         (message) => message.type === 'set-project-tldr-response' && message.requestId === 25,
       ),
     ).toBe(false);
+  });
+});
+
+describe('Session Manager skill presentation', () => {
+  it('passes current preferences to new workers and pushes live presentation without restarting', async () => {
+    let presentation: SkillPresentation = { order: 'commands', disabledSkills: ['hidden'] };
+    const harness = createHarness({ getSkillPreferences: () => presentation });
+    await refreshHarness(harness);
+
+    harness.manager.focusSession('a1');
+    expect(harness.workers.spawned).toHaveLength(1);
+    const alpha = harness.workers.spawned[0]?.worker;
+    expect(harness.workers.spawned[0]?.start.skillPreferences).toEqual({
+      order: 'commands',
+      disabledSkills: ['hidden'],
+    });
+    expect(alpha?.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/alpha',
+      resumeFile: '/pi/a1.jsonl',
+      cols: 80,
+      rows: 24,
+      skillPreferences: { order: 'commands', disabledSkills: ['hidden'] },
+    });
+
+    presentation = { order: 'skills', disabledSkills: ['grill-me', 'notes'] };
+    harness.manager.updateSkillPresentation(presentation);
+
+    expect(alpha?.sent.at(-1)).toEqual({
+      type: 'skills-presentation',
+      order: 'skills',
+      disabledSkills: ['grill-me', 'notes'],
+    });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
+    expect(alpha?.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/alpha',
+      resumeFile: '/pi/a1.jsonl',
+      cols: 80,
+      rows: 24,
+      skillPreferences: { order: 'commands', disabledSkills: ['hidden'] },
+    });
+
+    harness.manager.focusSession('b1');
+    expect(harness.workers.spawned).toHaveLength(2);
+    expect(harness.workers.spawned[1]?.worker.sent[0]).toEqual({
+      type: 'start',
+      cwd: '/work/beta',
+      resumeFile: '/pi/b1.jsonl',
+      cols: 80,
+      rows: 24,
+      skillPreferences: { order: 'skills', disabledSkills: ['grill-me', 'notes'] },
+    });
+  });
+
+  it('pushes live presentation updates to the cached draft runtime worker', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.directories.add('/work/brand-new');
+
+    const pending = harness.manager.prepareDraft('/work/brand-new');
+    const spawned = harness.workers.spawned.at(-1);
+    if (spawned === undefined) {
+      throw new Error('draft worker did not spawn');
+    }
+    spawned.worker.emit({
+      type: 'ready',
+      sessionId: spawned.start.sessionId,
+      sessionFile: `/pi/sessions/${spawned.start.sessionId}.jsonl`,
+    });
+    spawned.worker.emit({ type: 'commands', commands: [] });
+    await pending;
+
+    harness.manager.updateSkillPresentation({ order: 'commands', disabledSkills: ['hidden'] });
+    expect(spawned.worker.sent.at(-1)).toEqual({
+      type: 'skills-presentation',
+      order: 'commands',
+      disabledSkills: ['hidden'],
+    });
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(spawned.worker.sent.some((message) => message.type === 'stop')).toBe(false);
   });
 });

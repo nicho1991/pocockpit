@@ -45,6 +45,11 @@ export interface SkillPreferences {
   readonly disabledSkills: readonly string[];
 }
 
+export interface SkillPresentation {
+  readonly order: SkillOrder;
+  readonly disabledSkills: readonly string[];
+}
+
 export type SkillsPreferencesUpdate =
   | { readonly type: 'order'; readonly order: SkillOrder }
   | { readonly type: 'window'; readonly window: SkillWindowKey }
@@ -74,6 +79,19 @@ export const SKILLS_SETTINGS_COPY = {
 
 export function defaultSkillPreferences(): SkillPreferences {
   return { order: 'skills', window: '30d', disabledSkills: [] };
+}
+
+export function defaultSkillPresentation(): SkillPresentation {
+  return { order: 'skills', disabledSkills: [] };
+}
+
+export function normalizeSkillPresentation(value: unknown): SkillPresentation {
+  const record =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const order = record['order'] === 'commands' ? 'commands' : 'skills';
+  return { order, disabledSkills: normalizeDisabledSkills(record['disabledSkills']) };
 }
 
 function normalizeDisabledSkills(value: unknown): readonly string[] {

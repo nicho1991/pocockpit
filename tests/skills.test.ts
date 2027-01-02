@@ -6,10 +6,12 @@ import {
   commandMatchesQuery,
   commandTypeLabel,
   defaultSkillPreferences,
+  defaultSkillPresentation,
   filterVisibleSkills,
   formatCompositionLabel,
   mergeDiscoveredSkills,
   normalizeSkillPreferences,
+  normalizeSkillPresentation,
   orderSections,
   skillMatchesQuery,
   skillSourceLabel,
@@ -261,6 +263,27 @@ describe('exact copy and labels', () => {
     expect(slashEmptyStateLabel(true, false)).toBe('No matching skills');
     expect(slashEmptyStateLabel(false, true)).toBe('No matching commands');
     expect(slashEmptyStateLabel(false, false)).toBe('No matching commands or skills');
+  });
+});
+
+describe('skill presentation defaults and normalization', () => {
+  it('defaults to skills-first with no disabled skills and normalizes untrusted values', () => {
+    expect(defaultSkillPresentation()).toEqual({ order: 'skills', disabledSkills: [] });
+    expect(normalizeSkillPresentation(undefined)).toEqual({
+      order: 'skills',
+      disabledSkills: [],
+    });
+    expect(
+      normalizeSkillPresentation({
+        order: 'commands',
+        window: 'all',
+        disabledSkills: [' hidden ', 'hidden', '', 7, 'notes'],
+      }),
+    ).toEqual({ order: 'commands', disabledSkills: ['hidden', 'notes'] });
+    expect(normalizeSkillPresentation({ order: 'sideways' })).toEqual({
+      order: 'skills',
+      disabledSkills: [],
+    });
   });
 });
 

@@ -85,6 +85,39 @@ describe('parseMainToWorkerMessage', () => {
       cols: 80,
       rows: 24,
     });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'start',
+        cwd: '/work/new',
+        sessionId: 's-2',
+        cols: 80,
+        rows: 24,
+        skillPreferences: { order: 'commands', disabledSkills: ['b', 'a', 'b', ' a '] },
+      }),
+    ).toEqual({
+      type: 'start',
+      cwd: '/work/new',
+      sessionId: 's-2',
+      cols: 80,
+      rows: 24,
+      skillPreferences: { order: 'commands', disabledSkills: ['b', 'a'] },
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'skills-presentation',
+        order: 'commands',
+        disabledSkills: ['hidden'],
+      }),
+    ).toEqual({
+      type: 'skills-presentation',
+      order: 'commands',
+      disabledSkills: ['hidden'],
+    });
+    expect(parseMainToWorkerMessage({ type: 'skills-presentation' })).toEqual({
+      type: 'skills-presentation',
+      order: 'skills',
+      disabledSkills: [],
+    });
     expect(parseMainToWorkerMessage({ type: 'submit', text: 'Fix it' })).toEqual({
       type: 'submit',
       text: 'Fix it',
@@ -269,6 +302,39 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'start', cwd: '/work', resumeFile: 42, cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: '', cols: 80, rows: 24 },
       { type: 'start', cwd: '/work', sessionId: 7, cols: 80, rows: 24 },
+      { type: 'start', cwd: '/work', cols: 80, rows: 24, skillPreferences: null },
+      { type: 'start', cwd: '/work', cols: 80, rows: 24, skillPreferences: 'nope' },
+      {
+        type: 'start',
+        cwd: '/work',
+        cols: 80,
+        rows: 24,
+        skillPreferences: { order: 'sideways' },
+      },
+      {
+        type: 'start',
+        cwd: '/work',
+        cols: 80,
+        rows: 24,
+        skillPreferences: { order: 'skills', disabledSkills: 'nope' },
+      },
+      {
+        type: 'start',
+        cwd: '/work',
+        cols: 80,
+        rows: 24,
+        skillPreferences: { order: 'skills', disabledSkills: [''] },
+      },
+      {
+        type: 'start',
+        cwd: '/work',
+        cols: 80,
+        rows: 24,
+        skillPreferences: { order: 'skills', disabledSkills: [7] },
+      },
+      { type: 'skills-presentation', order: 'sideways' },
+      { type: 'skills-presentation', disabledSkills: 'nope' },
+      { type: 'skills-presentation', disabledSkills: [''] },
       {
         type: 'start',
         cwd: '/work',

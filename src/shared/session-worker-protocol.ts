@@ -19,6 +19,7 @@ import {
 import type { PendingRetro, RetroAddition } from './retro';
 import { parseWorkerSandboxSnapshot } from './sandbox-agent';
 import type { WorkerSandboxSnapshot } from './sandbox-agent';
+import type { SkillPresentation } from './skills';
 
 export interface WorkerTerminalSize {
   readonly cols: number;
@@ -33,6 +34,12 @@ export type MainToWorkerMessage =
       readonly sessionId?: string;
       readonly cols: number;
       readonly rows: number;
+      readonly skillPreferences?: SkillPresentation;
+    }
+  | {
+      readonly type: 'skills-presentation';
+      readonly order: SkillPresentation['order'];
+      readonly disabledSkills: readonly string[];
     }
   | { readonly type: 'input'; readonly data: string; readonly origin?: 'conversation' }
   | { readonly type: 'submit'; readonly text: string }
@@ -196,6 +203,36 @@ function parseSizeFields(
   return isPositiveInteger(cols) && isPositiveInteger(rows) ? { cols, rows } : null;
 }
 
+function parseSkillPresentationFields(record: Record<string, unknown>): SkillPresentation | null {
+  const order = record['order'];
+  if (order !== undefined && order !== 'skills' && order !== 'commands') {
+    return null;
+  }
+  const rawDisabled = record['disabledSkills'];
+  const disabledSkills: string[] = [];
+  if (rawDisabled !== undefined) {
+    if (!Array.isArray(rawDisabled)) {
+      return null;
+    }
+    const seen = new Set<string>();
+    for (const entry of rawDisabled) {
+      if (typeof entry !== 'string') {
+        return null;
+      }
+      const name = entry.trim();
+      if (name.length === 0) {
+        return null;
+      }
+      if (seen.has(name)) {
+        continue;
+      }
+      seen.add(name);
+      disabledSkills.push(name);
+    }
+  }
+  return { order: order === 'commands' ? 'commands' : 'skills', disabledSkills };
+}
+
 export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | null {
   if (!isRecord(value)) {
     return null;
@@ -208,6 +245,7 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     const cwd = value['cwd'];
     const resumeFile = value['resumeFile'];
     const sessionId = value['sessionId'];
+    const rawSkillPreferences = value['skillPreferences'];
     const size = parseSizeFields(value);
     if (!isNonEmptyString(cwd) || size === null) {
       return null;
@@ -218,14 +256,36 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
     if (sessionId !== undefined && !isNonEmptyString(sessionId)) {
       return null;
     }
+    let skillPreferences: SkillPresentation | undefined;
+    if (rawSkillPreferences !== undefined) {
+      if (!isRecord(rawSkillPreferences)) {
+        return null;
+      }
+      const parsed = parseSkillPresentationFields(rawSkillPreferences);
+      if (parsed === null) {
+        return null;
+      }
+      skillPreferences = parsed;
+    }
     return {
       type: 'start',
       cwd,
       ...(resumeFile !== undefined ? { resumeFile } : {}),
       ...(sessionId !== undefined ? { sessionId } : {}),
+      ...(skillPreferences !== undefined ? { skillPreferences } : {}),
       cols: size.cols,
       rows: size.rows,
     };
+  }
+  if (type === 'skills-presentation') {
+    const parsed = parseSkillPresentationFields(value);
+    return parsed === null
+      ? null
+      : {
+          type: 'skills-presentation',
+          order: parsed.order,
+          disabledSkills: parsed.disabledSkills,
+        };
   }
   if (type === 'input') {
     const data = value['data'];
