@@ -39,12 +39,18 @@ import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerSpeechBridge } from './speech-bridge';
 import { createSpeechModelManager } from './speech-model';
+import { createSpeechVoiceController, resolveSpeechEnginePath } from './speech-voice';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
 import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
-import { SPEECH_MODEL_DIRECTORY_NAME } from '../shared/speech';
+import {
+  SPEECH_ENGINE_BINARY_NAME,
+  SPEECH_ENGINE_DIRECTORY_NAME,
+  SPEECH_MODEL_DIRECTORY_NAME,
+  SPEECH_MODEL_FILE_NAME,
+} from '../shared/speech';
 import type { SandboxObserver } from './sandbox-observation';
 
 app.setName(APP_CONFIG.productName);
@@ -346,10 +352,30 @@ if (!hasSingleInstanceLock) {
         manager.notifyThemeChanged(mode);
       },
     });
+    const speechDirectory = join(userDataDir, SPEECH_MODEL_DIRECTORY_NAME);
     const speechManager = createSpeechModelManager({
-      modelDirectory: join(userDataDir, SPEECH_MODEL_DIRECTORY_NAME),
+      modelDirectory: speechDirectory,
     });
-    const speechBridge = registerSpeechBridge(ipcMain, () => mainWindow, speechManager);
+    const speechVoice = createSpeechVoiceController({
+      modelPath: join(speechDirectory, SPEECH_MODEL_FILE_NAME),
+      enginePath: resolveSpeechEnginePath([
+        join(app.getAppPath(), 'assets', SPEECH_ENGINE_DIRECTORY_NAME, SPEECH_ENGINE_BINARY_NAME),
+        join(process.cwd(), 'assets', SPEECH_ENGINE_DIRECTORY_NAME, SPEECH_ENGINE_BINARY_NAME),
+        join(
+          process.resourcesPath,
+          'assets',
+          SPEECH_ENGINE_DIRECTORY_NAME,
+          SPEECH_ENGINE_BINARY_NAME,
+        ),
+      ]),
+      temporaryDirectory: tmpdir(),
+    });
+    const speechBridge = registerSpeechBridge(
+      ipcMain,
+      () => mainWindow,
+      speechManager,
+      speechVoice,
+    );
     void speechManager.initialize().catch((error: unknown) => {
       console.error('[pocockpit] failed to verify the Speech Model:', error);
     });
@@ -358,6 +384,7 @@ if (!hasSingleInstanceLock) {
         manager.shutdown(),
         sandboxCoordinator.stopOwnedSandboxes(),
         speechManager.shutdown(),
+        speechVoice.shutdown(),
       ]);
       await attachments.flush();
     });

@@ -5,8 +5,14 @@ import type { PocockpitBridge } from '../src/shared/bridge';
 import {
   EMPTY_SPEECH_MODEL_STATUS,
   SPEECH_MODEL_DOWNLOAD_FAILED_ERROR,
+  SPEECH_VOICE_FAILED_ERROR,
 } from '../src/shared/speech';
-import type { SpeechModelDownloadResult, SpeechModelStatus } from '../src/shared/speech';
+import type {
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+  SpeechVoiceResult,
+  SpeechVoiceStatus,
+} from '../src/shared/speech';
 
 const mocks = vi.hoisted(() => {
   const state: { exposedName: string; exposed: unknown } = {
@@ -110,6 +116,49 @@ describe('Speech Model preload bridge', () => {
     expect(received).toEqual([
       { state: 'downloading', percent: 25 },
       { state: 'ready', percent: 0 },
+    ]);
+  });
+});
+
+describe('Voice Input preload bridge', () => {
+  it('invokes the voice channels and parses their results', async () => {
+    const result: SpeechVoiceResult = { ok: true };
+    mocks.invoke.mockResolvedValue(result);
+
+    await expect(bridge.startSpeechVoiceInput()).resolves.toEqual(result);
+    expect(mocks.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.speechVoiceStart);
+    await expect(bridge.stopSpeechVoiceInput()).resolves.toEqual(result);
+    expect(mocks.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.speechVoiceStop);
+    await expect(bridge.cancelSpeechVoiceInput()).resolves.toEqual(result);
+    expect(mocks.invoke).toHaveBeenLastCalledWith(IPC_CHANNELS.speechVoiceCancel);
+  });
+
+  it('falls back to a failed result for malformed payloads and IPC rejections', async () => {
+    const failed: SpeechVoiceResult = { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    mocks.invoke.mockResolvedValueOnce({ ok: 'nope' });
+    await expect(bridge.startSpeechVoiceInput()).resolves.toEqual(failed);
+    mocks.invoke.mockRejectedValueOnce(new Error('ipc failed'));
+    await expect(bridge.stopSpeechVoiceInput()).resolves.toEqual(failed);
+    mocks.invoke.mockRejectedValueOnce(new Error('ipc failed'));
+    await expect(bridge.cancelSpeechVoiceInput()).resolves.toEqual(failed);
+  });
+
+  it('forwards validated voice state pushes and drops malformed payloads', () => {
+    const received: SpeechVoiceStatus[] = [];
+    bridge.onSpeechVoiceChanged((status) => received.push(status));
+    expect(mocks.on).toHaveBeenCalledWith(IPC_CHANNELS.speechVoiceChanged, expect.any(Function));
+
+    const listener = mocks.on.mock.calls[0]?.[1];
+    expect(listener).toBeDefined();
+    listener?.(null, { state: 'listening', dictation: '' });
+    listener?.(null, { state: 'listening', dictation: 'stale text' });
+    listener?.(null, { state: 'bogus', dictation: '' });
+    listener?.(null, null);
+    listener?.(null, { state: 'idle', dictation: 'hello there' });
+
+    expect(received).toEqual([
+      { state: 'listening', dictation: '' },
+      { state: 'idle', dictation: 'hello there' },
     ]);
   });
 });

@@ -5,8 +5,10 @@ import {
   SPEECH_MODEL_LOCATION_DISPLAY,
   clampDownloadPercent,
   speechDownloadingLabel,
+  speechVoiceAriaLabel,
+  speechVoiceHint,
 } from '../shared/speech';
-import type { SpeechModelStatus } from '../shared/speech';
+import type { SpeechModelStatus, SpeechVoiceState } from '../shared/speech';
 
 export type SpeechRowAction = 'download' | 'retry';
 
@@ -20,6 +22,49 @@ export interface SpeechTabProjection {
   readonly actionLabel: string | null;
   readonly progressPercent: number | null;
   readonly failureLine: string | null;
+}
+
+export type ComposerMicPresentation = 'hidden' | 'idle' | 'recording' | 'busy';
+
+export interface ComposerVoiceProjection {
+  readonly visible: boolean;
+  readonly presentation: ComposerMicPresentation;
+  readonly ariaLabel: string | null;
+  readonly pressed: boolean;
+  readonly disabled: boolean;
+  readonly hintOverride: string | null;
+}
+
+const HIDDEN_VOICE: ComposerVoiceProjection = {
+  visible: false,
+  presentation: 'hidden',
+  ariaLabel: null,
+  pressed: false,
+  disabled: true,
+  hintOverride: null,
+};
+
+export function composerVoiceProjection(
+  model: SpeechModelStatus,
+  voice: SpeechVoiceState,
+): ComposerVoiceProjection {
+  if (model.state !== 'ready') {
+    return HIDDEN_VOICE;
+  }
+  const presentation: ComposerMicPresentation =
+    voice === 'listening' ? 'recording' : voice === 'transcribing' ? 'busy' : 'idle';
+  return {
+    visible: true,
+    presentation,
+    ariaLabel: speechVoiceAriaLabel(voice),
+    pressed: voice === 'listening',
+    disabled: voice === 'transcribing',
+    hintOverride: speechVoiceHint(voice),
+  };
+}
+
+export function composerHintForVoice(voice: SpeechVoiceState, baseHint: string): string {
+  return speechVoiceHint(voice) ?? baseHint;
 }
 
 const MODEL_IDENTITY = {

@@ -2,7 +2,11 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-import { speechTabProjection } from '../src/renderer/speech-model';
+import {
+  composerHintForVoice,
+  composerVoiceProjection,
+  speechTabProjection,
+} from '../src/renderer/speech-model';
 import { SPEECH_COPY } from '../src/shared/speech';
 
 const root = path.resolve(__dirname, '..');
@@ -127,5 +131,91 @@ describe('Speech-to-Text Tab renderer', () => {
       expect(styleSource).toContain(selector);
     }
     expect(SPEECH_COPY.progressLabel).toBe('Speech Model download progress');
+  });
+});
+
+describe('Draft composer mic projection', () => {
+  const ready = { state: 'ready', percent: 0 } as const;
+
+  it('hides the mic unless the Speech Model is ready', () => {
+    for (const model of [
+      { state: 'missing', percent: 0 },
+      { state: 'downloading', percent: 50 },
+      { state: 'failed', percent: 0 },
+    ] as const) {
+      for (const voice of [
+        'idle',
+        'listening',
+        'transcribing',
+        'no-speech',
+        'unavailable',
+      ] as const) {
+        expect(composerVoiceProjection(model, voice)).toEqual({
+          visible: false,
+          presentation: 'hidden',
+          ariaLabel: null,
+          pressed: false,
+          disabled: true,
+          hintOverride: null,
+        });
+      }
+    }
+  });
+
+  it('shows an idle mic with the Start voice input label when ready', () => {
+    expect(composerVoiceProjection(ready, 'idle')).toEqual({
+      visible: true,
+      presentation: 'idle',
+      ariaLabel: 'Start voice input',
+      pressed: false,
+      disabled: false,
+      hintOverride: null,
+    });
+  });
+
+  it('shows the recording presentation and Stop voice input while listening', () => {
+    expect(composerVoiceProjection(ready, 'listening')).toEqual({
+      visible: true,
+      presentation: 'recording',
+      ariaLabel: 'Stop voice input',
+      pressed: true,
+      disabled: false,
+      hintOverride: 'Listening…',
+    });
+  });
+
+  it('shows the busy presentation with a disabled mic while transcribing', () => {
+    expect(composerVoiceProjection(ready, 'transcribing')).toEqual({
+      visible: true,
+      presentation: 'busy',
+      ariaLabel: 'Transcribing voice input',
+      pressed: false,
+      disabled: true,
+      hintOverride: 'Transcribing…',
+    });
+  });
+
+  it('returns the mic to idle with a lingering inline status after an outcome', () => {
+    expect(composerVoiceProjection(ready, 'no-speech')).toMatchObject({
+      presentation: 'idle',
+      ariaLabel: 'Start voice input',
+      disabled: false,
+      hintOverride: 'No speech detected',
+    });
+    expect(composerVoiceProjection(ready, 'unavailable')).toMatchObject({
+      presentation: 'idle',
+      ariaLabel: 'Start voice input',
+      disabled: false,
+      hintOverride: 'Microphone unavailable',
+    });
+  });
+
+  it('prefers the Voice Input status over the normal draft hint and falls back when idle', () => {
+    const base = 'Choose a Working Directory and write a prompt to send.';
+    expect(composerHintForVoice('listening', base)).toBe('Listening…');
+    expect(composerHintForVoice('transcribing', base)).toBe('Transcribing…');
+    expect(composerHintForVoice('no-speech', base)).toBe('No speech detected');
+    expect(composerHintForVoice('unavailable', base)).toBe('Microphone unavailable');
+    expect(composerHintForVoice('idle', base)).toBe(base);
   });
 });

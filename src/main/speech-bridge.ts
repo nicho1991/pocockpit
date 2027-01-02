@@ -1,10 +1,19 @@
 import type { BrowserWindow, IpcMain } from 'electron';
 
 import { IPC_CHANNELS } from '../shared/bridge';
-import { EMPTY_SPEECH_MODEL_STATUS, parseSpeechModelDownloadRequest } from '../shared/speech';
-import type { SpeechModelDownloadResult, SpeechModelStatus } from '../shared/speech';
+import {
+  EMPTY_SPEECH_MODEL_STATUS,
+  SPEECH_VOICE_FAILED_ERROR,
+  parseSpeechModelDownloadRequest,
+} from '../shared/speech';
+import type {
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+  SpeechVoiceResult,
+} from '../shared/speech';
 import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SpeechModelManager } from './speech-model';
+import type { SpeechVoiceController } from './speech-voice';
 
 export interface SpeechBridge {
   dispose(): void;
@@ -15,10 +24,13 @@ const REJECTED_DOWNLOAD: SpeechModelDownloadResult = {
   error: 'The Speech Model download was rejected.',
 };
 
+const REJECTED_VOICE: SpeechVoiceResult = { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+
 export function registerSpeechBridge(
   ipc: IpcMain,
   getWindow: () => BrowserWindow | null,
   manager: SpeechModelManager,
+  voice: SpeechVoiceController,
 ): SpeechBridge {
   ipc.handle(IPC_CHANNELS.speechModelStatus, (event): Promise<SpeechModelStatus> => {
     if (!isFromWindow(event.sender, getWindow())) {
@@ -41,15 +53,44 @@ export function registerSpeechBridge(
     },
   );
 
-  const unsubscribe = manager.onChange((status) => {
+  ipc.handle(IPC_CHANNELS.speechVoiceStart, async (event): Promise<SpeechVoiceResult> => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return REJECTED_VOICE;
+    }
+    return voice.start();
+  });
+
+  ipc.handle(IPC_CHANNELS.speechVoiceStop, async (event): Promise<SpeechVoiceResult> => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return REJECTED_VOICE;
+    }
+    return voice.stop();
+  });
+
+  ipc.handle(IPC_CHANNELS.speechVoiceCancel, async (event): Promise<SpeechVoiceResult> => {
+    if (!isFromWindow(event.sender, getWindow())) {
+      return REJECTED_VOICE;
+    }
+    await voice.cancel();
+    return { ok: true };
+  });
+
+  const unsubscribeModel = manager.onChange((status) => {
     sendToWindow(getWindow(), IPC_CHANNELS.speechModelChanged, status);
+  });
+  const unsubscribeVoice = voice.onChange((status) => {
+    sendToWindow(getWindow(), IPC_CHANNELS.speechVoiceChanged, status);
   });
 
   return {
     dispose(): void {
-      unsubscribe();
+      unsubscribeModel();
+      unsubscribeVoice();
       ipc.removeHandler(IPC_CHANNELS.speechModelStatus);
       ipc.removeHandler(IPC_CHANNELS.speechModelDownload);
+      ipc.removeHandler(IPC_CHANNELS.speechVoiceStart);
+      ipc.removeHandler(IPC_CHANNELS.speechVoiceStop);
+      ipc.removeHandler(IPC_CHANNELS.speechVoiceCancel);
     },
   };
 }
