@@ -120,7 +120,6 @@ export function createSpeechModelManager(options: SpeechModelManagerOptions): Sp
 
   async function initialize(): Promise<SpeechModelStatus> {
     await discardPartial();
-    await fileSystem.mkdir(options.modelDirectory).catch(() => undefined);
     let verified = false;
     try {
       if (await fileSystem.exists(modelPath)) {
