@@ -149,8 +149,8 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `current_project`, `all_projects`, `project_notes`, `project_tldr` or
   `set_project_tldr` to children, so children inherit none of them (including any
   Project TLDR content) and the parent relays grouping facts in the task prompt.
-  The bundled `project-tldr` subagent has read-only file inspection plus Sandbox
-  tools and no Project tools.
+  The bundled `project-tldr` subagent has read-only file inspection only (it does
+  not opt into Sandbox tools) and no Project tools.
 - Source: `src/shared/project-context.ts`, `src/main/project-extension.ts`,
   `src/main/project-tldr-agent.ts`, `src/main/session-worker.ts`,
   `src/main/session-manager.ts`, `src/main/pi-runtime.ts`,
@@ -353,15 +353,35 @@ remarks? }`. `questionnaire-stale { id }` closes a pending Questionnaire when
   overlay `agents/` directory, symlinks the entries of `sourceAgentDir/agents`
   into it (a bundled `project-tldr.md` wins over the same-named user file), and
   writes the bundled `project-tldr.md` from `src/main/project-tldr-agent.ts`. It
-  writes an overlay `settings.json` that extends the tool allowlist of every
-  discovered builtin, custom and bundled agent definition (an existing override
-  `tools` array, else the definition's frontmatter `tools` list) with
-  `SANDBOX_TOOL_NAMES` through `subagents.agentOverrides.<agent>.tools`.
+  writes an overlay `settings.json` whose `subagents.agentOverrides.<agent>.tools`
+  changes are opt-in for explicit allowlists: Sandbox tools are added only when
+  the winning definition's frontmatter `tools` list or an existing override
+  `tools` array already names at least one `sandbox_*` tool, in which case the
+  list is expanded to the full `SANDBOX_TOOL_NAMES` set. Explicit allowlists
+  without a `sandbox_*` entry stay untouched, and definitions with no `tools:`
+  line get no override. Sandbox tools cannot be injected into every strict
+  allowlist: pi-subagents treats `tools` as a complete allowlist and fails child
+  `agent_start` with "requested unavailable child tools" for any listed tool the
+  child lacks, while the required child extension registry is process-global and
+  keyed by parent session, so background/detached children in their own process
+  never load `pocockpit-sandbox` and have no `sandbox_*` tools. Keeping Sandbox
+  tools opt-in lets read-only allowlisted agents (`spec-reviewer`,
+  `standards-reviewer`, `scout`, `reviewer`, `oracle`, `project-tldr`) launch in
+  every child mode; an agent that needs Sandbox tools declares one explicitly
+  and gets the full set.
 - Agent definitions are read from pi-subagents' builtin `agents/`, then
   `<agentDir>/agents`, `~/.agents`, and the project's `.agents` and
   `.pi/agents` (later definitions win on a name collision), plus the bundled
   `project-tldr` definition. Overrides that are `false` or `'inherit'` are left
   untouched.
+- Startup self-check: after merging, `selfCheckSandboxOverlay` validates the
+  generated `subagents.agentOverrides` against the source definitions and base
+  settings. It reports non-string/empty tool entries, duplicate tools, unknown
+  `sandbox_*` names, a partial Sandbox toolset, and Sandbox tools present in an
+  allowlist without an explicit source opt-in. Each issue is logged as
+  `[pocockpit] Sandbox subagent self-check: <message>` and exposed on
+  `SandboxAgentDir.selfCheckIssues`; the overlay is still written so the
+  Session can start with the rest of its configuration.
 - `process.env.PI_CODING_AGENT_DIR` is pointed at the overlay for the worker and
   the children it spawns. `dispose()` removes the overlay and restores the
   previous value (deleting the variable when there was none) only while the
@@ -373,12 +393,14 @@ remarks? }`. `questionnaire-stale { id }` closes a pending Questionnaire when
   the real `settings.json` on dispose (three-way against what the overlay was
   written with, atomic rename), preserving concurrent edits elsewhere.
 - Source: `src/main/sandbox-agent-dir.ts` (`prepareSandboxAgentDir`,
-  `mergeSubagentOverrides`, `persistOverlaySettings`),
-  `src/main/project-tldr-agent.ts`, `src/main/pi-runtime.ts`
-  (`startPiSession`).
+  `toolsForAgent`, `mergeSubagentOverrides`, `selfCheckSandboxOverlay`,
+  `persistOverlaySettings`), `src/main/project-tldr-agent.ts`,
+  `src/main/pi-runtime.ts` (`startPiSession`).
 - Tests: `tests/sandbox-agent-dir.test.ts` (overlay `agents/` directory,
-  bundled `project-tldr.md`, user agent symlinks, pi-subagents discovery of
-  `project-tldr` with overridden Sandbox tools).
+  bundled `project-tldr.md` without a Sandbox opt-in, user agent symlinks,
+  opt-in expansion for definitions and existing overrides, builtin/read-only
+  allowlists producing no Sandbox required child tools, pi-subagents discovery
+  and launch planning, and self-check issues).
 
 ## Foreground and detached child `parentSession` chain, snapshot provider files
 
@@ -398,8 +420,12 @@ remarks? }`. `questionnaire-stale { id }` closes a pending Questionnaire when
   The child entry runs `createSandboxExtension({ childSession: true })`, which
   registers the same `sandbox_*` tools but never publishes a provider.
 - A foreground child runs in the parent's process, so it reads the registered
-  provider directly, with its tool allowlist extended by the overlay above. A
-  detached child runs in its own process with no provider, so it reads its
+  provider directly and can load `pocockpit-sandbox`; an agent whose explicit
+  allowlist opted into Sandbox tools gets them through its planned allowlist.
+  A detached child runs in its own process with no provider and cannot resolve
+  the process-global required-child-extension registry, so it has no `sandbox_*`
+  tools and its strict allowlist must not require them (the opt-in overlay rule
+  keeps default allowlists free of Sandbox tools). It reads its
   `sessionManager.getHeader().parentSession` and walks the
   `parentSession` header chain (up to `MAX_PARENT_DEPTH = 4` levels) to the
   nearest published snapshot file. A missing, mistyped, symlinked, wrongly

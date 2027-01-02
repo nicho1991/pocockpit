@@ -26,6 +26,7 @@ export interface SandboxAgentDirOptions {
 
 export interface SandboxAgentDir {
   readonly path: string;
+  readonly selfCheckIssues: readonly string[];
   dispose(): void;
 }
 
@@ -238,6 +239,16 @@ function agentDefinitionDirs(sourceAgentDir: string, cwd: string, packageRoot?: 
   return directories;
 }
 
+const SANDBOX_TOOL_NAME_SET = new Set<string>(SANDBOX_TOOL_NAMES);
+
+function isSandboxToolName(value: string): boolean {
+  return SANDBOX_TOOL_NAME_SET.has(value);
+}
+
+function withSandboxTools(base: readonly string[]): readonly string[] {
+  return [...new Set([...base, ...SANDBOX_TOOL_NAMES])];
+}
+
 function toolsForAgent(
   definitionTools: readonly string[],
   existingOverride: unknown,
@@ -249,13 +260,19 @@ function toolsForAgent(
     }
     if (Array.isArray(overrideTools)) {
       const base = overrideTools.filter((entry): entry is string => typeof entry === 'string');
-      return [...new Set([...base, ...SANDBOX_TOOL_NAMES])];
+      return base.some(isSandboxToolName) ? withSandboxTools(base) : null;
     }
   }
   if (definitionTools.length === 0) {
     return null;
   }
-  return [...new Set([...definitionTools, ...SANDBOX_TOOL_NAMES])];
+  // Sandbox tools are opt-in for explicit allowlists: background and detached
+  // children do not load the process-local sandbox child extension, so an
+  // injected sandbox_* entry would make every launch fail availability checks.
+  if (!definitionTools.some(isSandboxToolName)) {
+    return null;
+  }
+  return withSandboxTools(definitionTools);
 }
 
 function mergeSubagentOverrides(
@@ -283,6 +300,88 @@ function mergeSubagentOverrides(
     ...settings,
     subagents: { ...existingSubagents, agentOverrides: existingOverrides },
   };
+}
+
+function selfCheckSandboxOverlay(
+  settings: Record<string, unknown>,
+  definitions: readonly AgentDefinitionTools[],
+  baseSettings: Record<string, unknown>,
+): readonly string[] {
+  const issues: string[] = [];
+  const subagents = isRecord(settings['subagents']) ? settings['subagents'] : {};
+  const overrides = isRecord(subagents['agentOverrides']) ? subagents['agentOverrides'] : {};
+  const baseSubagents = isRecord(baseSettings['subagents']) ? baseSettings['subagents'] : {};
+  const baseOverrides = isRecord(baseSubagents['agentOverrides'])
+    ? baseSubagents['agentOverrides']
+    : {};
+  const definitionsByName = new Map(definitions.map((definition) => [definition.name, definition]));
+  const validSandboxList = SANDBOX_TOOL_NAMES.join(', ');
+  for (const [agent, rawOverride] of Object.entries(overrides)) {
+    if (!isRecord(rawOverride)) {
+      continue;
+    }
+    const tools = rawOverride['tools'];
+    if (tools === undefined || tools === false || tools === 'inherit') {
+      continue;
+    }
+    if (!Array.isArray(tools)) {
+      issues.push(
+        `Agent '${agent}' has invalid subagents.agentOverrides.tools; use false, "inherit", or an array of tool names.`,
+      );
+      continue;
+    }
+    if (tools.some((entry) => typeof entry !== 'string' || entry.length === 0)) {
+      issues.push(
+        `Agent '${agent}' has a non-string or empty entry in tools; list non-empty tool names only.`,
+      );
+      continue;
+    }
+    const names = tools as readonly string[];
+    const seen = new Set<string>();
+    const duplicates = new Set<string>();
+    for (const name of names) {
+      if (seen.has(name)) {
+        duplicates.add(name);
+      } else {
+        seen.add(name);
+      }
+    }
+    if (duplicates.size > 0) {
+      issues.push(
+        `Agent '${agent}' lists duplicate tool ${[...duplicates].map((name) => `'${name}'`).join(', ')}; dedupe its tools allowlist.`,
+      );
+    }
+    const unknownSandbox = names.filter(
+      (name) => name.startsWith('sandbox_') && !SANDBOX_TOOL_NAME_SET.has(name),
+    );
+    if (unknownSandbox.length > 0) {
+      issues.push(
+        `Agent '${agent}' lists unknown Sandbox tool ${unknownSandbox.map((name) => `'${name}'`).join(', ')}; valid Sandbox tools are: ${validSandboxList}.`,
+      );
+    }
+    if (names.some(isSandboxToolName)) {
+      const missing = SANDBOX_TOOL_NAMES.filter((name) => !seen.has(name));
+      if (missing.length > 0) {
+        issues.push(
+          `Agent '${agent}' lists only part of the Sandbox toolset (missing: ${missing.join(', ')}); list all Sandbox tools or none.`,
+        );
+      }
+      const definition = definitionsByName.get(agent);
+      const baseOverride = baseOverrides[agent];
+      const baseTools =
+        isRecord(baseOverride) && Array.isArray(baseOverride['tools'])
+          ? baseOverride['tools'].filter((entry): entry is string => typeof entry === 'string')
+          : [];
+      const optedIn =
+        (definition?.tools.some(isSandboxToolName) ?? false) || baseTools.some(isSandboxToolName);
+      if (!optedIn) {
+        issues.push(
+          `Agent '${agent}' lists Sandbox tools in its strict allowlist without opting in; remove them or declare at least one sandbox_* tool in its definition or tools override. Background and detached children without the pocockpit-sandbox extension reject them.`,
+        );
+      }
+    }
+  }
+  return issues;
 }
 
 function applySettingsChanges(
@@ -363,6 +462,10 @@ export function prepareSandboxAgentDir(options: SandboxAgentDirOptions): Sandbox
     ...(bundledDefinition === null ? [] : [bundledDefinition]),
   ];
   const writtenSettings = mergeSubagentOverrides(baseSettings, definitions);
+  const selfCheckIssues = selfCheckSandboxOverlay(writtenSettings, definitions, baseSettings);
+  for (const issue of selfCheckIssues) {
+    console.warn(`[pocockpit] Sandbox subagent self-check: ${issue}`);
+  }
   writeFileSync(
     join(overlayDir, 'settings.json'),
     `${JSON.stringify(writtenSettings, null, 2)}\n`,
@@ -374,6 +477,7 @@ export function prepareSandboxAgentDir(options: SandboxAgentDirOptions): Sandbox
   let disposed = false;
   return {
     path: overlayDir,
+    selfCheckIssues,
     dispose(): void {
       if (disposed) {
         return;
