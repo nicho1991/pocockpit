@@ -8,11 +8,21 @@ import { CONVERSATION_COPY } from '../src/shared/conversation';
 import type { ConversationSnapshot } from '../src/shared/conversation';
 import { IDLE_HINT, QUEUE_HINT } from '../src/shared/queue';
 import { buildConversationViewModel } from '../src/renderer/conversation-model';
+import {
+  COMPOSER_PROMPT_MAX_HEIGHT,
+  COMPOSER_PROMPT_MIN_HEIGHT,
+  composerPromptHeight,
+  resizeComposerPrompt,
+} from '../src/renderer/composer-prompt';
 
 const root = path.resolve(__dirname, '..');
 const html = readFileSync(path.join(root, 'src/renderer/index.html'), 'utf8');
 const rendererSource = readFileSync(path.join(root, 'src/renderer/renderer.ts'), 'utf8');
 const conversationSource = readFileSync(path.join(root, 'src/renderer/conversation.ts'), 'utf8');
+const composerPromptSource = readFileSync(
+  path.join(root, 'src/renderer/composer-prompt.ts'),
+  'utf8',
+);
 const modelSource = readFileSync(path.join(root, 'src/renderer/conversation-model.ts'), 'utf8');
 const styleSource = readFileSync(path.join(root, 'src/renderer/style.css'), 'utf8');
 const preloadSource = readFileSync(path.join(root, 'src/preload/index.ts'), 'utf8');
@@ -377,6 +387,101 @@ describe('Conversation DOM view module', () => {
     expect(conversationSource).not.toContain('Open Questions');
     expect(conversationSource).not.toContain('Open Feedback');
     expect(conversationSource).not.toContain('terminal-waiting');
+  });
+});
+
+describe('Conversation composer slash menu visibility and prompt sizing', () => {
+  it('mounts the slash menu beside the overflow-hidden composer box, not inside it', () => {
+    const build = functionBody(conversationSource, 'buildComposer');
+    expect(build).toContain("createElement('div', 'conversation-composer-field')");
+    const menuAppend = build.indexOf('field.append(buildSlashMenu(composer, actions))');
+    const boxAppend = build.indexOf('field.append(box)');
+    expect(menuAppend).toBeGreaterThan(-1);
+    expect(boxAppend).toBeGreaterThan(menuAppend);
+    expect(build).toContain('inner.append(field)');
+    expect(build).not.toContain('box.append(buildSlashMenu(composer, actions))');
+
+    const update = functionBody(conversationSource, 'updateConversationComposer');
+    expect(update).toContain(
+      "container.querySelector<HTMLElement>('.conversation-composer-field')",
+    );
+    expect(update).toContain("field.querySelector('.conversation-slash-menu')");
+    expect(update).toContain('field.prepend(menu)');
+    expect(update).not.toContain('box.prepend(menu)');
+    expect(update).toContain('buildSlashMenu(composer, actions)');
+  });
+
+  it('floats the Conversation slash menu above the composer with scrolling and theme tokens', () => {
+    const field = /\.conversation-composer-field\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(field).toContain('position: relative');
+    const menu = /\.conversation-slash-menu\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(menu).toContain('position: absolute');
+    expect(menu).toContain('bottom: calc(100% + 6px)');
+    expect(menu).toContain('z-index:');
+    expect(menu).toContain('max-height:');
+    expect(menu).toContain('background: var(--surface)');
+    expect(menu).toContain('border: 1px solid var(--border-strong)');
+    expect(menu).toContain('box-shadow: 0 12px 30px var(--shadow)');
+    const sharedMenu = /\n\.slash-menu\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(sharedMenu).toContain('overflow-y: auto');
+    expect(sharedMenu).toContain('max-height: 240px');
+    const box = /\.conversation-composer-box\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(box).toContain('overflow: hidden');
+    expect(box).toContain('var(--surface)');
+  });
+
+  it('sizes the Conversation prompt full width and auto-grows it between two and eight lines', () => {
+    const prompt = /\.conversation-prompt\s*\{([^}]*)\}/u.exec(styleSource)?.[1] ?? '';
+    expect(prompt).toContain('width: 100%');
+    expect(prompt).toContain(`min-height: ${String(COMPOSER_PROMPT_MIN_HEIGHT)}px`);
+    expect(prompt).toContain(`max-height: ${String(COMPOSER_PROMPT_MAX_HEIGHT)}px`);
+    expect(prompt).toContain('line-height: 1.5');
+    expect(prompt).toContain('overflow-y: auto');
+    expect(prompt).toContain('var(--text)');
+
+    const resize = functionBody(composerPromptSource, 'resizeComposerPrompt');
+    expect(resize).toContain("prompt.style.height = 'auto'");
+    expect(resize).toContain('prompt.scrollHeight');
+    expect(resize).toContain('composerPromptHeight(');
+
+    const build = functionBody(conversationSource, 'buildComposer');
+    const inputListener = build.slice(build.indexOf("prompt.addEventListener('input'"));
+    expect(inputListener).toContain('resizeComposerPrompt(prompt)');
+    expect(functionBody(conversationSource, 'insertComposerNewline')).toContain(
+      'resizeComposerPrompt(prompt)',
+    );
+    expect(functionBody(conversationSource, 'updateConversationComposer')).toContain(
+      'resizeComposerPrompt(prompt)',
+    );
+    expect(functionBody(conversationSource, 'renderConversationPane')).toContain(
+      'resizeComposerPrompt(',
+    );
+  });
+
+  it('clamps the prompt height between the two-line floor and the eight-line ceiling', () => {
+    expect(COMPOSER_PROMPT_MIN_HEIGHT).toBe(59);
+    expect(COMPOSER_PROMPT_MAX_HEIGHT).toBe(176);
+    expect(composerPromptHeight(0)).toBe(COMPOSER_PROMPT_MIN_HEIGHT);
+    expect(composerPromptHeight(40)).toBe(COMPOSER_PROMPT_MIN_HEIGHT);
+    expect(composerPromptHeight(80.2)).toBe(81);
+    expect(composerPromptHeight(118)).toBe(118);
+    expect(composerPromptHeight(900)).toBe(COMPOSER_PROMPT_MAX_HEIGHT);
+    expect(composerPromptHeight(Number.NaN)).toBe(COMPOSER_PROMPT_MIN_HEIGHT);
+  });
+
+  it('grows the prompt element from its scroll height and clamps it to the ceiling', () => {
+    const element = { style: { height: '' }, scrollHeight: 0 };
+
+    resizeComposerPrompt(element);
+    expect(element.style.height).toBe(`${String(COMPOSER_PROMPT_MIN_HEIGHT)}px`);
+
+    element.scrollHeight = 118;
+    resizeComposerPrompt(element);
+    expect(element.style.height).toBe('118px');
+
+    element.scrollHeight = 640;
+    resizeComposerPrompt(element);
+    expect(element.style.height).toBe(`${String(COMPOSER_PROMPT_MAX_HEIGHT)}px`);
   });
 });
 

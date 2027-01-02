@@ -5923,8 +5923,11 @@ button.sbx-session-prefix {
   padding: 0 22px;
 }
 
-.conversation-composer-box {
+.conversation-composer-field {
   position: relative;
+}
+
+.conversation-composer-box {
   overflow: hidden;
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -5938,8 +5941,9 @@ button.sbx-session-prefix {
 .conversation-prompt {
   display: block;
   width: 100%;
-  min-height: 44px;
-  max-height: 130px;
+  min-height: 59px;
+  max-height: 176px;
+  overflow-y: auto;
   padding: 10px 12px;
   border: 0;
   outline: none;
@@ -5988,10 +5992,14 @@ button.sbx-session-prefix {
 
 .conversation-slash-menu {
   position: absolute;
-  left: 8px;
-  right: 8px;
+  left: 0;
+  right: 0;
   bottom: calc(100% + 6px);
-  z-index: 30;
+  z-index: 40;
+  max-height: min(300px, 45vh);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 30px var(--shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {

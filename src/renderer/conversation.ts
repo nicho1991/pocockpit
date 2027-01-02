@@ -2,6 +2,7 @@ import { CONVERSATION_COPY } from '../shared/conversation';
 import type { DraftCommand } from '../shared/draft-command';
 import type { QueueKind } from '../shared/queue';
 import { createButton, createElement } from './dom';
+import { resizeComposerPrompt } from './composer-prompt';
 import { translateConversationComposerKey } from './conversation-model';
 import type {
   ConversationCardAction,
@@ -231,6 +232,7 @@ function insertComposerNewline(
   const start = prompt.selectionStart;
   const end = prompt.selectionEnd;
   prompt.setRangeText('\n', start, end, 'end');
+  resizeComposerPrompt(prompt);
   actions.onComposerInput(prompt.value);
 }
 
@@ -319,8 +321,9 @@ function buildComposer(
   if (tray !== null) {
     inner.append(tray);
   }
+  const field = createElement('div', 'conversation-composer-field');
+  field.append(buildSlashMenu(composer, actions));
   const box = createElement('div', 'conversation-composer-box');
-  box.append(buildSlashMenu(composer, actions));
   const prompt = createElement('textarea', 'conversation-prompt');
   prompt.id = 'conversation-prompt';
   prompt.rows = 1;
@@ -328,6 +331,7 @@ function buildComposer(
   prompt.setAttribute('aria-label', 'Message the agent');
   prompt.value = composer.value;
   prompt.addEventListener('input', () => {
+    resizeComposerPrompt(prompt);
     actions.onComposerInput(prompt.value);
   });
   attachComposerKeyboard(prompt, composer, actions);
@@ -341,7 +345,8 @@ function buildComposer(
   });
   bar.append(send);
   box.append(bar);
-  inner.append(box);
+  field.append(box);
+  inner.append(field);
   host.append(inner);
   return host;
 }
@@ -373,20 +378,22 @@ export function updateConversationComposer(
   if (composer === null) {
     return;
   }
+  const field = container.querySelector<HTMLElement>('.conversation-composer-field');
   const box = container.querySelector<HTMLElement>('.conversation-composer-box');
   const prompt = container.querySelector<HTMLTextAreaElement>('#conversation-prompt');
-  if (box === null || prompt === null) {
+  if (field === null || box === null || prompt === null) {
     return;
   }
   if (prompt.value !== composer.value) {
     prompt.value = composer.value;
   }
+  resizeComposerPrompt(prompt);
   const menu = buildSlashMenu(composer, actions);
-  const currentMenu = box.querySelector('.conversation-slash-menu');
+  const currentMenu = field.querySelector('.conversation-slash-menu');
   if (currentMenu !== null) {
     currentMenu.replaceWith(menu);
   } else {
-    box.prepend(menu);
+    field.prepend(menu);
   }
   const send = box.querySelector<HTMLButtonElement>('.conversation-send');
   if (send !== null) {
@@ -462,6 +469,10 @@ export function renderConversationPane(
   }
   container.dataset['threadSignature'] = signature;
   container.replaceChildren(...children);
+  const prompt = container.querySelector<HTMLTextAreaElement>('#conversation-prompt');
+  if (prompt !== null) {
+    resizeComposerPrompt(prompt);
+  }
   if (previousTop === null || wasAtBottom || signatureChanged) {
     scroll.scrollTop = scroll.scrollHeight;
   } else {
