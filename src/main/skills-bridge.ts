@@ -8,6 +8,7 @@ import { isFromWindow } from './ipc-window';
 export interface SkillsBridgeService {
   getOverview(): Promise<SkillsOverview> | SkillsOverview;
   updatePreferences(update: SkillsPreferencesUpdate): Promise<SkillsOverview> | SkillsOverview;
+  peekOverview?(): Promise<SkillsOverview | null> | SkillsOverview | null;
 }
 
 export interface SkillsBridgeOptions {
@@ -71,7 +72,8 @@ export function registerSkillsBridge(
   return {
     async notifyChanged(): Promise<void> {
       try {
-        sendChanged(await service.getOverview());
+        const overview = (await service.peekOverview?.()) ?? (await service.getOverview());
+        sendChanged(overview);
       } catch (error) {
         console.error('[pocockpit] failed to publish the Skills overview:', error);
       }

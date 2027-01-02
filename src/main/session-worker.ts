@@ -519,6 +519,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       post({ type: 'commands', commands: event.commands });
       return;
     }
+    if (event.type === 'transcript-appended') {
+      post({
+        type: 'transcript-appended',
+        ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
+      });
+      return;
+    }
     if (event.type === 'artifact') {
       post({ type: 'artifact', artifact: event.artifact });
       return;

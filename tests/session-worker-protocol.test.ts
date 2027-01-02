@@ -533,6 +533,12 @@ describe('parseWorkerToMainMessage', () => {
       type: 'commands',
       commands: [],
     });
+    expect(
+      parseWorkerToMainMessage({ type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' }),
+    ).toEqual({ type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' });
+    expect(parseWorkerToMainMessage({ type: 'transcript-appended' })).toEqual({
+      type: 'transcript-appended',
+    });
     expect(parseWorkerToMainMessage({ type: 'error', message: 'missing directory' })).toEqual({
       type: 'error',
       message: 'missing directory',
@@ -698,6 +704,8 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'commands', commands: [{ name: '' }] },
       { type: 'commands', commands: [{ name: 'model', description: 7 }] },
       { type: 'commands', commands: null },
+      { type: 'transcript-appended', sessionFile: '' },
+      { type: 'transcript-appended', sessionFile: 7 },
       { type: 'state', generating: 'yes', queue: { steering: [], followUp: [] } },
       { type: 'state', generating: true, queue: { steering: 'nope', followUp: [] } },
       { type: 'error', message: '' },

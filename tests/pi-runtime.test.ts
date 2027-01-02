@@ -1405,6 +1405,31 @@ describe('startPiSession', () => {
     await session.stop();
   });
 
+  it('emits transcript-appended events whenever the transcript grows', async () => {
+    const fakeSession = createFakeSession('/pi/a1.jsonl');
+    piState.runtime = createFakeRuntime({ session: fakeSession });
+    const events: PiSessionEvent[] = [];
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      onEvent: (event) => events.push(event),
+    });
+    activeSessions.push(session);
+    events.length = 0;
+
+    fakeSession.emit({ type: 'entry_appended', entry: {} });
+    fakeSession.emit({ type: 'message_end' });
+    fakeSession.emit({ type: 'turn_end' });
+
+    expect(events.filter((event) => event.type === 'transcript-appended')).toEqual([
+      { type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' },
+      { type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' },
+      { type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' },
+    ]);
+    expect(events.filter((event) => event.type === 'session')).toEqual([]);
+    await session.stop();
+  });
+
   it('forwards Session token and context stats at boundaries and only when changed', async () => {
     interface StatsState {
       sessionId: string;

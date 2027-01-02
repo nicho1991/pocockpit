@@ -64,6 +64,7 @@ export type PiSessionEvent =
       readonly agentTempDir?: string;
     }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
+  | { readonly type: 'transcript-appended'; readonly sessionFile?: string }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'generating'; readonly generating: boolean }
   | {
@@ -663,6 +664,13 @@ function subscribePiSessionEvents(
       event.type === 'turn_end'
     ) {
       emitSession(session, false);
+      const rawSessionFile = sessionFileOf(session);
+      const sessionFile =
+        rawSessionFile !== undefined && rawSessionFile.length > 0 ? rawSessionFile : undefined;
+      onEvent({
+        type: 'transcript-appended',
+        ...(sessionFile !== undefined ? { sessionFile } : {}),
+      });
       refreshStats(session);
       return;
     }

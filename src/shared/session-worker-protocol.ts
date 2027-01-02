@@ -107,6 +107,7 @@ export type WorkerToMainMessage =
     }
   | { readonly type: 'agent-temp'; readonly agentTempDir: string }
   | { readonly type: 'commands'; readonly commands: readonly DraftCommand[] }
+  | { readonly type: 'transcript-appended'; readonly sessionFile?: string }
   | { readonly type: 'state'; readonly generating: boolean; readonly queue: SessionQueueState }
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'questionnaire-pending'; readonly pending: PendingQuestionnaire }
@@ -464,6 +465,16 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'commands') {
     const commands = parseDraftCommands(value['commands']);
     return commands === null ? null : { type: 'commands', commands };
+  }
+  if (type === 'transcript-appended') {
+    const sessionFile = value['sessionFile'];
+    if (sessionFile !== undefined && !isNonEmptyString(sessionFile)) {
+      return null;
+    }
+    return {
+      type: 'transcript-appended',
+      ...(sessionFile !== undefined ? { sessionFile } : {}),
+    };
   }
   if (type === 'state') {
     const generating = value['generating'];

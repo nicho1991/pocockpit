@@ -345,6 +345,23 @@ describe('Session Worker wrapper', () => {
     });
   });
 
+  it('forwards transcript append signals to the main process', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    port.sent.length = 0;
+
+    sessions[0]?.onEvent?.({ type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' });
+    sessions[0]?.onEvent?.({ type: 'transcript-appended' });
+
+    expect(port.sent).toEqual([
+      { type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' },
+      { type: 'transcript-appended' },
+    ]);
+  });
+
   it('forwards Artifact publications to the main process', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();

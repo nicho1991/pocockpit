@@ -37,7 +37,10 @@ import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { createSkillsCatalogService } from './skill-catalog';
+import { createNodeSkillInvocationFs, createSkillInvocationIndex } from './skill-invocation-index';
+import type { SkillInvocationIndex } from './skill-invocation-index';
 import { registerSkillsBridge } from './skills-bridge';
+import { normalizeSkillPath } from '../shared/skill-invocations';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
@@ -135,12 +138,32 @@ if (!hasSingleInstanceLock) {
       appState: stateStore,
       discover: discoverPiSessions,
     });
+    let notifySkillsChanged: () => void = () => undefined;
+    let skillInvocationIndex: SkillInvocationIndex | null = null;
     const skillsCatalog = createSkillsCatalogService({
       appState: stateStore,
       agentDir: piAgentDir,
       getProjectDirectories: () => stateStore.getCatalog()?.projects ?? [],
-      getCounts: () => ({}),
+      getCounts: () => (skillInvocationIndex === null ? {} : skillInvocationIndex.ensureCounts()),
     });
+    const invocationIndex = createSkillInvocationIndex({
+      appState: stateStore,
+      getCatalogSessions: () => stateStore.getCatalog()?.sessions ?? [],
+      getKnownSkillPaths: () => {
+        const paths = new Map<string, string>();
+        for (const skill of skillsCatalog.getKnownSkills()) {
+          if (skill.filePath.trim().length > 0) {
+            paths.set(normalizeSkillPath(skill.filePath), skill.name);
+          }
+        }
+        return paths;
+      },
+      fs: createNodeSkillInvocationFs(join(piAgentDir, 'sessions')),
+      onCountsChanged: () => {
+        notifySkillsChanged();
+      },
+    });
+    skillInvocationIndex = invocationIndex;
     const harnessPath = (): string | null =>
       resolveSandboxHarnessPath([
         join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
@@ -194,6 +217,9 @@ if (!hasSingleInstanceLock) {
       },
       promoteDraftSandbox: (draftId, sessionId) =>
         sandboxCoordinator.promoteDraftSandbox(draftId, sessionId),
+      onTranscriptActivity: (sessionId, sessionFile) => {
+        invocationIndex.notifyTranscriptAppended(sessionId, sessionFile);
+      },
     });
     sessionManager = manager;
     const workingDirectoryPicker = createWorkingDirectoryPicker((window, options) =>
@@ -337,6 +363,7 @@ if (!hasSingleInstanceLock) {
     });
     manager.onCatalogChanged(() => {
       observer.notify();
+      invocationIndex.notifyCatalogChanged();
     });
     registerDraftBridge(ipcMain, () => mainWindow, manager, {
       pickWorkingDirectory: workingDirectoryPicker,
@@ -352,6 +379,9 @@ if (!hasSingleInstanceLock) {
       },
     });
     const skillsBridge = registerSkillsBridge(ipcMain, () => mainWindow, skillsCatalog);
+    notifySkillsChanged = () => {
+      void skillsBridge.notifyChanged();
+    };
     registerShutdownHook(async () => {
       await Promise.all([manager.shutdown(), sandboxCoordinator.stopOwnedSandboxes()]);
       await attachments.flush();
@@ -363,6 +393,7 @@ if (!hasSingleInstanceLock) {
       themeBridge.dispose();
       footprintBridge.dispose();
       skillsBridge.dispose();
+      invocationIndex.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();
       observer.dispose();

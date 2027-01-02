@@ -158,6 +158,10 @@ interface Harness {
   readonly directories: Set<string>;
   readonly confirmations: ArchiveConfirmation[];
   readonly projectConfirmations: ProjectArchiveConfirmation[];
+  readonly transcriptActivity: {
+    readonly sessionId: string;
+    readonly sessionFile: string | undefined;
+  }[];
   confirmProjectArchiveResult: boolean;
   confirmArchiveResult: boolean;
   deferConfirmations: boolean;
@@ -244,6 +248,10 @@ function createHarness(
   let nextSession = 1;
   const confirmations: ArchiveConfirmation[] = [];
   const projectConfirmations: ProjectArchiveConfirmation[] = [];
+  const transcriptActivity: {
+    readonly sessionId: string;
+    readonly sessionFile: string | undefined;
+  }[] = [];
   const pendingConfirmations: ((value: boolean) => void)[] = [];
   const harness: Harness = {
     manager: undefined as unknown as SessionManager,
@@ -263,6 +271,7 @@ function createHarness(
     directories,
     confirmations,
     projectConfirmations,
+    transcriptActivity,
     confirmProjectArchiveResult: true,
     confirmArchiveResult: true,
     deferConfirmations: false,
@@ -304,6 +313,9 @@ function createHarness(
       return new Promise<boolean>((resolve) => {
         pendingConfirmations.push(resolve);
       });
+    },
+    onTranscriptActivity: (sessionId, sessionFile) => {
+      transcriptActivity.push({ sessionId, sessionFile });
     },
     confirmArchiveProject: (request) => {
       projectConfirmations.push({
@@ -905,6 +917,26 @@ describe('Session Manager lifecycle', () => {
 
     harness.manager.focusSession('a1');
     expect(harness.workers.spawned).toHaveLength(1);
+  });
+
+  it('forwards transcript append signals without reloading the Session', async () => {
+    const harness = createHarness();
+    await refreshHarness(harness);
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    alpha?.emit({ type: 'ready', sessionId: 'a1', sessionFile: '/pi/a1.jsonl' });
+    const sentBefore = alpha?.sent.length ?? 0;
+
+    alpha?.emit({ type: 'transcript-appended', sessionFile: '/pi/a1.jsonl' });
+    alpha?.emit({ type: 'transcript-appended' });
+
+    expect(harness.transcriptActivity).toEqual([
+      { sessionId: 'a1', sessionFile: '/pi/a1.jsonl' },
+      { sessionId: 'a1', sessionFile: undefined },
+    ]);
+    expect(harness.workers.spawned).toHaveLength(1);
+    expect(alpha?.sent).toHaveLength(sentBefore);
+    expect(alpha?.sent.some((message) => message.type === 'stop')).toBe(false);
   });
 
   it('tracks the agent temp dirs of live workers for the Footprint', async () => {

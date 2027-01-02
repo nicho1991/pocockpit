@@ -27,8 +27,6 @@ const ALLOWLIST = new Map([
   ['src/shared/skills.ts:slashItemTag', SKILLS_SLICE_A_REASON],
   ['src/shared/skills.ts:slashEmptyStateLabel', SKILLS_SLICE_A_REASON],
   ['src/shared/skill-preferences.ts:defaultSkillPreferencesState', SKILLS_SLICE_A_REASON],
-  ['src/shared/skill-invocations.ts:applyTranscriptChunk', SKILLS_SLICE_A_REASON],
-  ['src/shared/skill-invocations.ts:aggregateInvocationCounts', SKILLS_SLICE_A_REASON],
   ['src/shared/skill-invocations.ts:invocationCountsFor', SKILLS_SLICE_A_REASON],
 ]);
 

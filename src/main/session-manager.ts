@@ -137,6 +137,7 @@ export interface SessionManagerOptions {
   readonly retroHandoffWriter?: RetroHandoffWriter;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
+  readonly onTranscriptActivity?: (sessionId: string, sessionFile?: string) => void;
 }
 
 export interface SessionManager {
@@ -638,6 +639,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           runtime.commandsSettled = true;
           runtime.resolveCommands(message.commands);
         }
+        return;
+      }
+      if (message.type === 'transcript-appended') {
+        options.onTranscriptActivity?.(sessionId, message.sessionFile);
         return;
       }
       if (message.type === 'artifact') {

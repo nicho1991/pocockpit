@@ -486,12 +486,16 @@ export interface SkillsCatalogServiceDeps {
   readonly loadRoot?: LoadCatalogRoot;
   readonly resolveProjectTrusted?: (directory: string) => boolean | Promise<boolean>;
   readonly builtinCommands?: readonly BuiltinSlashCommand[];
-  readonly getCounts?: () => Readonly<Record<string, SkillInvocationCounts>>;
+  readonly getCounts?: () =>
+    | Readonly<Record<string, SkillInvocationCounts>>
+    | Promise<Readonly<Record<string, SkillInvocationCounts>>>;
 }
 
 export interface SkillsCatalogService {
   getOverview(): Promise<SkillsOverview>;
   updatePreferences(update: SkillsPreferencesUpdate): Promise<SkillsOverview>;
+  peekOverview(): Promise<SkillsOverview | null>;
+  getKnownSkills(): readonly SkillEntry[];
 }
 
 function applyPreferencesUpdate(
@@ -538,20 +542,30 @@ export function createSkillsCatalogService(deps: SkillsCatalogServiceDeps): Skil
     return catalog;
   };
 
+  const readCounts = async (): Promise<Readonly<Record<string, SkillInvocationCounts>>> => {
+    try {
+      return await Promise.resolve(getCounts());
+    } catch (error) {
+      console.error('[pocockpit] failed to read skill invocation counts:', error);
+      return {};
+    }
+  };
+
   const buildOverview = (
     preferences: SkillPreferences,
     catalog: SkillsCatalogSnapshot,
+    counts: Readonly<Record<string, SkillInvocationCounts>>,
   ): SkillsOverview => ({
     preferences,
     skills: catalog.skills,
     commands: catalog.commands,
-    counts: { ...getCounts() },
+    counts: { ...counts },
   });
 
   return {
     async getOverview() {
       const catalog = await discover();
-      return buildOverview(readPreferences(), catalog);
+      return buildOverview(readPreferences(), catalog, await readCounts());
     },
     async updatePreferences(update) {
       const next = applyPreferencesUpdate(readPreferences(), update);
@@ -562,7 +576,16 @@ export function createSkillsCatalogService(deps: SkillsCatalogServiceDeps): Skil
         disabledSkills: next.disabledSkills,
       });
       const catalog = latestCatalog ?? (await discover());
-      return buildOverview(next, catalog);
+      return buildOverview(next, catalog, await readCounts());
+    },
+    async peekOverview() {
+      if (latestCatalog === null) {
+        return null;
+      }
+      return buildOverview(readPreferences(), latestCatalog, await readCounts());
+    },
+    getKnownSkills() {
+      return latestCatalog?.skills ?? [];
     },
   };
 }
