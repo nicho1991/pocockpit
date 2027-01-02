@@ -23,9 +23,7 @@ const ALLOWLIST = new Map([
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
   ['src/shared/skills.ts:filterVisibleSkills', SKILLS_SLICE_A_REASON],
-  ['src/shared/skills.ts:orderSections', SKILLS_SLICE_A_REASON],
   ['src/shared/skills.ts:slashItemTag', SKILLS_SLICE_A_REASON],
-  ['src/shared/skills.ts:slashEmptyStateLabel', SKILLS_SLICE_A_REASON],
   ['src/shared/skill-preferences.ts:defaultSkillPreferencesState', SKILLS_SLICE_A_REASON],
   ['src/shared/skill-invocations.ts:invocationCountsFor', SKILLS_SLICE_A_REASON],
 ]);

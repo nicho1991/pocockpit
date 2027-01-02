@@ -1502,6 +1502,20 @@ button:focus-visible {
   display: none;
 }
 
+.slash-menu .slash-group-header {
+  padding: 6px 8px 3px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.slash-menu .slash-group-header:first-child {
+  padding-top: 2px;
+}
+
 .slash-command {
   display: flex;
   align-items: baseline;

@@ -1,4 +1,5 @@
-import type { CommandType } from './skills';
+import { SKILLS_SETTINGS_COPY, orderSections, slashEmptyStateLabel } from './skills';
+import type { CommandType, SkillOrder, SkillSectionId } from './skills';
 
 export type DraftCommandKind = 'skill' | 'command';
 
@@ -225,6 +226,71 @@ export function filterDraftCommands(
   return [...bareMatches, ...fullSkillMatches];
 }
 
+export interface DraftSlashGroup {
+  readonly section: SkillSectionId;
+  readonly label: 'Skills' | 'Commands';
+  readonly commands: readonly DraftCommand[];
+}
+
+export interface DraftSlashMenuOptions {
+  readonly order: SkillOrder;
+  readonly disabledSkills: readonly string[];
+}
+
+export interface DraftSlashMenuModel {
+  readonly matches: readonly DraftCommand[];
+  readonly groups: readonly DraftSlashGroup[];
+  readonly emptyLabel: string | null;
+}
+
+function draftCommandSection(command: DraftCommand): SkillSectionId {
+  if (command.kind === 'skill') {
+    return 'skills';
+  }
+  if (command.kind === 'command') {
+    return 'commands';
+  }
+  return command.name.startsWith('skill:') ? 'skills' : 'commands';
+}
+
+export function filterDraftCommandsForMenu(
+  commands: readonly DraftCommand[],
+  query: string,
+  options: DraftSlashMenuOptions,
+): DraftSlashMenuModel {
+  const disabled = new Set(options.disabledSkills);
+  const catalog = commands.filter(
+    (command) =>
+      draftCommandSection(command) !== 'skills' || !disabled.has(skillBareName(command.name)),
+  );
+  const matches = filterDraftCommands(catalog, query);
+  const skillMatches = matches.filter((command) => draftCommandSection(command) === 'skills');
+  const commandMatches = matches.filter((command) => draftCommandSection(command) === 'commands');
+  const groups = orderSections<DraftSlashGroup>(
+    [
+      {
+        section: 'skills',
+        label: SKILLS_SETTINGS_COPY.skillsLabel,
+        commands: skillMatches,
+      },
+      {
+        section: 'commands',
+        label: SKILLS_SETTINGS_COPY.commandsLabel,
+        commands: commandMatches,
+      },
+    ],
+    options.order,
+  ).filter((group) => group.commands.length > 0);
+  const flatMatches = groups.flatMap((group) => group.commands);
+  const hasSkills = catalog.some((command) => draftCommandSection(command) === 'skills');
+  const hasCommands = catalog.some((command) => draftCommandSection(command) === 'commands');
+  return {
+    matches: flatMatches,
+    groups,
+    emptyLabel: flatMatches.length === 0 ? slashEmptyStateLabel(hasSkills, hasCommands) : null,
+  };
+}
+
 export function completeDraftCommand(prompt: string, command: DraftCommand): string {
   const query = detectSlashCommandQuery(prompt);
   if (query === null) {
@@ -260,6 +326,7 @@ export interface DraftSendPromptInput {
   readonly loading: boolean;
   readonly dismissed: boolean;
   readonly selectedIndex: number;
+  readonly matches?: readonly DraftCommand[];
 }
 
 export interface DraftSendPromptResolution {
@@ -272,7 +339,7 @@ export function resolveDraftSendPrompt(input: DraftSendPromptInput): DraftSendPr
   if (query === null || input.loading || input.dismissed) {
     return { prompt: input.prompt, completed: false };
   }
-  const matches = filterDraftCommands(input.commands, query.query);
+  const matches = input.matches ?? filterDraftCommands(input.commands, query.query);
   if (matches.length === 0) {
     return { prompt: input.prompt, completed: false };
   }

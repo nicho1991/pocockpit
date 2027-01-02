@@ -75,11 +75,11 @@ import type { DraftProjection, DraftState } from '../shared/draft';
 import {
   completeDraftCommand,
   detectSlashCommandQuery,
-  filterDraftCommands,
+  filterDraftCommandsForMenu,
   resolveDraftPreparation,
   resolveDraftSendPrompt,
 } from '../shared/draft-command';
-import type { DraftCommand } from '../shared/draft-command';
+import type { DraftCommand, DraftSlashGroup } from '../shared/draft-command';
 import {
   DRAFT_SANDBOX_OPT_IN_SUB,
   DRAFT_SANDBOX_OPT_IN_TITLE,
@@ -2615,6 +2615,8 @@ async function browseForDraftWorkingDirectory(): Promise<void> {
 interface DraftSlashMenuState {
   readonly query: string;
   readonly matches: readonly DraftCommand[];
+  readonly groups: readonly DraftSlashGroup[];
+  readonly emptyLabel: string | null;
   readonly loading: boolean;
   readonly visible: boolean;
 }
@@ -2627,12 +2629,26 @@ function currentSlashMenu(): DraftSlashMenuState | null {
   if (query === null) {
     return null;
   }
-  const loading = draftUi.commandsStatus === 'loading';
-  const matches = loading ? [] : filterDraftCommands(draftUi.commands, query.query);
+  if (draftUi.commandsStatus === 'loading') {
+    return {
+      query: query.query,
+      matches: [],
+      groups: [],
+      emptyLabel: null,
+      loading: true,
+      visible: draftUi.menuDismissedFor !== draftUi.draft.prompt,
+    };
+  }
+  const model = filterDraftCommandsForMenu(draftUi.commands, query.query, {
+    order: skillsOverview.preferences.order,
+    disabledSkills: skillsOverview.preferences.disabledSkills,
+  });
   return {
     query: query.query,
-    matches,
-    loading,
+    matches: model.matches,
+    groups: model.groups,
+    emptyLabel: model.emptyLabel,
+    loading: false,
     visible: draftUi.menuDismissedFor !== draftUi.draft.prompt,
   };
 }
@@ -2688,7 +2704,14 @@ function updateSlashMenu(): void {
   }
   renderSlashMenuContent(
     container,
-    { ...menu, selectedIndex: selectedMenuIndex(menu.matches.length) },
+    {
+      matches: menu.matches,
+      loading: menu.loading,
+      visible: menu.visible,
+      selectedIndex: selectedMenuIndex(menu.matches.length),
+      groups: menu.groups,
+      ...(menu.emptyLabel !== null ? { emptyMessage: menu.emptyLabel } : {}),
+    },
     acceptSlashCompletion,
   );
 }
@@ -2765,12 +2788,14 @@ function resolveDraftPromptForSend(): string | null {
   if (draft === null) {
     return null;
   }
+  const menu = currentSlashMenu();
   const resolution = resolveDraftSendPrompt({
     prompt: draft.prompt,
     commands: draftUi.commands,
     loading: draftUi.commandsStatus === 'loading',
     dismissed: draftUi.menuDismissedFor === draft.prompt,
     selectedIndex: draftUi.menuIndex,
+    ...(menu !== null ? { matches: menu.matches } : {}),
   });
   if (resolution.completed) {
     draftUi.menuIndex = 0;
@@ -3997,6 +4022,7 @@ function refreshSkillsOverview(): void {
       }
       skillsOverview = overview;
       renderSettingsPaneDom();
+      updateSlashMenu();
     },
     (error: unknown) => {
       console.error('[pocockpit] failed to load the Skills overview:', error);
@@ -4011,6 +4037,7 @@ function reconcileSkillsOverview(overview: SkillsOverview | null): void {
   }
   skillsOverview = overview;
   renderSettingsPaneDom();
+  updateSlashMenu();
 }
 
 function applySkillsUpdate(update: Promise<SkillsOverview | null>): void {
@@ -4030,6 +4057,7 @@ function setSkillsOrder(order: SkillOrder): void {
     preferences: { ...skillsOverview.preferences, order },
   };
   renderSettingsPaneDom();
+  updateSlashMenu();
   applySkillsUpdate(window.pocockpit.setSkillsOrder(order));
 }
 
@@ -4054,12 +4082,14 @@ function toggleSkill(name: string, enabled: boolean): void {
     preferences: { ...skillsOverview.preferences, disabledSkills: [...disabled] },
   };
   renderSettingsPaneDom();
+  updateSlashMenu();
   applySkillsUpdate(window.pocockpit.toggleSkill(name, enabled));
 }
 
 function applySkillsChanged(overview: SkillsOverview): void {
   skillsOverview = overview;
   renderSettingsPaneDom();
+  updateSlashMenu();
 }
 
 function activateSettingsTab(): void {
@@ -5598,6 +5628,7 @@ window.addEventListener('beforeunload', () => {
 });
 
 window.pocockpit.onSkillsChanged(applySkillsChanged);
+refreshSkillsOverview();
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);
