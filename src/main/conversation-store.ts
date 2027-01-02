@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import {
+  CONVERSATION_MESSAGE_FORMAT,
   CONVERSATION_SILENT_TURN_TEXT,
   CONVERSATIONS_STATE_VERSION,
   buildConversationEntries,
@@ -168,12 +169,16 @@ export function createConversationStore(options: ConversationStoreOptions): Conv
       if (text.length === 0) {
         return null;
       }
-      const record: ConversationRecord = {
-        id: randomUUID(),
-        kind: message.kind,
-        text,
-        createdAt: now(),
-      };
+      const record: ConversationRecord =
+        message.kind === 'agentMessage'
+          ? {
+              id: randomUUID(),
+              kind: 'agentMessage',
+              text,
+              createdAt: now(),
+              format: CONVERSATION_MESSAGE_FORMAT,
+            }
+          : { id: randomUUID(), kind: 'humanMessage', text, createdAt: now() };
       replaceSessionRecords(sessionId, [...recordsFor(sessionId), record]);
       persist();
       emit(sessionId);

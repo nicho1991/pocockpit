@@ -12,7 +12,10 @@ import {
   translateSessionInput,
 } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
-import { CONVERSATION_SILENT_TURN_TEXT } from '../shared/conversation';
+import {
+  CONVERSATION_MESSAGE_FORMAT,
+  CONVERSATION_SILENT_TURN_TEXT,
+} from '../shared/conversation';
 import type { ConversationRecord } from '../shared/conversation';
 import type { ProjectSummary } from '../shared/project';
 import {
@@ -257,6 +260,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       kind: 'agentMessage',
       text: trimmed,
       createdAt: new Date().toISOString(),
+      format: CONVERSATION_MESSAGE_FORMAT,
     });
   };
 
