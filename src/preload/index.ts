@@ -56,6 +56,8 @@ import {
   parseSpeechModelDownloadRequest,
   parseSpeechModelDownloadResult,
   parseSpeechModelStatus,
+  parseSpeechVoiceResult,
+  parseSpeechVoiceStatus,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -98,12 +100,17 @@ import type {
   SpeechModelDownloadRequest,
   SpeechModelDownloadResult,
   SpeechModelStatus,
+  SpeechVoiceResult,
   SandboxTerminateResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
-import { EMPTY_SPEECH_MODEL_STATUS, SPEECH_MODEL_DOWNLOAD_FAILED_ERROR } from '../shared/speech';
+import {
+  EMPTY_SPEECH_MODEL_STATUS,
+  SPEECH_MODEL_DOWNLOAD_FAILED_ERROR,
+  SPEECH_VOICE_FAILED_ERROR,
+} from '../shared/speech';
 import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
@@ -773,6 +780,38 @@ const bridge: PocockpitBridge = {
   onSpeechModelChanged(listener): void {
     ipcRenderer.on(IPC_CHANNELS.speechModelChanged, (_event, payload: unknown) => {
       const status = parseSpeechModelStatus(payload);
+      if (status !== null) {
+        listener(status);
+      }
+    });
+  },
+  async startSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceStart);
+      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    } catch {
+      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    }
+  },
+  async stopSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceStop);
+      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    } catch {
+      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    }
+  },
+  async cancelSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceCancel);
+      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    } catch {
+      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    }
+  },
+  onSpeechVoiceChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.speechVoiceChanged, (_event, payload: unknown) => {
+      const status = parseSpeechVoiceStatus(payload);
       if (status !== null) {
         listener(status);
       }

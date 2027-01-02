@@ -16,6 +16,12 @@ export const SPEECH_MODEL_DIRECTORY_NAME = 'whisper';
 
 export const SPEECH_MODEL_FILE_NAME = 'ggml-base.en.bin';
 
+export const SPEECH_ENGINE_DIRECTORY_NAME = 'whisper';
+
+export const SPEECH_ENGINE_BINARY_NAME = 'whisper-cli';
+
+export const SPEECH_VOICE_THREADS = 4;
+
 export const SPEECH_MODEL_LOCATION_DISPLAY = '~/.config/pocockpit/whisper/ggml-base.en.bin';
 
 export const SPEECH_MODEL_DOWNLOAD_URL =
@@ -97,6 +103,131 @@ export function parseSpeechModelDownloadRequest(value: unknown): SpeechModelDown
     return null;
   }
   return { modelId: SPEECH_MODEL_ID };
+}
+
+export const SPEECH_VOICE_STATES = [
+  'idle',
+  'listening',
+  'transcribing',
+  'no-speech',
+  'unavailable',
+] as const;
+
+export type SpeechVoiceState = (typeof SPEECH_VOICE_STATES)[number];
+
+export const SPEECH_VOICE_COPY = {
+  start: 'Start voice input',
+  stop: 'Stop voice input',
+  transcribing: 'Transcribing voice input',
+  listening: 'Listening…',
+  transcribingStatus: 'Transcribing…',
+  noSpeech: 'No speech detected',
+  unavailable: 'Microphone unavailable',
+} as const;
+
+export const SPEECH_VOICE_DICTATION_MAX_LENGTH = 4000;
+
+export const SPEECH_VOICE_FAILED_ERROR = 'Voice Input failed.';
+
+export interface SpeechVoiceStatus {
+  readonly state: SpeechVoiceState;
+  readonly dictation: string;
+}
+
+export const EMPTY_SPEECH_VOICE_STATUS: SpeechVoiceStatus = { state: 'idle', dictation: '' };
+
+export type SpeechVoiceResult =
+  { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export interface DictationInsertion {
+  readonly text: string;
+  readonly caret: number;
+}
+
+export function isSpeechVoiceState(value: unknown): value is SpeechVoiceState {
+  return SPEECH_VOICE_STATES.some((state) => state === value);
+}
+
+export function speechVoiceHint(state: SpeechVoiceState): string | null {
+  switch (state) {
+    case 'idle':
+      return null;
+    case 'listening':
+      return SPEECH_VOICE_COPY.listening;
+    case 'transcribing':
+      return SPEECH_VOICE_COPY.transcribingStatus;
+    case 'no-speech':
+      return SPEECH_VOICE_COPY.noSpeech;
+    case 'unavailable':
+      return SPEECH_VOICE_COPY.unavailable;
+  }
+}
+
+export function speechVoiceAriaLabel(state: SpeechVoiceState): string {
+  switch (state) {
+    case 'listening':
+      return SPEECH_VOICE_COPY.stop;
+    case 'transcribing':
+      return SPEECH_VOICE_COPY.transcribing;
+    case 'idle':
+    case 'no-speech':
+    case 'unavailable':
+      return SPEECH_VOICE_COPY.start;
+  }
+}
+
+export function normalizeDictation(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim();
+}
+
+export function insertDictation(
+  text: string,
+  dictation: string,
+  caret: number,
+): DictationInsertion {
+  const spoken = normalizeDictation(dictation);
+  const at = Math.min(Math.max(Math.trunc(caret), 0), text.length);
+  if (spoken === '') {
+    return { text, caret: at };
+  }
+  const before = text.slice(0, at);
+  const after = text.slice(at);
+  const leading = before.length > 0 && !/\s/u.test(before.slice(-1)) ? ' ' : '';
+  const trailing = after.length > 0 && !/\s/u.test(after.slice(0, 1)) ? ' ' : '';
+  const inserted = `${leading}${spoken}${trailing}`;
+  return { text: `${before}${inserted}${after}`, caret: before.length + inserted.length };
+}
+
+export function parseSpeechVoiceStatus(value: unknown): SpeechVoiceStatus | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const state = value['state'];
+  const dictation = value['dictation'];
+  if (!isSpeechVoiceState(state) || typeof dictation !== 'string') {
+    return null;
+  }
+  if (dictation.length > SPEECH_VOICE_DICTATION_MAX_LENGTH) {
+    return null;
+  }
+  if (state !== 'idle' && dictation.length > 0) {
+    return null;
+  }
+  return { state, dictation };
+}
+
+export function parseSpeechVoiceResult(value: unknown): SpeechVoiceResult | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  if (value['ok'] === true) {
+    return { ok: true };
+  }
+  if (value['ok'] === false) {
+    const error = value['error'];
+    return typeof error === 'string' && error.length > 0 ? { ok: false, error } : null;
+  }
+  return null;
 }
 
 export function parseSpeechModelDownloadResult(value: unknown): SpeechModelDownloadResult | null {

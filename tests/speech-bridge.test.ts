@@ -3,9 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerSpeechBridge } from '../src/main/speech-bridge';
 import type { SpeechModelManager } from '../src/main/speech-model';
+import type { SpeechVoiceController } from '../src/main/speech-voice';
 import { IPC_CHANNELS } from '../src/shared/bridge';
-import { EMPTY_SPEECH_MODEL_STATUS } from '../src/shared/speech';
-import type { SpeechModelDownloadResult, SpeechModelStatus } from '../src/shared/speech';
+import { EMPTY_SPEECH_MODEL_STATUS, SPEECH_VOICE_FAILED_ERROR } from '../src/shared/speech';
+import type {
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+  SpeechVoiceStatus,
+} from '../src/shared/speech';
 
 type EventListener = (event: { readonly sender: FakeWebContents }, payload?: unknown) => unknown;
 
@@ -33,8 +38,11 @@ interface Harness {
   readonly statusCalls: { count: number };
   readonly downloadCalls: { count: number };
   readonly listeners: Set<(status: SpeechModelStatus) => void>;
+  readonly voiceListeners: Set<(status: SpeechVoiceStatus) => void>;
+  readonly voiceCalls: { started: number; stopped: number; cancelled: number };
   readonly removed: string[];
   emit(status: SpeechModelStatus): void;
+  emitVoice(status: SpeechVoiceStatus): void;
   dispose(): void;
 }
 
@@ -79,7 +87,31 @@ function createHarness(options: { readonly downloadResult?: SpeechModelDownloadR
       };
     },
   };
-  const bridge = registerSpeechBridge(fakeIpc, () => window, manager);
+  const voiceListeners = new Set<(status: SpeechVoiceStatus) => void>();
+  const voiceCalls = { started: 0, stopped: 0, cancelled: 0 };
+  const voice: SpeechVoiceController = {
+    status: () => ({ state: 'idle', dictation: '' }),
+    start() {
+      voiceCalls.started += 1;
+      return Promise.resolve({ ok: true });
+    },
+    stop() {
+      voiceCalls.stopped += 1;
+      return Promise.resolve({ ok: true });
+    },
+    cancel() {
+      voiceCalls.cancelled += 1;
+      return Promise.resolve();
+    },
+    shutdown: () => Promise.resolve(),
+    onChange(listener) {
+      voiceListeners.add(listener);
+      return () => {
+        voiceListeners.delete(listener);
+      };
+    },
+  };
+  const bridge = registerSpeechBridge(fakeIpc, () => window, manager, voice);
   const harness: Harness = {
     handlers,
     sender,
@@ -88,9 +120,16 @@ function createHarness(options: { readonly downloadResult?: SpeechModelDownloadR
     statusCalls,
     downloadCalls,
     listeners,
+    voiceListeners,
+    voiceCalls,
     removed,
     emit(status) {
       for (const listener of listeners) {
+        listener(status);
+      }
+    },
+    emitVoice(status) {
+      for (const listener of voiceListeners) {
         listener(status);
       }
     },
@@ -152,9 +191,54 @@ describe('Speech bridge', () => {
     harness.dispose();
     expect(harness.listeners.size).toBe(0);
     expect(harness.removed).toEqual(
-      expect.arrayContaining([IPC_CHANNELS.speechModelStatus, IPC_CHANNELS.speechModelDownload]),
+      expect.arrayContaining([
+        IPC_CHANNELS.speechModelStatus,
+        IPC_CHANNELS.speechModelDownload,
+        IPC_CHANNELS.speechVoiceStart,
+        IPC_CHANNELS.speechVoiceStop,
+        IPC_CHANNELS.speechVoiceCancel,
+      ]),
     );
     harness.emit({ state: 'ready', percent: 0 });
+    expect(harness.sender.sent).toHaveLength(1);
+  });
+});
+
+describe('Voice Input bridge', () => {
+  it('starts, stops and cancels Voice Input only for the app window', async () => {
+    const harness = createHarness();
+    const start = harness.handlers.get(IPC_CHANNELS.speechVoiceStart);
+    const stop = harness.handlers.get(IPC_CHANNELS.speechVoiceStop);
+    const cancel = harness.handlers.get(IPC_CHANNELS.speechVoiceCancel);
+    expect(start).toBeDefined();
+    expect(stop).toBeDefined();
+    expect(cancel).toBeDefined();
+
+    await expect(start?.({ sender: harness.sender })).resolves.toEqual({ ok: true });
+    await expect(stop?.({ sender: harness.sender })).resolves.toEqual({ ok: true });
+    await expect(cancel?.({ sender: harness.sender })).resolves.toEqual({ ok: true });
+    expect(harness.voiceCalls).toEqual({ started: 1, stopped: 1, cancelled: 1 });
+
+    const rejected = { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+    await expect(start?.({ sender: harness.foreignSender })).resolves.toEqual(rejected);
+    await expect(stop?.({ sender: harness.foreignSender })).resolves.toEqual(rejected);
+    await expect(cancel?.({ sender: harness.foreignSender })).resolves.toEqual(rejected);
+    expect(harness.voiceCalls).toEqual({ started: 1, stopped: 1, cancelled: 1 });
+  });
+
+  it('forwards voice state pushes to the window and stops after dispose', () => {
+    const harness = createHarness();
+    harness.emitVoice({ state: 'listening', dictation: '' });
+    expect(harness.sender.sent).toEqual([
+      {
+        channel: IPC_CHANNELS.speechVoiceChanged,
+        payload: { state: 'listening', dictation: '' },
+      },
+    ]);
+
+    harness.dispose();
+    expect(harness.voiceListeners.size).toBe(0);
+    harness.emitVoice({ state: 'idle', dictation: 'hello there' });
     expect(harness.sender.sent).toHaveLength(1);
   });
 });

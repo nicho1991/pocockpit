@@ -25,6 +25,8 @@ import type {
   SpeechModelDownloadRequest,
   SpeechModelDownloadResult,
   SpeechModelStatus,
+  SpeechVoiceResult,
+  SpeechVoiceStatus,
 } from './speech';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
@@ -68,11 +70,14 @@ export {
   parseSpeechModelDownloadRequest,
   parseSpeechModelDownloadResult,
   parseSpeechModelStatus,
+  parseSpeechVoiceResult,
+  parseSpeechVoiceStatus,
 } from './speech';
 export type {
   SpeechModelDownloadRequest,
   SpeechModelDownloadResult,
   SpeechModelStatus,
+  SpeechVoiceResult,
 } from './speech';
 
 export type { DraftCommand } from './draft-command';
@@ -144,6 +149,10 @@ export const IPC_CHANNELS = {
   speechModelStatus: 'speech:model-status',
   speechModelDownload: 'speech:model-download',
   speechModelChanged: 'speech:model-changed',
+  speechVoiceStart: 'speech:voice-start',
+  speechVoiceStop: 'speech:voice-stop',
+  speechVoiceCancel: 'speech:voice-cancel',
+  speechVoiceChanged: 'speech:voice-changed',
 } as const;
 
 export interface TerminalSize {
@@ -475,6 +484,10 @@ export interface PocockpitBridge {
   getSpeechModelStatus(): Promise<SpeechModelStatus>;
   startSpeechModelDownload(request: SpeechModelDownloadRequest): Promise<SpeechModelDownloadResult>;
   onSpeechModelChanged(listener: (status: SpeechModelStatus) => void): void;
+  startSpeechVoiceInput(): Promise<SpeechVoiceResult>;
+  stopSpeechVoiceInput(): Promise<SpeechVoiceResult>;
+  cancelSpeechVoiceInput(): Promise<SpeechVoiceResult>;
+  onSpeechVoiceChanged(listener: (status: SpeechVoiceStatus) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {

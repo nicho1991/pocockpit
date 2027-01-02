@@ -3240,6 +3240,82 @@ button.sbx-session-prefix {
   line-height: 1.35;
 }
 
+.draft-mic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.draft-mic[hidden] {
+  display: none;
+}
+
+.draft-mic:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--hover);
+  color: var(--text);
+}
+
+.draft-mic:disabled {
+  cursor: default;
+}
+
+.draft-mic.recording,
+.draft-mic.recording:hover:not(:disabled) {
+  border-color: var(--red);
+  background: var(--red);
+  color: #ffffff;
+}
+
+.draft-mic.recording {
+  animation: draft-mic-halo 1.4s ease-out infinite;
+}
+
+.draft-mic.busy .draft-mic-icon {
+  opacity: 0.3;
+}
+
+.draft-mic.busy::after {
+  content: '';
+  position: absolute;
+  inset: 6px;
+  border: 2px solid transparent;
+  border-top-color: var(--accent);
+  border-right-color: var(--accent);
+  border-radius: 50%;
+  animation: draft-mic-spin 0.7s linear infinite;
+}
+
+@keyframes draft-mic-halo {
+  0% {
+    box-shadow: 0 0 0 0 rgba(224, 108, 117, 0.55);
+  }
+
+  70% {
+    box-shadow: 0 0 0 7px rgba(224, 108, 117, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(224, 108, 117, 0);
+  }
+}
+
+@keyframes draft-mic-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .draft-actions .btn-primary {
   flex: 0 0 auto;
   min-width: 72px;
