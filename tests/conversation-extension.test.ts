@@ -11,6 +11,7 @@ import { questionnaireResultText } from '../src/shared/questionnaire';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import type { TalkInput } from '../src/shared/conversation';
 import { createFakeExtensionApi } from './fake-extension-api';
+import type { FakeExtensionApi } from './fake-extension-api';
 
 const CREATED_AT = '2026-12-30T10:00:00.000Z';
 const RESOLVED_AT = '2026-12-30T10:05:00.000Z';
@@ -441,5 +442,170 @@ describe('talk pi extension', () => {
     const params: TalkInput = { mode: 'message', text: 'Hello' };
     expect(tool.name).toBe('talk');
     expect(params.mode).toBe('message');
+  });
+});
+
+interface BoundaryResultLike {
+  readonly continue?: boolean;
+  readonly entries?: readonly Record<string, unknown>[];
+}
+
+function beforeSettleEvent(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    type: 'agent_before_settle',
+    outcome: 'completed',
+    entries: [],
+    continue: false,
+    context: {
+      contextEntries: [],
+      contextMessages: [],
+      llmMessages: [],
+      pendingMessages: [],
+      canContinue: false,
+    },
+    ...overrides,
+  };
+}
+
+async function mountTalkExtension(
+  overrides: {
+    readonly requestMessage?: (text: string) => void;
+    readonly requestQuestionnaire?: (
+      input: QuestionnaireInput,
+      signal?: AbortSignal,
+    ) => Promise<QuestionnaireRecord>;
+  } = {},
+): Promise<FakeExtensionApi> {
+  const fake = createFakeExtensionApi();
+  const factory = createConversationExtension({
+    requestMessage: overrides.requestMessage ?? (() => undefined),
+    requestQuestionnaire:
+      overrides.requestQuestionnaire ?? (() => Promise.resolve(ANSWERED_RECORD)),
+  });
+  await factory(fake.api);
+  return fake;
+}
+
+async function callBeforeSettle(
+  fake: FakeExtensionApi,
+  event: Record<string, unknown>,
+): Promise<BoundaryResultLike | undefined> {
+  const handler = fake.agentBeforeSettleHandler;
+  if (handler === undefined) {
+    throw new Error('agent_before_settle handler was not registered');
+  }
+  return (await handler(event, {})) as BoundaryResultLike | undefined;
+}
+
+describe('talk pi extension silent-turn reminder', () => {
+  it('reminds a completed silent run with one hidden message and continue', async () => {
+    const fake = await mountTalkExtension();
+    const existing = { type: 'custom', customType: 'other', data: {} };
+
+    const result = await callBeforeSettle(fake, beforeSettleEvent({ entries: [existing] }));
+
+    expect(result?.continue).toBe(true);
+    expect(result?.entries).toHaveLength(2);
+    expect(result?.entries?.[0]).toEqual(existing);
+    const draft = result?.entries?.[1];
+    expect(draft?.['type']).toBe('custom_message');
+    expect(draft?.['display']).toBe(false);
+    expect(typeof draft?.['customType']).toBe('string');
+    expect(draft?.['customType']).not.toBe('');
+    const content = draft?.['content'];
+    expect(typeof content).toBe('string');
+    expect(content).toEqual(expect.stringContaining(TALK_TOOL_NAME));
+    expect(content).toEqual(expect.stringContaining('closing Conversation Message'));
+    expect(content).toEqual(expect.stringContaining('questionnaire'));
+    expect(fake.sentMessages).toEqual([]);
+    expect(fake.appended).toEqual([]);
+  });
+
+  it('does not remind when the run already sent a talk message', async () => {
+    const fake = await mountTalkExtension();
+    const tool = fake.registered.find((candidate) => candidate.name === TALK_TOOL_NAME);
+    if (tool === undefined) {
+      throw new Error('talk was not registered');
+    }
+
+    const toolResult = await tool.execute(
+      'call-1',
+      { mode: 'message', text: 'Hello' },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
+
+    expect(toolResult.isError).toBe(false);
+    expect(await callBeforeSettle(fake, beforeSettleEvent())).toBeUndefined();
+  });
+
+  it('does not remind when the run already raised a talk questionnaire', async () => {
+    const fake = await mountTalkExtension();
+    const tool = fake.registered.find((candidate) => candidate.name === TALK_TOOL_NAME);
+    if (tool === undefined) {
+      throw new Error('talk was not registered');
+    }
+
+    const toolResult = await tool.execute(
+      'call-1',
+      {
+        mode: 'questionnaire',
+        questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+      },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
+
+    expect(toolResult.isError).toBeUndefined();
+    expect(await callBeforeSettle(fake, beforeSettleEvent())).toBeUndefined();
+  });
+
+  it('still reminds when the only talk attempt failed', async () => {
+    const fake = await mountTalkExtension({
+      requestMessage: () => {
+        throw new Error('worker closed');
+      },
+    });
+    const tool = fake.registered.find((candidate) => candidate.name === TALK_TOOL_NAME);
+    if (tool === undefined) {
+      throw new Error('talk was not registered');
+    }
+
+    const toolResult = await tool.execute(
+      'call-1',
+      { mode: 'message', text: 'Hello' },
+      undefined,
+      undefined,
+      createToolContext(),
+    );
+
+    expect(toolResult.isError).toBe(true);
+    const reminder = await callBeforeSettle(fake, beforeSettleEvent());
+    expect(reminder?.continue).toBe(true);
+  });
+
+  it('reminds only once per run and resets for the next run', async () => {
+    const fake = await mountTalkExtension();
+
+    const first = await callBeforeSettle(fake, beforeSettleEvent());
+    expect(first?.continue).toBe(true);
+    expect(await callBeforeSettle(fake, beforeSettleEvent())).toBeUndefined();
+
+    await fake.agentSettledHandler?.({ type: 'agent_settled', aborted: false }, {});
+    const afterSettle = await callBeforeSettle(fake, beforeSettleEvent());
+    expect(afterSettle?.continue).toBe(true);
+
+    await fake.beforeAgentStartHandler?.({ type: 'before_agent_start', messageType: 'user' }, {});
+    const afterStart = await callBeforeSettle(fake, beforeSettleEvent());
+    expect(afterStart?.continue).toBe(true);
+  });
+
+  it('does not remind when the run was aborted or errored', async () => {
+    for (const outcome of ['aborted', 'error']) {
+      const fake = await mountTalkExtension();
+      expect(await callBeforeSettle(fake, beforeSettleEvent({ outcome }))).toBeUndefined();
+    }
   });
 });
