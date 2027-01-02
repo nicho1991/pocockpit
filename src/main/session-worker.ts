@@ -37,6 +37,8 @@ import { resolveRetroRecord, staleRetroRecord, toPendingRetro } from '../shared/
 import type { PendingRetro, RetroInput, RetroRecord, RetroResolution } from '../shared/retro';
 import { notifySandboxSnapshot } from './sandbox-provider';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
+import { defaultSkillPresentation, normalizeSkillPresentation } from '../shared/skills';
+import type { SkillPresentation } from '../shared/skills';
 import { parseMainToWorkerMessage } from '../shared/session-worker-protocol';
 import type {
   MainToWorkerMessage,
@@ -101,6 +103,14 @@ export interface SessionWorkerRuntime {
   dispose(): Promise<void>;
 }
 
+function sameSkillPresentation(left: SkillPresentation, right: SkillPresentation): boolean {
+  return (
+    left.order === right.order &&
+    left.disabledSkills.length === right.disabledSkills.length &&
+    left.disabledSkills.every((name, index) => name === right.disabledSkills[index])
+  );
+}
+
 export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRuntime {
   const startSession = options.startSession ?? startPiSession;
   const exitProcess = options.exitProcess ?? ((code: number) => process.exit(code));
@@ -112,6 +122,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let finished = false;
   let queue: SessionQueueState = EMPTY_SESSION_QUEUE;
   let sandboxSnapshot: WorkerSandboxSnapshot = EMPTY_WORKER_SANDBOX_SNAPSHOT;
+  let skillPresentation: SkillPresentation = defaultSkillPresentation();
   let generating = false;
   let suppressQueueState = false;
   let queueOps: Promise<void> = Promise.resolve();
@@ -519,6 +530,13 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       post({ type: 'commands', commands: event.commands });
       return;
     }
+    if (event.type === 'transcript-appended') {
+      post({
+        type: 'transcript-appended',
+        ...(event.sessionFile !== undefined ? { sessionFile: event.sessionFile } : {}),
+      });
+      return;
+    }
     if (event.type === 'artifact') {
       post({ type: 'artifact', artifact: event.artifact });
       return;
@@ -662,6 +680,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     if (starting !== null) {
       return;
     }
+    const initialPresentation = normalizeSkillPresentation(message.skillPreferences);
+    skillPresentation = initialPresentation;
     const activeTerminal = new WorkerTerminal(port, { cols: message.cols, rows: message.rows });
     terminal = activeTerminal;
     starting = (async (): Promise<void> => {
@@ -671,6 +691,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           terminal: activeTerminal,
           ...(message.resumeFile !== undefined ? { resumeFile: message.resumeFile } : {}),
           ...(message.sessionId !== undefined ? { sessionId: message.sessionId } : {}),
+          skillPreferences: initialPresentation,
           onEvent: onSessionEvent,
           sandboxSnapshot: () => sandboxSnapshot,
           projectContext: () => projectContext,
@@ -686,6 +707,9 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           },
         });
         handle = sessionHandle;
+        if (!sameSkillPresentation(initialPresentation, skillPresentation)) {
+          sessionHandle.setSkillPresentation(skillPresentation);
+        }
         void sessionHandle.done.then(
           () => {
             finish(0);
@@ -779,6 +803,10 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         return;
       case 'project-context':
         projectContext = message.project;
+        return;
+      case 'skills-presentation':
+        skillPresentation = normalizeSkillPresentation(message);
+        handle?.setSkillPresentation(skillPresentation);
         return;
       case 'projects-state-response': {
         const pending = pendingProjectStates.get(message.requestId);

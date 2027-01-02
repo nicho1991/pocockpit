@@ -63,6 +63,8 @@ import { EMPTY_WORKER_SANDBOX_SNAPSHOT } from '../shared/sandbox-agent';
 import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
+import { defaultSkillPresentation, normalizeSkillPresentation } from '../shared/skills';
+import type { SkillPresentation } from '../shared/skills';
 import type { AttachmentStore } from './attachment-store';
 import { createConversationStore } from './conversation-store';
 import type { ConversationStore } from './conversation-store';
@@ -84,6 +86,7 @@ export interface SessionWorkerStart {
   readonly resumeFile?: string;
   readonly cols: number;
   readonly rows: number;
+  readonly skillPreferences?: SkillPresentation;
 }
 
 export interface SessionWorker {
@@ -137,6 +140,8 @@ export interface SessionManagerOptions {
   readonly retroHandoffWriter?: RetroHandoffWriter;
   readonly repoDeps?: ProjectRepoDeps;
   readonly random?: () => number;
+  readonly onTranscriptActivity?: (sessionId: string, sessionFile?: string) => void;
+  readonly getSkillPreferences?: () => SkillPresentation;
 }
 
 export interface SessionManager {
@@ -168,6 +173,8 @@ export interface SessionManager {
   removeQueuedMessage(sessionId: string, target: QueuedMessageTarget): boolean;
   notifyThemeChanged(mode: ThemeMode): void;
   refreshSandboxSnapshots(): void;
+  updateSkillPresentation(presentation: SkillPresentation): void;
+  invalidateDraftRuntime(): void;
   hasGeneratingSessions(): boolean;
   runningAgentTempDirs(): readonly string[];
   shutdown(): Promise<void>;
@@ -282,6 +289,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return false;
     });
   const sandboxSnapshotFor = options.sandboxSnapshotFor ?? (() => EMPTY_WORKER_SANDBOX_SNAPSHOT);
+  const getSkillPreferences = options.getSkillPreferences ?? defaultSkillPresentation;
   const pendingArchives = new Set<string>();
   const pendingProjectArchives = new Set<string>();
   const runtimes = new Map<string, SessionRuntime>();
@@ -640,6 +648,10 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         return;
       }
+      if (message.type === 'transcript-appended') {
+        options.onTranscriptActivity?.(sessionId, message.sessionFile);
+        return;
+      }
       if (message.type === 'artifact') {
         if (isCurrent() && !runtime.draft) {
           attachments.publishArtifact(sessionId, message.artifact);
@@ -875,7 +887,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     start: SessionWorkerStart,
     spawnOptions: { readonly draft?: boolean } = {},
   ): SessionRuntime => {
-    const worker = options.spawnWorker(start);
+    const skillPreferences = normalizeSkillPresentation(getSkillPreferences());
+    const worker = options.spawnWorker({ ...start, skillPreferences });
     let resolveExit = (): void => undefined;
     const exitPromise = new Promise<void>((resolve) => {
       resolveExit = resolve;
@@ -928,6 +941,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       ...(start.resumeFile === undefined ? { sessionId: start.sessionId } : {}),
       cols: start.cols,
       rows: start.rows,
+      skillPreferences,
     });
     worker.postMessage({
       type: 'sandbox-snapshot',
@@ -1843,6 +1857,22 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           });
         }
       }
+    },
+    updateSkillPresentation(presentation: SkillPresentation): void {
+      const normalized = normalizeSkillPresentation(presentation);
+      for (const runtime of runtimes.values()) {
+        if (runtime.stopping || runtime.exited) {
+          continue;
+        }
+        runtime.worker.postMessage({
+          type: 'skills-presentation',
+          order: normalized.order,
+          disabledSkills: [...normalized.disabledSkills],
+        });
+      }
+    },
+    invalidateDraftRuntime(): void {
+      cancelDraftRuntime();
     },
     hasGeneratingSessions(): boolean {
       for (const runtime of runtimes.values()) {

@@ -7,6 +7,7 @@ function interactiveModeStub(value: {
   readonly editor?: { readonly setText?: unknown; readonly submitValue?: unknown };
   readonly provider?: unknown;
   readonly providerFactory?: () => unknown;
+  readonly session?: unknown;
 }): InteractiveMode {
   const mode: Record<string, unknown> = {};
   if (value.editor !== undefined) {
@@ -17,20 +18,36 @@ function interactiveModeStub(value: {
   } else if (value.provider !== undefined) {
     mode['createBaseAutocompleteProvider'] = () => value.provider;
   }
+  if (value.session !== undefined) {
+    mode['session'] = value.session;
+  }
   return mode as unknown as InteractiveMode;
 }
 
 describe('pi interactive adapter', () => {
-  it('reads command capabilities and submits through the editor', () => {
+  it('reads command capabilities with pi metadata and submits through the editor', () => {
     const setText = vi.fn();
     const submitValue = vi.fn();
     const adapter = createPiInteractiveAdapter(
       interactiveModeStub({
         editor: { setText, submitValue },
+        session: {
+          promptTemplates: [{ name: 'review', description: 'Review code' }],
+          extensionRunner: {
+            getRegisteredCommands: () => [
+              { name: 'deploy', invocationName: 'extension-command', description: 'Run it' },
+            ],
+          },
+          resourceLoader: {
+            getSkills: () => ({ skills: [{ name: 'grill-with-docs' }] }),
+          },
+        },
         provider: {
           commands: [
             { name: 'model', description: 'Select a model', argumentHint: '<model>' },
-            { value: 'extension-command', description: '[extension] Run it' },
+            { name: 'extension-command', description: '[u] Run it' },
+            { name: 'skill:grill-with-docs', description: '[u] Grill the docs' },
+            { value: 'review', description: '[u] Review code' },
             { name: '' },
             null,
           ],
@@ -39,12 +56,52 @@ describe('pi interactive adapter', () => {
     );
 
     expect(adapter.commands).toEqual([
-      { name: 'model', description: 'Select a model', argumentHint: '<model>' },
-      { name: 'extension-command', description: '[extension] Run it' },
+      {
+        name: 'model',
+        description: 'Select a model',
+        argumentHint: '<model>',
+        kind: 'command',
+        commandType: 'builtin',
+      },
+      {
+        name: 'extension-command',
+        description: '[u] Run it',
+        kind: 'command',
+        commandType: 'extension',
+      },
+      {
+        name: 'skill:grill-with-docs',
+        description: '[u] Grill the docs',
+        kind: 'skill',
+      },
+      {
+        name: 'review',
+        description: '[u] Review code',
+        kind: 'command',
+        commandType: 'prompt',
+      },
     ]);
     adapter.submitPrompt('/skill:grill-with-docs');
     expect(setText).toHaveBeenCalledWith('/skill:grill-with-docs');
     expect(submitValue).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to prefix and builtin classification when session metadata is missing', () => {
+    const adapter = createPiInteractiveAdapter(
+      interactiveModeStub({
+        provider: {
+          commands: [
+            { name: 'model', description: 'Select a model' },
+            { name: 'skill:grill-with-docs', description: '[u] Grill the docs' },
+          ],
+        },
+      }),
+    );
+
+    expect(adapter.commands).toEqual([
+      { name: 'model', description: 'Select a model', kind: 'command', commandType: 'builtin' },
+      { name: 'skill:grill-with-docs', description: '[u] Grill the docs', kind: 'skill' },
+    ]);
   });
 
   it('returns no commands when the autocomplete capability is missing or fails', () => {
@@ -72,7 +129,9 @@ describe('pi interactive adapter', () => {
     const missingEditor = createPiInteractiveAdapter(
       interactiveModeStub({ provider: { commands: [{ name: 'model' }] } }),
     );
-    expect(missingEditor.commands).toEqual([{ name: 'model' }]);
+    expect(missingEditor.commands).toEqual([
+      { name: 'model', kind: 'command', commandType: 'builtin' },
+    ]);
     expect(() => {
       missingEditor.submitPrompt('Fix it');
     }).toThrow('Pi interactive editor is unavailable');

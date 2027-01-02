@@ -1,6 +1,4 @@
 import { isRecord } from './record';
-import { DEFAULT_SETTINGS_TAB, isSettingsTabId } from './settings';
-import type { SettingsTabId } from './settings';
 
 export const FOOTPRINT_GROUP_IDS = ['app-data', 'sandboxes', 'temp', 'repos'] as const;
 
@@ -451,7 +449,6 @@ export interface FootprintCleanupInFlight {
 }
 
 export interface FootprintUiState {
-  readonly activeTab: SettingsTabId;
   readonly selectedGroup: FootprintGroupId;
   readonly report: FootprintReport | null;
   readonly scanStarted: boolean;
@@ -467,7 +464,6 @@ export interface FootprintUiState {
 
 export function initialFootprintState(): FootprintUiState {
   return {
-    activeTab: DEFAULT_SETTINGS_TAB,
     selectedGroup: DEFAULT_FOOTPRINT_GROUP,
     report: null,
     scanStarted: false,
@@ -482,9 +478,8 @@ export function initialFootprintState(): FootprintUiState {
   };
 }
 
-interface FootprintActionSelectTab {
-  readonly type: 'select-tab';
-  readonly tab: SettingsTabId;
+interface FootprintActionStartScan {
+  readonly type: 'start-scan';
 }
 
 interface FootprintActionSelectGroup {
@@ -540,7 +535,7 @@ interface FootprintActionCleanupCompleted {
 }
 
 type FootprintAction =
-  | FootprintActionSelectTab
+  | FootprintActionStartScan
   | FootprintActionSelectGroup
   | FootprintActionRequestItemConfirm
   | FootprintActionRequestGroupConfirm
@@ -643,19 +638,11 @@ export function footprintReduce(
   action: FootprintAction,
 ): FootprintUiState {
   switch (action.type) {
-    case 'select-tab': {
-      if (!isSettingsTabId(action.tab)) {
+    case 'start-scan': {
+      if (state.scanStarted || state.scanning) {
         return state;
       }
-      const startScan = action.tab === 'footprint' && !state.scanStarted && !state.scanning;
-      return {
-        ...state,
-        activeTab: action.tab,
-        scanning: startScan ? true : state.scanning,
-        scanStarted: startScan ? true : state.scanStarted,
-        pendingConfirm: null,
-        pendingCleanup: null,
-      };
+      return { ...state, scanning: true, scanStarted: true };
     }
     case 'select-group': {
       if (!isFootprintGroupId(action.group)) {

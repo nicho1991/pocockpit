@@ -7,6 +7,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_DIR = join(ROOT, 'src');
 
 // Exports with no `src/` consumer on purpose: the allowlist reason states the test or dynamic entry.
+const SKILLS_SLICE_A_REASON =
+  'Skills domain API (issue #181); pure helper covered by tests, no src/ consumer yet';
 const ALLOWLIST = new Map([
   [
     'src/main/sandbox-child-extension.ts:default',
@@ -20,6 +22,9 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
+  ['src/shared/skills.ts:filterVisibleSkills', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-preferences.ts:defaultSkillPreferencesState', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-invocations.ts:invocationCountsFor', SKILLS_SLICE_A_REASON],
 ]);
 
 function listSourceFiles(directory) {

@@ -264,11 +264,15 @@ describe('AttachmentStore persistence', () => {
       getQuestionnaires: () => null,
       getConversations: () => null,
       getRetros: () => null,
+      getSkillPreferences: () => null,
+      getSkillInvocations: () => null,
       saveWindowGeometry: () => true,
       saveCatalog: () => true,
       saveQuestionnaires: () => true,
       saveConversations: () => true,
       saveRetros: () => true,
+      saveSkillPreferences: () => true,
+      saveSkillInvocations: () => true,
       saveAttachments(attachments) {
         writes.push(attachments);
         if (failuresLeft > 0) {

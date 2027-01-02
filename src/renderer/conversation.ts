@@ -160,11 +160,18 @@ export function createSlashMenuElement(className = 'slash-menu'): HTMLElement {
   return menu;
 }
 
+export interface SlashMenuGroupRenderState {
+  readonly label: string;
+  readonly commands: readonly DraftCommand[];
+}
+
 export interface SlashMenuRenderState {
   readonly matches: readonly DraftCommand[];
   readonly loading: boolean;
   readonly visible: boolean;
   readonly selectedIndex: number;
+  readonly groups?: readonly SlashMenuGroupRenderState[];
+  readonly emptyMessage?: string;
 }
 
 export function renderSlashMenuContent(
@@ -185,13 +192,17 @@ export function renderSlashMenuContent(
     return;
   }
   if (state.matches.length === 0) {
-    const status = createElement('div', 'slash-menu-status', 'No matching commands');
+    const status = createElement(
+      'div',
+      'slash-menu-status',
+      state.emptyMessage ?? 'No matching commands',
+    );
     status.setAttribute('role', 'status');
     menu.replaceChildren(status);
     return;
   }
   const rows: HTMLElement[] = [];
-  state.matches.forEach((command, index) => {
+  const appendRow = (command: DraftCommand, index: number): void => {
     const selected = index === state.selectedIndex;
     const row = createElement('button', `slash-command${selected ? ' selected' : ''}`);
     row.type = 'button';
@@ -212,7 +223,26 @@ export function renderSlashMenuContent(
       onAccept(command);
     });
     rows.push(row);
-  });
+  };
+  if (state.groups !== undefined && state.groups.length > 0) {
+    let rowIndex = 0;
+    for (const group of state.groups) {
+      if (group.commands.length === 0) {
+        continue;
+      }
+      const header = createElement('div', 'slash-group-header', group.label);
+      header.setAttribute('role', 'presentation');
+      rows.push(header);
+      for (const command of group.commands) {
+        appendRow(command, rowIndex);
+        rowIndex += 1;
+      }
+    }
+  } else {
+    state.matches.forEach((command, index) => {
+      appendRow(command, index);
+    });
+  }
   menu.replaceChildren(...rows);
 }
 

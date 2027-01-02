@@ -155,24 +155,37 @@ describe('Settings pane mode and navigation', () => {
     expect(pane).toContain('settingsPane.hidden = true;');
     expect(pane).toContain('settingsPane.replaceChildren();');
     expect(pane).toContain('renderSettingsPage(settingsPane, {');
-    expect(pane).toContain('activeTab: footprintState.activeTab,');
+    expect(pane).toContain('activeTab: settingsState.activeTab,');
     expect(pane).toContain('state: footprintState,');
     expect(pane).toContain('refresh: refreshFootprint,');
     expect(pane).toContain('selectGroup: selectFootprintGroup,');
     expect(pane).toContain('copyCommand: copyFootprintCommand,');
     expect(pane).toContain('close: closeSettingsPage,');
     expect(pane).toContain(
-      "footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });",
+      "settingsState = settingsReduce(settingsState, { type: 'select-tab', tab });",
     );
     expect(pane).toContain('renderSettingsPaneDom();');
-    expect(pane).toContain('maybeStartFootprintScan();');
+    expect(pane).toContain('activateSettingsTab();');
     expect(rendererSource).toContain(
       'let footprintState: FootprintUiState = initialFootprintState();',
     );
+    expect(rendererSource).toContain(
+      'let settingsState: SettingsUiState = initialSettingsUiState();',
+    );
+    expect(rendererSource).not.toContain('footprintState.activeTab');
     const open = functionBody(rendererSource, 'openSettingsPage');
     expect(open).toContain('settingsPageOpen = true;');
-    expect(open).toContain('maybeStartFootprintScan();');
+    expect(open).toContain('activateSettingsTab();');
     expect(open).not.toContain('footprintState = initialFootprintState()');
+
+    const activate = functionBody(rendererSource, 'activateSettingsTab');
+    expect(activate).toContain("if (settingsState.activeTab === 'footprint') {");
+    expect(activate).toContain(
+      "footprintState = footprintReduce(footprintState, { type: 'start-scan' });",
+    );
+    expect(activate).toContain('maybeStartFootprintScan();');
+    expect(activate).toContain("if (settingsState.activeTab === 'skills') {");
+    expect(activate).toContain('refreshSkillsOverview();');
   });
 
   it('closes Settings from Close and Escape and restores focus to the rail gear', () => {

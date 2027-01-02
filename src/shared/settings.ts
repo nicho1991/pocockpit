@@ -15,7 +15,7 @@ const PLACEHOLDER_BODY = 'Nothing here yet. This is a placeholder for future set
 export const SETTINGS_TABS = [
   { id: 'general', label: 'General', body: PLACEHOLDER_BODY },
   { id: 'appearance', label: 'Appearance', body: PLACEHOLDER_BODY },
-  { id: 'skills', label: 'Skills', body: 'A Skills section would live here later.' },
+  { id: 'skills', label: 'Skills', body: '' },
   { id: 'footprint', label: 'Footprint', body: '' },
 ] as const satisfies readonly SettingsTabShape[];
 
@@ -33,4 +33,26 @@ export function settingsTabFor(id: SettingsTabId) {
     throw new Error(`Unknown Settings tab: ${id}`);
   }
   return tab;
+}
+
+export interface SettingsUiState {
+  readonly activeTab: SettingsTabId;
+}
+
+export interface SettingsSelectTabAction {
+  readonly type: 'select-tab';
+  readonly tab: SettingsTabId;
+}
+
+export type SettingsUiAction = SettingsSelectTabAction;
+
+export function initialSettingsUiState(): SettingsUiState {
+  return { activeTab: DEFAULT_SETTINGS_TAB };
+}
+
+export function settingsReduce(state: SettingsUiState, action: SettingsUiAction): SettingsUiState {
+  if (!isSettingsTabId(action.tab) || state.activeTab === action.tab) {
+    return state;
+  }
+  return { activeTab: action.tab };
 }

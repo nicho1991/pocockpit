@@ -8,7 +8,7 @@ import appIconUrl from '../../assets/pocockpit.svg';
 import { upsertArtifact } from '../shared/artifact';
 import type { Artifact, ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import { EMPTY_CATALOG } from '../shared/bridge';
+import { EMPTY_CATALOG, EMPTY_SKILLS_OVERVIEW } from '../shared/bridge';
 import { EMPTY_CONVERSATION_SNAPSHOT } from '../shared/conversation';
 import type { ConversationSnapshot } from '../shared/conversation';
 import type {
@@ -18,6 +18,7 @@ import type {
   RetroSubmitResult,
   SessionArtifact,
   SessionTerminalOutput,
+  SkillsOverview,
   WindowState,
 } from '../shared/bridge';
 import {
@@ -42,7 +43,10 @@ import {
   initialFootprintState,
 } from '../shared/footprint';
 import type { FootprintGroupId, FootprintItem, FootprintUiState } from '../shared/footprint';
-import type { SettingsTabId } from '../shared/settings';
+import { initialSettingsUiState, settingsReduce } from '../shared/settings';
+import type { SettingsTabId, SettingsUiState } from '../shared/settings';
+import { buildSkillsView } from '../shared/skills-view';
+import type { SkillOrder, SkillWindowKey } from '../shared/skills';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -71,11 +75,11 @@ import type { DraftProjection, DraftState } from '../shared/draft';
 import {
   completeDraftCommand,
   detectSlashCommandQuery,
-  filterDraftCommands,
+  filterDraftCommandsForMenu,
   resolveDraftPreparation,
   resolveDraftSendPrompt,
 } from '../shared/draft-command';
-import type { DraftCommand } from '../shared/draft-command';
+import type { DraftCommand, DraftSlashGroup } from '../shared/draft-command';
 import {
   DRAFT_SANDBOX_OPT_IN_SUB,
   DRAFT_SANDBOX_OPT_IN_TITLE,
@@ -317,7 +321,12 @@ const conversationUi: ConversationUiState = {
 };
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
+let settingsState: SettingsUiState = initialSettingsUiState();
 let footprintState: FootprintUiState = initialFootprintState();
+let skillsOverview: SkillsOverview = EMPTY_SKILLS_OVERVIEW;
+let skillsFilter = '';
+let skillsOverviewRequest = 0;
+let draftCommandsSkillSignature = '';
 let footprintScanInFlight = false;
 let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
@@ -2306,8 +2315,39 @@ function isCurrentCommandRequest(requestId: number, workingDirectory: string): b
   return currentDraftWorkingDirectory() === workingDirectory;
 }
 
+function skillsPresentationSignature(): string {
+  return `${skillsOverview.preferences.order}|${skillsOverview.preferences.disabledSkills.join(',')}`;
+}
+
+function refreshDraftCommandsForSkills(): void {
+  const draft = draftUi.draft;
+  if (draft === null) {
+    return;
+  }
+  const directory = currentDraftWorkingDirectory();
+  if (
+    resolveDraftPreparation(
+      {
+        directory,
+        prompt: draft.prompt,
+        preparedDirectory: draftUi.commandsDirectory,
+        preparedStatus: draftUi.commandsStatus,
+      },
+      'skills',
+    ) !== 'prepare' ||
+    directory === null
+  ) {
+    return;
+  }
+  if (draftCommandsSkillSignature === skillsPresentationSignature()) {
+    return;
+  }
+  void requestDraftCommands(directory);
+}
+
 function requestDraftCommands(workingDirectory: string): Promise<void> {
   const requestId = draftUi.commandRequestId + 1;
+  draftCommandsSkillSignature = skillsPresentationSignature();
   draftUi.commandRequestId = requestId;
   draftUi.commandsDirectory = workingDirectory;
   draftUi.commands = [];
@@ -2362,6 +2402,15 @@ function syncDraftCommandsOnInput(): void {
     'input',
   );
   if (action === 'prepare' && directory !== null) {
+    void requestDraftCommands(directory);
+    return;
+  }
+  if (
+    directory !== null &&
+    draftUi.commandsDirectory === directory &&
+    draftUi.commandsStatus !== 'idle' &&
+    draftCommandsSkillSignature !== skillsPresentationSignature()
+  ) {
     void requestDraftCommands(directory);
   }
 }
@@ -2607,6 +2656,8 @@ async function browseForDraftWorkingDirectory(): Promise<void> {
 interface DraftSlashMenuState {
   readonly query: string;
   readonly matches: readonly DraftCommand[];
+  readonly groups: readonly DraftSlashGroup[];
+  readonly emptyLabel: string | null;
   readonly loading: boolean;
   readonly visible: boolean;
 }
@@ -2619,12 +2670,26 @@ function currentSlashMenu(): DraftSlashMenuState | null {
   if (query === null) {
     return null;
   }
-  const loading = draftUi.commandsStatus === 'loading';
-  const matches = loading ? [] : filterDraftCommands(draftUi.commands, query.query);
+  if (draftUi.commandsStatus === 'loading') {
+    return {
+      query: query.query,
+      matches: [],
+      groups: [],
+      emptyLabel: null,
+      loading: true,
+      visible: draftUi.menuDismissedFor !== draftUi.draft.prompt,
+    };
+  }
+  const model = filterDraftCommandsForMenu(draftUi.commands, query.query, {
+    order: skillsOverview.preferences.order,
+    disabledSkills: skillsOverview.preferences.disabledSkills,
+  });
   return {
     query: query.query,
-    matches,
-    loading,
+    matches: model.matches,
+    groups: model.groups,
+    emptyLabel: model.emptyLabel,
+    loading: false,
     visible: draftUi.menuDismissedFor !== draftUi.draft.prompt,
   };
 }
@@ -2680,7 +2745,14 @@ function updateSlashMenu(): void {
   }
   renderSlashMenuContent(
     container,
-    { ...menu, selectedIndex: selectedMenuIndex(menu.matches.length) },
+    {
+      matches: menu.matches,
+      loading: menu.loading,
+      visible: menu.visible,
+      selectedIndex: selectedMenuIndex(menu.matches.length),
+      groups: menu.groups,
+      ...(menu.emptyLabel !== null ? { emptyMessage: menu.emptyLabel } : {}),
+    },
     acceptSlashCompletion,
   );
 }
@@ -2757,12 +2829,14 @@ function resolveDraftPromptForSend(): string | null {
   if (draft === null) {
     return null;
   }
+  const menu = currentSlashMenu();
   const resolution = resolveDraftSendPrompt({
     prompt: draft.prompt,
     commands: draftUi.commands,
     loading: draftUi.commandsStatus === 'loading',
     dismissed: draftUi.menuDismissedFor === draft.prompt,
     selectedIndex: draftUi.menuIndex,
+    ...(menu !== null ? { matches: menu.matches } : {}),
   });
   if (resolution.completed) {
     draftUi.menuIndex = 0;
@@ -3742,9 +3816,9 @@ function openSettingsPage(): void {
   renameEditor.close();
   footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
   settingsPageOpen = true;
-  focusAfterRender(`#settings-tab-${footprintState.activeTab}`);
+  focusAfterRender(`#settings-tab-${settingsState.activeTab}`);
   render(false);
-  maybeStartFootprintScan();
+  activateSettingsTab();
 }
 
 function closeSettingsPage(): void {
@@ -3850,7 +3924,7 @@ async function submitNewProject(): Promise<void> {
 }
 
 function renderFootprintIfVisible(): void {
-  if (settingsPageOpen && footprintState.activeTab === 'footprint') {
+  if (settingsPageOpen && settingsState.activeTab === 'footprint') {
     renderSettingsPaneDom();
   }
 }
@@ -3980,6 +4054,100 @@ function copyFootprintCommand(item: FootprintItem): void {
   }, FOOTPRINT_COPY_FEEDBACK_MS);
 }
 
+function refreshSkillsOverview(): void {
+  const request = ++skillsOverviewRequest;
+  void window.pocockpit.getSkillsOverview().then(
+    (overview) => {
+      if (request !== skillsOverviewRequest) {
+        return;
+      }
+      skillsOverview = overview;
+      renderSettingsPaneDom();
+      updateSlashMenu();
+      refreshDraftCommandsForSkills();
+    },
+    (error: unknown) => {
+      console.error('[pocockpit] failed to load the Skills overview:', error);
+    },
+  );
+}
+
+function reconcileSkillsOverview(overview: SkillsOverview | null): void {
+  if (overview === null) {
+    refreshSkillsOverview();
+    return;
+  }
+  skillsOverview = overview;
+  renderSettingsPaneDom();
+  updateSlashMenu();
+  refreshDraftCommandsForSkills();
+}
+
+function applySkillsUpdate(update: Promise<SkillsOverview | null>): void {
+  void update.then(reconcileSkillsOverview, () => {
+    refreshSkillsOverview();
+  });
+}
+
+function setSkillsFilter(filter: string): void {
+  skillsFilter = filter;
+  renderSettingsPaneDom();
+}
+
+function setSkillsOrder(order: SkillOrder): void {
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, order },
+  };
+  renderSettingsPaneDom();
+  updateSlashMenu();
+  applySkillsUpdate(window.pocockpit.setSkillsOrder(order));
+  refreshDraftCommandsForSkills();
+}
+
+function setSkillsWindow(windowKey: SkillWindowKey): void {
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, window: windowKey },
+  };
+  renderSettingsPaneDom();
+  applySkillsUpdate(window.pocockpit.setSkillsWindow(windowKey));
+}
+
+function toggleSkill(name: string, enabled: boolean): void {
+  const disabled = new Set(skillsOverview.preferences.disabledSkills);
+  if (enabled) {
+    disabled.delete(name);
+  } else {
+    disabled.add(name);
+  }
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, disabledSkills: [...disabled] },
+  };
+  renderSettingsPaneDom();
+  updateSlashMenu();
+  applySkillsUpdate(window.pocockpit.toggleSkill(name, enabled));
+  refreshDraftCommandsForSkills();
+}
+
+function applySkillsChanged(overview: SkillsOverview): void {
+  skillsOverview = overview;
+  renderSettingsPaneDom();
+  updateSlashMenu();
+  refreshDraftCommandsForSkills();
+}
+
+function activateSettingsTab(): void {
+  if (settingsState.activeTab === 'footprint') {
+    footprintState = footprintReduce(footprintState, { type: 'start-scan' });
+    maybeStartFootprintScan();
+  }
+  if (settingsState.activeTab === 'skills') {
+    refreshSkillsOverview();
+  }
+}
+
 function renderSettingsPaneDom(): void {
   if (!settingsPageOpen) {
     settingsPane.hidden = true;
@@ -3988,7 +4156,22 @@ function renderSettingsPaneDom(): void {
   }
   settingsPane.hidden = false;
   renderSettingsPage(settingsPane, {
-    activeTab: footprintState.activeTab,
+    activeTab: settingsState.activeTab,
+    skills: {
+      view: buildSkillsView({
+        skills: skillsOverview.skills,
+        commands: skillsOverview.commands,
+        preferences: skillsOverview.preferences,
+        counts: skillsOverview.counts,
+        filter: skillsFilter,
+      }),
+      actions: {
+        setFilter: setSkillsFilter,
+        setOrder: setSkillsOrder,
+        setWindow: setSkillsWindow,
+        toggleSkill,
+      },
+    },
     footprint: {
       state: footprintState,
       actions: {
@@ -4004,9 +4187,10 @@ function renderSettingsPaneDom(): void {
     actions: {
       close: closeSettingsPage,
       selectTab: (tab: SettingsTabId): void => {
-        footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });
+        settingsState = settingsReduce(settingsState, { type: 'select-tab', tab });
+        footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
         renderSettingsPaneDom();
-        maybeStartFootprintScan();
+        activateSettingsTab();
       },
     },
   });
@@ -5489,6 +5673,8 @@ window.addEventListener('beforeunload', () => {
   void projectOverviewPane.flushPending();
 });
 
+window.pocockpit.onSkillsChanged(applySkillsChanged);
+refreshSkillsOverview();
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);

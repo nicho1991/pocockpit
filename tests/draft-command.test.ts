@@ -5,6 +5,7 @@ import {
   completeDraftCommand,
   detectSlashCommandQuery,
   filterDraftCommands,
+  filterDraftCommandsForMenu,
   normalizeDraftCommandAlias,
   parseDraftCommand,
   parseDraftCommands,
@@ -41,6 +42,31 @@ describe('DraftCommand validation', () => {
       { name: 'model' },
       { name: 'settings' },
     ]);
+  });
+
+  it('preserves typed section metadata and ignores invalid metadata values', () => {
+    expect(
+      parseDraftCommand({
+        name: 'skill:grill-with-docs',
+        kind: 'skill',
+      }),
+    ).toEqual({ name: 'skill:grill-with-docs', kind: 'skill' });
+    expect(
+      parseDraftCommand({
+        name: 'review',
+        description: 'Review code',
+        kind: 'command',
+        commandType: 'prompt',
+      }),
+    ).toEqual({
+      name: 'review',
+      description: 'Review code',
+      kind: 'command',
+      commandType: 'prompt',
+    });
+    expect(parseDraftCommand({ name: 'model', kind: 'bogus', commandType: 'nope' })).toEqual({
+      name: 'model',
+    });
   });
 
   it('rejects malformed commands and lists', () => {
@@ -240,6 +266,224 @@ describe('Draft send resolution', () => {
   });
 });
 
+describe('Draft grouped slash menu model', () => {
+  const typedCommands: readonly DraftCommand[] = [
+    {
+      name: 'model',
+      description: 'Select a model',
+      argumentHint: '<model>',
+      kind: 'command',
+      commandType: 'builtin',
+    },
+    {
+      name: 'review',
+      description: 'Review code',
+      kind: 'command',
+      commandType: 'prompt',
+    },
+    {
+      name: 'skill:grill-with-docs',
+      description: 'Grill the docs',
+      kind: 'skill',
+    },
+    {
+      name: 'skill:code-review',
+      description: 'Review code',
+      kind: 'skill',
+    },
+  ];
+
+  it('groups skills before commands by default and preserves within-section order', () => {
+    const model = filterDraftCommandsForMenu(typedCommands, '', {
+      order: 'skills',
+      disabledSkills: [],
+    });
+    expect(model.groups.map((group) => group.label)).toEqual(['Skills', 'Commands']);
+    expect(model.groups.map((group) => group.section)).toEqual(['skills', 'commands']);
+    expect(model.groups[0]?.commands.map((command) => command.name)).toEqual([
+      'skill:grill-with-docs',
+      'skill:code-review',
+    ]);
+    expect(model.groups[1]?.commands.map((command) => command.name)).toEqual(['model', 'review']);
+    expect(model.matches.map((command) => command.name)).toEqual([
+      'skill:grill-with-docs',
+      'skill:code-review',
+      'model',
+      'review',
+    ]);
+    expect(model.emptyLabel).toBeNull();
+  });
+
+  it('flips group order and flat matches when commands come first', () => {
+    const model = filterDraftCommandsForMenu(typedCommands, '', {
+      order: 'commands',
+      disabledSkills: [],
+    });
+    expect(model.groups.map((group) => group.label)).toEqual(['Commands', 'Skills']);
+    expect(model.matches.map((command) => command.name)).toEqual([
+      'model',
+      'review',
+      'skill:grill-with-docs',
+      'skill:code-review',
+    ]);
+    expect(model.matches).toEqual(model.groups.flatMap((group) => group.commands));
+  });
+
+  it('hides empty group headers for filtered queries', () => {
+    const commandOnly = filterDraftCommandsForMenu(typedCommands, 'mod', {
+      order: 'skills',
+      disabledSkills: [],
+    });
+    expect(commandOnly.groups.map((group) => group.label)).toEqual(['Commands']);
+    expect(commandOnly.groups[0]?.commands.map((command) => command.name)).toEqual(['model']);
+    expect(commandOnly.matches.map((command) => command.name)).toEqual(['model']);
+
+    const skillOnly = filterDraftCommandsForMenu(typedCommands, 'grill', {
+      order: 'commands',
+      disabledSkills: [],
+    });
+    expect(skillOnly.groups.map((group) => group.label)).toEqual(['Skills']);
+    expect(skillOnly.groups[0]?.commands[0]?.name).toBe('skill:grill-with-docs');
+  });
+
+  it('hides disabled skills by bare name across typed and legacy entries', () => {
+    const legacyCommands: readonly DraftCommand[] = [
+      { name: 'skill:grill-with-docs', description: 'Grill the docs' },
+      { name: 'skill:code-review', description: 'Review code' },
+      { name: 'model', description: 'Select a model' },
+    ];
+    const model = filterDraftCommandsForMenu(legacyCommands, 'grill', {
+      order: 'skills',
+      disabledSkills: ['grill-with-docs'],
+    });
+    expect(model.matches).toEqual([]);
+    expect(model.groups).toEqual([]);
+    expect(model.emptyLabel).toBe('No matching commands or skills');
+
+    const enabled = filterDraftCommandsForMenu(legacyCommands, '', {
+      order: 'skills',
+      disabledSkills: ['grill-with-docs'],
+    });
+    expect(enabled.matches.map((command) => command.name)).toEqual(['skill:code-review', 'model']);
+  });
+
+  it('falls back to the skill: prefix when section metadata is missing', () => {
+    const legacyCommands: readonly DraftCommand[] = [
+      { name: 'model', description: 'Select a model' },
+      { name: 'skill:grill-with-docs', description: 'Grill the docs' },
+    ];
+    const model = filterDraftCommandsForMenu(legacyCommands, '', {
+      order: 'skills',
+      disabledSkills: [],
+    });
+    expect(model.groups.map((group) => group.label)).toEqual(['Skills', 'Commands']);
+    expect(model.groups[0]?.commands.map((command) => command.name)).toEqual([
+      'skill:grill-with-docs',
+    ]);
+    expect(model.groups[1]?.commands.map((command) => command.name)).toEqual(['model']);
+  });
+
+  it('preserves bare-skill, alias and fuzzy ranking behavior inside groups', () => {
+    const model = filterDraftCommandsForMenu(typedCommands, 'review', {
+      order: 'skills',
+      disabledSkills: [],
+    });
+    expect(model.groups.map((group) => group.label)).toEqual(['Skills', 'Commands']);
+    expect(model.groups[0]?.commands.map((command) => command.name)).toEqual(['skill:code-review']);
+    expect(model.groups[1]?.commands.map((command) => command.name)).toEqual(['review']);
+
+    expect(
+      filterDraftCommandsForMenu(typedCommands, 'stg', {
+        order: 'skills',
+        disabledSkills: [],
+      }).matches,
+    ).toEqual([]);
+    expect(
+      filterDraftCommandsForMenu(commands, 'stg', {
+        order: 'skills',
+        disabledSkills: [],
+      }).matches.map((command) => command.name),
+    ).toEqual(['settings']);
+
+    const skill = typedCommands.find((command) => command.name === 'skill:grill-with-docs');
+    if (skill === undefined) {
+      throw new Error('missing skill fixture');
+    }
+    expect(completeDraftCommand('/grill', skill)).toBe('/skill:grill-with-docs ');
+    expect(normalizeDraftCommandAlias('/grill-with-docs', typedCommands)).toBe(
+      '/skill:grill-with-docs',
+    );
+  });
+
+  it('selects the exact empty label from the kinds visible in the catalog', () => {
+    expect(
+      filterDraftCommandsForMenu(typedCommands, 'zzzzz', {
+        order: 'skills',
+        disabledSkills: [],
+      }).emptyLabel,
+    ).toBe('No matching commands or skills');
+
+    const skillsOnly: readonly DraftCommand[] = [
+      { name: 'skill:grill-with-docs', description: 'Grill the docs', kind: 'skill' },
+    ];
+    expect(
+      filterDraftCommandsForMenu(skillsOnly, 'zzzzz', {
+        order: 'skills',
+        disabledSkills: [],
+      }).emptyLabel,
+    ).toBe('No matching skills');
+
+    const commandsOnly: readonly DraftCommand[] = [
+      { name: 'model', description: 'Select a model', kind: 'command' },
+    ];
+    expect(
+      filterDraftCommandsForMenu(commandsOnly, 'zzzzz', {
+        order: 'skills',
+        disabledSkills: [],
+      }).emptyLabel,
+    ).toBe('No matching commands');
+
+    expect(
+      filterDraftCommandsForMenu([], 'zzzzz', { order: 'skills', disabledSkills: [] }).emptyLabel,
+    ).toBe('No matching commands or skills');
+
+    expect(
+      filterDraftCommandsForMenu(skillsOnly, 'zzzzz', {
+        order: 'skills',
+        disabledSkills: ['grill-with-docs'],
+      }).emptyLabel,
+    ).toBe('No matching commands or skills');
+  });
+
+  it('exposes a flat selectable row order that skips group headers', () => {
+    const model = filterDraftCommandsForMenu(typedCommands, '', {
+      order: 'commands',
+      disabledSkills: [],
+    });
+    expect(model.matches).toHaveLength(4);
+    expect(model.matches.every((command) => typeof command.name === 'string')).toBe(true);
+    expect(model.matches[0]?.name).toBe('model');
+    expect(model.matches[3]?.name).toBe('skill:code-review');
+  });
+
+  it('resolves selected matches in the grouped row order when given precomputed matches', () => {
+    const menu = filterDraftCommandsForMenu(typedCommands, 're', {
+      order: 'commands',
+      disabledSkills: [],
+    });
+    expect(menu.matches.map((command) => command.name)).toEqual(['review', 'skill:code-review']);
+    const resolution = resolveDraftSendPrompt({
+      prompt: '/re',
+      commands: typedCommands,
+      loading: false,
+      dismissed: false,
+      selectedIndex: 1,
+      matches: menu.matches,
+    });
+    expect(resolution).toEqual({ prompt: '/skill:code-review', completed: true });
+  });
+});
+
 describe('Draft command preparation policy', () => {
   it('stays idle on normal input and prepares when a slash query starts', () => {
     expect(
@@ -269,6 +513,48 @@ describe('Draft command preparation policy', () => {
       resolveDraftPreparation(
         { directory: null, prompt: '/grill', preparedDirectory: null, preparedStatus: 'idle' },
         'input',
+      ),
+    ).toBe('none');
+  });
+
+  it('re-prepares on a skills change only while a slash query is active', () => {
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: '/grill',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'skills',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: '/grill',
+          preparedDirectory: null,
+          preparedStatus: 'idle',
+        },
+        'skills',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: 'Fix it',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'skills',
+      ),
+    ).toBe('none');
+    expect(
+      resolveDraftPreparation(
+        { directory: null, prompt: '/grill', preparedDirectory: null, preparedStatus: 'idle' },
+        'skills',
       ),
     ).toBe('none');
   });
