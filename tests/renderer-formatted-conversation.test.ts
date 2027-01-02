@@ -115,7 +115,8 @@ describe('Formatted Conversation Message view model', () => {
   });
 
   it('keeps malformed markers and disallowed constructs literal through the view model', () => {
-    const text = 'Keep {info}note{/info} and <b>raw</b>.\n\n# Heading\n\n[link](https://example.test)';
+    const text =
+      'Keep {info}note{/info} and <b>raw</b>.\n\n# Heading\n\n[link](https://example.test)';
     const entry: AgentMessageEntry = {
       id: 'm-agent-literal',
       kind: 'agentMessage',
