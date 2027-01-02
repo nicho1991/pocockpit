@@ -84,6 +84,26 @@ interface SourceAssertionOccurrence {
   readonly snippet: string;
 }
 
+interface PaletteViolation {
+  readonly file: string;
+  readonly line: number;
+  readonly value: string;
+  readonly normalized: string;
+}
+
+interface PrototypePaletteModule {
+  normalizeColor(literal: string): string | null;
+  checkPrototypePalette(options?: {
+    readonly rootDir?: string;
+    readonly prototypeDir?: string;
+    readonly styleCssPath?: string;
+  }): {
+    readonly violations: readonly PaletteViolation[];
+    readonly scannedFiles: number;
+    readonly allowedColors: readonly string[];
+  };
+}
+
 interface SourceAssertionsModule {
   findSourceSubstringAssertions(
     files: readonly { readonly path: string; readonly text: string }[],
@@ -107,6 +127,7 @@ let unusedExports: UnusedExportsModule;
 let inputLimits: InputLimitsModule;
 let extensionDuplication: ExtensionDuplicationModule;
 let sourceAssertions: SourceAssertionsModule;
+let prototypePalette: PrototypePaletteModule;
 
 beforeAll(async () => {
   glossary = (await import(
@@ -124,6 +145,9 @@ beforeAll(async () => {
   sourceAssertions = (await import(
     pathToFileURL(path.join(rootDir, 'scripts', 'check-test-source-assertions.mjs')).href
   )) as SourceAssertionsModule;
+  prototypePalette = (await import(
+    pathToFileURL(path.join(rootDir, 'scripts', 'check-prototype-palette.mjs')).href
+  )) as PrototypePaletteModule;
 });
 
 afterEach(() => {
@@ -571,5 +595,108 @@ describe('test source-substring assertion guard', () => {
     expect(staleResult.stale).toEqual([
       { file: 'tests/source.test.ts', snippet: 'expect(source).toContain', expected: 2, actual: 1 },
     ]);
+  });
+}, 30000);
+
+describe('prototype palette guard', () => {
+  const styleCss = [
+    ':root {',
+    '  color: #ffffff;',
+    '  background: rgba(0, 0, 0, 0.05);',
+    '  border-color: hsl(210, 50%, 40%);',
+    '  accent-color: #0e7490;',
+    '}',
+  ].join('\n');
+
+  function paletteFixture(htmlFiles: Readonly<Record<string, string>>): string {
+    const root = mkdtempSync(path.join(tmpdir(), 'pocockpit-palette-'));
+    cleanups.push(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+    const stylePath = path.join(root, 'src/renderer/style.css');
+    mkdirSync(path.dirname(stylePath), { recursive: true });
+    writeFileSync(stylePath, styleCss);
+    for (const [relativePath, content] of Object.entries(htmlFiles)) {
+      const target = path.join(root, relativePath);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, content);
+    }
+    return root;
+  }
+
+  it('flags invented literal colors with file and line while allowing stylesheet colors', () => {
+    const root = paletteFixture({
+      'prototype/archive/index.html': [
+        '<!doctype html>',
+        '<style>',
+        '.ok { color: #FFFFFF; background: rgba(0,0,0,0.050); border-color: hsl(210 50% 40%); }',
+        '.bad { color: #123456; background: rgb(1, 2, 3); }',
+        '</style>',
+        '<div style="color: #0E7490; border-color: #abcdef"></div>',
+        '<a href="#abc">not a color</a>',
+      ].join('\n'),
+    });
+
+    const result = prototypePalette.checkPrototypePalette({ rootDir: root });
+
+    expect(result.scannedFiles).toBe(1);
+    expect(
+      result.violations.map((violation) => ({
+        file: violation.file,
+        line: violation.line,
+        value: violation.value,
+        normalized: violation.normalized,
+      })),
+    ).toEqual([
+      { file: 'prototype/archive/index.html', line: 4, value: '#123456', normalized: '#123456' },
+      {
+        file: 'prototype/archive/index.html',
+        line: 4,
+        value: 'rgb(1, 2, 3)',
+        normalized: 'rgb(1,2,3)',
+      },
+      {
+        file: 'prototype/archive/index.html',
+        line: 6,
+        value: '#abcdef',
+        normalized: '#abcdef',
+      },
+    ]);
+  });
+
+  it('passes a prototype that only reuses stylesheet palette literals', () => {
+    const root = paletteFixture({
+      'prototype/clean.html': [
+        '<style>',
+        '.a { color: #fff; background: RGBA(0, 0, 0, 0.05); }',
+        '.b { border-color: hsl(210, 50%, 40%); outline-color: #0e7490; }',
+        '</style>',
+        '<p style="color: #FFFFFF">ok</p>',
+      ].join('\n'),
+    });
+
+    const result = prototypePalette.checkPrototypePalette({ rootDir: root });
+
+    expect(result.violations).toEqual([]);
+    expect(result.scannedFiles).toBe(1);
+  });
+
+  it('passes cleanly when the repository has no prototype directory', () => {
+    const root = paletteFixture({});
+
+    const result = prototypePalette.checkPrototypePalette({ rootDir: root });
+
+    expect(result.violations).toEqual([]);
+    expect(result.scannedFiles).toBe(0);
+    expect(result.allowedColors).toContain('#ffffff');
+    expect(result.allowedColors).toContain('rgba(0,0,0,0.05)');
+  });
+
+  it('normalizes equivalent color spellings for comparison', () => {
+    expect(prototypePalette.normalizeColor('#FFF')).toBe('#ffffff');
+    expect(prototypePalette.normalizeColor('#ffffffFF')).toBe('#ffffff');
+    expect(prototypePalette.normalizeColor('rgba(0, 0, 0, 1)')).toBe('rgb(0,0,0)');
+    expect(prototypePalette.normalizeColor('rgb(0 0 0 / 50%)')).toBe('rgba(0,0,0,0.5)');
+    expect(prototypePalette.normalizeColor('hsla(210 50% 40% / 100%)')).toBe('hsl(210,50%,40%)');
   });
 }, 30000);

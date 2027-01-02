@@ -17,14 +17,15 @@
     "test:sandbox": "python3 -m unittest discover -s tools/kde-sandbox/tests",
     "check:unused-exports": "node scripts/check-unused-exports.mjs",
     "check:glossary": "node scripts/check-glossary-vocabulary.mjs",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run check:unused-exports && npm run check:glossary && npm run check:limits && npm run check:extension-duplication && npm run check:test-source-assertions && npm run test && npm run test:sandbox",
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run check:unused-exports && npm run check:glossary && npm run check:limits && npm run check:extension-duplication && npm run check:test-source-assertions && npm run check:prototype-palette && npm run test && npm run test:sandbox",
     "install-hooks": "node scripts/install-hooks.mjs",
     "install-app": "npm run build && node scripts/install-app.mjs",
     "uninstall-app": "node scripts/uninstall-app.mjs",
     "build": "electron-vite build",
     "check:limits": "node scripts/check-input-limits.mjs",
     "check:extension-duplication": "node scripts/check-extension-duplication.mjs",
-    "check:test-source-assertions": "node scripts/check-test-source-assertions.mjs"
+    "check:test-source-assertions": "node scripts/check-test-source-assertions.mjs",
+    "check:prototype-palette": "node scripts/check-prototype-palette.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",
