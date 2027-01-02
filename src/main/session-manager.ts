@@ -40,7 +40,7 @@ import {
   buildProjectTldrPayload,
   buildProjectTldrSavePayload,
 } from '../shared/project-context';
-import { validateProjectTldrParagraph } from '../shared/project-tldr';
+import { projectHasTldr, validateProjectTldrParagraph } from '../shared/project-tldr';
 import {
   ALT_ENTER_SEQUENCE,
   EMPTY_SESSION_QUEUE,
@@ -305,7 +305,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     a?.id === b?.id &&
     a?.name === b?.name &&
     (a?.directory ?? null) === (b?.directory ?? null) &&
-    (a?.branch ?? null) === (b?.branch ?? null);
+    (a?.branch ?? null) === (b?.branch ?? null) &&
+    (a?.hasTldr ?? false) === (b?.hasTldr ?? false);
 
   const projectContextFor = (sessionId: string): ProjectSummary | null => {
     const catalog = store.snapshot();
@@ -322,6 +323,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           archived: project.archived,
           directory: project.directory,
           branch: project.branch,
+          hasTldr: projectHasTldr(project),
         };
   };
 

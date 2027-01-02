@@ -10,6 +10,7 @@ export interface ProjectSummary {
   readonly archived: boolean;
   readonly directory?: string | null;
   readonly branch?: string | null;
+  readonly hasTldr?: boolean;
 }
 
 export interface ProjectRecord extends ProjectSummary {

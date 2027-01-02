@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   parseProjectTldrRecord,
+  projectHasTldr,
   projectTldrView,
   validateProjectTldrParagraph,
 } from '../src/shared/project-tldr';
@@ -49,6 +50,21 @@ describe('Project TLDR view projection', () => {
 
   it('treats a blank stored paragraph as absent', () => {
     expect(projectTldrView({ paragraph: '   ' }).state).toBe('missing');
+  });
+});
+
+describe('Project TLDR presence', () => {
+  it('prefers an explicit hasTldr boolean over any stored TLDR record', () => {
+    expect(projectHasTldr({ hasTldr: true })).toBe(true);
+    expect(projectHasTldr({ hasTldr: false, tldr: READY })).toBe(false);
+    expect(projectHasTldr({ hasTldr: true, tldr: { paragraph: null } })).toBe(true);
+  });
+
+  it('derives presence from the stored TLDR paragraph when hasTldr is absent', () => {
+    expect(projectHasTldr({ tldr: READY })).toBe(true);
+    expect(projectHasTldr({ tldr: { paragraph: null } })).toBe(false);
+    expect(projectHasTldr({ tldr: { paragraph: '   ' } })).toBe(false);
+    expect(projectHasTldr({})).toBe(false);
   });
 });
 

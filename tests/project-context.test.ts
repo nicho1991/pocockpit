@@ -45,13 +45,31 @@ function parsePayload(text: string): ProjectStatePayload {
 }
 
 describe('Project prompt context wording', () => {
-  it('renders the exact in-Project wording', () => {
-    expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false })).toBe(
+  it('renders the exact in-Project wording when the Project has a TLDR', () => {
+    expect(
+      projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false, hasTldr: true }),
+    ).toBe(
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
         'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
         "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
+    );
+  });
+
+  it('renders the exact in-Project wording when the Project has no TLDR yet', () => {
+    expect(
+      projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false, hasTldr: false }),
+    ).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_3f2a).',
+        'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+    expect(projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false })).toBe(
+      projectPromptContext({ id: 'p_3f2a', name: 'Acme', archived: false, hasTldr: false }),
     );
   });
 
@@ -63,12 +81,35 @@ describe('Project prompt context wording', () => {
         archived: false,
         directory: '/work/acme',
         branch: 'feat/teal-kyoto-otter',
+        hasTldr: true,
       }),
     ).toBe(
       [
         'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_teal).',
         'Project Directory: /work/acme',
         'Project Branch: feat/teal-kyoto-otter',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+  });
+
+  it('places the no-TLDR line after the Project Directory and Branch lines', () => {
+    expect(
+      projectPromptContext({
+        id: 'p_teal',
+        name: 'Acme',
+        archived: false,
+        directory: '/work/acme',
+        branch: 'feat/teal-kyoto-otter',
+        hasTldr: false,
+      }),
+    ).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_teal).',
+        'Project Directory: /work/acme',
+        'Project Branch: feat/teal-kyoto-otter',
+        'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
         'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
         "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
@@ -139,9 +180,9 @@ describe('project state payload builder', () => {
     expect(text).toBe(JSON.stringify(payload));
     expect(Object.keys(payload)).toEqual(['projects', 'sessions']);
     expect(payload.projects).toEqual([
-      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
-      { id: 'p_empty', name: 'Empty', directory: null, branch: null },
-      { id: 'p_beta', name: 'Beta', directory: null, branch: null },
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null, hasTldr: false },
+      { id: 'p_empty', name: 'Empty', directory: null, branch: null, hasTldr: false },
+      { id: 'p_beta', name: 'Beta', directory: null, branch: null, hasTldr: false },
     ]);
     expect(payload.sessions.map((entry) => entry.id)).toEqual([
       'a-new',
@@ -208,9 +249,55 @@ describe('project state payload builder', () => {
         name: 'Teal',
         directory: '/work/teal',
         branch: 'feat/teal-kyoto-otter',
+        hasTldr: false,
       },
-      { id: 'p_legacy', name: 'Legacy', directory: null, branch: null },
+      { id: 'p_legacy', name: 'Legacy', directory: null, branch: null, hasTldr: false },
     ]);
+  });
+
+  it('marks hasTldr true for a Project with a TLDR and false for one without', () => {
+    const projectsWithTldr: readonly ProjectRecord[] = [
+      {
+        id: 'p_with',
+        name: 'With',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+        tldr: { paragraph: 'Ledger sync ships payout reconciliation across teams.' },
+      },
+      {
+        id: 'p_blank',
+        name: 'Blank',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+        tldr: { paragraph: '   ' },
+      },
+      {
+        id: 'p_none',
+        name: 'None',
+        notes: '',
+        archived: false,
+        directory: null,
+        branch: null,
+        initialRepoPaths: [],
+      },
+    ];
+    const text = buildProjectStatePayload({
+      projects: projectsWithTldr,
+      sessions: [],
+      focusedSessionId: null,
+    });
+    expect(parsePayload(text).projects).toEqual([
+      { id: 'p_with', name: 'With', directory: null, branch: null, hasTldr: true },
+      { id: 'p_blank', name: 'Blank', directory: null, branch: null, hasTldr: false },
+      { id: 'p_none', name: 'None', directory: null, branch: null, hasTldr: false },
+    ]);
+    expect(text).not.toContain('payout reconciliation');
   });
 
   it('uses the same recency comparator and tie-break as the Sidebar projection', () => {
@@ -273,7 +360,9 @@ describe('project state payload builder', () => {
     expect(over.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
     expect(over.sessions[0]?.id).toBe('s000');
     expect(over.sessions.at(-1)?.id).toBe('s199');
-    expect(over.projects).toEqual([{ id: 'p_one', name: 'One', directory: null, branch: null }]);
+    expect(over.projects).toEqual([
+      { id: 'p_one', name: 'One', directory: null, branch: null, hasTldr: false },
+    ]);
     expect(over.truncated).toBe(true);
     expect(over.projectsTotal).toBe(1);
     expect(over.sessionsTotal).toBe(201);
@@ -311,7 +400,7 @@ describe('project state payload builder', () => {
 
     expect(text).toBe(JSON.stringify(payload));
     expect(payload.projects).toEqual([
-      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null, hasTldr: false },
     ]);
     expect(payload.sessions.map((entry) => entry.id)).toEqual(['a-active', 'a-archived']);
     expect(payload.sessions[1]).toMatchObject({ archived: true, focused: false });
@@ -371,7 +460,7 @@ describe('project state payload builder', () => {
       ),
     );
     expect(payload.projects).toEqual([
-      { id: 'p_acme', name: 'Acme', directory: null, branch: null },
+      { id: 'p_acme', name: 'Acme', directory: null, branch: null, hasTldr: false },
     ]);
     expect(payload.sessions).toHaveLength(PROJECT_STATE_MAX_SESSIONS);
     expect(payload.sessions.some((entry) => entry.id === 'b-1')).toBe(false);
@@ -401,8 +490,8 @@ describe('project state payload builder', () => {
 
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(PROJECT_STATE_MAX_BYTES);
     expect(payload.projects).toEqual([
-      { id: 'p_one', name: 'One', directory: null, branch: null },
-      { id: 'p_two', name: 'Two', directory: null, branch: null },
+      { id: 'p_one', name: 'One', directory: null, branch: null, hasTldr: false },
+      { id: 'p_two', name: 'Two', directory: null, branch: null, hasTldr: false },
     ]);
     expect(payload.truncated).toBe(true);
     expect(payload.projectsTotal).toBe(2);
@@ -695,8 +784,31 @@ describe('Project TLDR stays out of prompts, project state payloads and project_
 
   it('never renders the TLDR in the prompt section', () => {
     const text = projectPromptContext(project);
-    expect(text).toBe(projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }));
+    expect(text).toBe(
+      projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false, hasTldr: true }),
+    );
     expect(text).not.toContain(PARAGRAPH);
+    expect(text).not.toContain('This Project has no TLDR yet');
+  });
+
+  it('renders the no-TLDR prompt line only when the Project has no TLDR', () => {
+    const withoutTldr: ProjectRecord = {
+      id: 'p_acme',
+      name: 'Acme',
+      notes: '',
+      archived: false,
+      directory: null,
+      branch: null,
+      initialRepoPaths: [],
+    };
+    expect(projectPromptContext(withoutTldr)).toBe(
+      projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false, hasTldr: false }),
+    );
+    expect(projectPromptContext(withoutTldr)).toContain(
+      'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+    );
+    const blankTldr: ProjectRecord = { ...withoutTldr, tldr: { paragraph: '   ' } };
+    expect(projectPromptContext(blankTldr)).toBe(projectPromptContext(withoutTldr));
   });
 
   it('never includes the TLDR in current_project or all_projects payloads', () => {
@@ -709,7 +821,7 @@ describe('Project TLDR stays out of prompts, project state payloads and project_
       focusedSessionId: null,
     });
     expect(JSON.parse(text)).toEqual({
-      projects: [{ id: 'p_acme', name: 'Acme', directory: null, branch: null }],
+      projects: [{ id: 'p_acme', name: 'Acme', directory: null, branch: null, hasTldr: true }],
       sessions: [
         {
           id: 'a1',
@@ -723,7 +835,7 @@ describe('Project TLDR stays out of prompts, project state payloads and project_
       ],
     });
     expect(text).not.toContain(PARAGRAPH);
-    expect(text).not.toContain('tldr');
+    expect(text).not.toContain('paragraph');
   });
 
   it('never includes the TLDR in project_notes payloads or text', () => {
@@ -792,8 +904,8 @@ describe('Project notes stay out of prompts and project state payloads', () => {
     const text = buildProjectStatePayload({ projects, sessions, focusedSessionId: null });
     expect(JSON.parse(text)).toEqual({
       projects: [
-        { id: 'p_acme', name: 'Acme', directory: null, branch: null },
-        { id: 'p_empty', name: 'Empty', directory: null, branch: null },
+        { id: 'p_acme', name: 'Acme', directory: null, branch: null, hasTldr: false },
+        { id: 'p_empty', name: 'Empty', directory: null, branch: null, hasTldr: false },
       ],
       sessions: [
         {

@@ -813,10 +813,13 @@ describe('startPiSession', () => {
     expect(event.systemPromptOptions.sections['projects']).toBe(
       projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }),
     );
+    expect(event.systemPromptOptions.sections['projects']).toContain(
+      'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+    );
     expect(event.systemPromptOptions.sections['projects']).not.toContain(tldrParagraph);
     expect(tldrRequests).toBe(0);
 
-    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
+    project = { id: 'p_acme', name: 'Acme Labs', archived: false, hasTldr: true };
     const renamed = {
       type: 'before_agent_start',
       systemPrompt: 'base',
@@ -824,7 +827,10 @@ describe('startPiSession', () => {
     };
     await fake.beforeAgentStartHandler?.(renamed, {});
     expect(renamed.systemPromptOptions.sections['projects']).toBe(
-      projectPromptContext({ id: 'p_acme', name: 'Acme Labs', archived: false }),
+      projectPromptContext({ id: 'p_acme', name: 'Acme Labs', archived: false, hasTldr: true }),
+    );
+    expect(renamed.systemPromptOptions.sections['projects']).not.toContain(
+      'This Project has no TLDR yet',
     );
     expect(Object.keys(renamed.systemPromptOptions)).not.toContain('forceSystemPrompt');
 
@@ -929,6 +935,48 @@ describe('startPiSession', () => {
       },
     ]);
     await session.stop();
+  });
+
+  it('adds the no-TLDR preamble line for a first Session on a new Project and omits it when the Project has a TLDR', async () => {
+    let project: ProjectSummary = { id: 'p_new', name: 'New', archived: false };
+    const session = await startPiSession({
+      cwd: projectDirectory,
+      terminal: terminalStub,
+      projectContext: () => project,
+    });
+    activeSessions.push(session);
+    const fake = createFakeExtensionApi();
+    await (projectExtensionFactory() as (pi: ExtensionAPI) => void | Promise<void>)(fake.api);
+
+    const first = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    await fake.beforeAgentStartHandler?.(first, {});
+    expect(first.systemPromptOptions.sections['projects']).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "New" (id: p_new).',
+        'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+
+    project = { id: 'p_new', name: 'New', archived: false, hasTldr: true };
+    const second = {
+      type: 'before_agent_start',
+      systemPrompt: 'base',
+      systemPromptOptions: { sections: {} as Record<string, string> },
+    };
+    await fake.beforeAgentStartHandler?.(second, {});
+    expect(second.systemPromptOptions.sections['projects']).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "New" (id: p_new).',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
   });
 
   it('fails set_project_tldr closed when the runtime has no TLDR setter', async () => {

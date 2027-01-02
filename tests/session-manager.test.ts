@@ -3454,6 +3454,7 @@ describe('Session Manager Project prompt context and project state', () => {
         archived: false,
         directory: project.directory,
         branch: project.branch,
+        hasTldr: false,
       },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
@@ -3467,6 +3468,7 @@ describe('Session Manager Project prompt context and project state', () => {
         archived: false,
         directory: project.directory,
         branch: project.branch,
+        hasTldr: false,
       },
     });
     expect(projectContextMessages(beta)).toHaveLength(betaContextCount);
@@ -3493,6 +3495,7 @@ describe('Session Manager Project prompt context and project state', () => {
         archived: false,
         directory: project.directory,
         branch: project.branch,
+        hasTldr: false,
       },
     });
 
@@ -3509,6 +3512,7 @@ describe('Session Manager Project prompt context and project state', () => {
         archived: false,
         directory: project.directory,
         branch: project.branch,
+        hasTldr: false,
       },
     });
   });
@@ -3545,6 +3549,7 @@ describe('Session Manager Project prompt context and project state', () => {
         archived: false,
         directory: project.directory,
         branch: project.branch,
+        hasTldr: false,
       },
     });
   });
@@ -3563,12 +3568,19 @@ describe('Session Manager Project prompt context and project state', () => {
 
     const initial = projectStateRequest(alpha, 7);
     expect(initial.projects).toEqual([
-      { id: acme.id, name: 'Acme', directory: acme.directory, branch: acme.branch },
+      {
+        id: acme.id,
+        name: 'Acme',
+        directory: acme.directory,
+        branch: acme.branch,
+        hasTldr: false,
+      },
       {
         id: betaProject.id,
         name: 'Beta',
         directory: betaProject.directory,
         branch: betaProject.branch,
+        hasTldr: false,
       },
     ]);
     expect(initial.sessions.map((session) => session.id)).toEqual(['a1', 'b1']);
@@ -3588,14 +3600,27 @@ describe('Session Manager Project prompt context and project state', () => {
 
     const gamma = await createProjectFixture(harness, 'Gamma', '/work/beta');
     expect(projectStateRequest(alpha, 8).projects).toEqual([
-      { id: acme.id, name: 'Acme', directory: acme.directory, branch: acme.branch },
+      {
+        id: acme.id,
+        name: 'Acme',
+        directory: acme.directory,
+        branch: acme.branch,
+        hasTldr: false,
+      },
       {
         id: betaProject.id,
         name: 'Beta',
         directory: betaProject.directory,
         branch: betaProject.branch,
+        hasTldr: false,
       },
-      { id: gamma.id, name: 'Gamma', directory: gamma.directory, branch: gamma.branch },
+      {
+        id: gamma.id,
+        name: 'Gamma',
+        directory: gamma.directory,
+        branch: gamma.branch,
+        hasTldr: false,
+      },
     ]);
     harness.manager.moveSession('b1', gamma.id);
     expect(projectStateRequest(alpha, 9).sessions.map((session) => session.id)).toEqual([
@@ -3613,14 +3638,22 @@ describe('Session Manager Project prompt context and project state', () => {
         name: 'Acme Labs',
         directory: acme.directory,
         branch: acme.branch,
+        hasTldr: false,
       },
       {
         id: betaProject.id,
         name: 'Beta',
         directory: betaProject.directory,
         branch: betaProject.branch,
+        hasTldr: false,
       },
-      { id: gamma.id, name: 'Gamma', directory: gamma.directory, branch: gamma.branch },
+      {
+        id: gamma.id,
+        name: 'Gamma',
+        directory: gamma.directory,
+        branch: gamma.branch,
+        hasTldr: false,
+      },
     ]);
 
     await harness.manager.archiveSession('a1');
@@ -3641,8 +3674,15 @@ describe('Session Manager Project prompt context and project state', () => {
         name: 'Beta',
         directory: betaProject.directory,
         branch: betaProject.branch,
+        hasTldr: false,
       },
-      { id: gamma.id, name: 'Gamma', directory: gamma.directory, branch: gamma.branch },
+      {
+        id: gamma.id,
+        name: 'Gamma',
+        directory: gamma.directory,
+        branch: gamma.branch,
+        hasTldr: false,
+      },
     ]);
     expect(afterDelete.sessions.find((session) => session.id === 'a1')?.projectId).toBeNull();
     expect(afterDelete.sessions.find((session) => session.id === 'b1')).toMatchObject({
@@ -3716,7 +3756,13 @@ describe('Session Manager Project prompt context and project state', () => {
 
     const filtered = projectStateRequest(beta, 20, acme.id);
     expect(filtered.projects).toEqual([
-      { id: acme.id, name: 'Acme', directory: acme.directory, branch: acme.branch },
+      {
+        id: acme.id,
+        name: 'Acme',
+        directory: acme.directory,
+        branch: acme.branch,
+        hasTldr: false,
+      },
     ]);
     expect(filtered.sessions.map((session) => session.id)).toEqual(['a1']);
     expect(filtered.sessions[0]).toMatchObject({ projectId: acme.id, archived: true });
@@ -3729,6 +3775,7 @@ describe('Session Manager Project prompt context and project state', () => {
         name: 'Beta',
         directory: betaProject.directory,
         branch: betaProject.branch,
+        hasTldr: false,
       },
     ]);
     expect(trimmed.sessions.map((session) => session.id)).toEqual(['b1']);
@@ -4639,6 +4686,89 @@ describe('Session Manager project_tldr requests', () => {
         (message) => message.type === 'project-tldr-response' && message.requestId === 5,
       ),
     ).toBe(false);
+  });
+
+  it('starts Sessions in Projects with an existing TLDR as hasTldr true and without one as false', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    const contextsOf = (worker: FakeWorker | undefined): unknown[] =>
+      (worker?.sent ?? []).filter((message) => message.type === 'project-context');
+
+    harness.manager.moveSession('a1', 'p_tldr');
+    harness.manager.focusSession('a1');
+    expect(contextsOf(harness.workers.spawned[0]?.worker)).toEqual([
+      {
+        type: 'project-context',
+        project: {
+          id: 'p_tldr',
+          name: 'Payout',
+          archived: false,
+          directory: '/work/alpha',
+          branch: 'feat/teal-kyoto-otter',
+          hasTldr: true,
+        },
+      },
+    ]);
+
+    const plainHarness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(plainHarness);
+    const plainContextsOf = (worker: FakeWorker | undefined): unknown[] =>
+      (worker?.sent ?? []).filter((message) => message.type === 'project-context');
+    plainHarness.manager.moveSession('a1', 'p_plain');
+    plainHarness.manager.focusSession('a1');
+    expect(plainContextsOf(plainHarness.workers.spawned[0]?.worker)).toEqual([
+      {
+        type: 'project-context',
+        project: {
+          id: 'p_plain',
+          name: 'Plain',
+          archived: false,
+          directory: '/work/alpha',
+          branch: 'feat/amber-lisbon-otter',
+          hasTldr: false,
+        },
+      },
+    ]);
+  });
+
+  it('pushes updated Project context with hasTldr true to a running Session when a TLDR is saved', async () => {
+    const harness = createHarness({ seedState: seedTldrState });
+    await refreshHarness(harness);
+    const contextsOf = (worker: FakeWorker | undefined): unknown[] =>
+      (worker?.sent ?? []).filter((message) => message.type === 'project-context');
+    harness.manager.focusSession('a1');
+    const alpha = harness.workers.spawned[0]?.worker;
+    harness.manager.moveSession('a1', 'p_plain');
+    expect(contextsOf(alpha).at(-1)).toEqual({
+      type: 'project-context',
+      project: {
+        id: 'p_plain',
+        name: 'Plain',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/amber-lisbon-otter',
+        hasTldr: false,
+      },
+    });
+    const before = contextsOf(alpha).length;
+    const paragraph =
+      'Ledger sync ships payout reconciliation and monthly close reporting across teams.';
+
+    expect(setProjectTldrRequest(alpha, 20, paragraph)).toEqual({ status: 'saved' });
+
+    expect(contextsOf(alpha)).toHaveLength(before + 1);
+    expect(contextsOf(alpha).at(-1)).toEqual({
+      type: 'project-context',
+      project: {
+        id: 'p_plain',
+        name: 'Plain',
+        archived: false,
+        directory: '/work/alpha',
+        branch: 'feat/amber-lisbon-otter',
+        hasTldr: true,
+      },
+    });
+    expect(JSON.stringify(contextsOf(alpha).at(-1))).not.toContain(paragraph);
   });
 
   it('saves set-project-tldr paragraphs into the live catalog, state.json and a catalog broadcast', async () => {

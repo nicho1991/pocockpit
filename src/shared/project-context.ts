@@ -1,5 +1,5 @@
 import type { ProjectRecord, ProjectSummary } from './project';
-import { normalizeProjectTldrParagraph } from './project-tldr';
+import { normalizeProjectTldrParagraph, projectHasTldr } from './project-tldr';
 import { compareSessionRecency } from './session';
 import type { SessionSummary } from './session';
 
@@ -24,6 +24,7 @@ export interface ProjectStateProject {
   readonly name: string;
   readonly directory: string | null;
   readonly branch: string | null;
+  readonly hasTldr: boolean;
 }
 
 export interface ProjectStateSession {
@@ -261,6 +262,11 @@ export function projectPromptContext(project: ProjectSummary | null): string {
   if (typeof project.branch === 'string' && project.branch.length > 0) {
     lines.push(`Project Branch: ${project.branch}`);
   }
+  if (!projectHasTldr(project)) {
+    lines.push(
+      'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+    );
+  }
   lines.push(
     'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
     PROJECT_BRANCH_WORKFLOW_RULE,
@@ -370,6 +376,7 @@ export function buildProjectStatePayload(
       name: project.name,
       directory: project.directory ?? null,
       branch: project.branch ?? null,
+      hasTldr: projectHasTldr(project),
     }));
   const allOrdered = orderSessions(catalog.projects, catalog.sessions);
   const ordered =

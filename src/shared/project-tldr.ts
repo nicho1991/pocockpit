@@ -23,6 +23,16 @@ export function normalizeProjectTldrParagraph(value: string | null | undefined):
   return trimmed.length > 0 ? trimmed : null;
 }
 
+export function projectHasTldr(project: {
+  readonly hasTldr?: boolean;
+  readonly tldr?: ProjectTldrRecord;
+}): boolean {
+  if (typeof project.hasTldr === 'boolean') {
+    return project.hasTldr;
+  }
+  return normalizeProjectTldrParagraph(project.tldr?.paragraph) !== null;
+}
+
 function storedParagraph(record: ProjectTldrRecord | null | undefined): string | null {
   return normalizeProjectTldrParagraph(record?.paragraph);
 }
