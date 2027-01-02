@@ -3,10 +3,11 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  composerHintForVoice,
   composerVoiceProjection,
+  resolveDictationCaret,
+  shouldCancelVoiceOnLeave,
   speechTabProjection,
-} from '../src/renderer/speech-model';
+} from '../src/renderer/speech-projection';
 import { SPEECH_COPY } from '../src/shared/speech';
 
 const root = path.resolve(__dirname, '..');
@@ -210,12 +211,35 @@ describe('Draft composer mic projection', () => {
     });
   });
 
-  it('prefers the Voice Input status over the normal draft hint and falls back when idle', () => {
-    const base = 'Choose a Working Directory and write a prompt to send.';
-    expect(composerHintForVoice('listening', base)).toBe('Listening…');
-    expect(composerHintForVoice('transcribing', base)).toBe('Transcribing…');
-    expect(composerHintForVoice('no-speech', base)).toBe('No speech detected');
-    expect(composerHintForVoice('unavailable', base)).toBe('Microphone unavailable');
-    expect(composerHintForVoice('idle', base)).toBe(base);
+  it('gives the mic hint override only while the mic is visible', () => {
+    expect(composerVoiceProjection(ready, 'listening').hintOverride).toBe('Listening…');
+    expect(composerVoiceProjection(ready, 'transcribing').hintOverride).toBe('Transcribing…');
+    expect(composerVoiceProjection(ready, 'no-speech').hintOverride).toBe('No speech detected');
+    expect(composerVoiceProjection(ready, 'unavailable').hintOverride).toBe(
+      'Microphone unavailable',
+    );
+    expect(composerVoiceProjection(ready, 'idle').hintOverride).toBeNull();
+    expect(
+      composerVoiceProjection({ state: 'missing', percent: 0 }, 'listening').hintOverride,
+    ).toBeNull();
+  });
+});
+
+describe('Draft composer Voice Input rules', () => {
+  it('cancels on leave whenever a recording is live or a start request is in flight', () => {
+    expect(shouldCancelVoiceOnLeave('idle', false)).toBe(false);
+    expect(shouldCancelVoiceOnLeave('idle', true)).toBe(true);
+    expect(shouldCancelVoiceOnLeave('listening', false)).toBe(true);
+    expect(shouldCancelVoiceOnLeave('transcribing', false)).toBe(true);
+    expect(shouldCancelVoiceOnLeave('no-speech', false)).toBe(true);
+    expect(shouldCancelVoiceOnLeave('unavailable', false)).toBe(true);
+  });
+
+  it('inserts the Dictation at the caret captured when listening started', () => {
+    expect(resolveDictationCaret(4, 12, 20)).toBe(4);
+    expect(resolveDictationCaret(null, 12, 20)).toBe(12);
+    expect(resolveDictationCaret(null, null, 20)).toBe(20);
+    expect(resolveDictationCaret(99, 0, 20)).toBe(20);
+    expect(resolveDictationCaret(-3, null, 20)).toBe(0);
   });
 });

@@ -26,14 +26,18 @@ describe('Speech Model main-process wiring', () => {
 });
 
 describe('Voice Input main-process wiring', () => {
-  it('creates the voice controller with the local Speech Model and a bundled engine candidate list', () => {
+  it('creates the voice controller with the local Speech Model and the bundled transcriber', () => {
     expect(indexSource).toMatch(
       /createSpeechVoiceController\(\{\s*modelPath:\s*join\(speechDirectory,\s*SPEECH_MODEL_FILE_NAME\),/,
     );
     expect(indexSource).toMatch(
-      /enginePath:\s*resolveSpeechEnginePath\(\[\s*join\(app\.getAppPath\(\),\s*'assets',\s*SPEECH_ENGINE_DIRECTORY_NAME,\s*SPEECH_ENGINE_BINARY_NAME\),\s*join\(process\.cwd\(\),\s*'assets',\s*SPEECH_ENGINE_DIRECTORY_NAME,\s*SPEECH_ENGINE_BINARY_NAME\),\s*join\(\s*process\.resourcesPath,\s*'assets',\s*SPEECH_ENGINE_DIRECTORY_NAME,\s*SPEECH_ENGINE_BINARY_NAME,\s*\),\s*\]\)/,
+      /transcriberPath:\s*resolveTranscriberPath\(\[\s*join\(\s*app\.getAppPath\(\),\s*'assets',\s*SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,\s*SPEECH_TRANSCRIBER_BINARY_NAME,\s*\),\s*join\(\s*process\.resourcesPath,\s*'assets',\s*SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,\s*SPEECH_TRANSCRIBER_BINARY_NAME,\s*\),\s*\]\)/,
     );
-    expect(indexSource).toContain('temporaryDirectory: tmpdir()');
+    expect(indexSource).toContain('temporaryDirectory: prepareVoiceTempDirectory(tmpdir())');
+  });
+
+  it('cancels Voice Input when the window goes away or the renderer reloads', () => {
+    expect(indexSource).toMatch(/did-start-navigation[\s\S]*speechVoice\.cancel\(\)/);
   });
 
   it('cancels Voice Input on shutdown', () => {
