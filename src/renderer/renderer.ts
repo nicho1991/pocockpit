@@ -43,6 +43,8 @@ import {
 } from '../shared/footprint';
 import type { FootprintGroupId, FootprintItem, FootprintUiState } from '../shared/footprint';
 import type { SettingsTabId } from '../shared/settings';
+import { EMPTY_SPEECH_MODEL_STATUS, SPEECH_MODEL_ID, insertDictation } from '../shared/speech';
+import type { SpeechModelStatus, SpeechVoiceState, SpeechVoiceStatus } from '../shared/speech';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -167,6 +169,12 @@ import {
   applySettingsTriggerState,
   renderSettingsPage,
 } from './settings-page';
+import { resizeComposerPrompt } from './composer-prompt';
+import {
+  composerVoiceProjection,
+  resolveDictationCaret,
+  shouldCancelVoiceOnLeave,
+} from './speech-projection';
 import {
   SVG_NS,
   createButton,
@@ -318,6 +326,7 @@ const conversationUi: ConversationUiState = {
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
 let footprintState: FootprintUiState = initialFootprintState();
+let speechModelStatus: SpeechModelStatus = EMPTY_SPEECH_MODEL_STATUS;
 let footprintScanInFlight = false;
 let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
@@ -406,9 +415,13 @@ interface DraftUiState {
   discardOpen: boolean;
   pendingDiscardAction: (() => void) | null;
   sendButton: HTMLButtonElement | null;
+  micButton: HTMLButtonElement | null;
   hint: HTMLElement | null;
   promptElement: HTMLTextAreaElement | null;
   menuElement: HTMLElement | null;
+  voiceState: SpeechVoiceState;
+  voicePending: boolean;
+  voiceCaret: number | null;
   commands: readonly DraftCommand[];
   commandsStatus: 'idle' | 'loading' | 'ready';
   commandsDirectory: string | null;
@@ -434,6 +447,8 @@ interface DraftRenderSnapshot {
   readonly sandboxStatusLine: string | null;
   readonly sandboxBuildingLine: string | null;
   readonly sandboxRetry: boolean;
+  readonly voiceState: SpeechVoiceState;
+  readonly micVisible: boolean;
 }
 
 function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRenderSnapshot): boolean {
@@ -454,7 +469,9 @@ function sameDraftRender(previous: DraftRenderSnapshot | null, next: DraftRender
     previous.sandboxTone === next.sandboxTone &&
     previous.sandboxStatusLine === next.sandboxStatusLine &&
     previous.sandboxBuildingLine === next.sandboxBuildingLine &&
-    previous.sandboxRetry === next.sandboxRetry
+    previous.sandboxRetry === next.sandboxRetry &&
+    previous.voiceState === next.voiceState &&
+    previous.micVisible === next.micVisible
   );
 }
 
@@ -468,9 +485,13 @@ const INITIAL_DRAFT_UI: DraftUiState = {
   discardOpen: false,
   pendingDiscardAction: null,
   sendButton: null,
+  micButton: null,
   hint: null,
   promptElement: null,
   menuElement: null,
+  voiceState: 'idle',
+  voicePending: false,
+  voiceCaret: null,
   commands: [],
   commandsStatus: 'idle',
   commandsDirectory: null,
@@ -2263,6 +2284,7 @@ function resetDraftSandboxForWorkingDirectoryChange(): void {
 function clearDraft(keepSessionId?: string): void {
   const nextRequestId = draftUi.commandRequestId + 1;
   const draftId = draftUi.draftId;
+  leaveSpeechVoiceInput();
   Object.assign(draftUi, INITIAL_DRAFT_UI);
   draftUi.commandRequestId = nextRequestId;
   draftProjectMenuOpen = false;
@@ -2852,10 +2874,125 @@ function updateDraftSendState(): void {
     draftUi.sendButton.disabled = draftUi.draft === null || draftUi.sending || !sendable;
   }
   if (draftUi.hint !== null) {
-    draftUi.hint.textContent = draftComposerHint({
-      sending: draftUi.sending,
-      optIn: draftUi.draft !== null && draftUi.sandboxOptIn,
+    const projection = composerVoiceProjection(speechModelStatus, draftUi.voiceState);
+    draftUi.hint.textContent =
+      projection.hintOverride ??
+      draftComposerHint({
+        sending: draftUi.sending,
+        optIn: draftUi.draft !== null && draftUi.sandboxOptIn,
+      });
+  }
+}
+
+function updateDraftVoiceUi(): void {
+  const mic = draftUi.micButton;
+  if (mic === null) {
+    return;
+  }
+  const projection = composerVoiceProjection(speechModelStatus, draftUi.voiceState);
+  mic.hidden = !projection.visible;
+  mic.className = `draft-mic ${projection.presentation}`;
+  mic.disabled = projection.disabled;
+  mic.setAttribute('aria-pressed', String(projection.pressed));
+  if (projection.ariaLabel !== null) {
+    mic.setAttribute('aria-label', projection.ariaLabel);
+  }
+}
+
+function createMicIcon(): SVGElement {
+  const icon = document.createElementNS(SVG_NS, 'svg');
+  icon.setAttribute('class', 'draft-mic-icon');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('width', '15');
+  icon.setAttribute('height', '15');
+  icon.setAttribute('aria-hidden', 'true');
+  icon.setAttribute('focusable', 'false');
+  const glyphs: readonly string[] = [
+    'M8 1.8a2.1 2.1 0 0 0-2.1 2.1v3.5a2.1 2.1 0 0 0 4.2 0V3.9A2.1 2.1 0 0 0 8 1.8z',
+    'M3.8 7.2v.5a4.2 4.2 0 0 0 8.4 0v-.5',
+    'M8 12.1v2.1M5.8 14.2h4.4',
+  ];
+  for (const d of glyphs) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.3');
+    path.setAttribute('stroke-linecap', 'round');
+    icon.append(path);
+  }
+  return icon;
+}
+
+function toggleSpeechVoiceInput(): void {
+  const projection = composerVoiceProjection(speechModelStatus, draftUi.voiceState);
+  if (!projection.visible || projection.disabled) {
+    return;
+  }
+  if (draftUi.voiceState === 'listening') {
+    void window.pocockpit.stopSpeechVoiceInput().catch((error: unknown) => {
+      console.error('[pocockpit] Voice Input request failed:', error);
     });
+    return;
+  }
+  draftUi.voicePending = true;
+  void window.pocockpit.startSpeechVoiceInput().catch((error: unknown) => {
+    draftUi.voicePending = false;
+    console.error('[pocockpit] Voice Input request failed:', error);
+  });
+}
+
+function leaveSpeechVoiceInput(): void {
+  const active = shouldCancelVoiceOnLeave(draftUi.voiceState, draftUi.voicePending);
+  draftUi.voiceState = 'idle';
+  draftUi.voicePending = false;
+  draftUi.voiceCaret = null;
+  if (!active) {
+    return;
+  }
+  void window.pocockpit.cancelSpeechVoiceInput().catch((error: unknown) => {
+    console.error('[pocockpit] failed to cancel Voice Input:', error);
+  });
+}
+
+function insertDictationIntoDraft(dictation: string, text: string, caret: number): void {
+  if (draftUi.draft === null) {
+    return;
+  }
+  const inserted = insertDictation(text, dictation, caret);
+  setDraftPromptValue(inserted.text);
+  draftUi.menuDismissedFor = null;
+  const prompt = draftUi.promptElement;
+  if (prompt !== null) {
+    prompt.focus();
+    prompt.setSelectionRange(inserted.caret, inserted.caret);
+    resizeComposerPrompt(prompt);
+  }
+  updateSlashMenu();
+}
+
+function applySpeechVoiceStatus(status: SpeechVoiceStatus): void {
+  if (currentPaneMode() !== 'draft') {
+    return;
+  }
+  const prompt = draftUi.promptElement;
+  if (status.state === 'listening' && prompt !== null) {
+    draftUi.voiceCaret = prompt.selectionStart;
+  }
+  draftUi.voicePending = false;
+  draftUi.voiceState = status.state;
+  if (draftUi.draft !== null) {
+    render(false);
+  }
+  if (status.dictation.length > 0) {
+    const text = draftUi.promptElement?.value ?? draftUi.draft?.prompt ?? '';
+    const promptCaret = draftUi.promptElement?.selectionStart ?? null;
+    insertDictationIntoDraft(
+      status.dictation,
+      text,
+      resolveDictationCaret(draftUi.voiceCaret, promptCaret, text.length),
+    );
+    draftUi.voiceCaret = null;
   }
 }
 
@@ -2884,6 +3021,7 @@ function renderDraftPane(): void {
     draftPane.hidden = true;
     draftPane.replaceChildren();
     draftUi.sendButton = null;
+    draftUi.micButton = null;
     draftUi.hint = null;
     draftUi.promptElement = null;
     draftUi.menuElement = null;
@@ -2891,6 +3029,8 @@ function renderDraftPane(): void {
     return;
   }
   draftPane.hidden = false;
+  const previousCaret = draftUi.promptElement?.selectionStart ?? null;
+  const previousSelectionEnd = draftUi.promptElement?.selectionEnd ?? null;
   const draftProjection: DraftProjection = projectDraft(draftUi.draft, catalog.projects);
   const sandboxStatus = draftSandboxStatusFor(sandboxSnapshot, draftUi.draftId);
   const gating = draftSandboxGating(sandboxSnapshot);
@@ -2917,6 +3057,8 @@ function renderDraftPane(): void {
     sandboxStatusLine: sandboxView.statusLine,
     sandboxBuildingLine: sandboxView.buildingLine,
     sandboxRetry: showRetry,
+    voiceState: draftUi.voiceState,
+    micVisible: composerVoiceProjection(speechModelStatus, draftUi.voiceState).visible,
   };
   if (
     sameDraftRender(draftUi.rendered, renderState) &&
@@ -2931,6 +3073,7 @@ function renderDraftPane(): void {
         ?.setAttribute('aria-expanded', String(dirChooserOpen));
     }
     updateDraftSendState();
+    updateDraftVoiceUi();
     return;
   }
   draftUi.rendered = renderState;
@@ -3206,13 +3349,20 @@ function renderDraftPane(): void {
     'draft-hint',
     'Choose a Working Directory and write a prompt to send.',
   );
+  draftUi.hint.setAttribute('aria-live', 'polite');
+  draftUi.micButton = createButton('', 'draft-mic idle');
+  draftUi.micButton.id = 'draft-mic';
+  draftUi.micButton.append(createMicIcon());
+  draftUi.micButton.addEventListener('click', () => {
+    toggleSpeechVoiceInput();
+  });
   draftUi.sendButton = createButton('Send', 'btn btn-primary');
   draftUi.sendButton.id = 'draft-send';
   draftUi.sendButton.disabled = draftUi.sending || !draftProjection.canSend;
   draftUi.sendButton.addEventListener('click', () => {
     void sendDraftFromUi();
   });
-  actions.append(draftUi.hint, draftUi.sendButton);
+  actions.append(draftUi.hint, draftUi.micButton, draftUi.sendButton);
   composer.append(actions);
 
   inner.append(head, fields, composer, optIn);
@@ -3230,18 +3380,22 @@ function renderDraftPane(): void {
   const controlFocused =
     activeId === 'draft-project-trigger' ||
     activeId === 'working-dir-chip' ||
+    activeId === 'draft-mic' ||
     activeId === 'draft-send';
   draftPane.replaceChildren(inner);
+  if (previousCaret !== null) {
+    const caret = Math.min(previousCaret, draftUi.promptElement.value.length);
+    draftUi.promptElement.setSelectionRange(caret, previousSelectionEnd ?? caret);
+  }
   if (promptFocused) {
     draftUi.promptElement.focus();
-    const end = draftUi.promptElement.value.length;
-    draftUi.promptElement.setSelectionRange(end, end);
   } else if (checkboxFocused) {
     draftPane.querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus();
   } else if (controlFocused) {
     draftPane.querySelector<HTMLElement>(`#${activeId}`)?.focus();
   }
   updateDraftSendState();
+  updateDraftVoiceUi();
   updateSlashMenu();
 }
 
@@ -3741,10 +3895,12 @@ function openSettingsPage(): void {
   projectEditor = null;
   renameEditor.close();
   footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
+  leaveSpeechVoiceInput();
   settingsPageOpen = true;
   focusAfterRender(`#settings-tab-${footprintState.activeTab}`);
   render(false);
   maybeStartFootprintScan();
+  refreshSpeechModelStatus();
 }
 
 function closeSettingsPage(): void {
@@ -3853,6 +4009,39 @@ function renderFootprintIfVisible(): void {
   if (settingsPageOpen && footprintState.activeTab === 'footprint') {
     renderSettingsPaneDom();
   }
+}
+
+function applySpeechModelStatus(status: SpeechModelStatus): void {
+  speechModelStatus = status;
+  renderSpeechIfVisible();
+  if (draftUi.draft !== null) {
+    renderDraftPane();
+  }
+}
+
+function renderSpeechIfVisible(): void {
+  if (settingsPageOpen && footprintState.activeTab === 'speech') {
+    renderSettingsPaneDom();
+  }
+}
+
+function refreshSpeechModelStatus(): void {
+  void window.pocockpit.getSpeechModelStatus().then(applySpeechModelStatus);
+}
+
+function startSpeechModelDownload(): void {
+  speechModelStatus = { state: 'downloading', percent: 0 };
+  renderSpeechIfVisible();
+  void window.pocockpit.startSpeechModelDownload({ modelId: SPEECH_MODEL_ID }).then(
+    (result) => {
+      if (!result.ok) {
+        refreshSpeechModelStatus();
+      }
+    },
+    () => {
+      refreshSpeechModelStatus();
+    },
+  );
 }
 
 function maybeStartFootprintScan(): void {
@@ -4001,12 +4190,19 @@ function renderSettingsPaneDom(): void {
         confirmRemove: confirmFootprintRemove,
       },
     },
+    speech: {
+      status: speechModelStatus,
+      actions: { download: startSpeechModelDownload },
+    },
     actions: {
       close: closeSettingsPage,
       selectTab: (tab: SettingsTabId): void => {
         footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });
         renderSettingsPaneDom();
         maybeStartFootprintScan();
+        if (tab === 'speech') {
+          refreshSpeechModelStatus();
+        }
       },
     },
   });
@@ -5295,6 +5491,9 @@ function restoreFocusRestore(restore: FocusRestore | null): void {
 
 function render(focusTerminal = true): void {
   const focusRestore = captureFocusRestore();
+  if (currentPaneMode() !== 'draft') {
+    leaveSpeechVoiceInput();
+  }
   const projection = computeProjection();
   renderRail(projection);
   renderSessionList(projection);
@@ -5487,6 +5686,7 @@ emptyNewSessionButton.addEventListener('click', () => {
 
 window.addEventListener('beforeunload', () => {
   void projectOverviewPane.flushPending();
+  void window.pocockpit.cancelSpeechVoiceInput();
 });
 
 window.pocockpit.onCatalogChanged(applyCatalog);
@@ -5497,3 +5697,6 @@ window.pocockpit.onRetroChanged(applyRetroSnapshot);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
 window.pocockpit.onSandboxChanged(applySandboxSnapshot);
 void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);
+window.pocockpit.onSpeechModelChanged(applySpeechModelStatus);
+window.pocockpit.onSpeechVoiceChanged(applySpeechVoiceStatus);
+refreshSpeechModelStatus();

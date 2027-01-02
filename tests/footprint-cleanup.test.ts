@@ -10,6 +10,7 @@ import type { FootprintAppTempOptions } from '../src/main/footprint-app-temp';
 import type { CommandResult, CommandRunner } from '../src/main/project-repos';
 import type { PodmanCommandResult } from '../src/main/sandbox-observation';
 import { FOOTPRINT_CLEANUP_REFUSED_ERROR } from '../src/shared/footprint';
+import { SPEECH_MODEL_DIRECTORY_NAME, SPEECH_MODEL_FILE_NAME } from '../src/shared/speech';
 import type { FootprintReport } from '../src/shared/footprint';
 import type { SandboxEnvironment } from '../src/shared/sandbox';
 
@@ -391,6 +392,8 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
       runtimeId,
       'sandbox-podman-image',
       'app-config',
+      'speech-model-dir',
+      'speech-model-file',
       'sandbox-dir-../escape',
       'sandbox-dir-Not_Valid',
     ]) {
@@ -399,6 +402,29 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
     }
     expect(existsSync(orphan)).toBe(true);
     expect(existsSync(runtime)).toBe(true);
+  });
+
+  it('refuses cleanup of the Speech Model rows and never offers them a command', async () => {
+    const harness = createHarness();
+    const whisperDir = path.join(harness.paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
+    writeBytes(modelFile, 640);
+    writeBytes(path.join(whisperDir, 'notes.txt'), 12);
+    const report = await harness.scan();
+    const appData = report.groups.find((group) => group.id === 'app-data')?.items ?? [];
+    const whisperRows = appData.filter(
+      (item) => item.id === 'speech-model-dir' || item.id === 'speech-model-file',
+    );
+    expect(whisperRows).toHaveLength(2);
+    expect(whisperRows.every((item) => item.status === 'info')).toBe(true);
+    expect(whisperRows.every((item) => item.command === undefined)).toBe(true);
+
+    for (const id of ['speech-model-dir', 'speech-model-file', 'app-config']) {
+      const result = await harness.scanner.remove([id]);
+      expect(result).toEqual({ ok: false, error: FOOTPRINT_CLEANUP_REFUSED_ERROR });
+    }
+    expect(existsSync(modelFile)).toBe(true);
+    expect(existsSync(path.join(whisperDir, 'notes.txt'))).toBe(true);
   });
 
   it('removes a stale agent temp dir but refuses a referenced one', async () => {

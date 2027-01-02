@@ -31,17 +31,28 @@ import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
 import { registerSandboxBridge } from './sandbox-bridge';
 import { createSandboxObserver, runPodman } from './sandbox-observation';
-import { createSandboxCoordinator, resolveSandboxHarnessPath } from './sandbox-start';
+import { resolveExecutablePath } from './executable-path';
+import { createSandboxCoordinator } from './sandbox-start';
 import type { SandboxStartSession } from './sandbox-start';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
+import { registerSpeechBridge } from './speech-bridge';
+import { createSpeechModelManager } from './speech-model';
+import { createSpeechVoiceController, resolveTranscriberPath } from './speech-voice';
+import { prepareVoiceTempDirectory } from './speech-temp';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
 import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
+import {
+  SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+  SPEECH_TRANSCRIBER_BINARY_NAME,
+  SPEECH_MODEL_DIRECTORY_NAME,
+  SPEECH_MODEL_FILE_NAME,
+} from '../shared/speech';
 import type { SandboxObserver } from './sandbox-observation';
 
 app.setName(APP_CONFIG.productName);
@@ -134,7 +145,7 @@ if (!hasSingleInstanceLock) {
       discover: discoverPiSessions,
     });
     const harnessPath = (): string | null =>
-      resolveSandboxHarnessPath([
+      resolveExecutablePath([
         join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
         join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
         join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
@@ -343,8 +354,44 @@ if (!hasSingleInstanceLock) {
         manager.notifyThemeChanged(mode);
       },
     });
+    const speechDirectory = join(userDataDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const speechManager = createSpeechModelManager({
+      modelDirectory: speechDirectory,
+    });
+    const speechVoice = createSpeechVoiceController({
+      modelPath: join(speechDirectory, SPEECH_MODEL_FILE_NAME),
+      transcriberPath: resolveTranscriberPath([
+        join(
+          app.getAppPath(),
+          'assets',
+          SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+          SPEECH_TRANSCRIBER_BINARY_NAME,
+        ),
+        join(
+          process.resourcesPath,
+          'assets',
+          SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+          SPEECH_TRANSCRIBER_BINARY_NAME,
+        ),
+      ]),
+      temporaryDirectory: prepareVoiceTempDirectory(tmpdir()),
+    });
+    const speechBridge = registerSpeechBridge(
+      ipcMain,
+      () => mainWindow,
+      speechManager,
+      speechVoice,
+    );
+    void speechManager.initialize().catch((error: unknown) => {
+      console.error('[pocockpit] failed to verify the Speech Model:', error);
+    });
     registerShutdownHook(async () => {
-      await Promise.all([manager.shutdown(), sandboxCoordinator.stopOwnedSandboxes()]);
+      await Promise.all([
+        manager.shutdown(),
+        sandboxCoordinator.stopOwnedSandboxes(),
+        speechManager.shutdown(),
+        speechVoice.shutdown(),
+      ]);
       await attachments.flush();
     });
     registerShutdownHook(() => {
@@ -352,6 +399,7 @@ if (!hasSingleInstanceLock) {
       conversationBridge.dispose();
       retroBridge.dispose();
       themeBridge.dispose();
+      speechBridge.dispose();
       footprintBridge.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();
@@ -371,6 +419,10 @@ if (!hasSingleInstanceLock) {
     });
     window.on('closed', () => {
       mainWindow = null;
+      void speechVoice.cancel();
+    });
+    window.webContents.on('did-start-navigation', () => {
+      void speechVoice.cancel();
     });
 
     void sessionStore.refresh().then(

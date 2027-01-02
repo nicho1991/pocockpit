@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { accessSync, constants as fsConstants, statSync } from 'node:fs';
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 
 import type {
@@ -136,27 +136,6 @@ interface ActiveTermination {
   timer: unknown;
   lastLine: string | null;
   resolve: (result: SandboxTerminateResult) => void;
-}
-
-function isExecutableFile(path: string): boolean {
-  try {
-    accessSync(path, fsConstants.X_OK);
-    return statSync(path).isFile();
-  } catch {
-    return false;
-  }
-}
-
-export function resolveSandboxHarnessPath(
-  candidates: readonly string[],
-  executable: (path: string) => boolean = isExecutableFile,
-): string | null {
-  for (const candidate of candidates) {
-    if (candidate.length > 0 && executable(candidate)) {
-      return candidate;
-    }
-  }
-  return null;
 }
 
 function defaultDirExists(path: string): boolean {

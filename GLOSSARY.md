@@ -177,7 +177,7 @@ The left rail that groups **Sessions** under their **Projects** plus a virtual *
 _Avoid_: explorer, panel, nav
 
 **Settings**:
-The full main-pane page opened from the project rail gear for app-wide preferences, with its own tab bar styled like the main tabs (`General | Appearance | Skills | Footprint`) and a Close action that returns to the previous view.
+The full main-pane page opened from the project rail gear for app-wide preferences, with its own tab bar styled like the main tabs (`General | Appearance | Skills | Speech-to-Text | Footprint`) and a Close action that returns to the previous view.
 _Avoid_: settings modal, settings dialog, settings panel
 
 **Footprint**:
@@ -187,6 +187,26 @@ _Avoid_: workspace health, computer health
 **Footprint Tab**:
 The **Settings** tab showing the **Footprint** grouped into App data, Sandboxes, Temp & agent scratch, and Repos, with a Refresh action and cleanup actions for stale or orphan items.
 _Avoid_: health tab, storage tab, cleanup tab
+
+**Speech-to-Text Tab**:
+The **Settings** tab showing the **Speech Model**'s identity, language, location and download state, with a Download action when the model is missing.
+_Avoid_: voice settings, STT tab, dictation settings
+
+**Voice Input**:
+The Pocockpit capability that turns speech recorded from the microphone into a **Dictation** inserted into a composer, offered through the microphone button and the **Speech-to-Text Tab** of **Settings**.
+_Avoid_: dictation feature, speech mode, microphone feature
+
+**Dictation**:
+The text produced from one recording by **Voice Input**, inserted into the composer as ordinary prompt text.
+_Avoid_: transcript, transcription, voice text
+
+**Speech Model**:
+The local speech-recognition model **Voice Input** uses to produce a **Dictation**, managed in the **Speech-to-Text Tab** and reported in the **Footprint** as an App-owned item.
+_Avoid_: whisper model, STT engine, engine
+
+**Speech Transcriber**:
+The bundled local executable (`assets/whisper/whisper-cli`) that **Voice Input** runs against the **Speech Model** and a recording to produce a **Dictation**.
+_Avoid_: engine, STT engine, whisper binary
 
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.

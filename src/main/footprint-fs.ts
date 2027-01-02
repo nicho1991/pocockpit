@@ -69,17 +69,17 @@ export function safeSizeOf(fileSystem: Pick<FootprintFsReader, 'sizeOf'>, path: 
 export function directorySizeExcluding(
   fileSystem: FootprintFsFileReader,
   directory: string,
-  excludedPath: string | null,
+  excludedPaths: readonly string[],
 ): number {
-  const excluded = excludedPath === null ? null : resolve(excludedPath);
+  const excluded = new Set(excludedPaths.map((path) => resolve(path)));
   let total = 0;
   for (const entry of listEntries(fileSystem, directory)) {
     const target = join(directory, entry);
-    if (excluded !== null && resolve(target) === excluded) {
+    if (excluded.has(resolve(target))) {
       continue;
     }
     if (safeIsDirectory(fileSystem, target)) {
-      total += directorySizeExcluding(fileSystem, target, excludedPath);
+      total += directorySizeExcluding(fileSystem, target, excludedPaths);
     } else {
       total += safeSizeOf(fileSystem, target);
     }

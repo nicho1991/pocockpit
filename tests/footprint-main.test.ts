@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -13,6 +13,7 @@ import type {
 import type { PodmanCommandResult, PodmanRunner } from '../src/main/sandbox-observation';
 import { footprintGroupStats, footprintReportTotals } from '../src/shared/footprint';
 import type { FootprintItem, FootprintReport } from '../src/shared/footprint';
+import { SPEECH_MODEL_DIRECTORY_NAME, SPEECH_MODEL_FILE_NAME } from '../src/shared/speech';
 import type { SandboxEnvironment } from '../src/shared/sandbox';
 
 const cleanups: (() => void)[] = [];
@@ -35,6 +36,38 @@ function tempDir(prefix: string): string {
 function writeFile(filePath: string, bytes: number): void {
   mkdirSync(path.dirname(filePath), { recursive: true });
   writeFileSync(filePath, Buffer.alloc(bytes, 1));
+}
+
+function isDirectorySync(target: string): boolean {
+  try {
+    return lstatSync(target).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+function isFileSync(target: string): boolean {
+  try {
+    return lstatSync(target).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function sizeOfSync(target: string): number {
+  try {
+    const stats = lstatSync(target);
+    if (stats.isDirectory()) {
+      let total = 0;
+      for (const entry of readdirSync(target)) {
+        total += sizeOfSync(path.join(target, entry));
+      }
+      return total;
+    }
+    return stats.size;
+  } catch {
+    return 0;
+  }
 }
 
 function setupHome(): { home: string; paths: FootprintPaths; appTemp: FootprintAppTempOptions } {
@@ -520,6 +553,127 @@ describe('Footprint main scanner: App data rules', () => {
     expect(item?.command).toBeUndefined();
     expect(tempItems(report)).toEqual([]);
     expect(appData(report).every((entry) => entry.status !== 'safe')).toBe(true);
+  });
+
+  it('lists the Speech Model directory and file as App-owned info with settled metas', async () => {
+    const { paths } = setupHome();
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
+    writeFile(path.join(paths.appConfigDir, 'other.bin'), 28);
+    writeFile(modelFile, 1000);
+    writeFile(path.join(whisperDir, 'notes.txt'), 20);
+
+    const report = await scanReport({ paths });
+
+    expect(appData(report)).toEqual([
+      {
+        id: 'app-config',
+        path: '~/.config/pocockpit',
+        meta: 'App config and state directory',
+        size: 28,
+        status: 'info',
+        statusLabel: 'App-owned',
+      },
+      {
+        id: 'speech-model-dir',
+        path: '~/.config/pocockpit/whisper',
+        meta: 'App-owned · model folder',
+        size: 20,
+        status: 'info',
+        statusLabel: 'App-owned',
+      },
+      {
+        id: 'speech-model-file',
+        path: '~/.config/pocockpit/whisper/ggml-base.en.bin',
+        meta: 'Speech Model · base.en · App-owned',
+        size: 1000,
+        status: 'info',
+        statusLabel: 'App-owned',
+      },
+    ]);
+    expect(itemById(report, 'speech-model-dir')?.command).toBeUndefined();
+    expect(itemById(report, 'speech-model-file')?.command).toBeUndefined();
+    expect(footprintGroupStats(report, 'app-data')).toEqual({
+      count: 3,
+      bytes: 1048,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 0,
+    });
+  });
+
+  it('reports the Speech Model size once in the App data total without double counting', async () => {
+    const { paths } = setupHome();
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    writeFile(path.join(whisperDir, SPEECH_MODEL_FILE_NAME), 100_000);
+
+    const report = await scanReport({ paths });
+
+    expect(itemById(report, 'app-config')).toMatchObject({ size: 0 });
+    expect(itemById(report, 'speech-model-file')).toMatchObject({ size: 100_000 });
+    expect(footprintGroupStats(report, 'app-data').bytes).toBe(100_000);
+  });
+
+  it('lists only the whisper directory row when the model file is absent', async () => {
+    const { paths } = setupHome();
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    writeFile(path.join(whisperDir, `${SPEECH_MODEL_FILE_NAME}.part`), 512);
+
+    const report = await scanReport({ paths });
+
+    expect(appData(report).map((item) => item.id)).toEqual(['app-config', 'speech-model-dir']);
+    expect(itemById(report, 'speech-model-dir')).toMatchObject({
+      path: '~/.config/pocockpit/whisper',
+      meta: 'App-owned · model folder',
+      size: 512,
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
+    expect(itemById(report, 'app-config')).toMatchObject({ size: 0 });
+  });
+
+  it('omits both whisper rows when the whisper directory is absent', async () => {
+    const { paths } = setupHome();
+    writeFile(path.join(paths.appConfigDir, 'other.bin'), 28);
+
+    const report = await scanReport({ paths });
+
+    expect(appData(report).map((item) => item.id)).toEqual(['app-config']);
+    expect(itemById(report, 'app-config')).toMatchObject({ size: 28 });
+  });
+
+  it('reports the model file row without the directory row when only the file is present', async () => {
+    const { paths } = setupHome();
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
+    writeFile(modelFile, 900);
+    const hidingFs: FootprintFileSystem = {
+      listDirectory: (target) => {
+        try {
+          return readdirSync(target);
+        } catch {
+          return [];
+        }
+      },
+      isDirectory: (target) =>
+        path.resolve(target) !== path.resolve(whisperDir) && isDirectorySync(target),
+      isFile: (target) => isFileSync(target),
+      sizeOf: (target) => sizeOfSync(target),
+      removeTree: () => {
+        throw new Error('remove should not be called');
+      },
+    };
+
+    const report = await scanReport({ paths, fileSystem: hidingFs });
+
+    expect(appData(report).map((item) => item.id)).toEqual(['app-config', 'speech-model-file']);
+    expect(itemById(report, 'speech-model-file')).toMatchObject({
+      path: '~/.config/pocockpit/whisper/ggml-base.en.bin',
+      meta: 'Speech Model · base.en · App-owned',
+      size: 900,
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
   });
 
   it('omits absent App data paths and tolerates failing directory reads', async () => {

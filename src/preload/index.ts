@@ -53,6 +53,11 @@ import {
   parseSandboxTerminateResult,
   parseSaveProjectNoteRequest,
   parseSessionArtifact,
+  parseSpeechModelDownloadRequest,
+  parseSpeechModelDownloadResult,
+  parseSpeechModelStatus,
+  parseSpeechVoiceResult,
+  parseSpeechVoiceStatus,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -92,14 +97,32 @@ import type {
   RetroSubmitResult,
   SandboxStartResult,
   SandboxTerminateRequest,
+  SpeechModelDownloadRequest,
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+  SpeechVoiceResult,
   SandboxTerminateResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
+import {
+  EMPTY_SPEECH_MODEL_STATUS,
+  SPEECH_MODEL_DOWNLOAD_FAILED_ERROR,
+  SPEECH_VOICE_FAILED_ERROR,
+} from '../shared/speech';
 import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
+
+async function invokeVoiceChannel(channel: string): Promise<SpeechVoiceResult> {
+  try {
+    const payload: unknown = await ipcRenderer.invoke(channel);
+    return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+  } catch {
+    return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+  }
+}
 
 const bridge: PocockpitBridge = {
   sendTerminalInput(sessionId: string, data: string): void {
@@ -735,6 +758,58 @@ const bridge: PocockpitBridge = {
     } catch {
       return { ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR };
     }
+  },
+  async getSpeechModelStatus(): Promise<SpeechModelStatus> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechModelStatus);
+      return parseSpeechModelStatus(payload) ?? EMPTY_SPEECH_MODEL_STATUS;
+    } catch {
+      return EMPTY_SPEECH_MODEL_STATUS;
+    }
+  },
+  async startSpeechModelDownload(
+    request: SpeechModelDownloadRequest,
+  ): Promise<SpeechModelDownloadResult> {
+    const parsed = parseSpeechModelDownloadRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Speech Model download request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechModelDownload, parsed);
+      return (
+        parseSpeechModelDownloadResult(payload) ?? {
+          ok: false,
+          error: SPEECH_MODEL_DOWNLOAD_FAILED_ERROR,
+        }
+      );
+    } catch {
+      return { ok: false, error: SPEECH_MODEL_DOWNLOAD_FAILED_ERROR };
+    }
+  },
+  onSpeechModelChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.speechModelChanged, (_event, payload: unknown) => {
+      const status = parseSpeechModelStatus(payload);
+      if (status !== null) {
+        listener(status);
+      }
+    });
+  },
+  startSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceStart);
+  },
+  stopSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceStop);
+  },
+  cancelSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceCancel);
+  },
+  onSpeechVoiceChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.speechVoiceChanged, (_event, payload: unknown) => {
+      const status = parseSpeechVoiceStatus(payload);
+      if (status !== null) {
+        listener(status);
+      }
+    });
   },
 };
 
