@@ -81,6 +81,7 @@ export interface ConversationComposerModel {
   readonly mode: ConversationComposerMode;
   readonly value: string;
   readonly slashMenu: ConversationSlashMenuModel | null;
+  readonly disabled?: boolean;
 }
 
 export interface ConversationQueueModel {
@@ -110,6 +111,7 @@ export interface ConversationViewModelInput {
   readonly generating?: boolean | undefined;
   readonly queue?: SessionQueueState | undefined;
   readonly steeringSent?: boolean | undefined;
+  readonly booting?: boolean | undefined;
   readonly composerDraft?: string | undefined;
   readonly slashMenu?: ConversationSlashMenuModel | null | undefined;
 }
@@ -281,6 +283,15 @@ function buildMeter(meter: ConversationMeter | null): ConversationMeterText | nu
   return meter === null ? null : formatConversationMeter(meter);
 }
 
+export function conversationComposerBooting(
+  session: { readonly booting?: boolean; readonly error?: string } | undefined,
+): boolean {
+  if (session?.booting !== true) {
+    return false;
+  }
+  return session.error === undefined || session.error.length === 0;
+}
+
 export function buildConversationViewModel(
   input: ConversationViewModelInput,
 ): ConversationViewModel {
@@ -301,15 +312,24 @@ export function buildConversationViewModel(
         ? 'retro'
         : null;
   const composer: ConversationComposerModel | null =
-    pendingKind === null
-      ? {
-          placeholder: CONVERSATION_COPY.composerPlaceholder,
-          hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
-          mode: working ? 'queue-steer' : 'send',
-          value: input.composerDraft ?? '',
-          slashMenu: input.slashMenu ?? null,
-        }
-      : null;
+    pendingKind !== null
+      ? null
+      : input.booting === true
+        ? {
+            placeholder: CONVERSATION_COPY.bootingPlaceholder,
+            hint: '',
+            mode: 'send',
+            value: input.composerDraft ?? '',
+            slashMenu: null,
+            disabled: true,
+          }
+        : {
+            placeholder: CONVERSATION_COPY.composerPlaceholder,
+            hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
+            mode: working ? 'queue-steer' : 'send',
+            value: input.composerDraft ?? '',
+            slashMenu: input.slashMenu ?? null,
+          };
   return {
     sessionId: snapshot.sessionId,
     state,

@@ -375,6 +375,7 @@ if (!hasSingleInstanceLock) {
 
     void sessionStore.refresh().then(
       () => {
+        manager.restoreFocusedSession();
         catalogBridge.notifyCatalogChanged();
       },
       (error: unknown) => {

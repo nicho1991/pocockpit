@@ -1030,6 +1030,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     modifiedAt: string;
     archived: boolean;
     running?: boolean;
+    booting?: boolean;
     generating?: boolean;
     unread?: boolean;
     queue?: SessionQueueState;
@@ -1045,7 +1046,7 @@ function parseSessionSummary(value: unknown): SessionSummary | null {
     modifiedAt,
     archived,
   };
-  for (const flag of ['running', 'generating', 'unread'] as const) {
+  for (const flag of ['running', 'booting', 'generating', 'unread'] as const) {
     const raw = record[flag];
     if (raw !== undefined) {
       if (typeof raw !== 'boolean') {

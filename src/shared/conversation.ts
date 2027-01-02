@@ -130,6 +130,7 @@ export const CONVERSATION_COPY = {
   emptyBody:
     'Messages you and the agent write will show up here. The agent\u2019s work still runs in Terminal.',
   composerPlaceholder: 'Describe what should happen next…',
+  bootingPlaceholder: 'Booting Session…',
   pendingQuestionnaireHeader: 'Pending Questionnaire',
   pendingRetroHeader: 'Pending Retro',
   answerInFeedback: 'Answer in Feedback',

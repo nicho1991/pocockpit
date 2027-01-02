@@ -14,6 +14,7 @@ export interface SessionSummary {
   readonly modifiedAt: string;
   readonly archived: boolean;
   readonly running?: boolean;
+  readonly booting?: boolean;
   readonly generating?: boolean;
   readonly unread?: boolean;
   readonly queue?: SessionQueueState;

@@ -142,6 +142,7 @@ export interface SessionManagerOptions {
 export interface SessionManager {
   snapshot(): SessionCatalog;
   focusSession(sessionId: string): boolean;
+  restoreFocusedSession(): boolean;
   prepareDraft(
     workingDirectory: string | null,
     targetProjectId?: string | null,
@@ -350,7 +351,12 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return {
       ...session,
       ...(runtime !== undefined
-        ? { running: true, generating: runtime.generating, queue: runtime.queue }
+        ? {
+            running: true,
+            generating: runtime.generating,
+            queue: runtime.queue,
+            ...(runtime.readySettled ? {} : { booting: true }),
+          }
         : {}),
       ...(pendingQuestionnaire !== null ? { pendingQuestionnaire } : {}),
       ...(pendingRetro !== null ? { pendingRetro } : {}),
@@ -629,6 +635,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (isCurrent() && message.sessionFile !== undefined && !runtime.readySettled) {
           runtime.readySettled = true;
           runtime.resolveReady(message.sessionFile);
+          notifyCatalog();
         }
         return;
       }
@@ -1090,6 +1097,14 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     return true;
   };
 
+  const restoreFocusedSession = (): boolean => {
+    const focusedSessionId = store.snapshot().focusedSessionId;
+    if (focusedSessionId === null) {
+      return false;
+    }
+    return focusSession(focusedSessionId);
+  };
+
   type QuestionnaireResolutionRequest =
     | {
         readonly outcome: 'Answered';
@@ -1453,6 +1468,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   return {
     snapshot,
     focusSession,
+    restoreFocusedSession,
     async prepareDraft(
       workingDirectory: string | null,
       targetProjectId?: string | null,
