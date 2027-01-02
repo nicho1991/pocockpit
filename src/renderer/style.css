@@ -33,6 +33,15 @@
   --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
   --scrim: rgba(6, 8, 12, 0.62);
   --shadow: rgba(0, 0, 0, 0.5);
+  --human-bg: color-mix(in srgb, var(--accent) 13%, transparent);
+  --human-border: color-mix(in srgb, var(--accent) 28%, transparent);
+  --code-bg: color-mix(in srgb, var(--text) 7%, transparent);
+  --code-border: color-mix(in srgb, var(--text) 10%, transparent);
+  --role-accent-tint: color-mix(in srgb, var(--accent) 12%, transparent);
+  --role-success-tint: color-mix(in srgb, var(--green) 13%, transparent);
+  --role-warning-tint: color-mix(in srgb, var(--amber) 13%, transparent);
+  --role-danger-tint: color-mix(in srgb, var(--red) 13%, transparent);
+  --role-muted-tint: color-mix(in srgb, var(--text-muted) 10%, transparent);
 }
 
 /* Mirrors the shared light palette for first paint before the renderer applies the theme. */
@@ -68,6 +77,15 @@
     --term-cyan: #0e7490;
     --scrim: rgba(30, 36, 46, 0.42);
     --shadow: rgba(0, 0, 0, 0.28);
+    --human-bg: color-mix(in srgb, var(--accent) 10%, transparent);
+    --human-border: color-mix(in srgb, var(--accent) 22%, transparent);
+    --code-bg: color-mix(in srgb, var(--text) 5%, transparent);
+    --code-border: color-mix(in srgb, var(--text) 10%, transparent);
+    --role-accent-tint: color-mix(in srgb, var(--accent) 10%, transparent);
+    --role-success-tint: color-mix(in srgb, var(--green) 10%, transparent);
+    --role-warning-tint: color-mix(in srgb, var(--amber) 12%, transparent);
+    --role-danger-tint: color-mix(in srgb, var(--red) 9%, transparent);
+    --role-muted-tint: color-mix(in srgb, var(--text-muted) 9%, transparent);
   }
 }
 
@@ -5561,36 +5579,46 @@ button.sbx-session-prefix {
 
 .conversation-row {
   display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
 }
 
 .conversation-row.right {
-  justify-content: flex-end;
+  align-items: flex-end;
 }
 
 .conversation-bubble {
   max-width: 86%;
-  padding: 8px 12px 9px;
+  padding: 9px 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-2);
+  font-size: 13px;
+  line-height: 1.52;
+  overflow-wrap: anywhere;
 }
 
 .conversation-bubble.human {
   max-width: 78%;
-  border-color: var(--accent);
-  background: var(--selected);
+  border-color: var(--human-border);
+  background: var(--human-bg);
 }
 
 .conversation-who {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin-bottom: 3px;
+  padding: 0 2px;
   color: var(--text-muted);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+.conversation-who-label {
+  font-weight: 600;
 }
 
 .conversation-who-dot {
@@ -5602,21 +5630,117 @@ button.sbx-session-prefix {
 }
 
 .conversation-time {
-  margin-left: auto;
   font-family: var(--mono);
   font-size: 10px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
+  opacity: 0.85;
 }
 
 .conversation-text {
   margin: 0;
   color: var(--text);
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.52;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.conversation-md-paragraph {
+  margin: 0 0 8px;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+}
+
+.conversation-md-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.conversation-md-list {
+  margin: 4px 0 8px;
+  padding-left: 1.35em;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+}
+
+.conversation-md-list:last-child {
+  margin-bottom: 0;
+}
+
+.conversation-md-bullet-list {
+  list-style: disc;
+}
+
+.conversation-md-number-list {
+  list-style: decimal;
+}
+
+.conversation-md-list li + li {
+  margin-top: 2px;
+}
+
+.conversation-md-list li::marker {
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+
+.conversation-md-bold {
+  font-weight: 600;
+}
+
+.conversation-md-italic {
+  font-style: italic;
+}
+
+.conversation-md-code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  line-height: 1.3;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.conversation-md-role {
+  padding: 0 3px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+.conversation-role-accent {
+  color: var(--accent);
+  background: var(--role-accent-tint);
+}
+
+.conversation-role-success {
+  color: var(--green);
+  background: var(--role-success-tint);
+}
+
+.conversation-role-warning {
+  color: var(--amber);
+  background: var(--role-warning-tint);
+}
+
+.conversation-role-danger {
+  color: var(--red);
+  background: var(--role-danger-tint);
+}
+
+.conversation-role-muted {
+  color: var(--text-muted);
+  background: var(--role-muted-tint);
+  font-family: var(--mono);
+  font-size: 0.92em;
 }
 
 .conversation-silent {

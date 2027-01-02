@@ -1,5 +1,6 @@
 import { CONVERSATION_COPY } from '../shared/conversation';
 import type { DraftCommand } from '../shared/draft-command';
+import type { FormattedBlock, FormattedInlineSpan } from '../shared/formatted-conversation';
 import type { QueueKind } from '../shared/queue';
 import { createButton, createElement } from './dom';
 import { resizeComposerPrompt } from './composer-prompt';
@@ -52,23 +53,90 @@ function buildLegacy(legacy: ConversationLegacyModel): HTMLElement {
   return block;
 }
 
+function buildFormattedInline(spans: readonly FormattedInlineSpan[]): HTMLElement[] {
+  const nodes: HTMLElement[] = [];
+  for (const span of spans) {
+    switch (span.kind) {
+      case 'text': {
+        nodes.push(createElement('span', 'conversation-md-text', span.text));
+        break;
+      }
+      case 'lineBreak': {
+        nodes.push(createElement('br'));
+        break;
+      }
+      case 'bold': {
+        nodes.push(createElement('strong', 'conversation-md-bold', span.text));
+        break;
+      }
+      case 'italic': {
+        nodes.push(createElement('em', 'conversation-md-italic', span.text));
+        break;
+      }
+      case 'code': {
+        nodes.push(createElement('code', 'conversation-md-code', span.text));
+        break;
+      }
+      case 'role': {
+        const role = createElement(
+          'span',
+          `conversation-md-role conversation-role-${span.role}`,
+          span.text,
+        );
+        role.dataset['role'] = span.role;
+        nodes.push(role);
+        break;
+      }
+    }
+  }
+  return nodes;
+}
+
+function buildFormattedBlocks(blocks: readonly FormattedBlock[]): HTMLElement[] {
+  const nodes: HTMLElement[] = [];
+  for (const block of blocks) {
+    if (block.kind === 'paragraph') {
+      const paragraph = createElement('p', 'conversation-md-paragraph');
+      paragraph.append(...buildFormattedInline(block.spans));
+      nodes.push(paragraph);
+      continue;
+    }
+    const list =
+      block.kind === 'bulletList'
+        ? createElement('ul', 'conversation-md-list conversation-md-bullet-list')
+        : createElement('ol', 'conversation-md-list conversation-md-number-list');
+    for (const item of block.items) {
+      const entry = createElement('li');
+      entry.append(...buildFormattedInline(item));
+      list.append(entry);
+    }
+    nodes.push(list);
+  }
+  return nodes;
+}
+
 function buildMessage(item: ConversationViewItem): HTMLElement {
   const right = item.kind === 'humanMessage';
-  const row = createElement('div', `conversation-row${right ? ' right' : ''}`);
+  const row = createElement('article', `conversation-row${right ? ' right' : ''}`);
   row.dataset['kind'] = item.kind;
-  const bubble = createElement('div', `conversation-bubble ${right ? 'human' : 'agent'}`);
-  const who = createElement('div', 'conversation-who');
-  if (!right) {
-    const dot = createElement('span', 'conversation-who-dot');
-    dot.setAttribute('aria-hidden', 'true');
-    who.append(dot);
+  if (item.ariaLabel !== null) {
+    row.setAttribute('aria-label', item.ariaLabel);
   }
+  const who = createElement('div', 'conversation-who');
+  const dot = createElement('span', 'conversation-who-dot');
+  dot.setAttribute('aria-hidden', 'true');
+  who.append(dot);
   who.append(createElement('span', 'conversation-who-label', item.label ?? ''));
   if (item.timestamp !== null) {
     who.append(createElement('span', 'conversation-time', item.timestamp));
   }
-  bubble.append(who, createElement('p', 'conversation-text', item.text));
-  row.append(bubble);
+  const bubble = createElement('div', `conversation-bubble ${right ? 'human' : 'agent'}`);
+  if (item.blocks !== null) {
+    bubble.append(...buildFormattedBlocks(item.blocks));
+  } else {
+    bubble.append(createElement('p', 'conversation-text', item.text));
+  }
+  row.append(who, bubble);
   return row;
 }
 
@@ -367,7 +435,7 @@ function threadSignature(view: ConversationViewModel): string {
   const items = view.items
     .map(
       (item) =>
-        `${item.kind}:${item.id}:${item.queued === true ? 'queued' : 'active'}:${item.meta ?? ''}:${item.text}`,
+        `${item.kind}:${item.id}:${item.queued === true ? 'queued' : 'active'}:${item.meta ?? ''}:${item.blocks === null ? 'plain' : 'formatted'}:${item.text}`,
     )
     .join('|');
   return `${view.state}|${view.working ? 'working' : 'idle'}|${items}|${String(
