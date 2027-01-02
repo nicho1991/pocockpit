@@ -188,6 +188,18 @@ _Avoid_: workspace health, computer health
 The **Settings** tab showing the **Footprint** grouped into App data, Sandboxes, Temp & agent scratch, and Repos, with a Refresh action and cleanup actions for stale or orphan items.
 _Avoid_: health tab, storage tab, cleanup tab
 
+**Voice Input**:
+The Pocockpit capability that turns speech recorded from the microphone into a **Dictation** inserted into a composer, offered through the microphone button and the Speech-to-Text tab of **Settings**.
+_Avoid_: dictation feature, speech mode, microphone feature
+
+**Dictation**:
+The text produced from one recording by **Voice Input**, inserted into the composer as ordinary prompt text.
+_Avoid_: transcript, transcription, voice text
+
+**Speech Model**:
+The local speech-recognition model **Voice Input** uses to produce a **Dictation**, downloaded once into app data and reported as an App-owned item in the **Footprint**.
+_Avoid_: whisper model, STT engine, engine
+
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
 _Avoid_: kde-sandbox, session runner
