@@ -136,6 +136,14 @@ _Avoid_: chat tab, transcript tab, messages tab
 One human- or agent-authored message in a **Conversation**, written deliberately for the human rather than derived from the **Session**'s raw output. Ordinary assistant text is not a **Conversation Message**.
 _Avoid_: chat message, agent reply, bot message
 
+**Formatted Conversation Message**:
+An agent-authored **Conversation Message** written with the constrained formatting subset and stored with a format marker, so it renders formatted. A **Conversation Message** without that marker — older agent records, every human-authored message, legacy transcript entries, resolved status lines, pending cards and silent-turn system lines — stays plain.
+_Avoid_: rich message, markdown message, styled message
+
+**Semantic Colour Role**:
+One of a fixed set of meaning-carrying colour cues an agent may apply to text in a **Formatted Conversation Message**, mapped onto existing theme tokens so it stays legible in both dark and light themes. A **Semantic Colour Role** names intent, never an arbitrary colour.
+_Avoid_: colour name, highlight colour
+
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session

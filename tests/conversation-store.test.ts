@@ -147,7 +147,23 @@ describe('createConversationStore appendMessage', () => {
     const raw = readRawState(harness.statePath);
     expect(raw['conversations']).toEqual({
       version: CONVERSATIONS_STATE_VERSION,
-      sessions: { s1: [human, agent] },
+      sessions: {
+        s1: [
+          {
+            id: human?.id,
+            kind: 'humanMessage',
+            text: 'Fix the sidebar counts.',
+            createdAt: CREATED_AT,
+          },
+          {
+            id: agent?.id,
+            kind: 'agentMessage',
+            text: 'Counts fixed.',
+            createdAt: NEXT_AT,
+            format: 'formatted',
+          },
+        ],
+      },
     });
 
     const snapshot = harness.store.snapshot('s1');
@@ -166,6 +182,36 @@ describe('createConversationStore appendMessage', () => {
     const reloaded = harness.reload();
     expect(reloaded.records('s1')).toEqual([human, agent]);
     expect(reloaded.snapshot('s1').entries).toEqual([human, agent]);
+  });
+
+  it('marks new agent-authored records as formatted while human records stay plain', () => {
+    const harness = createHarness({ now: CREATED_AT });
+
+    const human = harness.store.appendMessage('s1', { kind: 'humanMessage', text: 'Hello' });
+    const agent = harness.store.appendMessage('s1', {
+      kind: 'agentMessage',
+      text: '**Done** with `npm run check`.',
+    });
+
+    expect(human).not.toHaveProperty('format');
+    expect(agent).toMatchObject({ kind: 'agentMessage', format: 'formatted' });
+    expect(readRawState(harness.statePath)['conversations']).toEqual({
+      version: CONVERSATIONS_STATE_VERSION,
+      sessions: {
+        s1: [
+          { id: human?.id, kind: 'humanMessage', text: 'Hello', createdAt: CREATED_AT },
+          {
+            id: agent?.id,
+            kind: 'agentMessage',
+            text: '**Done** with `npm run check`.',
+            createdAt: CREATED_AT,
+            format: 'formatted',
+          },
+        ],
+      },
+    });
+    expect(harness.store.snapshot('s1').entries).toEqual([human, agent]);
+    expect(harness.reload().records('s1')).toEqual([human, agent]);
   });
 
   it('ignores blank messages and does not emit or persist', () => {

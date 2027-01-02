@@ -621,6 +621,14 @@ describe('parseWorkerToMainMessage', () => {
     expect(
       parseWorkerToMainMessage({ type: 'conversation-message', record: agentMessage }),
     ).toEqual({ type: 'conversation-message', record: agentMessage });
+    const formattedAgentMessage = {
+      ...agentMessage,
+      text: '**Working** on it.',
+      format: 'formatted' as const,
+    };
+    expect(
+      parseWorkerToMainMessage({ type: 'conversation-message', record: formattedAgentMessage }),
+    ).toEqual({ type: 'conversation-message', record: formattedAgentMessage });
     const silentTurn = {
       id: 'm-2',
       kind: 'silentTurn' as const,

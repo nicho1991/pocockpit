@@ -20,6 +20,10 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
+  [
+    'src/shared/formatted-conversation.ts:formatConversationEntry',
+    'the Conversation renderer consumes it in the rich-rendering slice; tests assert the plain vs formatted contract',
+  ],
 ]);
 
 function listSourceFiles(directory) {

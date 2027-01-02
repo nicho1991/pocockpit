@@ -434,6 +434,25 @@ describe('talk pi extension', () => {
     expect(note).toContain('terminal tui');
   });
 
+  it('teaches the constrained Markdown subset and semantic colour roles', () => {
+    const tool = createTalkTool({
+      requestMessage: () => undefined,
+      requestQuestionnaire: () => Promise.resolve(ANSWERED_RECORD),
+    });
+    for (const teaching of [guidanceText(tool), TALK_HARNESS_NOTE.toLowerCase()]) {
+      expect(teaching).toContain('paragraph');
+      expect(teaching).toContain('bullet');
+      expect(teaching).toContain('numbered');
+      expect(teaching).toContain('**bold**');
+      expect(teaching).toContain('*italic*');
+      expect(teaching).toContain('`inline code`');
+      expect(teaching).toContain('{role}text{/role}');
+      for (const role of ['accent', 'success', 'warning', 'danger', 'muted']) {
+        expect(teaching).toContain(role);
+      }
+    }
+  });
+
   it('validates talk inputs through validateTalkParams', () => {
     const tool = createTalkTool({
       requestMessage: () => undefined,
