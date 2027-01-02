@@ -286,8 +286,28 @@ button { color: inherit; }
 .filter-input:focus { border-color: var(--accent); box-shadow: 0 0 0 2px var(--selected); }
 .result-summary { font-size: 11.5px; color: var(--text-muted); white-space: nowrap; }
 
-.toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; flex-wrap: wrap; }
 .toolbar .filter-input { max-width: 360px; }
+.toolbar .result-summary { margin-left: auto; }
+
+.order-toggle { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.order-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.order-btn {
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.order-btn:hover { color: var(--text); border-color: var(--border-strong); }
+.order-btn.is-active { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); }
+.ms-index .order-toggle { margin: 8px 0 2px; }
+.ms-index .order-label { width: 100%; }
+.summary-meta .order-toggle { margin-top: 4px; }
 
 .settings-section { margin-top: 22px; }
 .settings-section:first-of-type { margin-top: 0; }
@@ -1032,6 +1052,7 @@ button { color: inherit; }
     scene: 'settings',
     disabled: new Set(['grill-with-docs', 'wizard', 'deepco-setup']),
     filter: '',
+    order: 'skills',
     selectedSetting: 'skill:grilling',
     draftText: '/',
     draftSelected: 0,
@@ -1113,6 +1134,15 @@ button { color: inherit; }
     return '<input class="filter-input" type="search" data-filter data-focus-key="filter" placeholder="Filter skills and commands…" aria-label="Filter skills and commands" value="' + escapeHtml(state.filter) + '" autocomplete="off" spellcheck="false">';
   }
 
+  function orderToggleHtml() {
+    const skillsFirst = state.order !== 'commands';
+    return '<div class="order-toggle" role="group" aria-label="Order of Skills and Commands">' +
+      '<span class="order-label">Show first</span>' +
+      '<button type="button" class="order-btn' + (skillsFirst ? ' is-active' : '') + '" aria-pressed="' + skillsFirst + '" data-set-order="skills" data-focus-key="order:skills">Skills</button>' +
+      '<button type="button" class="order-btn' + (!skillsFirst ? ' is-active' : '') + '" aria-pressed="' + !skillsFirst + '" data-set-order="commands" data-focus-key="order:commands">Commands</button>' +
+    '</div>';
+  }
+
   /* ---------- Settings variants ---------- */
 
   function skillRowA(skill) {
@@ -1158,26 +1188,28 @@ button { color: inherit; }
     const commandRows = commands.length
       ? commands.map(commandRowA).join('')
       : '<div class="empty-state">No matching commands</div>';
+    const skillsSection = '<section class="settings-section" aria-labelledby="skills-heading-a">' +
+      '<div class="section-heading">' +
+        '<h3 id="skills-heading-a">Skills</h3>' +
+        '<span class="section-count">' + skills.length + '</span>' +
+      '</div>' +
+      '<div class="dense-table">' + skillRows + '</div>' +
+    '</section>';
+    const commandsSection = '<section class="settings-section" aria-labelledby="commands-heading-a">' +
+      '<div class="section-heading">' +
+        '<h3 id="commands-heading-a">Commands</h3>' +
+        '<span class="section-count">' + commands.length + '</span>' +
+        '<span class="readonly-cue">Read-only</span>' +
+      '</div>' +
+      '<div class="dense-table">' + commandRows + '</div>' +
+    '</section>';
     return '<p class="intro">Turning a skill off hides it globally by name from new Drafts and Sessions; already-running Sessions keep the skills they loaded.</p>' +
       '<div class="toolbar">' +
         filterInputHtml() +
+        orderToggleHtml() +
         '<span class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</span>' +
       '</div>' +
-      '<section class="settings-section" aria-labelledby="commands-heading-a">' +
-        '<div class="section-heading">' +
-          '<h3 id="commands-heading-a">Commands</h3>' +
-          '<span class="section-count">' + commands.length + '</span>' +
-          '<span class="readonly-cue">Read-only</span>' +
-        '</div>' +
-        '<div class="dense-table">' + commandRows + '</div>' +
-      '</section>' +
-      '<section class="settings-section" aria-labelledby="skills-heading-a">' +
-        '<div class="section-heading">' +
-          '<h3 id="skills-heading-a">Skills</h3>' +
-          '<span class="section-count">' + skills.length + '</span>' +
-        '</div>' +
-        '<div class="dense-table">' + skillRows + '</div>' +
-      '</section>';
+      (state.order === 'commands' ? commandsSection + skillsSection : skillsSection + commandsSection);
   }
 
   function resolveBSelection(skills, commands) {
@@ -1279,18 +1311,20 @@ button { color: inherit; }
     const commandRows = commands.length
       ? commands.map(function (command) { return indexCommandRow(command, selectedKey); }).join('')
       : '<div class="index-empty">No matching commands</div>';
+    const commandsGroup = '<div class="index-group" role="group" aria-labelledby="b-commands-head">' +
+      '<div class="index-group-head" id="b-commands-head"><span>Commands</span><span class="index-head-meta"><span class="count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></span></div>' +
+      commandRows +
+    '</div>';
+    const skillsGroup = '<div class="index-group" role="group" aria-labelledby="b-skills-head">' +
+      '<div class="index-group-head" id="b-skills-head"><span>Skills</span><span class="count">' + skills.length + '</span></div>' +
+      skillRows +
+    '</div>';
     return '<p class="intro b-intro">Turning a skill off hides it globally by name from new Drafts and Sessions; already-running Sessions keep the skills they loaded.</p>' +
       '<aside class="ms-index" aria-label="Skills and commands index">' +
         filterInputHtml() +
         '<div class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</div>' +
-        '<div class="index-group" role="group" aria-labelledby="b-commands-head">' +
-          '<div class="index-group-head" id="b-commands-head"><span>Commands</span><span class="index-head-meta"><span class="count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></span></div>' +
-          commandRows +
-        '</div>' +
-        '<div class="index-group" role="group" aria-labelledby="b-skills-head">' +
-          '<div class="index-group-head" id="b-skills-head"><span>Skills</span><span class="count">' + skills.length + '</span></div>' +
-          skillRows +
-        '</div>' +
+        orderToggleHtml() +
+        (state.order === 'commands' ? commandsGroup + skillsGroup : skillsGroup + commandsGroup) +
       '</aside>' +
       '<section class="ms-detail" aria-label="Selected entry detail">' + detailHtml(selection) + '</section>';
   }
@@ -1362,22 +1396,24 @@ button { color: inherit; }
         }).join('')
       : '<div class="empty-card">No matching commands</div>';
 
+    const skillsSection = '<section class="settings-section" aria-labelledby="skills-heading-c">' +
+      '<div class="section-heading"><h3 id="skills-heading-c">Skills</h3><span class="section-count">' + skills.length + '</span></div>' +
+      skillsHtml +
+    '</section>';
+    const commandsSection = '<section class="settings-section" aria-labelledby="commands-heading-c">' +
+      '<div class="section-heading"><h3 id="commands-heading-c">Commands</h3><span class="section-count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></div>' +
+      commandsHtml +
+    '</section>';
     return '<p class="intro">Turning a skill off hides it globally by name from new Drafts and Sessions; already-running Sessions keep the skills they loaded.</p>' +
       '<div class="summary-strip">' +
         filterInputHtml() +
         '<div class="summary-meta">' +
           '<div class="summary-stats">' + escapeHtml(stats) + '</div>' +
           '<div class="result-summary">' + escapeHtml(summary) + '</div>' +
+          orderToggleHtml() +
         '</div>' +
       '</div>' +
-      '<section class="settings-section" aria-labelledby="commands-heading-c">' +
-        '<div class="section-heading"><h3 id="commands-heading-c">Commands</h3><span class="section-count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></div>' +
-        commandsHtml +
-      '</section>' +
-      '<section class="settings-section" aria-labelledby="skills-heading-c">' +
-        '<div class="section-heading"><h3 id="skills-heading-c">Skills</h3><span class="section-count">' + skills.length + '</span></div>' +
-        skillsHtml +
-      '</section>';
+      (state.order === 'commands' ? commandsSection + skillsSection : skillsSection + commandsSection);
   }
 
   function renderSettings(options) {
@@ -1444,21 +1480,24 @@ button { color: inherit; }
         ('skill:' + skill.name).toLowerCase().includes(needle);
     });
     const entries = [];
-    matchedCommands.forEach(function (command) {
-      entries.push({
+    const commandEntries = matchedCommands.map(function (command) {
+      return {
         kind: 'command',
         label: '/' + command.name,
         hint: command.hint || '',
         description: command.description
-      });
+      };
     });
-    matchedSkills.forEach(function (skill) {
-      entries.push({
+    const skillEntries = matchedSkills.map(function (skill) {
+      return {
         kind: 'skill',
         label: '/skill:' + skill.name,
         hint: '',
         description: skill.description
-      });
+      };
+    });
+    (state.order === 'commands' ? commandEntries.concat(skillEntries) : skillEntries.concat(commandEntries)).forEach(function (entry) {
+      entries.push(entry);
     });
     let selected = state.draftSelected;
     if (selected < 0) selected = 0;
@@ -1482,24 +1521,20 @@ button { color: inherit; }
     if (!info.entries.length) {
       return '<div class="slash-menu" role="listbox" aria-label="Slash commands and skills"><div class="slash-status">No matching commands or skills</div></div>';
     }
-    const commands = info.entries.filter(function (entry) { return entry.kind === 'command'; });
-    const skills = info.entries.filter(function (entry) { return entry.kind === 'skill'; });
+    const groups = state.order === 'commands'
+      ? [{ kind: 'command', label: 'Commands' }, { kind: 'skill', label: 'Skills' }]
+      : [{ kind: 'skill', label: 'Skills' }, { kind: 'command', label: 'Commands' }];
     let html = '<div class="slash-menu" role="listbox" aria-label="Slash commands and skills">';
     let flatIndex = 0;
-    if (commands.length) {
-      html += '<div class="slash-group-header" role="presentation">Commands</div>';
-      commands.forEach(function (entry) {
+    groups.forEach(function (group) {
+      const entries = info.entries.filter(function (entry) { return entry.kind === group.kind; });
+      if (!entries.length) return;
+      html += '<div class="slash-group-header" role="presentation">' + group.label + '</div>';
+      entries.forEach(function (entry) {
         html += draftRowHtml(entry, flatIndex, flatIndex === info.selected);
         flatIndex += 1;
       });
-    }
-    if (skills.length) {
-      html += '<div class="slash-group-header" role="presentation">Skills</div>';
-      skills.forEach(function (entry) {
-        html += draftRowHtml(entry, flatIndex, flatIndex === info.selected);
-        flatIndex += 1;
-      });
-    }
+    });
     html += '</div>';
     return html;
   }
@@ -1592,19 +1627,21 @@ button { color: inherit; }
 
   function renderTerminal() {
     const enabledSkills = SKILLS.filter(function (skill) { return !isDisabled(skill.name); });
-    const entries = [];
-    COMMANDS.forEach(function (command) {
-      entries.push({
+    const commandEntries = COMMANDS.map(function (command) {
+      return {
         label: '/' + command.name + (command.hint ? ' ' + command.hint : ''),
         description: 'Command — ' + command.description
-      });
+      };
     });
-    enabledSkills.forEach(function (skill) {
-      entries.push({
+    const skillEntries = enabledSkills.map(function (skill) {
+      return {
         label: '/skill:' + skill.name,
         description: 'Skill — ' + skill.description
-      });
+      };
     });
+    const entries = state.order === 'commands'
+      ? commandEntries.concat(skillEntries)
+      : skillEntries.concat(commandEntries);
     const total = entries.length;
     const rowsHtml = entries.map(function (entry, index) {
       const selected = index === 0;
@@ -1686,7 +1723,7 @@ button { color: inherit; }
   }
 
   function updateURL() {
-    const url = location.pathname + '?variant=' + encodeURIComponent(state.variant) + '&scene=' + encodeURIComponent(state.scene);
+    const url = location.pathname + '?variant=' + encodeURIComponent(state.variant) + '&scene=' + encodeURIComponent(state.scene) + '&order=' + encodeURIComponent(state.order);
     try {
       history.replaceState(null, '', url);
     } catch (error) {
@@ -1721,6 +1758,8 @@ button { color: inherit; }
     state.variant = VARIANTS.indexOf(variantParam) !== -1 ? variantParam : 'A';
     const sceneParam = (params.get('scene') || 'settings').toLowerCase();
     state.scene = SCENES.indexOf(sceneParam) !== -1 ? sceneParam : 'settings';
+    const orderParam = (params.get('order') || 'skills').toLowerCase();
+    state.order = orderParam === 'commands' ? 'commands' : 'skills';
   }
 
   function initEventHandlers() {
@@ -1741,6 +1780,13 @@ button { color: inherit; }
       const toggle = event.target.closest('[data-toggle-skill]');
       if (toggle) {
         toggleSkill(toggle.dataset.toggleSkill, toggle.dataset.focusKey);
+        return;
+      }
+      const orderBtn = event.target.closest('[data-set-order]');
+      if (orderBtn) {
+        state.order = orderBtn.dataset.setOrder === 'commands' ? 'commands' : 'skills';
+        updateURL();
+        renderSettings({ focusKey: orderBtn.dataset.focusKey });
         return;
       }
       const selectRow = event.target.closest('[data-select-key]');
