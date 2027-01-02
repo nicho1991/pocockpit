@@ -1,7 +1,13 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+
+import {
+  createFakeSessionWorker,
+  createTempDirectory,
+  runCleanups,
+} from './helpers/fake-session-worker';
+import type { FakeWorker } from './helpers/fake-session-worker';
 
 import { APP_STATE_FILENAME, createStateStore } from '../src/main/app-state';
 import { createAttachmentStore } from '../src/main/attachment-store';
@@ -10,20 +16,9 @@ import type { ConversationStore } from '../src/main/conversation-store';
 import { createQuestionnaireStore } from '../src/main/questionnaire-store';
 import type { QuestionnaireStore } from '../src/main/questionnaire-store';
 import { createSessionManager } from '../src/main/session-manager';
-import type {
-  SessionManager,
-  SessionWorker,
-  SessionWorkerStart,
-} from '../src/main/session-manager';
+import type { SessionManager, SessionWorkerStart } from '../src/main/session-manager';
 import { createSessionStore } from '../src/main/session-store';
 import type { DiscoveredSession } from '../src/main/session-store';
-import type { MainToWorkerMessage } from '../src/shared/session-worker-protocol';
-
-interface FakeWorker extends SessionWorker {
-  readonly sent: MainToWorkerMessage[];
-  emit(message: unknown): void;
-  emitExit(code: number): void;
-}
 
 interface SpawnedWorker {
   readonly start: SessionWorkerStart;
@@ -43,61 +38,11 @@ interface Harness {
 const cleanups: (() => void)[] = [];
 
 afterEach(() => {
-  for (const cleanup of cleanups.splice(0)) {
-    cleanup();
-  }
+  runCleanups(cleanups);
 });
 
 function tempDirectory(): string {
-  const directory = mkdtempSync(path.join(tmpdir(), 'pocockpit-session-autostart-'));
-  cleanups.push(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-  return directory;
-}
-
-function createFakeWorker(spawned: SpawnedWorker[], start: SessionWorkerStart): SessionWorker {
-  const sent: MainToWorkerMessage[] = [];
-  const messageListeners: ((message: unknown) => void)[] = [];
-  const exitListeners: ((code: number) => void)[] = [];
-  let exited = false;
-  const emitExit = (code: number): void => {
-    if (exited) {
-      return;
-    }
-    exited = true;
-    for (const listener of exitListeners) {
-      listener(code);
-    }
-  };
-  const worker: FakeWorker = {
-    sent,
-    postMessage(message) {
-      sent.push(message);
-      if (message.type === 'stop') {
-        queueMicrotask(() => {
-          emitExit(0);
-        });
-      }
-    },
-    onMessage(listener) {
-      messageListeners.push(listener);
-    },
-    onExit(listener) {
-      exitListeners.push(listener);
-    },
-    kill() {
-      emitExit(0);
-    },
-    emit(message) {
-      for (const listener of messageListeners) {
-        listener(message);
-      }
-    },
-    emitExit,
-  };
-  spawned.push({ start, worker });
-  return worker;
+  return createTempDirectory('pocockpit-session-autostart-', cleanups);
 }
 
 function createHarness(
@@ -166,7 +111,11 @@ function createHarness(
     attachments,
     questionnaires,
     conversations,
-    spawnWorker: (start) => createFakeWorker(spawned, start),
+    spawnWorker: (start) => {
+      const worker = createFakeSessionWorker();
+      spawned.push({ start, worker });
+      return worker;
+    },
     directoryExists: (candidate) => directories.has(candidate),
     stopTimeoutMs: 20,
     readyTimeoutMs: 200,
