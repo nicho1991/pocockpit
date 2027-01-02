@@ -234,7 +234,7 @@ describe('Footprint report for App data and Temp & agent scratch', () => {
     });
 
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     expect(
@@ -384,7 +384,6 @@ describe('Footprint page-state transitions', () => {
   it('starts on General with Sandboxes selected and no results', () => {
     const state = initialFootprintState();
     expect(state).toEqual({
-      activeTab: 'general',
       selectedGroup: 'sandboxes',
       report: null,
       scanStarted: false,
@@ -402,28 +401,27 @@ describe('Footprint page-state transitions', () => {
     expect(footprintIsRefreshing(state)).toBe(false);
   });
 
-  it('starts the initial scan only on the first Footprint tab selection', () => {
-    const selected = footprintReduce(initialFootprintState(), {
-      type: 'select-tab',
-      tab: 'footprint',
-    });
-    expect(selected.activeTab).toBe('footprint');
+  it('starts the initial scan only when the Footprint tab activates it', () => {
+    const selected = footprintReduce(initialFootprintState(), { type: 'start-scan' });
     expect(selected.scanStarted).toBe(true);
     expect(selected.scanning).toBe(true);
     expect(footprintRefreshLabel(selected)).toBe('Scanning…');
     expect(footprintScanStatusText(selected)).toBe('Scanning…');
+    expect(footprintReduce(selected, { type: 'start-scan' })).toBe(selected);
 
-    const away = footprintReduce(selected, { type: 'select-tab', tab: 'appearance' });
-    expect(away.scanning).toBe(true);
-    const back = footprintReduce(away, { type: 'select-tab', tab: 'footprint' });
-    expect(back.scanning).toBe(true);
+    const scanned = footprintReduce(selected, {
+      type: 'scan-succeeded',
+      report: sampleReport(),
+    });
+    const back = footprintReduce(scanned, { type: 'start-scan' });
+    expect(back.scanning).toBe(false);
     expect(back.scanStarted).toBe(true);
   });
 
   it('records the first scan and recognizes a refresh with no changes', () => {
     const report = sampleReport();
     const scanning = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     expect(scanning.scanning).toBe(false);
@@ -463,7 +461,7 @@ describe('Footprint page-state transitions', () => {
 
   it('handles scan failures gracefully and ignores malformed results', () => {
     const scanning = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-failed', error: 'Could not scan.' },
     );
     expect(scanning.scanning).toBe(false);
@@ -481,7 +479,7 @@ describe('Footprint page-state transitions', () => {
   it('selects groups, clears confirmations and keeps scan results across tabs', () => {
     const report = sampleReport();
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     const confirming = footprintReduce(scanned, {
@@ -500,19 +498,17 @@ describe('Footprint page-state transitions', () => {
 
     const tabAway = footprintReduce(
       footprintReduce(scanned, { type: 'request-item-confirm', id: 'safe-one' }),
-      { type: 'select-tab', tab: 'skills' },
+      { type: 'cancel-confirm' },
     );
-    expect(tabAway.activeTab).toBe('skills');
     expect(tabAway.pendingConfirm).toBeNull();
     expect(tabAway.report).toEqual(report);
     expect(tabAway.selectedGroup).toBe('sandboxes');
     expect(tabAway.scanning).toBe(false);
-    expect(footprintReduce(tabAway, { type: 'select-tab', tab: 'bogus' as never })).toBe(tabAway);
   });
 
   it('requests item and group confirmations only for safe items', () => {
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report: sampleReport() },
     );
     expect(
@@ -557,7 +553,7 @@ describe('Footprint page-state transitions', () => {
     expect(footprintSafeItemsCountLabel(2)).toBe('2 safe items');
 
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report: twoSafe },
     );
     const confirming = footprintReduce(scanned, {
@@ -573,8 +569,7 @@ describe('Footprint page-state transitions', () => {
     expect(groupSwitch.pendingCleanup).toBeNull();
     expect(groupSwitch.report).toEqual(twoSafe);
 
-    const tabSwitch = footprintReduce(confirming, { type: 'select-tab', tab: 'skills' });
-    expect(tabSwitch.activeTab).toBe('skills');
+    const tabSwitch = footprintReduce(confirming, { type: 'cancel-confirm' });
     expect(tabSwitch.pendingConfirm).toBeNull();
     expect(tabSwitch.pendingCleanup).toBeNull();
     expect(tabSwitch.report).toEqual(twoSafe);
@@ -614,7 +609,7 @@ describe('Footprint page-state transitions', () => {
 
   it('tracks copied command feedback and resets it', () => {
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report: sampleReport() },
     );
     expect(footprintCopyLabel(scanned, 'report-one')).toBe('Copy');
@@ -632,7 +627,7 @@ describe('Footprint page-state transitions', () => {
   it('prunes removed items, updates totals and reports inline results', () => {
     const report = sampleReport();
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     const copied = footprintReduce(
@@ -681,7 +676,7 @@ describe('Footprint page-state transitions', () => {
       ),
     };
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report: twoSafe },
     );
     const confirming = footprintReduce(scanned, {
@@ -751,7 +746,7 @@ describe('Footprint page-state transitions', () => {
   it('keeps item result copy and pruning when the group switches during cleanup', () => {
     const report = sampleReport();
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     const confirming = footprintReduce(scanned, { type: 'request-item-confirm', id: 'safe-one' });
@@ -803,7 +798,7 @@ describe('Footprint page-state transitions', () => {
   it('retains group and overall totals after pruning a removed safe item', () => {
     const report = sampleReport();
     const scanned = footprintReduce(
-      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      footprintReduce(initialFootprintState(), { type: 'start-scan' }),
       { type: 'scan-succeeded', report },
     );
     const before = footprintReportTotals(scanned.report);

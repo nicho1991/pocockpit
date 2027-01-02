@@ -8,7 +8,7 @@ import appIconUrl from '../../assets/pocockpit.svg';
 import { upsertArtifact } from '../shared/artifact';
 import type { Artifact, ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
-import { EMPTY_CATALOG } from '../shared/bridge';
+import { EMPTY_CATALOG, EMPTY_SKILLS_OVERVIEW } from '../shared/bridge';
 import { EMPTY_CONVERSATION_SNAPSHOT } from '../shared/conversation';
 import type { ConversationSnapshot } from '../shared/conversation';
 import type {
@@ -18,6 +18,7 @@ import type {
   RetroSubmitResult,
   SessionArtifact,
   SessionTerminalOutput,
+  SkillsOverview,
   WindowState,
 } from '../shared/bridge';
 import {
@@ -42,7 +43,10 @@ import {
   initialFootprintState,
 } from '../shared/footprint';
 import type { FootprintGroupId, FootprintItem, FootprintUiState } from '../shared/footprint';
-import type { SettingsTabId } from '../shared/settings';
+import { initialSettingsUiState, settingsReduce } from '../shared/settings';
+import type { SettingsTabId, SettingsUiState } from '../shared/settings';
+import { buildSkillsView } from '../shared/skills-view';
+import type { SkillOrder, SkillWindowKey } from '../shared/skills';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -317,7 +321,11 @@ const conversationUi: ConversationUiState = {
 };
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
+let settingsState: SettingsUiState = initialSettingsUiState();
 let footprintState: FootprintUiState = initialFootprintState();
+let skillsOverview: SkillsOverview = EMPTY_SKILLS_OVERVIEW;
+let skillsFilter = '';
+let skillsOverviewRequest = 0;
 let footprintScanInFlight = false;
 let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
@@ -3742,9 +3750,9 @@ function openSettingsPage(): void {
   renameEditor.close();
   footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
   settingsPageOpen = true;
-  focusAfterRender(`#settings-tab-${footprintState.activeTab}`);
+  focusAfterRender(`#settings-tab-${settingsState.activeTab}`);
   render(false);
-  maybeStartFootprintScan();
+  activateSettingsTab();
 }
 
 function closeSettingsPage(): void {
@@ -3850,7 +3858,7 @@ async function submitNewProject(): Promise<void> {
 }
 
 function renderFootprintIfVisible(): void {
-  if (settingsPageOpen && footprintState.activeTab === 'footprint') {
+  if (settingsPageOpen && settingsState.activeTab === 'footprint') {
     renderSettingsPaneDom();
   }
 }
@@ -3980,6 +3988,90 @@ function copyFootprintCommand(item: FootprintItem): void {
   }, FOOTPRINT_COPY_FEEDBACK_MS);
 }
 
+function refreshSkillsOverview(): void {
+  const request = ++skillsOverviewRequest;
+  void window.pocockpit.getSkillsOverview().then(
+    (overview) => {
+      if (request !== skillsOverviewRequest) {
+        return;
+      }
+      skillsOverview = overview;
+      renderSettingsPaneDom();
+    },
+    (error: unknown) => {
+      console.error('[pocockpit] failed to load the Skills overview:', error);
+    },
+  );
+}
+
+function reconcileSkillsOverview(overview: SkillsOverview | null): void {
+  if (overview === null) {
+    refreshSkillsOverview();
+    return;
+  }
+  skillsOverview = overview;
+  renderSettingsPaneDom();
+}
+
+function applySkillsUpdate(update: Promise<SkillsOverview | null>): void {
+  void update.then(reconcileSkillsOverview, () => {
+    refreshSkillsOverview();
+  });
+}
+
+function setSkillsFilter(filter: string): void {
+  skillsFilter = filter;
+  renderSettingsPaneDom();
+}
+
+function setSkillsOrder(order: SkillOrder): void {
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, order },
+  };
+  renderSettingsPaneDom();
+  applySkillsUpdate(window.pocockpit.setSkillsOrder(order));
+}
+
+function setSkillsWindow(windowKey: SkillWindowKey): void {
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, window: windowKey },
+  };
+  renderSettingsPaneDom();
+  applySkillsUpdate(window.pocockpit.setSkillsWindow(windowKey));
+}
+
+function toggleSkill(name: string, enabled: boolean): void {
+  const disabled = new Set(skillsOverview.preferences.disabledSkills);
+  if (enabled) {
+    disabled.delete(name);
+  } else {
+    disabled.add(name);
+  }
+  skillsOverview = {
+    ...skillsOverview,
+    preferences: { ...skillsOverview.preferences, disabledSkills: [...disabled] },
+  };
+  renderSettingsPaneDom();
+  applySkillsUpdate(window.pocockpit.toggleSkill(name, enabled));
+}
+
+function applySkillsChanged(overview: SkillsOverview): void {
+  skillsOverview = overview;
+  renderSettingsPaneDom();
+}
+
+function activateSettingsTab(): void {
+  if (settingsState.activeTab === 'footprint') {
+    footprintState = footprintReduce(footprintState, { type: 'start-scan' });
+    maybeStartFootprintScan();
+  }
+  if (settingsState.activeTab === 'skills') {
+    refreshSkillsOverview();
+  }
+}
+
 function renderSettingsPaneDom(): void {
   if (!settingsPageOpen) {
     settingsPane.hidden = true;
@@ -3988,7 +4080,22 @@ function renderSettingsPaneDom(): void {
   }
   settingsPane.hidden = false;
   renderSettingsPage(settingsPane, {
-    activeTab: footprintState.activeTab,
+    activeTab: settingsState.activeTab,
+    skills: {
+      view: buildSkillsView({
+        skills: skillsOverview.skills,
+        commands: skillsOverview.commands,
+        preferences: skillsOverview.preferences,
+        counts: skillsOverview.counts,
+        filter: skillsFilter,
+      }),
+      actions: {
+        setFilter: setSkillsFilter,
+        setOrder: setSkillsOrder,
+        setWindow: setSkillsWindow,
+        toggleSkill,
+      },
+    },
     footprint: {
       state: footprintState,
       actions: {
@@ -4004,9 +4111,10 @@ function renderSettingsPaneDom(): void {
     actions: {
       close: closeSettingsPage,
       selectTab: (tab: SettingsTabId): void => {
-        footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });
+        settingsState = settingsReduce(settingsState, { type: 'select-tab', tab });
+        footprintState = footprintReduce(footprintState, { type: 'cancel-confirm' });
         renderSettingsPaneDom();
-        maybeStartFootprintScan();
+        activateSettingsTab();
       },
     },
   });
@@ -5489,6 +5597,7 @@ window.addEventListener('beforeunload', () => {
   void projectOverviewPane.flushPending();
 });
 
+window.pocockpit.onSkillsChanged(applySkillsChanged);
 window.pocockpit.onCatalogChanged(applyCatalog);
 void window.pocockpit.getCatalog().then(applyCatalog);
 window.pocockpit.onQuestionnaireChanged(applyQuestionnaireSnapshot);

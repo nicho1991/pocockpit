@@ -9,6 +9,8 @@ import type { SettingsTabId } from '../shared/settings';
 import { createButton, createElement } from './dom';
 import { renderFootprintTab } from './footprint-page';
 import type { FootprintTabModel } from './footprint-page';
+import { renderSkillsTab } from './skills-page';
+import type { SkillsTabModel } from './skills-page';
 
 export const SETTINGS_RAIL_BUTTON_ID = 'rail-settings';
 
@@ -20,6 +22,7 @@ export interface SettingsPageActions {
 export interface SettingsPageModel {
   readonly activeTab: SettingsTabId;
   readonly footprint: FootprintTabModel;
+  readonly skills: SkillsTabModel;
   readonly actions: SettingsPageActions;
 }
 
@@ -33,6 +36,10 @@ export function applySettingsTriggerState(button: HTMLElement, open: boolean): v
 export function renderSettingsPage(container: HTMLElement, model: SettingsPageModel): void {
   const active = document.activeElement;
   const activeId = active instanceof HTMLElement && container.contains(active) ? active.id : null;
+  const selection =
+    active instanceof HTMLInputElement && activeId !== null
+      ? { start: active.selectionStart, end: active.selectionEnd }
+      : null;
 
   const page = createElement('div', 'settings-page');
   const header = createElement('div', 'create-top');
@@ -72,7 +79,9 @@ export function renderSettingsPage(container: HTMLElement, model: SettingsPageMo
   body.setAttribute('role', 'tabpanel');
   body.setAttribute('aria-labelledby', `settings-tab-${activeTab.id}`);
 
-  if (activeTab.id === 'footprint') {
+  if (activeTab.id === 'skills') {
+    renderSkillsTab(body, model.skills);
+  } else if (activeTab.id === 'footprint') {
     renderFootprintTab(body, model.footprint);
   } else {
     const wrap = createElement('div', 'placeholder-wrap');
@@ -95,6 +104,11 @@ export function renderSettingsPage(container: HTMLElement, model: SettingsPageMo
     const replacement = document.getElementById(activeId);
     if (replacement !== null && container.contains(replacement)) {
       replacement.focus({ preventScroll: true });
+      if (replacement instanceof HTMLInputElement && selection !== null) {
+        if (selection.start !== null && selection.end !== null) {
+          replacement.setSelectionRange(selection.start, selection.end);
+        }
+      }
     }
   }
 }

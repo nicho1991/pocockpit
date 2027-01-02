@@ -6,7 +6,9 @@ import {
   SETTINGS_SUBTITLE,
   SETTINGS_TABS,
   SETTINGS_TITLE,
+  initialSettingsUiState,
   isSettingsTabId,
+  settingsReduce,
   settingsTabFor,
 } from '../src/shared/settings';
 
@@ -40,14 +42,26 @@ describe('Settings page model', () => {
     expect(settingsTabFor(DEFAULT_SETTINGS_TAB).label).toBe('General');
   });
 
-  it('keeps the placeholder copy and reserves the Skills slot', () => {
+  it('keeps the placeholder copy for General and Appearance and leaves Skills for its own page', () => {
     const placeholder = 'Nothing here yet. This is a placeholder for future settings content.';
     expect(settingsTabFor('general').body).toBe(placeholder);
     expect(settingsTabFor('appearance').body).toBe(placeholder);
-    expect(settingsTabFor('skills').body).toBe('A Skills section would live here later.');
+    expect(settingsTabFor('skills').body).toBe('');
+    expect(SETTINGS_TABS.some((tab) => tab.body.includes('would live here later'))).toBe(false);
     for (const tab of SETTINGS_TABS) {
       expect(tab.body.toLowerCase()).not.toContain('prototype');
     }
+  });
+
+  it('owns the active Settings tab independently of Footprint', () => {
+    const initial = initialSettingsUiState();
+    expect(initial).toEqual({ activeTab: 'general' });
+    const skills = settingsReduce(initial, { type: 'select-tab', tab: 'skills' });
+    expect(skills).toEqual({ activeTab: 'skills' });
+    expect(settingsReduce(skills, { type: 'select-tab', tab: 'skills' })).toBe(skills);
+    expect(settingsReduce(skills, { type: 'select-tab', tab: 'bogus' as never })).toBe(skills);
+    const footprint = settingsReduce(skills, { type: 'select-tab', tab: 'footprint' });
+    expect(footprint).toEqual({ activeTab: 'footprint' });
   });
 
   it('reserves the Footprint tab body for the Footprint page and throws for unknown ids', () => {
