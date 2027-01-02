@@ -21,6 +21,11 @@ import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import { normalizeSessionName } from './session';
 import type { SessionSummary } from './session';
+import type {
+  SpeechModelDownloadRequest,
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+} from './speech';
 import type { ThemeMode } from './theme';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from './draft';
 import { normalizeProjectName, parseInitialRepoPaths, parseOptionalProjectField } from './project';
@@ -59,6 +64,16 @@ export type {
   FootprintCleanupResult,
   FootprintScanResult,
 } from './footprint';
+export {
+  parseSpeechModelDownloadRequest,
+  parseSpeechModelDownloadResult,
+  parseSpeechModelStatus,
+} from './speech';
+export type {
+  SpeechModelDownloadRequest,
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
+} from './speech';
 
 export type { DraftCommand } from './draft-command';
 export { EMPTY_CONVERSATION_SNAPSHOT, parseConversationSnapshot } from './conversation';
@@ -126,6 +141,9 @@ export const IPC_CHANNELS = {
   retroSubmit: 'retro:submit',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
+  speechModelStatus: 'speech:model-status',
+  speechModelDownload: 'speech:model-download',
+  speechModelChanged: 'speech:model-changed',
 } as const;
 
 export interface TerminalSize {
@@ -454,6 +472,9 @@ export interface PocockpitBridge {
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
+  getSpeechModelStatus(): Promise<SpeechModelStatus>;
+  startSpeechModelDownload(request: SpeechModelDownloadRequest): Promise<SpeechModelDownloadResult>;
+  onSpeechModelChanged(listener: (status: SpeechModelStatus) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {

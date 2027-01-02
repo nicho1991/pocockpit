@@ -11,20 +11,24 @@ import {
 } from '../src/shared/settings';
 
 describe('Settings page model', () => {
-  it('lists General, Appearance, Skills and Footprint tabs in order with stable ids', () => {
+  it('lists General, Appearance, Skills, Speech-to-Text and Footprint tabs in order with stable ids', () => {
     expect(SETTINGS_TABS.map((tab) => tab.id)).toEqual([
       'general',
       'appearance',
       'skills',
+      'speech',
       'footprint',
     ]);
     expect(SETTINGS_TABS.map((tab) => tab.label)).toEqual([
       'General',
       'Appearance',
       'Skills',
+      'Speech-to-Text',
       'Footprint',
     ]);
     expect(isSettingsTabId('general')).toBe(true);
+    expect(isSettingsTabId('speech')).toBe(true);
+    expect(isSettingsTabId('speech-to-text')).toBe(false);
     expect(isSettingsTabId('footprint')).toBe(true);
     expect(isSettingsTabId('bogus')).toBe(false);
   });
@@ -50,7 +54,9 @@ describe('Settings page model', () => {
     }
   });
 
-  it('reserves the Footprint tab body for the Footprint page and throws for unknown ids', () => {
+  it('reserves the Speech-to-Text and Footprint tab bodies for their pages and throws for unknown ids', () => {
+    expect(settingsTabFor('speech')).toMatchObject({ id: 'speech', label: 'Speech-to-Text' });
+    expect(settingsTabFor('speech').body).toBe('');
     expect(settingsTabFor('footprint')).toMatchObject({ id: 'footprint', label: 'Footprint' });
     expect(settingsTabFor('footprint').body).toBe('');
     expect(() => settingsTabFor('bogus' as never)).toThrow('Unknown Settings tab: bogus');

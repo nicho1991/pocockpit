@@ -43,6 +43,8 @@ import {
 } from '../shared/footprint';
 import type { FootprintGroupId, FootprintItem, FootprintUiState } from '../shared/footprint';
 import type { SettingsTabId } from '../shared/settings';
+import { EMPTY_SPEECH_MODEL_STATUS, SPEECH_MODEL_ID } from '../shared/speech';
+import type { SpeechModelStatus } from '../shared/speech';
 import { EMPTY_SANDBOX_SNAPSHOT, sessionSandboxAffordance } from '../shared/sandbox';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import { createQuestionnaireDraft, draftSubmission } from '../shared/questionnaire';
@@ -318,6 +320,7 @@ const conversationUi: ConversationUiState = {
 let newProjectPage: NewProjectDraft | null = null;
 let settingsPageOpen = false;
 let footprintState: FootprintUiState = initialFootprintState();
+let speechModelStatus: SpeechModelStatus = EMPTY_SPEECH_MODEL_STATUS;
 let footprintScanInFlight = false;
 let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
@@ -3745,6 +3748,7 @@ function openSettingsPage(): void {
   focusAfterRender(`#settings-tab-${footprintState.activeTab}`);
   render(false);
   maybeStartFootprintScan();
+  refreshSpeechModelStatus();
 }
 
 function closeSettingsPage(): void {
@@ -3853,6 +3857,32 @@ function renderFootprintIfVisible(): void {
   if (settingsPageOpen && footprintState.activeTab === 'footprint') {
     renderSettingsPaneDom();
   }
+}
+
+function applySpeechModelStatus(status: SpeechModelStatus): void {
+  speechModelStatus = status;
+  renderSpeechIfVisible();
+}
+
+function renderSpeechIfVisible(): void {
+  if (settingsPageOpen && footprintState.activeTab === 'speech') {
+    renderSettingsPaneDom();
+  }
+}
+
+function refreshSpeechModelStatus(): void {
+  void window.pocockpit.getSpeechModelStatus().then(applySpeechModelStatus);
+}
+
+function startSpeechModelDownload(): void {
+  speechModelStatus = { state: 'downloading', percent: 0 };
+  renderSpeechIfVisible();
+  void window.pocockpit.startSpeechModelDownload({ modelId: SPEECH_MODEL_ID }).then(
+    () => undefined,
+    () => {
+      refreshSpeechModelStatus();
+    },
+  );
 }
 
 function maybeStartFootprintScan(): void {
@@ -4001,12 +4031,19 @@ function renderSettingsPaneDom(): void {
         confirmRemove: confirmFootprintRemove,
       },
     },
+    speech: {
+      status: speechModelStatus,
+      actions: { download: startSpeechModelDownload },
+    },
     actions: {
       close: closeSettingsPage,
       selectTab: (tab: SettingsTabId): void => {
         footprintState = footprintReduce(footprintState, { type: 'select-tab', tab });
         renderSettingsPaneDom();
         maybeStartFootprintScan();
+        if (tab === 'speech') {
+          refreshSpeechModelStatus();
+        }
       },
     },
   });
@@ -5497,3 +5534,5 @@ window.pocockpit.onRetroChanged(applyRetroSnapshot);
 void window.pocockpit.getArtifactSnapshot().then(applyArtifactSnapshot);
 window.pocockpit.onSandboxChanged(applySandboxSnapshot);
 void window.pocockpit.getSandboxSnapshot().then(applySandboxSnapshot);
+window.pocockpit.onSpeechModelChanged(applySpeechModelStatus);
+refreshSpeechModelStatus();
