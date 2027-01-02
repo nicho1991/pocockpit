@@ -43,6 +43,31 @@ describe('DraftCommand validation', () => {
     ]);
   });
 
+  it('preserves typed section metadata and ignores invalid metadata values', () => {
+    expect(
+      parseDraftCommand({
+        name: 'skill:grill-with-docs',
+        kind: 'skill',
+      }),
+    ).toEqual({ name: 'skill:grill-with-docs', kind: 'skill' });
+    expect(
+      parseDraftCommand({
+        name: 'review',
+        description: 'Review code',
+        kind: 'command',
+        commandType: 'prompt',
+      }),
+    ).toEqual({
+      name: 'review',
+      description: 'Review code',
+      kind: 'command',
+      commandType: 'prompt',
+    });
+    expect(parseDraftCommand({ name: 'model', kind: 'bogus', commandType: 'nope' })).toEqual({
+      name: 'model',
+    });
+  });
+
   it('rejects malformed commands and lists', () => {
     for (const value of [
       null,

@@ -45,6 +45,12 @@ export interface SkillPreferences {
   readonly disabledSkills: readonly string[];
 }
 
+export type SkillsPreferencesUpdate =
+  | { readonly type: 'order'; readonly order: SkillOrder }
+  | { readonly type: 'window'; readonly window: SkillWindowKey }
+  | { readonly type: 'toggle'; readonly name: string; readonly enabled: boolean }
+  | { readonly type: 'disabled-skills'; readonly disabledSkills: readonly string[] };
+
 export const SKILLS_SETTINGS_COPY = {
   intro:
     'Turning a skill off hides it globally by name from new Drafts and Sessions; already-running Sessions keep the skills they loaded.',

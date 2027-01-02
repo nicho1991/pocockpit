@@ -148,6 +148,7 @@ interface PiMockState {
   editorTexts: string[];
   editorSubmits: number;
   providerCommands: unknown;
+  interactiveSession: unknown;
   resourceLoaderOptions: ResourceLoaderOptionsCapture | null;
 }
 
@@ -174,6 +175,7 @@ const piState = vi.hoisted((): PiMockState => ({
   editorTexts: [],
   editorSubmits: 0,
   providerCommands: [],
+  interactiveSession: null,
   resourceLoaderOptions: null,
 }));
 
@@ -206,6 +208,10 @@ vi.mock('@earendil-works/pi-coding-agent', () => {
 
     async run(): Promise<void> {
       await piState.runImpl();
+    }
+
+    get session(): unknown {
+      return piState.interactiveSession;
     }
 
     createBaseAutocompleteProvider(): { commands: unknown } {
@@ -434,6 +440,7 @@ beforeEach(() => {
   piState.editorTexts = [];
   piState.editorSubmits = 0;
   piState.providerCommands = [];
+  piState.interactiveSession = null;
   piState.resourceLoaderOptions = null;
 });
 
@@ -1169,6 +1176,15 @@ describe('startPiSession', () => {
       new Promise<void>((resolve) => {
         releaseInit = resolve;
       });
+    piState.interactiveSession = {
+      promptTemplates: [],
+      extensionRunner: {
+        getRegisteredCommands: () => [
+          { name: 'extension-command', invocationName: 'extension-command' },
+        ],
+      },
+      resourceLoader: { getSkills: () => ({ skills: [{ name: 'grill-with-docs' }] }) },
+    };
     piState.providerCommands = [
       { name: 'model', description: 'Select a model', argumentHint: '<model>' },
       { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
@@ -1196,9 +1212,24 @@ describe('startPiSession', () => {
     expect(events).toContainEqual({
       type: 'commands',
       commands: [
-        { name: 'model', description: 'Select a model', argumentHint: '<model>' },
-        { name: 'skill:grill-with-docs', description: '[skill] Grill with docs' },
-        { name: 'extension-command', description: '[extension] Run it' },
+        {
+          name: 'model',
+          description: 'Select a model',
+          argumentHint: '<model>',
+          kind: 'command',
+          commandType: 'builtin',
+        },
+        {
+          name: 'skill:grill-with-docs',
+          description: '[skill] Grill with docs',
+          kind: 'skill',
+        },
+        {
+          name: 'extension-command',
+          description: '[extension] Run it',
+          kind: 'command',
+          commandType: 'extension',
+        },
       ],
     });
     await session.stop();

@@ -4,6 +4,7 @@ import {
   EMPTY_CATALOG,
   EMPTY_CONVERSATION_SNAPSHOT,
   EMPTY_QUESTIONNAIRE_SNAPSHOT,
+  EMPTY_SKILLS_OVERVIEW,
   IPC_CHANNELS,
   isClipboardText,
   isPositiveInteger,
@@ -45,6 +46,8 @@ import {
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseSandboxSnapshot,
+  parseSkillsOverview,
+  parseSkillsPreferencesUpdate,
   parseSandboxTerminateRequest,
   parseSandboxTerminateResult,
   parseSaveProjectNoteRequest,
@@ -1371,5 +1374,133 @@ describe('Conversation IPC payloads', () => {
     ]) {
       expect(parseConversationSnapshot(value)).toBeNull();
     }
+  });
+});
+
+describe('Skills bridge payloads', () => {
+  const overview = {
+    preferences: { order: 'commands', window: 'all', disabledSkills: ['grill'] },
+    skills: [
+      {
+        name: 'grill',
+        description: 'Grill the docs',
+        filePath: '/agent/skills/grill/SKILL.md',
+        baseDir: '/agent/skills/grill',
+        sourceKind: 'user',
+        disableModelInvocation: false,
+      },
+      {
+        name: 'deploy',
+        description: 'Deploy app',
+        filePath: '/work/acme/.pi/skills/deploy/SKILL.md',
+        baseDir: '/work/acme/.pi/skills/deploy',
+        sourceKind: 'project',
+        projectName: 'Acme',
+        projectDirectory: '/work/acme',
+      },
+    ],
+    commands: [
+      {
+        name: 'model',
+        description: 'Select model',
+        argumentHint: '<provider/model>',
+        commandType: 'builtin',
+      },
+    ],
+    counts: {
+      grill: {
+        last30: { explicit: 1, agentLoaded: 2 },
+        allTime: { explicit: 3, agentLoaded: 4 },
+      },
+    },
+  };
+
+  it('parses valid overviews and rejects malformed sections', () => {
+    expect(parseSkillsOverview(overview)).toEqual(overview);
+    expect(EMPTY_SKILLS_OVERVIEW).toEqual({
+      preferences: { order: 'skills', window: '30d', disabledSkills: [] },
+      skills: [],
+      commands: [],
+      counts: {},
+    });
+    const invalid = [
+      null,
+      undefined,
+      [],
+      {},
+      { ...overview, preferences: null },
+      { ...overview, preferences: { ...overview.preferences, order: 'other' } },
+      { ...overview, preferences: { ...overview.preferences, window: '7d' } },
+      { ...overview, preferences: { ...overview.preferences, disabledSkills: ['ok', 1] } },
+      { ...overview, skills: null },
+      { ...overview, skills: [{ ...overview.skills[0], sourceKind: 'temporary' }] },
+      { ...overview, skills: [{ ...overview.skills[0], disableModelInvocation: 'yes' }] },
+      { ...overview, commands: [{ name: 'model', commandType: 'skill' }] },
+      { ...overview, commands: [{ name: 'model', commandType: 'builtin', description: 7 }] },
+      { ...overview, counts: null },
+      { ...overview, counts: { grill: { last30: { explicit: 1, agentLoaded: 2 } } } },
+      {
+        ...overview,
+        counts: {
+          grill: {
+            last30: { explicit: -1, agentLoaded: 0 },
+            allTime: { explicit: 0, agentLoaded: 0 },
+          },
+        },
+      },
+    ];
+    for (const value of invalid) {
+      expect(parseSkillsOverview(value)).toBeNull();
+    }
+  });
+
+  it('parses preference updates with validated discriminants', () => {
+    expect(parseSkillsPreferencesUpdate({ type: 'order', order: 'skills' })).toEqual({
+      type: 'order',
+      order: 'skills',
+    });
+    expect(parseSkillsPreferencesUpdate({ type: 'window', window: '30d' })).toEqual({
+      type: 'window',
+      window: '30d',
+    });
+    expect(parseSkillsPreferencesUpdate({ type: 'toggle', name: 'grill', enabled: false })).toEqual(
+      {
+        type: 'toggle',
+        name: 'grill',
+        enabled: false,
+      },
+    );
+    expect(
+      parseSkillsPreferencesUpdate({ type: 'disabled-skills', disabledSkills: ['grill'] }),
+    ).toEqual({ type: 'disabled-skills', disabledSkills: ['grill'] });
+    for (const value of [
+      null,
+      undefined,
+      [],
+      {},
+      { type: 'order', order: 'other' },
+      { type: 'window', window: 'other' },
+      { type: 'toggle', name: '', enabled: true },
+      { type: 'toggle', name: 'grill', enabled: 'yes' },
+      { type: 'disabled-skills', disabledSkills: 'grill' },
+      { type: 'disabled-skills', disabledSkills: ['grill', 1] },
+      { type: 'unknown' },
+    ]) {
+      expect(parseSkillsPreferencesUpdate(value)).toBeNull();
+    }
+  });
+
+  it('preserves draft command metadata and tolerates invalid metadata', () => {
+    expect(
+      parseDraftCommandsResponse([
+        { name: 'skill:grill', kind: 'skill' },
+        { name: 'review', kind: 'command', commandType: 'prompt' },
+        { name: 'model', kind: 'invalid', commandType: 'invalid' },
+      ]),
+    ).toEqual([
+      { name: 'skill:grill', kind: 'skill' },
+      { name: 'review', kind: 'command', commandType: 'prompt' },
+      { name: 'model' },
+    ]);
   });
 });

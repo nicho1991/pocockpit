@@ -22,7 +22,6 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
-  ['src/shared/skills.ts:mergeDiscoveredSkills', SKILLS_SLICE_A_REASON],
   ['src/shared/skills.ts:skillSourceLabel', SKILLS_SLICE_A_REASON],
   ['src/shared/skills.ts:filterVisibleSkills', SKILLS_SLICE_A_REASON],
   ['src/shared/skills.ts:orderSections', SKILLS_SLICE_A_REASON],

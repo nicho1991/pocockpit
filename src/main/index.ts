@@ -36,6 +36,8 @@ import type { SandboxStartSession } from './sandbox-start';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
+import { createSkillsCatalogService } from './skill-catalog';
+import { registerSkillsBridge } from './skills-bridge';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
@@ -132,6 +134,12 @@ if (!hasSingleInstanceLock) {
     const sessionStore = createSessionStore({
       appState: stateStore,
       discover: discoverPiSessions,
+    });
+    const skillsCatalog = createSkillsCatalogService({
+      appState: stateStore,
+      agentDir: piAgentDir,
+      getProjectDirectories: () => stateStore.getCatalog()?.projects ?? [],
+      getCounts: () => ({}),
     });
     const harnessPath = (): string | null =>
       resolveSandboxHarnessPath([
@@ -343,6 +351,7 @@ if (!hasSingleInstanceLock) {
         manager.notifyThemeChanged(mode);
       },
     });
+    const skillsBridge = registerSkillsBridge(ipcMain, () => mainWindow, skillsCatalog);
     registerShutdownHook(async () => {
       await Promise.all([manager.shutdown(), sandboxCoordinator.stopOwnedSandboxes()]);
       await attachments.flush();
@@ -353,6 +362,7 @@ if (!hasSingleInstanceLock) {
       retroBridge.dispose();
       themeBridge.dispose();
       footprintBridge.dispose();
+      skillsBridge.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();
       observer.dispose();

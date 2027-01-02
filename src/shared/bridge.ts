@@ -31,6 +31,17 @@ export type { ProjectReposSnapshot } from './project-repos';
 import type { ProjectRecord } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
+import { defaultSkillPreferences, normalizeSkillPreferences } from './skills';
+import type {
+  CommandEntry,
+  InvocationCounts,
+  SkillEntry,
+  SkillInvocationCounts,
+  SkillOrder,
+  SkillPreferences,
+  SkillsPreferencesUpdate,
+  SkillWindowKey,
+} from './skills';
 import {
   QUESTIONNAIRE_MAX_QUESTIONS,
   parsePendingQuestionnaire,
@@ -126,6 +137,9 @@ export const IPC_CHANNELS = {
   retroSubmit: 'retro:submit',
   footprintScan: 'footprint:scan',
   footprintCleanup: 'footprint:cleanup',
+  skillsGetOverview: 'skills:get-overview',
+  skillsChanged: 'skills:changed',
+  skillsUpdatePreferences: 'skills:update-preferences',
 } as const;
 
 export interface TerminalSize {
@@ -369,6 +383,20 @@ export const EMPTY_CATALOG: CatalogSnapshot = {
   lastWorkingDirectory: null,
 };
 
+export interface SkillsOverview {
+  readonly preferences: SkillPreferences;
+  readonly skills: readonly SkillEntry[];
+  readonly commands: readonly CommandEntry[];
+  readonly counts: Readonly<Record<string, SkillInvocationCounts>>;
+}
+
+export const EMPTY_SKILLS_OVERVIEW: SkillsOverview = {
+  preferences: defaultSkillPreferences(),
+  skills: [],
+  commands: [],
+  counts: {},
+};
+
 export interface PocockpitBridge {
   sendTerminalInput(sessionId: string, data: string): void;
   onTerminalOutput(listener: (event: SessionTerminalOutput) => void): void;
@@ -454,6 +482,12 @@ export interface PocockpitBridge {
   onRetroChanged(listener: (snapshot: RetroSnapshot) => void): void;
   scanFootprint(): Promise<FootprintScanResult>;
   cleanupFootprint(request: FootprintCleanupRequest): Promise<FootprintCleanupResult>;
+  getSkillsOverview(): Promise<SkillsOverview>;
+  setSkillsOrder(order: SkillOrder): Promise<SkillsOverview | null>;
+  setSkillsWindow(window: SkillWindowKey): Promise<SkillsOverview | null>;
+  toggleSkill(name: string, enabled: boolean): Promise<SkillsOverview | null>;
+  setDisabledSkills(disabledSkills: readonly string[]): Promise<SkillsOverview | null>;
+  onSkillsChanged(listener: (overview: SkillsOverview) => void): void;
 }
 
 export function isTerminalInput(value: unknown): value is string {
@@ -1485,6 +1519,206 @@ export function parseMoveSessionRequest(value: unknown): MoveSessionRequest | nu
     return null;
   }
   return { sessionId, projectId };
+}
+
+function parseSkillEntry(value: unknown): SkillEntry | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const name = value['name'];
+  const description = value['description'];
+  const filePath = value['filePath'];
+  const baseDir = value['baseDir'];
+  const sourceKind = value['sourceKind'];
+  const projectName = value['projectName'];
+  const projectDirectory = value['projectDirectory'];
+  const disableModelInvocation = value['disableModelInvocation'];
+  if (
+    !isNonEmptyString(name) ||
+    typeof description !== 'string' ||
+    !isNonEmptyString(filePath) ||
+    !isNonEmptyString(baseDir)
+  ) {
+    return null;
+  }
+  if (sourceKind !== 'user' && sourceKind !== 'project') {
+    return null;
+  }
+  if (projectName !== undefined && typeof projectName !== 'string') {
+    return null;
+  }
+  if (projectDirectory !== undefined && typeof projectDirectory !== 'string') {
+    return null;
+  }
+  if (disableModelInvocation !== undefined && typeof disableModelInvocation !== 'boolean') {
+    return null;
+  }
+  return {
+    name,
+    description,
+    filePath,
+    baseDir,
+    sourceKind,
+    ...(projectName !== undefined ? { projectName } : {}),
+    ...(projectDirectory !== undefined ? { projectDirectory } : {}),
+    ...(disableModelInvocation !== undefined ? { disableModelInvocation } : {}),
+  };
+}
+
+function parseCommandEntry(value: unknown): CommandEntry | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const name = value['name'];
+  const description = value['description'];
+  const argumentHint = value['argumentHint'];
+  const commandType = value['commandType'];
+  if (!isNonEmptyString(name)) {
+    return null;
+  }
+  if (description !== undefined && typeof description !== 'string') {
+    return null;
+  }
+  if (argumentHint !== undefined && typeof argumentHint !== 'string') {
+    return null;
+  }
+  if (commandType !== 'builtin' && commandType !== 'extension' && commandType !== 'prompt') {
+    return null;
+  }
+  return {
+    name,
+    ...(description !== undefined ? { description } : {}),
+    ...(argumentHint !== undefined ? { argumentHint } : {}),
+    commandType,
+  };
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+function parseInvocationCounts(value: unknown): InvocationCounts | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const explicit = value['explicit'];
+  const agentLoaded = value['agentLoaded'];
+  if (!isNonNegativeInteger(explicit) || !isNonNegativeInteger(agentLoaded)) {
+    return null;
+  }
+  return { explicit, agentLoaded };
+}
+
+function parseSkillInvocationCounts(value: unknown): SkillInvocationCounts | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const last30 = parseInvocationCounts(value['last30']);
+  const allTime = parseInvocationCounts(value['allTime']);
+  if (last30 === null || allTime === null) {
+    return null;
+  }
+  return { last30, allTime };
+}
+
+function parseSkillPreferences(value: unknown): SkillPreferences | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const order = value['order'];
+  const window = value['window'];
+  const disabledSkills = value['disabledSkills'];
+  if (order !== 'skills' && order !== 'commands') {
+    return null;
+  }
+  if (window !== '30d' && window !== 'all') {
+    return null;
+  }
+  if (!Array.isArray(disabledSkills) || disabledSkills.some((name) => typeof name !== 'string')) {
+    return null;
+  }
+  return normalizeSkillPreferences({ order, window, disabledSkills });
+}
+
+export function parseSkillsOverview(value: unknown): SkillsOverview | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const preferences = parseSkillPreferences(value['preferences']);
+  if (preferences === null) {
+    return null;
+  }
+  const rawSkills = value['skills'];
+  if (!Array.isArray(rawSkills)) {
+    return null;
+  }
+  const skills: SkillEntry[] = [];
+  for (const rawSkill of rawSkills) {
+    const skill = parseSkillEntry(rawSkill);
+    if (skill === null) {
+      return null;
+    }
+    skills.push(skill);
+  }
+  const rawCommands = value['commands'];
+  if (!Array.isArray(rawCommands)) {
+    return null;
+  }
+  const commands: CommandEntry[] = [];
+  for (const rawCommand of rawCommands) {
+    const command = parseCommandEntry(rawCommand);
+    if (command === null) {
+      return null;
+    }
+    commands.push(command);
+  }
+  const rawCounts = value['counts'];
+  if (!isRecord(rawCounts)) {
+    return null;
+  }
+  const counts: Record<string, SkillInvocationCounts> = {};
+  for (const [name, rawCount] of Object.entries(rawCounts)) {
+    if (name.length === 0) {
+      return null;
+    }
+    const parsedCount = parseSkillInvocationCounts(rawCount);
+    if (parsedCount === null) {
+      return null;
+    }
+    counts[name] = parsedCount;
+  }
+  return { preferences, skills, commands, counts };
+}
+
+export function parseSkillsPreferencesUpdate(value: unknown): SkillsPreferencesUpdate | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const type = value['type'];
+  if (type === 'order') {
+    const order = value['order'];
+    return order === 'skills' || order === 'commands' ? { type, order } : null;
+  }
+  if (type === 'window') {
+    const window = value['window'];
+    return window === '30d' || window === 'all' ? { type, window } : null;
+  }
+  if (type === 'toggle') {
+    const name = value['name'];
+    const enabled = value['enabled'];
+    if (!isNonEmptyString(name) || typeof enabled !== 'boolean') {
+      return null;
+    }
+    return { type, name, enabled };
+  }
+  if (type === 'disabled-skills') {
+    const disabledSkills = value['disabledSkills'];
+    if (!Array.isArray(disabledSkills) || disabledSkills.some((name) => typeof name !== 'string')) {
+      return null;
+    }
+    return { type, disabledSkills };
+  }
+  return null;
 }
 
 export function parseChooseWorkingDirectoryRequest(

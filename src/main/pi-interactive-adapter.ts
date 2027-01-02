@@ -1,6 +1,7 @@
 import type { InteractiveMode } from '@earendil-works/pi-coding-agent';
 
 import type { DraftCommand } from '../shared/draft-command';
+import type { CommandType } from '../shared/skills';
 
 export interface PiInteractiveAdapter {
   readonly commands: readonly DraftCommand[];
@@ -10,6 +11,92 @@ export interface PiInteractiveAdapter {
 interface EditorCapability {
   readonly setText: (text: string) => void;
   readonly submitValue: () => void;
+}
+
+interface CommandClassification {
+  readonly promptNames: ReadonlySet<string>;
+  readonly extensionNames: ReadonlySet<string>;
+  readonly skillNames: ReadonlySet<string>;
+}
+
+function collectNames(value: unknown, keys: readonly string[], names: Set<string>): void {
+  if (!Array.isArray(value)) {
+    return;
+  }
+  for (const entry of value) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+      continue;
+    }
+    const record = entry as Record<string, unknown>;
+    for (const key of keys) {
+      const name = record[key];
+      if (typeof name === 'string' && name.length > 0) {
+        names.add(name);
+      }
+    }
+  }
+}
+
+function readCommandClassification(interactiveMode: InteractiveMode): CommandClassification {
+  const promptNames = new Set<string>();
+  const extensionNames = new Set<string>();
+  const skillNames = new Set<string>();
+  const session = (interactiveMode as unknown as { readonly session?: unknown }).session;
+  if (typeof session !== 'object' || session === null) {
+    return { promptNames, extensionNames, skillNames };
+  }
+  const record = session as Record<string, unknown>;
+  collectNames(record['promptTemplates'], ['name'], promptNames);
+  try {
+    const runner = record['extensionRunner'];
+    if (typeof runner === 'object' && runner !== null) {
+      const getRegisteredCommands = (runner as Record<string, unknown>)['getRegisteredCommands'];
+      if (typeof getRegisteredCommands === 'function') {
+        collectNames(
+          Reflect.apply(getRegisteredCommands as (...args: unknown[]) => unknown, runner, []),
+          ['name', 'invocationName'],
+          extensionNames,
+        );
+      }
+    }
+  } catch (error) {
+    console.error('[pocockpit] failed to read pi extension commands:', error);
+  }
+  try {
+    const resourceLoader = record['resourceLoader'];
+    if (typeof resourceLoader === 'object' && resourceLoader !== null) {
+      const getSkills = (resourceLoader as Record<string, unknown>)['getSkills'];
+      if (typeof getSkills === 'function') {
+        const loaded = Reflect.apply(
+          getSkills as (...args: unknown[]) => unknown,
+          resourceLoader,
+          [],
+        ) as { readonly skills?: unknown } | null | undefined;
+        collectNames(loaded?.skills, ['name'], skillNames);
+      }
+    }
+  } catch (error) {
+    console.error('[pocockpit] failed to read pi skills:', error);
+  }
+  return { promptNames, extensionNames, skillNames };
+}
+
+function classifyCommand(
+  name: string,
+  classification: CommandClassification,
+): Pick<DraftCommand, 'kind' | 'commandType'> {
+  if (name.startsWith('skill:')) {
+    const bareName = name.slice('skill:'.length);
+    if (classification.skillNames.size === 0 || classification.skillNames.has(bareName)) {
+      return { kind: 'skill' };
+    }
+  }
+  const commandType: CommandType = classification.promptNames.has(name)
+    ? 'prompt'
+    : classification.extensionNames.has(name)
+      ? 'extension'
+      : 'builtin';
+  return { kind: 'command', commandType };
 }
 
 function readCommands(interactiveMode: InteractiveMode): readonly DraftCommand[] {
@@ -33,6 +120,7 @@ function readCommands(interactiveMode: InteractiveMode): readonly DraftCommand[]
   if (!Array.isArray(rawCommands)) {
     return [];
   }
+  const classification = readCommandClassification(interactiveMode);
   const commands: DraftCommand[] = [];
   for (const raw of rawCommands) {
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
@@ -54,6 +142,7 @@ function readCommands(interactiveMode: InteractiveMode): readonly DraftCommand[]
       name,
       ...(typeof description === 'string' && description.length > 0 ? { description } : {}),
       ...(typeof argumentHint === 'string' && argumentHint.length > 0 ? { argumentHint } : {}),
+      ...classifyCommand(name, classification),
     });
   }
   return commands;

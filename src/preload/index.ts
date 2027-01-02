@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import {
   EMPTY_CATALOG,
+  EMPTY_SKILLS_OVERVIEW,
   IPC_CHANNELS,
   isClipboardText,
   isProjectSelection,
@@ -58,6 +59,8 @@ import {
   parseSessionTerminalOutput,
   parseSessionTerminalSize,
   parseSetProjectDirectoryRequest,
+  parseSkillsOverview,
+  parseSkillsPreferencesUpdate,
   parseSuggestedProjectBranch,
   parseSuggestedProjectBranchRequest,
   parseUnarchiveProjectRequest,
@@ -93,13 +96,24 @@ import type {
   SandboxStartResult,
   SandboxTerminateRequest,
   SandboxTerminateResult,
+  SkillsOverview,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
+import type { SkillOrder, SkillsPreferencesUpdate, SkillWindowKey } from '../shared/skills';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
 import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
+
+async function invokeSkillsUpdate(update: SkillsPreferencesUpdate): Promise<SkillsOverview | null> {
+  try {
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.skillsUpdatePreferences, update);
+    return parseSkillsOverview(payload);
+  } catch {
+    return null;
+  }
+}
 
 const bridge: PocockpitBridge = {
   sendTerminalInput(sessionId: string, data: string): void {
@@ -735,6 +749,50 @@ const bridge: PocockpitBridge = {
     } catch {
       return { ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR };
     }
+  },
+  async getSkillsOverview(): Promise<SkillsOverview> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.skillsGetOverview);
+      return parseSkillsOverview(payload) ?? EMPTY_SKILLS_OVERVIEW;
+    } catch {
+      return EMPTY_SKILLS_OVERVIEW;
+    }
+  },
+  async setSkillsOrder(order: SkillOrder): Promise<SkillsOverview | null> {
+    const update = parseSkillsPreferencesUpdate({ type: 'order', order });
+    if (update === null) {
+      throw new Error('Refused to send an invalid Skills preference update');
+    }
+    return invokeSkillsUpdate(update);
+  },
+  async setSkillsWindow(window: SkillWindowKey): Promise<SkillsOverview | null> {
+    const update = parseSkillsPreferencesUpdate({ type: 'window', window });
+    if (update === null) {
+      throw new Error('Refused to send an invalid Skills preference update');
+    }
+    return invokeSkillsUpdate(update);
+  },
+  async toggleSkill(name: string, enabled: boolean): Promise<SkillsOverview | null> {
+    const update = parseSkillsPreferencesUpdate({ type: 'toggle', name, enabled });
+    if (update === null) {
+      throw new Error('Refused to send an invalid Skills preference update');
+    }
+    return invokeSkillsUpdate(update);
+  },
+  async setDisabledSkills(disabledSkills: readonly string[]): Promise<SkillsOverview | null> {
+    const update = parseSkillsPreferencesUpdate({ type: 'disabled-skills', disabledSkills });
+    if (update === null) {
+      throw new Error('Refused to send an invalid Skills preference update');
+    }
+    return invokeSkillsUpdate(update);
+  },
+  onSkillsChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.skillsChanged, (_event, payload: unknown) => {
+      const overview = parseSkillsOverview(payload);
+      if (overview !== null) {
+        listener(overview);
+      }
+    });
   },
 };
 

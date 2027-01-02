@@ -1,7 +1,13 @@
+import type { CommandType } from './skills';
+
+export type DraftCommandKind = 'skill' | 'command';
+
 export interface DraftCommand {
   readonly name: string;
   readonly description?: string;
   readonly argumentHint?: string;
+  readonly kind?: DraftCommandKind;
+  readonly commandType?: CommandType;
 }
 
 export const EMPTY_DRAFT_COMMANDS: readonly DraftCommand[] = [];
@@ -36,10 +42,16 @@ export function parseDraftCommand(value: unknown): DraftCommand | null {
   if (argumentHint !== undefined && typeof argumentHint !== 'string') {
     return null;
   }
+  const kind = value['kind'];
+  const commandType = value['commandType'];
   return {
     name,
     ...(description !== undefined ? { description } : {}),
     ...(argumentHint !== undefined ? { argumentHint } : {}),
+    ...(kind === 'skill' || kind === 'command' ? { kind } : {}),
+    ...(commandType === 'builtin' || commandType === 'extension' || commandType === 'prompt'
+      ? { commandType }
+      : {}),
   };
 }
 
