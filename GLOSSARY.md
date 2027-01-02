@@ -229,4 +229,4 @@ _Avoid_: dangling sandbox
 
 - **Session** (unqualified): ambiguous between a host shell session, a **Sandbox**, a **Nested Desktop**, and a systemd user session. Name the specific concept instead.
 
-`npm run check:glossary` machine-checks only the unambiguous `_Avoid_` subset (`sandbox link`, `sandbox binding`, `dangling`, `project root`) and verifies they stay listed above; the remaining avoided words are context-dependent and stay review judgement.
+`npm run check:glossary` machine-checks the unambiguous `_Avoid_` subset (`sandbox link`, `sandbox binding`, `dangling`, `project root`) and verifies they stay listed above, plus a retired-term map of completed renames (for example `Questions Tab` -> `Feedback Tab`, `retro form` -> `Retro`, `scratchpad` -> `Project Note`). The remaining avoided words are context-dependent and stay review judgement.

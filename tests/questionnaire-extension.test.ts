@@ -8,6 +8,7 @@ import {
   createQuestionnaireTool,
 } from '../src/main/questionnaire-extension';
 import {
+  QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
   QUESTIONNAIRE_MAX_QUESTIONS,
   questionnaireDismissedTranscriptRow,
   questionnairePendingTranscriptRow,
@@ -123,7 +124,11 @@ describe('questionnaire tool', () => {
       readonly type: string;
       readonly required: readonly string[];
       readonly properties: {
-        readonly context: { readonly type: string };
+        readonly context: {
+          readonly type: string;
+          readonly description?: string;
+          readonly maxLength?: number;
+        };
         readonly questions: {
           readonly type: string;
           readonly description: string;
@@ -136,7 +141,13 @@ describe('questionnaire tool', () => {
     };
     expect(schema.type).toBe('object');
     expect(schema.required).toEqual(['questions']);
-    expect(schema.properties.context.type).toBe('string');
+    expect(schema.properties.context).toMatchObject({
+      type: 'string',
+      maxLength: QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
+    });
+    expect(schema.properties.context.description).toBe(
+      `Optional short context note shown above the Questions to explain why they are being asked. Maximum ${String(QUESTIONNAIRE_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+    );
     expect(schema.properties.questions.type).toBe('array');
     expect(schema.properties.questions.description).toContain('Two or more Questions');
     // pi validates the TypeBox schema before execute(), so min/max stay out of it for clear errors.

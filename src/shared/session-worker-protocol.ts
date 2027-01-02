@@ -7,7 +7,12 @@ import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
 import type { QueueKind, SessionQueueState } from './queue';
 import type { ProjectSummary } from './project';
-import { QUESTIONNAIRE_MAX_QUESTIONS, parsePendingQuestionnaire } from './questionnaire';
+import {
+  QUESTIONNAIRE_ANSWER_MAX_LENGTH,
+  QUESTIONNAIRE_MAX_QUESTIONS,
+  QUESTIONNAIRE_REMARKS_MAX_LENGTH,
+  parsePendingQuestionnaire,
+} from './questionnaire';
 import type { PendingQuestionnaire } from './questionnaire';
 import {
   RETRO_FIX_MAX_LENGTH,
@@ -315,13 +320,16 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
       }
       const answers: string[] = [];
       for (const entry of rawAnswers) {
-        if (typeof entry !== 'string') {
+        if (typeof entry !== 'string' || entry.length > QUESTIONNAIRE_ANSWER_MAX_LENGTH) {
           return null;
         }
         answers.push(entry);
       }
       const remarks = value['remarks'];
-      if (remarks !== undefined && typeof remarks !== 'string') {
+      if (
+        remarks !== undefined &&
+        (typeof remarks !== 'string' || remarks.length > QUESTIONNAIRE_REMARKS_MAX_LENGTH)
+      ) {
         return null;
       }
       return {

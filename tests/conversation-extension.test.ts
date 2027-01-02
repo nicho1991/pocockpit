@@ -7,7 +7,10 @@ import {
   createConversationExtension,
   createTalkTool,
 } from '../src/main/conversation-extension';
-import { questionnaireResultText } from '../src/shared/questionnaire';
+import {
+  QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
+  questionnaireResultText,
+} from '../src/shared/questionnaire';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
 import type { TalkInput } from '../src/shared/conversation';
 import { createFakeExtensionApi } from './fake-extension-api';
@@ -101,7 +104,11 @@ describe('talk tool', () => {
       readonly properties: {
         readonly mode: { readonly type?: string; readonly anyOf?: readonly { const?: string }[] };
         readonly text: { readonly type: string };
-        readonly context: { readonly type: string };
+        readonly context: {
+          readonly type: string;
+          readonly description?: string;
+          readonly maxLength?: number;
+        };
         readonly questions: {
           readonly type: string;
           readonly items: {
@@ -114,7 +121,13 @@ describe('talk tool', () => {
     expect(schema.type).toBe('object');
     expect(schema.required).toEqual(['mode']);
     expect(schema.properties.text.type).toBe('string');
-    expect(schema.properties.context.type).toBe('string');
+    expect(schema.properties.context).toMatchObject({
+      type: 'string',
+      maxLength: QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
+    });
+    expect(schema.properties.context.description).toBe(
+      `Optional short context note for questionnaire mode, shown above the Questions to explain why they are being asked. Maximum ${String(QUESTIONNAIRE_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+    );
     expect(schema.properties.questions.type).toBe('array');
     // pi validates the TypeBox schema before execute(), so min/max stay out of it for clear errors.
     expect('minItems' in schema.properties.questions).toBe(false);

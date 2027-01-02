@@ -1,4 +1,10 @@
-import { fillDraftRecommendation, setDraftAnswer, setDraftRemarks } from '../shared/questionnaire';
+import {
+  QUESTIONNAIRE_ANSWER_MAX_LENGTH,
+  QUESTIONNAIRE_REMARKS_MAX_LENGTH,
+  fillDraftRecommendation,
+  setDraftAnswer,
+  setDraftRemarks,
+} from '../shared/questionnaire';
 import {
   RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
   RETRO_ADDITION_NOTE_MAX_LENGTH,
@@ -160,6 +166,7 @@ function buildPendingDetail(
     const textarea = createElement('textarea', 'questionnaire-answer-input');
     textarea.rows = 2;
     textarea.placeholder = QUESTIONNAIRE_COPY.answerPlaceholder;
+    textarea.maxLength = QUESTIONNAIRE_ANSWER_MAX_LENGTH;
     textarea.value = draft.answers[index] ?? '';
     textarea.setAttribute(
       'aria-label',
@@ -210,6 +217,7 @@ function buildPendingDetail(
   remarksInput.id = remarksId;
   remarksInput.rows = 2;
   remarksInput.placeholder = QUESTIONNAIRE_COPY.remarksPlaceholder;
+  remarksInput.maxLength = QUESTIONNAIRE_REMARKS_MAX_LENGTH;
   remarksInput.value = draft.remarks;
   remarksInput.addEventListener('input', () => {
     actions.storeDraft(pending, setDraftRemarks(actions.draftFor(pending), remarksInput.value));

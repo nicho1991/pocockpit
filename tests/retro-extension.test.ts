@@ -10,6 +10,7 @@ import {
   createRetroTool,
 } from '../src/main/retro-extension';
 import {
+  RETRO_CONTEXT_MAX_LENGTH,
   RETRO_FIX_MAX_LENGTH,
   RETRO_MAX_ITEMS,
   retroDismissedTranscriptRow,
@@ -133,7 +134,11 @@ describe('retro tool', () => {
       readonly type: string;
       readonly required: readonly string[];
       readonly properties: {
-        readonly context: { readonly type: string };
+        readonly context: {
+          readonly type: string;
+          readonly description?: string;
+          readonly maxLength?: number;
+        };
         readonly items: {
           readonly type: string;
           readonly description: string;
@@ -146,7 +151,13 @@ describe('retro tool', () => {
     };
     expect(schema.type).toBe('object');
     expect(schema.required).toEqual(['items']);
-    expect(schema.properties.context.type).toBe('string');
+    expect(schema.properties.context).toMatchObject({
+      type: 'string',
+      maxLength: RETRO_CONTEXT_MAX_LENGTH,
+    });
+    expect(schema.properties.context.description).toBe(
+      `Optional short context note shown above the Retro Items to explain why the Retro is being raised. Maximum ${String(RETRO_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+    );
     expect(schema.properties.items.type).toBe('array');
     expect(schema.properties.items.description).toContain('severity order');
     expect(schema.properties.items.items.required).toEqual(['title', 'finding']);

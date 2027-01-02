@@ -32,7 +32,9 @@ import type { ProjectRecord } from './project';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import {
+  QUESTIONNAIRE_ANSWER_MAX_LENGTH,
   QUESTIONNAIRE_MAX_QUESTIONS,
+  QUESTIONNAIRE_REMARKS_MAX_LENGTH,
   parsePendingQuestionnaire,
   parseQuestionnaireRecord,
 } from './questionnaire';
@@ -1617,8 +1619,6 @@ export function parseDraftSandboxDropResult(value: unknown): boolean {
   return value === true;
 }
 
-const MAX_QUESTIONNAIRE_TEXT_LENGTH = 20000;
-
 export function parseQuestionnaireSnapshotRequest(
   value: unknown,
 ): QuestionnaireSnapshotRequest | null {
@@ -1665,12 +1665,12 @@ export function parseQuestionnaireSubmitRequest(value: unknown): QuestionnaireSu
   }
   const answers: string[] = [];
   for (const entry of rawAnswers) {
-    if (typeof entry !== 'string' || entry.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+    if (typeof entry !== 'string' || entry.length > QUESTIONNAIRE_ANSWER_MAX_LENGTH) {
       return null;
     }
     answers.push(entry);
   }
-  if (typeof remarks !== 'string' || remarks.length > MAX_QUESTIONNAIRE_TEXT_LENGTH) {
+  if (typeof remarks !== 'string' || remarks.length > QUESTIONNAIRE_REMARKS_MAX_LENGTH) {
     return null;
   }
   return { sessionId, id, answers, remarks };

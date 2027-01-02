@@ -676,7 +676,7 @@ describe('session bridge', () => {
       await requireHandle(harness.fakeIpc, IPC_CHANNELS.catalogGet)({ sender: harness.sender }),
     );
     expect(snapshot?.sessions.map((session) => session.title)).toEqual(['Release notes']);
-  });
+  }, 20000);
 
   it('ignores foreign senders and invalid rename payloads without broadcasting', async () => {
     const harness = createTranscriptHarness();

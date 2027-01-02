@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,9 +11,19 @@ interface GlossaryViolation {
   readonly terms: readonly string[];
 }
 
+interface RetiredViolation {
+  readonly file: string;
+  readonly line: number;
+  readonly kind: string;
+  readonly value: string;
+  readonly retired: string;
+  readonly replacement: string;
+}
+
 interface GlossaryResult {
   readonly missingTerms: readonly string[];
   readonly violations: readonly GlossaryViolation[];
+  readonly retiredViolations: readonly RetiredViolation[];
   readonly staleExceptions: readonly string[];
   readonly scannedFiles: number;
 }
@@ -39,10 +49,64 @@ interface UnusedExportsModule {
   }): UnusedResult;
 }
 
+interface InputLimitsModule {
+  checkInputLimits(options?: { readonly rootDir?: string; readonly srcDir?: string }): {
+    readonly violations: readonly string[];
+    readonly constants: Readonly<Record<string, number>>;
+    readonly rendererLimitCount: number;
+    readonly schemaLimitCount: number;
+  };
+}
+
+interface DuplicateBlock {
+  readonly a: { readonly file: string; readonly line: number };
+  readonly b: { readonly file: string; readonly line: number };
+  readonly lineCount: number;
+}
+
+interface ExtensionDuplicationModule {
+  findDuplicateBlocks(
+    files: readonly { readonly path: string; readonly text: string }[],
+    options?: { readonly minLines?: number },
+  ): readonly DuplicateBlock[];
+  checkExtensionDuplication(options?: { readonly rootDir?: string; readonly srcDir?: string }): {
+    readonly duplicates: readonly DuplicateBlock[];
+    readonly scannedFiles: readonly string[];
+  };
+}
+
+interface SourceAssertionOccurrence {
+  readonly file: string;
+  readonly line: number;
+  readonly subject: string;
+  readonly matcher: string;
+  readonly negated: boolean;
+  readonly snippet: string;
+}
+
+interface SourceAssertionsModule {
+  findSourceSubstringAssertions(
+    files: readonly { readonly path: string; readonly text: string }[],
+  ): readonly SourceAssertionOccurrence[];
+  compareOccurrencesToBaseline(
+    occurrences: readonly SourceAssertionOccurrence[],
+    baseline: {
+      readonly version: number;
+      readonly entries: Record<string, Record<string, number>>;
+    },
+  ): {
+    readonly violations: readonly SourceAssertionOccurrence[];
+    readonly stale: readonly { readonly file: string; readonly snippet: string }[];
+  };
+}
+
 const rootDir = path.resolve(__dirname, '..');
 const cleanups: (() => void)[] = [];
 let glossary: GlossaryModule;
 let unusedExports: UnusedExportsModule;
+let inputLimits: InputLimitsModule;
+let extensionDuplication: ExtensionDuplicationModule;
+let sourceAssertions: SourceAssertionsModule;
 
 beforeAll(async () => {
   glossary = (await import(
@@ -51,6 +115,15 @@ beforeAll(async () => {
   unusedExports = (await import(
     pathToFileURL(path.join(rootDir, 'scripts', 'check-unused-exports.mjs')).href
   )) as UnusedExportsModule;
+  inputLimits = (await import(
+    pathToFileURL(path.join(rootDir, 'scripts', 'check-input-limits.mjs')).href
+  )) as InputLimitsModule;
+  extensionDuplication = (await import(
+    pathToFileURL(path.join(rootDir, 'scripts', 'check-extension-duplication.mjs')).href
+  )) as ExtensionDuplicationModule;
+  sourceAssertions = (await import(
+    pathToFileURL(path.join(rootDir, 'scripts', 'check-test-source-assertions.mjs')).href
+  )) as SourceAssertionsModule;
 });
 
 afterEach(() => {
@@ -157,6 +230,62 @@ describe('glossary vocabulary check exemptions', () => {
     ]);
   });
 
+  it('flags retired renames in literals and identifiers with the settled replacement', () => {
+    const root = fixtureRoot(
+      {
+        'src/main/retired.ts': [
+          "export const label = 'Open the Questions Tab';",
+          'export const scratchpad = 1;',
+          '// Open the Questions Tab in a comment is ignored.',
+          "export const clean = 'Open the Feedback Tab';",
+        ].join('\n'),
+      },
+      'sandbox link, sandbox binding, dangling, project root',
+    );
+    const result = checkGlossary(root);
+
+    expect(
+      result.retiredViolations.map((violation) => ({
+        file: violation.file,
+        line: violation.line,
+        kind: violation.kind,
+        retired: violation.retired,
+        replacement: violation.replacement,
+      })),
+    ).toEqual([
+      {
+        file: 'src/main/retired.ts',
+        line: 1,
+        kind: 'literal',
+        retired: 'questions tab',
+        replacement: 'Feedback Tab',
+      },
+      {
+        file: 'src/main/retired.ts',
+        line: 2,
+        kind: 'identifier',
+        retired: 'scratchpad',
+        replacement: 'Project Note',
+      },
+    ]);
+  });
+
+  it('passes a clean fixture that already uses the settled terms', () => {
+    const root = fixtureRoot(
+      {
+        'src/main/clean.ts': [
+          "export const label = 'Open the Feedback Tab and the Retro Handoff';",
+          "export const description = 'Review the Project Note on the Project Overview';",
+        ].join('\n'),
+      },
+      'sandbox link, sandbox binding, dangling, project root',
+    );
+    const result = checkGlossary(root);
+
+    expect(result.violations).toEqual([]);
+    expect(result.retiredViolations).toEqual([]);
+  });
+
   it('ignores avoided wording inside comments', () => {
     const root = fixtureRoot(
       {
@@ -167,7 +296,7 @@ describe('glossary vocabulary check exemptions', () => {
 
     expect(checkGlossary(root).violations).toEqual([]);
   });
-});
+}, 30000);
 
 describe('unused export detection across module boundaries', () => {
   it('flags an unused re-export and the declaration only it pointed at', () => {
@@ -257,4 +386,190 @@ describe('unused export detection across module boundaries', () => {
 
     expect(result.unused).toEqual([]);
   });
-});
+}, 30000);
+
+describe('input limit drift guard', () => {
+  it('keeps renderer maxLength inputs, schemas, parsers and shared constants aligned', () => {
+    const result = inputLimits.checkInputLimits({
+      rootDir,
+      srcDir: path.join(rootDir, 'src'),
+    });
+
+    expect(result.violations).toEqual([]);
+    expect(result.rendererLimitCount).toBe(7);
+    expect(result.schemaLimitCount).toBe(4);
+    expect(result.constants['QUESTIONNAIRE_ANSWER_MAX_LENGTH']).toBe(20000);
+    expect(result.constants['QUESTIONNAIRE_REMARKS_MAX_LENGTH']).toBe(20000);
+  }, 30000);
+
+  it('flags a renderer maxLength literal and a bridge hardcoded length cap', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'pocockpit-limits-'));
+    cleanups.push(() => {
+      rmSync(root, { recursive: true, force: true });
+    });
+    cpSync(path.join(rootDir, 'src'), path.join(root, 'src'), { recursive: true });
+    const questionsPath = path.join(root, 'src/renderer/questions.ts');
+    writeFileSync(
+      questionsPath,
+      readFileSync(questionsPath, 'utf8').replace(
+        'textarea.maxLength = QUESTIONNAIRE_ANSWER_MAX_LENGTH;',
+        'textarea.maxLength = 20000;',
+      ),
+    );
+    const bridgePath = path.join(root, 'src/shared/bridge.ts');
+    writeFileSync(
+      bridgePath,
+      readFileSync(bridgePath, 'utf8').replace(
+        'remarks.length > QUESTIONNAIRE_REMARKS_MAX_LENGTH',
+        'remarks.length > 20000',
+      ),
+    );
+
+    const result = inputLimits.checkInputLimits({
+      rootDir: root,
+      srcDir: path.join(root, 'src'),
+    });
+
+    expect(result.violations).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('src/renderer/questions.ts'),
+        expect.stringContaining('QUESTIONNAIRE_ANSWER_MAX_LENGTH'),
+        expect.stringContaining('src/shared/bridge.ts'),
+        expect.stringContaining('hardcoded length cap 20000'),
+      ]),
+    );
+  }, 30000);
+}, 30000);
+
+describe('extension duplication guard', () => {
+  const duplicateLines = Array.from(
+    { length: 16 },
+    (_, index) => `const value${String(index)} = ${String(index)};`,
+  );
+
+  it('reports a normalized duplicate block across extension files', () => {
+    const duplicates = extensionDuplication.findDuplicateBlocks([
+      { path: 'src/main/a-extension.ts', text: duplicateLines.join('\n') },
+      {
+        path: 'src/main/b-extension.ts',
+        text: ['// copied from a', ...duplicateLines.map((line) => `    ${line}`), '// end'].join(
+          '\n',
+        ),
+      },
+    ]);
+
+    expect(duplicates).toEqual([
+      {
+        a: { file: 'src/main/a-extension.ts', line: 1 },
+        b: { file: 'src/main/b-extension.ts', line: 2 },
+        lineCount: 16,
+      },
+    ]);
+  });
+
+  it('ignores duplicates shorter than the threshold and passes the current tree', () => {
+    expect(
+      extensionDuplication.findDuplicateBlocks([
+        { path: 'src/main/a-extension.ts', text: duplicateLines.slice(0, 5).join('\n') },
+        { path: 'src/main/b-extension.ts', text: duplicateLines.slice(0, 5).join('\n') },
+      ]),
+    ).toEqual([]);
+    expect(
+      extensionDuplication.checkExtensionDuplication({
+        rootDir,
+        srcDir: path.join(rootDir, 'src'),
+      }).duplicates,
+    ).toEqual([]);
+  }, 30000);
+}, 30000);
+
+describe('test source-substring assertion guard', () => {
+  const sourceTest = [
+    "import { readFileSync } from 'node:fs';",
+    "import path from 'node:path';",
+    "import { functionBody } from './helpers/source';",
+    "const root = path.resolve(__dirname, '..');",
+    "const source = readFileSync(path.join(root, 'src/feature.ts'), 'utf8');",
+    "const body = functionBody(source, 'feature');",
+    "it('source', () => {",
+    "  expect(source).toContain('feature');",
+    '  expect(body).toMatch(/feature/);',
+    "  expect(source).not.toContain('other');",
+    '});',
+  ].join('\n');
+  const behaviourTest = [
+    "import { feature } from '../src/feature';",
+    "it('behaviour', () => {",
+    '  expect(feature()).toBe(1);',
+    '});',
+  ].join('\n');
+
+  it('detects readFileSync and functionBody assertions but ignores behaviour tests', () => {
+    const occurrences = sourceAssertions.findSourceSubstringAssertions([
+      { path: 'tests/source.test.ts', text: sourceTest },
+      { path: 'tests/behaviour.test.ts', text: behaviourTest },
+    ]);
+
+    expect(
+      occurrences.map((occurrence) => ({
+        file: occurrence.file,
+        line: occurrence.line,
+        snippet: occurrence.snippet,
+      })),
+    ).toEqual([
+      { file: 'tests/source.test.ts', line: 8, snippet: 'expect(source).toContain' },
+      { file: 'tests/source.test.ts', line: 9, snippet: 'expect(body).toMatch' },
+      { file: 'tests/source.test.ts', line: 10, snippet: 'expect(source).not.toContain' },
+    ]);
+  });
+
+  it('allows baseline occurrences and flags new or stale entries', () => {
+    const occurrences = sourceAssertions.findSourceSubstringAssertions([
+      { path: 'tests/source.test.ts', text: sourceTest },
+    ]);
+    const allowed = {
+      version: 1,
+      entries: {
+        'tests/source.test.ts': {
+          'expect(source).toContain': 1,
+          'expect(body).toMatch': 1,
+          'expect(source).not.toContain': 1,
+        },
+      },
+    };
+    expect(sourceAssertions.compareOccurrencesToBaseline(occurrences, allowed)).toEqual({
+      violations: [],
+      stale: [],
+    });
+
+    const partial = {
+      version: 1,
+      entries: {
+        'tests/source.test.ts': {
+          'expect(source).toContain': 1,
+        },
+      },
+    };
+    const partialResult = sourceAssertions.compareOccurrencesToBaseline(occurrences, partial);
+    expect(partialResult.violations.map((violation) => violation.snippet)).toEqual([
+      'expect(body).toMatch',
+      'expect(source).not.toContain',
+    ]);
+    expect(partialResult.stale).toEqual([]);
+
+    const staleResult = sourceAssertions.compareOccurrencesToBaseline(occurrences, {
+      version: 1,
+      entries: {
+        'tests/source.test.ts': {
+          'expect(source).toContain': 2,
+          'expect(body).toMatch': 1,
+          'expect(source).not.toContain': 1,
+        },
+      },
+    });
+    expect(staleResult.violations).toEqual([]);
+    expect(staleResult.stale).toEqual([
+      { file: 'tests/source.test.ts', snippet: 'expect(source).toContain', expected: 2, actual: 1 },
+    ]);
+  });
+}, 30000);
