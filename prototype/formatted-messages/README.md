@@ -40,8 +40,23 @@ The bottom dock has the prototype controls: `←` / `A · Thread` / `→` varian
 
 ## Answer
 
-Pending — no decision recorded yet.
+Chosen variant: **`a` · Thread** — compact agent bubbles, tinted right-aligned human bubbles, small uppercase `AGENT` / `YOU` labels with accent dots and timestamps, semantic roles as coloured text with subtle inline tint, inline code as a mono chip. Locked by the human on 2027-01-02 and carried into the round-2 spec (#183).
+
+Question settled: what formatted agent messages should look like inside the Conversation thread, and how the booting composer state should read.
 
 ## Settled interactions
 
-Pending — no interactions settled yet.
+- States: Composer `Ready` / `Booting`; message `Formatted` (new agent-authored record with format marker) / `Plain` (human-authored, legacy transcript, older agent records, resolved status lines, pending cards, silent-turn system lines); themes `Dark` / `Light` (existing).
+- Enums: semantic colour roles `accent`, `success`, `warning`, `danger`, `muted`; colour-span syntax `{role}text{/role}`; unsupported or malformed constructs render literally; composer transient state `booting | ready` (startup failure replaces booting with the Session's existing error state).
+- Labels: thread role labels `AGENT` / `YOU`; accessible entry labels `Agent at HH:MM` / `You at HH:MM`; composer placeholder `Booting Session…` while booting.
+- Action × state matrix:
+  - Restored Focused Session on window open → auto-start runtime through the same path as focusing it; only the restored Focused Session.
+  - Composer `Booting` → visible, disabled, placeholder `Booting Session…`, no hint and no send/queue/steer affordances; runtime ready → normal idle composer; startup failure → Session's existing error state.
+  - Draft Session Send → creates Session and records a normal `You` Conversation Message atomically; no `Legacy transcript` block for that prompt; no backfill for older Sessions.
+  - New formatted agent message → constrained Markdown subset (paragraphs/line breaks, bullet/numbered lists, bold, italic, inline code, semantic colour spans); old agent message / human message / legacy block / status line / card / system line → plain as today; malformed marker or disallowed construct → literal text, never dropped, never raw HTML.
+  - Tab switch → no runtime spawn; Terminal raw TUI unchanged.
+- Exact copy: `Booting Session…`, `Describe what should happen next…`, `Enter sends · Shift+Enter for a new line`, `No conversation yet`, `Legacy transcript · Earlier turn · read-only`, `AGENT`, `YOU`, `Agent`, `You`; role names `accent`, `success`, `warning`, `danger`, `muted`.
+- Chosen variant: `a` (Thread)
+- Prototype: `prototype/formatted-messages @ e6b863f33af0f83d98b039f50b62e8622b92b12f`
+
+Spec: https://github.com/nicho1991/pocockpit/issues/183
