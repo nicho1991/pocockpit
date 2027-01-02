@@ -5,8 +5,15 @@ import { errorMessage } from './error-message';
 import { startPiSession } from './pi-runtime';
 import type { PiSessionEvent, PiSessionHandle, StartPiSessionOptions } from './pi-runtime';
 import { WorkerTerminal } from './worker-terminal';
-import { EMPTY_SESSION_QUEUE, translateSessionInput } from '../shared/queue';
+import {
+  ALT_ENTER_SEQUENCE,
+  EMPTY_SESSION_QUEUE,
+  ENTER_SEQUENCE,
+  translateSessionInput,
+} from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
+import { CONVERSATION_SILENT_TURN_TEXT } from '../shared/conversation';
+import type { ConversationRecord } from '../shared/conversation';
 import type { ProjectSummary } from '../shared/project';
 import {
   PROJECT_NOTES_UNAVAILABLE_TEXT,
@@ -47,6 +54,9 @@ const DELIVERABLE_AFTER_EXIT_TYPES: ReadonlySet<WorkerToMainMessage['type']> = n
   'exited',
   'rename-result',
   'questionnaire-stale',
+  // The last Conversation messages (including the silent-turn safety net) may settle as a turn ends.
+  'conversation-message',
+  'conversation-stats',
   'retro-stale',
 ]);
 
@@ -114,6 +124,8 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   let nextSetProjectTldrRequestId = 1;
   let stopRequested = false;
   let pendingQuestionnaire: PendingQuestionnaireState | null = null;
+  let turnActive = false;
+  let turnHadAgentMessage = false;
   let pendingRetro: PendingRetroState | null = null;
   const pendingProjectStates = new Map<number, PendingPayloadRequest>();
   const pendingProjectNotes = new Map<number, PendingPayloadRequest>();
@@ -227,6 +239,43 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         ...(projectId !== undefined ? { projectId } : {}),
       }),
     );
+  };
+
+  const postConversationRecord = (record: ConversationRecord): void => {
+    post({ type: 'conversation-message', record });
+  };
+
+  const requestConversationMessage = (text: string): void => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      return;
+    }
+    turnActive = true;
+    turnHadAgentMessage = true;
+    postConversationRecord({
+      id: randomUUID(),
+      kind: 'agentMessage',
+      text: trimmed,
+      createdAt: new Date().toISOString(),
+    });
+  };
+
+  const maybePostSilentTurn = (): void => {
+    if (!turnActive) {
+      return;
+    }
+    const hadAgentMessage = turnHadAgentMessage;
+    turnActive = false;
+    turnHadAgentMessage = false;
+    if (hadAgentMessage || pendingQuestionnaire !== null) {
+      return;
+    }
+    postConversationRecord({
+      id: randomUUID(),
+      kind: 'silentTurn',
+      text: CONVERSATION_SILENT_TURN_TEXT,
+      createdAt: new Date().toISOString(),
+    });
   };
 
   const settlePendingQuestionnaireStale = (): void => {
@@ -436,6 +485,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
     if (finished) {
       return;
     }
+    maybePostSilentTurn();
     finished = true;
     failPendingProjectStates();
     settlePendingQuestionnaireStale();
@@ -474,14 +524,45 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
       return;
     }
     if (event.type === 'generating') {
+      if (event.generating) {
+        if (!turnActive) {
+          turnActive = true;
+          turnHadAgentMessage = false;
+        }
+      } else {
+        maybePostSilentTurn();
+      }
       generating = event.generating;
       post({ type: 'state', generating, queue });
+      return;
+    }
+    if (event.type === 'stats') {
+      post({ type: 'conversation-stats', meter: event.meter });
       return;
     }
     queue = { steering: [...event.steering], followUp: [...event.followUp] };
     if (!suppressQueueState) {
       post({ type: 'state', generating, queue });
     }
+  };
+
+  const pushConversationInput = (data: string): void => {
+    const translated = translateSessionInput(data, generating, true);
+    const sequence = translated.endsWith(ALT_ENTER_SEQUENCE)
+      ? ALT_ENTER_SEQUENCE
+      : translated.endsWith(ENTER_SEQUENCE)
+        ? ENTER_SEQUENCE
+        : '';
+    if (sequence.length === 0) {
+      terminal?.pushInput(translated);
+      return;
+    }
+    // pi's editor only submits or queues when Enter arrives as its own input event.
+    const text = translated.slice(0, -sequence.length);
+    if (text.length > 0) {
+      terminal?.pushInput(text);
+    }
+    terminal?.pushInput(sequence);
   };
 
   const removeQueuedMessage = async (
@@ -554,6 +635,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
   const stopHandle = async (): Promise<void> => {
     stopRequested = true;
     failPendingProjectStates();
+    maybePostSilentTurn();
     settlePendingQuestionnaireStale();
     settlePendingRetroStale();
     failPendingProjectNotes();
@@ -594,6 +676,7 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
           projectContext: () => projectContext,
           requestProjectState,
           requestQuestionnaire,
+          requestConversationMessage,
           requestRetro,
           requestProjectNotes,
           requestProjectTldr,
@@ -676,7 +759,11 @@ export function runSessionWorker(options: SessionWorkerOptions): SessionWorkerRu
         start(message);
         return;
       case 'input':
-        terminal?.pushInput(translateSessionInput(message.data, generating));
+        if (message.origin === 'conversation') {
+          pushConversationInput(message.data);
+        } else {
+          terminal?.pushInput(translateSessionInput(message.data, generating, false));
+        }
         return;
       case 'submit':
         scheduleSubmit(message.text);

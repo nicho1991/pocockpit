@@ -1,5 +1,7 @@
 import { parseArtifact } from './artifact';
 import type { Artifact } from './artifact';
+import { parseConversationMeter, parseConversationRecord } from './conversation';
+import type { ConversationMeter, ConversationRecord } from './conversation';
 import { parseDraftCommands } from './draft-command';
 import type { DraftCommand } from './draft-command';
 import { isQueueIndex, isQueueKind } from './queue';
@@ -32,7 +34,7 @@ export type MainToWorkerMessage =
       readonly cols: number;
       readonly rows: number;
     }
-  | { readonly type: 'input'; readonly data: string }
+  | { readonly type: 'input'; readonly data: string; readonly origin?: 'conversation' }
   | { readonly type: 'submit'; readonly text: string }
   | { readonly type: 'resize'; readonly cols: number; readonly rows: number }
   | {
@@ -109,6 +111,8 @@ export type WorkerToMainMessage =
   | { readonly type: 'artifact'; readonly artifact: Artifact }
   | { readonly type: 'questionnaire-pending'; readonly pending: PendingQuestionnaire }
   | { readonly type: 'questionnaire-stale'; readonly id: string }
+  | { readonly type: 'conversation-message'; readonly record: ConversationRecord }
+  | { readonly type: 'conversation-stats'; readonly meter: ConversationMeter }
   | { readonly type: 'retro-pending'; readonly pending: PendingRetro }
   | { readonly type: 'retro-stale'; readonly id: string }
   | { readonly type: 'error'; readonly message: string }
@@ -224,7 +228,14 @@ export function parseMainToWorkerMessage(value: unknown): MainToWorkerMessage | 
   }
   if (type === 'input') {
     const data = value['data'];
-    return isNonEmptyString(data) ? { type: 'input', data } : null;
+    const origin = value['origin'];
+    if (!isNonEmptyString(data)) {
+      return null;
+    }
+    if (origin === undefined) {
+      return { type: 'input', data };
+    }
+    return origin === 'conversation' ? { type: 'input', data, origin } : null;
   }
   if (type === 'submit') {
     const text = value['text'];
@@ -473,6 +484,18 @@ export function parseWorkerToMainMessage(value: unknown): WorkerToMainMessage | 
   if (type === 'questionnaire-stale') {
     const id = value['id'];
     return isNonEmptyString(id) ? { type: 'questionnaire-stale', id } : null;
+  }
+  if (type === 'conversation-message') {
+    // Worker records are agent-authored only; main records human messages.
+    const record = parseConversationRecord(value['record']);
+    if (record === null || record.kind === 'humanMessage') {
+      return null;
+    }
+    return { type: 'conversation-message', record };
+  }
+  if (type === 'conversation-stats') {
+    const meter = parseConversationMeter(value['meter']);
+    return meter === null ? null : { type: 'conversation-stats', meter };
   }
   if (type === 'retro-pending') {
     const pending = parsePendingRetro(value['pending']);

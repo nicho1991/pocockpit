@@ -103,14 +103,15 @@ describe('Questionnaire entry helpers', () => {
 });
 
 describe('Feedback tab shell', () => {
-  it('places the Feedback tab and pane between Terminal and Artifacts', () => {
+  it('places the Feedback tab and pane between Conversation and Artifacts', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
       'tab-project',
-      'tab-terminal',
+      'tab-conversation',
       'tab-questions',
       'tab-artifacts',
       'tab-sandboxes',
+      'tab-terminal',
     ]);
     expect(html).toMatch(
       /<button\s+id="tab-questions"[\s\S]*?role="tab"[\s\S]*?aria-controls="questions-pane"[\s\S]*?>\s*Feedback\s+<span\s+id="questionnaire-count"\s+class="tab-count">0<\/span>/u,
@@ -126,7 +127,7 @@ describe('Feedback tab shell', () => {
   });
 
   it('wires a Feedback tab click, count pill, disabled state and active attributes', () => {
-    expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'terminal';/u);
+    expect(rendererSource).toMatch(/let activeMainTab: MainTab = 'conversation';/u);
     expect(rendererSource).toMatch(
       /questionsTab\.addEventListener\('click', \(\) => \{\s*switchMainTab\('questions'\);\s*render\(\);\s*\}\);/u,
     );
@@ -365,7 +366,7 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(renderPane).toContain('sections,');
   });
 
-  it('submits and dismisses only after an accepted boolean, then returns to Terminal', () => {
+  it('submits and dismisses only after an accepted boolean, then keeps the current tab', () => {
     const submit = functionBody(rendererSource, 'submitPendingQuestionnaire');
     expect(submit).toContain('draftSubmission(draft)');
     expect(submit).toContain('window.pocockpit.submitQuestionnaire(');
@@ -373,7 +374,7 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(submit).toContain('submission.remarks');
     expect(submit).toContain('if (!accepted)');
     expect(submit).toContain("showToast('Questionnaire submitted')");
-    expect(submit).toContain("activeMainTab = 'terminal'");
+    expect(submit).not.toContain('activeMainTab');
     expect(submit).toContain('render(true)');
     const submitReject = submit.indexOf('if (!accepted)');
     expect(submitReject).toBeGreaterThan(-1);
@@ -386,7 +387,7 @@ describe('Questionnaire state, drafts and snapshot wiring', () => {
     expect(dismiss).toContain('if (!accepted)');
     expect(dismiss).toContain('questionnaireDrafts.delete(pending.id)');
     expect(dismiss).toContain("showToast('Questionnaire dismissed')");
-    expect(dismiss).toContain("activeMainTab = 'terminal'");
+    expect(dismiss).not.toContain('activeMainTab');
     expect(dismiss).toContain('render(true)');
     const dismissReject = dismiss.indexOf('if (!accepted)');
     expect(dismissReject).toBeGreaterThan(-1);

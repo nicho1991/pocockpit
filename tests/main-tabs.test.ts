@@ -20,18 +20,33 @@ const ARTIFACT: Artifact = {
 };
 
 describe('MAIN_TABS', () => {
-  it('orders Project first and Questions before Artifacts, with no Notes tab', () => {
-    expect(MAIN_TABS).toEqual(['project', 'terminal', 'questions', 'artifacts', 'sandboxes']);
+  it('orders Project | Conversation | Questions | Artifacts | Sandboxes | Terminal with no Notes tab', () => {
+    expect(MAIN_TABS).toEqual([
+      'project',
+      'conversation',
+      'questions',
+      'artifacts',
+      'sandboxes',
+      'terminal',
+    ]);
     expect(PROJECT_SESSION_TABS).toEqual(MAIN_TABS);
-    expect(UNGROUPED_SESSION_TABS).toEqual(['terminal', 'questions', 'artifacts', 'sandboxes']);
+    expect(UNGROUPED_SESSION_TABS).toEqual([
+      'conversation',
+      'questions',
+      'artifacts',
+      'sandboxes',
+      'terminal',
+    ]);
     expect(MAIN_TABS).not.toContain('notes');
+    expect(MAIN_TABS[MAIN_TABS.length - 1]).toBe('terminal');
+    expect(UNGROUPED_SESSION_TABS[UNGROUPED_SESSION_TABS.length - 1]).toBe('terminal');
   });
 });
 
 describe('mainTabState', () => {
-  it('keeps Terminal active by default with zero Artifacts and reports count 0', () => {
-    expect(mainTabState('terminal', [])).toEqual({
-      activeTab: 'terminal',
+  it('keeps Conversation active by default with zero Artifacts and reports count 0', () => {
+    expect(mainTabState('conversation', [])).toEqual({
+      activeTab: 'conversation',
       artifactCount: 0,
       sandboxCount: 0,
       questionnaireCount: 0,
@@ -39,8 +54,9 @@ describe('mainTabState', () => {
     });
   });
 
-  it('keeps a selected Project or Artifacts tab active when empty', () => {
+  it('keeps a selected Project, Terminal or Artifacts tab active when empty', () => {
     expect(mainTabState('project', [])).toMatchObject({ activeTab: 'project', artifactCount: 0 });
+    expect(mainTabState('terminal', [])).toMatchObject({ activeTab: 'terminal', artifactCount: 0 });
     expect(mainTabState('artifacts', [])).toEqual({
       activeTab: 'artifacts',
       artifactCount: 0,
@@ -82,7 +98,7 @@ describe('mainTabState', () => {
 });
 
 describe('mainTabVisibility', () => {
-  it('hides the tab bar during a Draft Session and defaults back to Terminal', () => {
+  it('hides the tab bar during a Draft Session and defaults back to Conversation', () => {
     expect(
       mainTabVisibility({
         draftOpen: true,
@@ -92,7 +108,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: false,
       tabs: [],
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -110,14 +126,14 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: false,
       tabs: [],
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
     });
   });
 
-  it('shows Project | Terminal | Questions | Artifacts | Sandboxes and defaults to Project for a Project Session', () => {
+  it('shows Project | Conversation | Questions | Artifacts | Sandboxes | Terminal and defaults to Conversation for a Project Session', () => {
     expect(
       mainTabVisibility({
         draftOpen: false,
@@ -127,7 +143,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: true,
       tabs: PROJECT_SESSION_TABS,
-      defaultTab: 'project',
+      defaultTab: 'conversation',
       projectEnabled: true,
       artifactsEnabled: true,
       questionsEnabled: true,
@@ -141,10 +157,14 @@ describe('mainTabVisibility', () => {
         focusedSessionId: 's1',
         focusedProjectId: 'p_alpha',
       }),
-    ).toMatchObject({ projectEnabled: true, defaultTab: 'project', tabs: PROJECT_SESSION_TABS });
+    ).toMatchObject({
+      projectEnabled: true,
+      defaultTab: 'conversation',
+      tabs: PROJECT_SESSION_TABS,
+    });
   });
 
-  it('shows no Project tab for an Ungrouped Session and defaults to Terminal', () => {
+  it('shows no Project tab for an Ungrouped Session and defaults to Conversation', () => {
     expect(
       mainTabVisibility({
         draftOpen: false,
@@ -154,7 +174,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: true,
       tabs: UNGROUPED_SESSION_TABS,
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: true,
       questionsEnabled: true,
@@ -173,7 +193,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: false,
       tabs: [],
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -191,7 +211,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: true,
       tabs: UNGROUPED_SESSION_TABS,
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -208,7 +228,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: false,
       tabs: [],
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -224,7 +244,7 @@ describe('mainTabVisibility', () => {
     ).toEqual({
       visible: true,
       tabs: UNGROUPED_SESSION_TABS,
-      defaultTab: 'terminal',
+      defaultTab: 'conversation',
       projectEnabled: false,
       artifactsEnabled: false,
       questionsEnabled: false,
@@ -233,25 +253,30 @@ describe('mainTabVisibility', () => {
 });
 
 describe('resolveMainTab', () => {
-  it('falls back to Terminal when Project is active and leaving a Project Session', () => {
-    expect(resolveMainTab('project', true, true, false)).toBe('terminal');
+  it('falls back to Conversation when Project is active and leaving a Project Session', () => {
+    expect(resolveMainTab('project', true, true, false)).toBe('conversation');
     expect(resolveMainTab('project', true, true, true)).toBe('project');
   });
 
-  it('falls back to Terminal when Artifacts or Questions is active and disabled', () => {
-    expect(resolveMainTab('artifacts', false, true, false)).toBe('terminal');
+  it('falls back to Conversation when Artifacts or Questions is active and disabled', () => {
+    expect(resolveMainTab('artifacts', false, true, false)).toBe('conversation');
     expect(resolveMainTab('artifacts', true, true, false)).toBe('artifacts');
-    expect(resolveMainTab('questions', true, false, false)).toBe('terminal');
+    expect(resolveMainTab('questions', true, false, false)).toBe('conversation');
     expect(resolveMainTab('questions', true, true, false)).toBe('questions');
-    expect(resolveMainTab('questions', false, false, true)).toBe('terminal');
+    expect(resolveMainTab('questions', false, false, true)).toBe('conversation');
     expect(resolveMainTab('sandboxes', false, false, false)).toBe('sandboxes');
     expect(resolveMainTab('terminal', false, false, false)).toBe('terminal');
   });
 
+  it('keeps Conversation and Terminal active regardless of availability flags', () => {
+    expect(resolveMainTab('conversation', false, false, false)).toBe('conversation');
+    expect(resolveMainTab('conversation', true, true, true)).toBe('conversation');
+  });
+
   it('defaults Questions to the Artifacts flag and Project to disabled when omitted', () => {
-    expect(resolveMainTab('questions', false)).toBe('terminal');
+    expect(resolveMainTab('questions', false)).toBe('conversation');
     expect(resolveMainTab('questions', true)).toBe('questions');
-    expect(resolveMainTab('project', true)).toBe('terminal');
+    expect(resolveMainTab('project', true)).toBe('conversation');
   });
 });
 
@@ -261,17 +286,17 @@ describe('mainTabForFocusChange', () => {
     focusChanged: true,
     firstCatalog: false,
     pendingTab: null,
-    initialTab: 'project' as const,
+    initialTab: 'conversation' as const,
   };
 
-  it('selects the Terminal tab when switching between Sessions in the same Project', () => {
-    expect(mainTabForFocusChange(base)).toBe('terminal');
+  it('selects the Conversation tab when switching between Sessions', () => {
+    expect(mainTabForFocusChange(base)).toBe('conversation');
   });
 
   it('uses the initial tab only on the first Catalog', () => {
-    expect(mainTabForFocusChange({ ...base, firstCatalog: true })).toBe('project');
-    expect(mainTabForFocusChange({ ...base, firstCatalog: true, initialTab: 'terminal' })).toBe(
-      'terminal',
+    expect(mainTabForFocusChange({ ...base, firstCatalog: true })).toBe('conversation');
+    expect(mainTabForFocusChange({ ...base, firstCatalog: true, initialTab: 'project' })).toBe(
+      'project',
     );
   });
 

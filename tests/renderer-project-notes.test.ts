@@ -59,10 +59,11 @@ describe('Notes tab retirement', () => {
     const ids = [...html.matchAll(/<button[^>]*id="(tab-[^"]+)"/gu)].map((match) => match[1]);
     expect(ids).toEqual([
       'tab-project',
-      'tab-terminal',
+      'tab-conversation',
       'tab-questions',
       'tab-artifacts',
       'tab-sandboxes',
+      'tab-terminal',
     ]);
     expect(html).not.toContain('id="tab-notes"');
     expect(html).not.toContain('id="notes-pane"');

@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 
 import { parseAttachmentsState } from '../shared/attachment-store';
 import type { AttachmentsState } from '../shared/attachment-store';
+import { parseConversationsState } from '../shared/conversation';
+import type { ConversationsState } from '../shared/conversation';
 import { normalizeOptionalWorkingDirectory } from '../shared/draft';
 import {
   normalizeProjectName,
@@ -44,6 +46,7 @@ export interface AppState {
   readonly catalog?: CatalogState;
   readonly attachments?: AttachmentsState;
   readonly questionnaires?: QuestionnairesState;
+  readonly conversations?: ConversationsState;
   readonly retros?: RetrosState;
 }
 
@@ -55,11 +58,13 @@ export interface AppStateStore {
   getCatalog(): CatalogState | null;
   getAttachments(): AttachmentsState | null;
   getQuestionnaires(): QuestionnairesState | null;
+  getConversations(): ConversationsState | null;
   getRetros(): RetrosState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
   saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
+  saveConversations(conversations: ConversationsState): boolean;
   saveRetros(retros: RetrosState): boolean;
 }
 
@@ -275,6 +280,7 @@ export function parseAppState(value: unknown): AppState | null {
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    conversations?: ConversationsState;
     retros?: RetrosState;
   } = {};
 
@@ -298,6 +304,10 @@ export function parseAppState(value: unknown): AppState | null {
     state.questionnaires = parsedQuestionnaires;
   }
 
+  const parsedConversations = parseConversationsState(value['conversations']);
+  if (parsedConversations !== null) {
+    state.conversations = parsedConversations;
+  }
   const parsedRetros = parseRetrosState(value['retros']);
   if (parsedRetros !== null) {
     state.retros = parsedRetros;
@@ -368,6 +378,7 @@ export function mergeAppState(
     readonly catalog?: CatalogState;
     readonly attachments?: AttachmentsState;
     readonly questionnaires?: QuestionnairesState;
+    readonly conversations?: ConversationsState;
     readonly retros?: RetrosState;
   },
 ): AppState {
@@ -375,12 +386,14 @@ export function mergeAppState(
   const catalog = patch.catalog ?? current?.catalog;
   const attachments = patch.attachments ?? current?.attachments;
   const questionnaires = patch.questionnaires ?? current?.questionnaires;
+  const conversations = patch.conversations ?? current?.conversations;
   const retros = patch.retros ?? current?.retros;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
     attachments?: AttachmentsState;
     questionnaires?: QuestionnairesState;
+    conversations?: ConversationsState;
     retros?: RetrosState;
   } = {};
   if (window !== undefined) {
@@ -394,6 +407,9 @@ export function mergeAppState(
   }
   if (questionnaires !== undefined) {
     next.questionnaires = questionnaires;
+  }
+  if (conversations !== undefined) {
+    next.conversations = conversations;
   }
   if (retros !== undefined) {
     next.retros = retros;
@@ -421,6 +437,9 @@ export function createStateStore(
     getQuestionnaires() {
       return readState()?.questionnaires ?? null;
     },
+    getConversations() {
+      return readState()?.conversations ?? null;
+    },
     getRetros() {
       return readState()?.retros ?? null;
     },
@@ -435,6 +454,9 @@ export function createStateStore(
     },
     saveQuestionnaires(questionnaires) {
       return writeAppState(statePath, mergeAppState(readState(), { questionnaires }), logError);
+    },
+    saveConversations(conversations) {
+      return writeAppState(statePath, mergeAppState(readState(), { conversations }), logError);
     },
     saveRetros(retros) {
       return writeAppState(statePath, mergeAppState(readState(), { retros }), logError);

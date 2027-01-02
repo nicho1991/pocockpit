@@ -3,6 +3,8 @@ import { existsSync, statSync } from 'node:fs';
 
 import type { ArtifactSnapshot } from '../shared/attachment-store';
 import type {
+  ConversationSendMode,
+  ConversationSnapshot,
   CreateProjectDetailsRequest,
   CreateProjectResult,
   DraftSendRequest,
@@ -14,6 +16,7 @@ import type {
   SessionArtifact,
   TerminalSize,
 } from '../shared/bridge';
+import { TALK_MESSAGE_MAX_LENGTH, isConversationSendMode } from '../shared/conversation';
 import { EMPTY_DRAFT_COMMANDS } from '../shared/draft-command';
 import type { DraftCommand } from '../shared/draft-command';
 import { normalizeOptionalWorkingDirectory, normalizeWorkingDirectory } from '../shared/draft';
@@ -38,7 +41,12 @@ import {
   buildProjectTldrSavePayload,
 } from '../shared/project-context';
 import { validateProjectTldrParagraph } from '../shared/project-tldr';
-import { EMPTY_SESSION_QUEUE, removeQueuedMessageFromQueue } from '../shared/queue';
+import {
+  ALT_ENTER_SEQUENCE,
+  EMPTY_SESSION_QUEUE,
+  ENTER_SEQUENCE,
+  removeQueuedMessageFromQueue,
+} from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
 import type { SessionSummary } from '../shared/session';
 import { deriveSessionTitle, normalizeSessionName } from '../shared/session';
@@ -56,6 +64,9 @@ import type { WorkerSandboxSnapshot } from '../shared/sandbox-agent';
 import { parseWorkerToMainMessage } from '../shared/session-worker-protocol';
 import type { MainToWorkerMessage } from '../shared/session-worker-protocol';
 import type { AttachmentStore } from './attachment-store';
+import { createConversationStore } from './conversation-store';
+import type { ConversationStore } from './conversation-store';
+import { readLegacyTranscript } from './conversation-legacy';
 import { createQuestionnaireStore } from './questionnaire-store';
 import type { QuestionnaireStore } from './questionnaire-store';
 import { createRetroStore } from './retro-store';
@@ -121,6 +132,7 @@ export interface SessionManagerOptions {
   readonly promoteDraftSandbox?: (draftId: string, sessionId: string) => boolean;
   readonly sandboxSnapshotFor?: (sessionId: string) => WorkerSandboxSnapshot;
   readonly questionnaires?: QuestionnaireStore;
+  readonly conversations?: ConversationStore;
   readonly retros?: RetroStore;
   readonly retroHandoffWriter?: RetroHandoffWriter;
   readonly repoDeps?: ProjectRepoDeps;
@@ -172,6 +184,9 @@ export interface SessionManager {
   ): boolean;
   dismissQuestionnaire(sessionId: string, id: string): boolean;
   onQuestionnaireChanged(listener: (snapshot: QuestionnaireSnapshot) => void): () => void;
+  getConversationSnapshot(sessionId: string): Promise<ConversationSnapshot>;
+  sendConversationMessage(sessionId: string, text: string, mode?: ConversationSendMode): boolean;
+  onConversationChanged(listener: (snapshot: ConversationSnapshot) => void): () => void;
   getRetroSnapshot(sessionId: string): RetroSnapshot;
   dismissRetro(sessionId: string, id: string): boolean;
   redoRetro(
@@ -253,6 +268,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const now = options.now ?? (() => new Date());
   const questionnaires =
     options.questionnaires ?? createQuestionnaireStore({ now: () => now().toISOString() });
+  const conversations =
+    options.conversations ??
+    createConversationStore({ questionnaires, now: () => now().toISOString() });
   const retros = options.retros ?? createRetroStore({ now: () => now().toISOString() });
   const retroHandoffWriter =
     options.retroHandoffWriter ?? createRetroHandoffWriter({ now: () => now().toISOString() });
@@ -357,6 +375,102 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     syncProjectContexts();
   };
 
+  const findSession = (sessionId: string): SessionSummary | undefined =>
+    store.snapshot().sessions.find((entry) => entry.id === sessionId);
+
+  const earliestConversationRecord = (
+    sessionId: string,
+  ): { readonly at: string; readonly startsTurn: boolean } | null => {
+    const records = conversations.records(sessionId);
+    let earliest: { readonly at: string; readonly startsTurn: boolean } | null = null;
+    let earliestTime = Number.POSITIVE_INFINITY;
+    for (const record of records) {
+      const parsed = Date.parse(record.createdAt);
+      if (Number.isFinite(parsed)) {
+        if (parsed < earliestTime) {
+          earliestTime = parsed;
+          earliest = { at: record.createdAt, startsTurn: record.kind === 'humanMessage' };
+        }
+      } else {
+        earliest ??= { at: record.createdAt, startsTurn: record.kind === 'humanMessage' };
+      }
+    }
+    return earliest;
+  };
+
+  const legacyCache = new Map<string, string>();
+
+  const legacyFileSignature = (sessionPath: string): string => {
+    try {
+      const info = statSync(sessionPath);
+      return `${String(info.mtimeMs)}:${String(info.size)}`;
+    } catch {
+      return 'missing';
+    }
+  };
+
+  const legacyKeyFor = (sessionId: string, sessionPath: string): string => {
+    const cutoff = earliestConversationRecord(sessionId);
+    return [
+      sessionPath,
+      cutoff?.at ?? '',
+      cutoff?.startsTurn === true ? '1' : '0',
+      legacyFileSignature(sessionPath),
+    ].join(',');
+  };
+
+  const legacyInFlight = new Map<string, Promise<void>>();
+
+  const refreshLegacy = async (sessionId: string): Promise<void> => {
+    const session = findSession(sessionId);
+    if (session === undefined) {
+      legacyCache.delete(sessionId);
+      conversations.setLegacy(sessionId, []);
+      return;
+    }
+    const key = legacyKeyFor(sessionId, session.path);
+    if (legacyCache.get(sessionId) === key) {
+      return;
+    }
+    const inFlight = legacyInFlight.get(sessionId);
+    if (inFlight !== undefined) {
+      await inFlight;
+      if (legacyCache.get(sessionId) === key) {
+        return;
+      }
+    }
+    const promise = (async (): Promise<void> => {
+      const current = findSession(sessionId);
+      if (current === undefined) {
+        return;
+      }
+      const cutoff = earliestConversationRecord(sessionId);
+      const turns = await readLegacyTranscript(
+        current.path,
+        cutoff?.at,
+        cutoff !== null && !cutoff.startsTurn,
+      );
+      const latest = findSession(sessionId);
+      if (latest?.path !== current.path) {
+        return;
+      }
+      const latestCutoff = earliestConversationRecord(sessionId);
+      if (latestCutoff?.at !== cutoff?.at || latestCutoff?.startsTurn !== cutoff?.startsTurn) {
+        return;
+      }
+      legacyCache.set(sessionId, legacyKeyFor(sessionId, current.path));
+      conversations.setLegacy(sessionId, turns);
+    })();
+    legacyInFlight.set(sessionId, promise);
+    try {
+      await promise;
+    } finally {
+      if (legacyInFlight.get(sessionId) === promise) {
+        legacyInFlight.delete(sessionId);
+      }
+    }
+  };
+
   const emitOutput = (event: TerminalOutputEvent): void => {
     for (const listener of outputListeners) {
       listener(event);
@@ -393,6 +507,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       return;
     }
     runtime.exited = true;
+    if (!runtime.draft) {
+      conversations.setRuntime(sessionId, { working: false });
+    }
     const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
     const staleRetros = retros.markStale(sessionId).length > 0;
     failPendingRenames(runtime);
@@ -436,6 +553,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
   const stopRuntime = (sessionId: string, runtime: SessionRuntime): Promise<void> => {
     if (!runtime.stopping) {
       runtime.stopping = true;
+      if (!runtime.draft) {
+        conversations.setRuntime(sessionId, { working: false });
+      }
       const staleQuestionnaires = questionnaires.markStale(sessionId).length > 0;
       const staleRetros = retros.markStale(sessionId).length > 0;
       runtime.worker.postMessage({ type: 'stop' });
@@ -457,9 +577,39 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
 
   const wireRuntime = (sessionId: string, runtime: SessionRuntime): void => {
     const isCurrent = (): boolean => runtimes.get(sessionId) === runtime && !runtime.stopping;
+    const seenConversationIds = new Set<string>();
     runtime.worker.onMessage((raw) => {
       const message = parseWorkerToMainMessage(raw);
-      if (message === null || runtime.exited) {
+      if (message === null) {
+        return;
+      }
+      if (message.type === 'conversation-message') {
+        if (
+          runtimes.get(sessionId) !== runtime ||
+          runtime.draft ||
+          seenConversationIds.has(message.record.id)
+        ) {
+          return;
+        }
+        seenConversationIds.add(message.record.id);
+        if (message.record.kind === 'silentTurn') {
+          conversations.appendSilentTurn(sessionId);
+        } else {
+          conversations.appendMessage(sessionId, {
+            kind: 'agentMessage',
+            text: message.record.text,
+          });
+        }
+        void refreshLegacy(sessionId);
+        return;
+      }
+      if (message.type === 'conversation-stats') {
+        if (runtimes.get(sessionId) === runtime && !runtime.draft) {
+          conversations.setRuntime(sessionId, { meter: message.meter });
+        }
+        return;
+      }
+      if (runtime.exited) {
         return;
       }
       if (message.type === 'output') {
@@ -510,6 +660,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         if (runtime.draft) {
           return;
         }
+        conversations.setRuntime(sessionId, { working: message.generating });
         if (
           wasGenerating &&
           !message.generating &&
@@ -664,6 +815,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
         }
         if (isCurrent()) {
           errors.set(sessionId, message.message);
+          conversations.setRuntime(sessionId, { working: false });
           questionnaires.markStale(sessionId);
           retros.markStale(sessionId);
           if (!runtime.readySettled) {
@@ -916,6 +1068,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     ) {
       return false;
     }
+    void refreshLegacy(sessionId);
     let changed = next !== before;
     if (unread.delete(sessionId)) {
       changed = true;
@@ -936,9 +1089,6 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     spawnResumeRuntime(session);
     return true;
   };
-
-  const findSession = (sessionId: string): SessionSummary | undefined =>
-    store.snapshot().sessions.find((entry) => entry.id === sessionId);
 
   type QuestionnaireResolutionRequest =
     | {
@@ -1156,6 +1306,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
       }
     }
     questionnaires.markStale(sessionId);
+    conversations.setRuntime(sessionId, { working: false });
     retros.markStale(sessionId);
     const runtime = runtimes.get(sessionId);
     if (runtime !== undefined) {
@@ -1207,6 +1358,7 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     }
     for (const session of projectSessions) {
       questionnaires.markStale(session.id);
+      conversations.setRuntime(session.id, { working: false });
       retros.markStale(session.id);
       const runtime = runtimes.get(session.id);
       if (runtime !== undefined) {
@@ -1759,6 +1911,46 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
     },
     onQuestionnaireChanged(listener) {
       return questionnaires.onChanged(listener);
+    },
+    async getConversationSnapshot(sessionId: string): Promise<ConversationSnapshot> {
+      await refreshLegacy(sessionId);
+      return conversations.snapshot(sessionId);
+    },
+    sendConversationMessage(
+      sessionId: string,
+      text: string,
+      mode: ConversationSendMode = 'send',
+    ): boolean {
+      const normalized = text.trim();
+      if (normalized.length === 0 || normalized.length > TALK_MESSAGE_MAX_LENGTH) {
+        return false;
+      }
+      if (!isConversationSendMode(mode)) {
+        return false;
+      }
+      if (questionnaires.pendingRecord(sessionId) !== null) {
+        return false;
+      }
+      const runtime = runtimes.get(sessionId);
+      if (runtime === undefined || runtime.exited || runtime.stopping || runtime.draft) {
+        return false;
+      }
+      const sequence = runtime.generating && mode === 'steer' ? ALT_ENTER_SEQUENCE : ENTER_SEQUENCE;
+      try {
+        runtime.worker.postMessage({
+          type: 'input',
+          data: `${normalized}${sequence}`,
+          origin: 'conversation',
+        });
+      } catch {
+        return false;
+      }
+      conversations.appendMessage(sessionId, { kind: 'humanMessage', text: normalized });
+      void refreshLegacy(sessionId);
+      return true;
+    },
+    onConversationChanged(listener) {
+      return conversations.onChanged(listener);
     },
     getRetroSnapshot(sessionId: string): RetroSnapshot {
       return retros.snapshot(sessionId);

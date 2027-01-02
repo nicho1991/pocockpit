@@ -29,7 +29,7 @@ The main-pane view of a **Project**: an identity header showing the **Project** 
 _Avoid_: project dashboard, project home
 
 **Project Tab**:
-The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Terminal | Feedback | Artifacts | Sandboxes`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Terminal | Feedback | Artifacts | Sandboxes`.
+The first main-pane tab of a **Session** in a **Project**, rendering the **Project Overview**; the settled tab order is `Project | Conversation | Feedback | Artifacts | Sandboxes | Terminal`. A **Session** with no **Project** (Ungrouped) has no **Project Tab** and keeps `Conversation | Feedback | Artifacts | Sandboxes | Terminal`.
 _Avoid_: notes tab, overview tab
 
 **Project Note**:
@@ -124,12 +124,24 @@ _Avoid_: cancelled retro, skipped retro
 An unresolved **Retro** closed without a handoff because the **Session** ended while it was pending; it stays in history marked stale.
 _Avoid_: expired retro, cancelled retro
 
+**Conversation**:
+The human-facing thread of a **Session**: its **Conversation Messages** plus the **Questionnaires** and **Retros** raised for it, shown as pending cards and compact resolved status lines. Ordinary assistant text, thinking, and tool activity are not part of it.
+_Avoid_: transcript, chat log, terminal output
+
+**Conversation Tab**:
+The main-pane tab showing a **Session**'s **Conversation**; the default landing tab whenever a **Session** is focused, in both **Project** Sessions and **Ungrouped** Sessions. Terminal remains as an optional last tab.
+_Avoid_: chat tab, transcript tab, messages tab
+
+**Conversation Message**:
+One human- or agent-authored message in a **Conversation**, written deliberately for the human rather than derived from the **Session**'s raw output. Ordinary assistant text is not a **Conversation Message**.
+_Avoid_: chat message, agent reply, bot message
+
 **Draft Session**:
 An unsent new-session composer holding a prompt, a **Working Directory**, and an optional target **Project**; lives only in the main pane and becomes a **Session** when sent.
 _Avoid_: new session placeholder, empty session
 
 **Focused Session**:
-The **Session** currently shown in the terminal pane. Focus is independent of whether the session is running.
+The **Session** currently shown in the main pane. Focus is independent of whether the session is running.
 _Avoid_: active session, selected chat
 
 **Running Session**:

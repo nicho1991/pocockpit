@@ -18,6 +18,7 @@ import type {
   WorkerToMainMessage,
 } from '../src/shared/session-worker-protocol';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../src/shared/questionnaire';
+import { CONVERSATION_SILENT_TURN_TEXT } from '../src/shared/conversation';
 import type { RetroInput, RetroRecord } from '../src/shared/retro';
 
 interface FakePort extends WorkerMessagePort {
@@ -57,6 +58,7 @@ interface FakeSession {
       input: QuestionnaireInput,
       signal?: AbortSignal,
     ) => Promise<QuestionnaireRecord>;
+    readonly requestConversationMessage?: (text: string) => void;
     readonly requestRetro?: (input: RetroInput, signal?: AbortSignal) => Promise<RetroRecord>;
     readonly requestProjectNotes?: () => Promise<string>;
     readonly requestProjectTldr?: () => Promise<string>;
@@ -437,6 +439,68 @@ describe('Session Worker wrapper', () => {
     expect(inputs).toEqual(['\r', '\x1b\r', '\r', '\x1b[27;2;13~', '\r']);
   });
 
+  it('submits Conversation-origin chunks as separate text and sequence input events', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let emitEvent: ((event: PiSessionEvent) => void) | undefined;
+    const startSession: SessionStarter = (startOptions) => {
+      emitEvent = startOptions.onEvent;
+      startOptions.terminal.start(
+        (data) => inputs.push(data),
+        () => undefined,
+      );
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
+        stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
+      });
+    };
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    port.emit({ type: 'input', data: 'hello\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'pasted line\r' });
+    emitEvent?.({ type: 'generating', generating: true });
+    port.emit({ type: 'input', data: 'queued\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'steer now\x1b\r', origin: 'conversation' });
+    await tick();
+
+    expect(inputs).toEqual(['hello', '\r', 'pasted line\r', 'queued', '\x1b\r', 'steer now', '\r']);
+  });
+
+  it('swaps a trailing submit only for Conversation-origin chunks while generating', async () => {
+    const port = createFakePort();
+    const inputs: string[] = [];
+    let emitEvent: ((event: PiSessionEvent) => void) | undefined;
+    const startSession: SessionStarter = (startOptions) => {
+      emitEvent = startOptions.onEvent;
+      startOptions.terminal.start(
+        (data) => inputs.push(data),
+        () => undefined,
+      );
+      return Promise.resolve({
+        done: new Promise<void>(() => undefined),
+        submitPrompt: () => Promise.resolve(),
+        setSessionName: () => undefined,
+        stop: () => Promise.resolve(),
+        removeQueuedMessage: () => Promise.resolve(false),
+      });
+    };
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+
+    emitEvent?.({ type: 'generating', generating: true });
+    port.emit({ type: 'input', data: 'hello\x1b\r', origin: 'conversation' });
+    port.emit({ type: 'input', data: 'pasted line\r' });
+    await tick();
+
+    expect(inputs).toEqual(['hello', '\r', 'pasted line\r']);
+  });
+
   it('writes terminal output back to the main process in order', async () => {
     const port = createFakePort();
     const { startSession, sessions } = createStarter();
@@ -713,6 +777,205 @@ describe('Session Worker wrapper', () => {
       snapshot: { attachedName: '../bad' },
     } as unknown as MainToWorkerMessage);
     expect(sessions[0]?.options.sandboxSnapshot?.()).toEqual(EMPTY_WORKER_SANDBOX_SNAPSHOT);
+  });
+
+  it('forwards talk Conversation messages in order and ignores blank text', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    const request = session.options.requestConversationMessage;
+    if (request === undefined) {
+      throw new Error('worker did not pass a Conversation message requester to pi');
+    }
+    port.sent.length = 0;
+
+    request('  First update.  ');
+    request('   ');
+    request('Closing message.');
+
+    const messages = port.sent.filter((message) => message.type === 'conversation-message');
+    expect(messages).toHaveLength(2);
+    const records = messages.map((message) => message.record);
+    expect(records.map((record) => record.kind)).toEqual(['agentMessage', 'agentMessage']);
+    expect(records.map((record) => record.text)).toEqual(['First update.', 'Closing message.']);
+    for (const record of records) {
+      expect(record.id.trim().length).toBeGreaterThan(0);
+      expect(Number.isNaN(Date.parse(record.createdAt))).toBe(false);
+    }
+  });
+
+  it('posts a neutral silent-turn message when a turn ends without a Conversation message', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+    port.sent.length = 0;
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    expect(port.sent.at(-1)).toEqual({
+      type: 'state',
+      generating: true,
+      queue: { steering: [], followUp: [] },
+    });
+    port.sent.length = 0;
+
+    session.onEvent?.({ type: 'generating', generating: false });
+    const silent = port.sent.filter((message) => message.type === 'conversation-message');
+    expect(silent).toHaveLength(1);
+    const record = silent[0]?.type === 'conversation-message' ? silent[0].record : null;
+    expect(record).toMatchObject({ kind: 'silentTurn', text: CONVERSATION_SILENT_TURN_TEXT });
+    expect(record?.id.trim().length ?? 0).toBeGreaterThan(0);
+    expect(port.sent.at(-1)).toEqual({
+      type: 'state',
+      generating: false,
+      queue: { steering: [], followUp: [] },
+    });
+
+    session.onEvent?.({ type: 'generating', generating: false });
+    expect(port.sent.filter((message) => message.type === 'conversation-message')).toHaveLength(1);
+  });
+
+  it('suppresses the silent-turn message when the agent sent a Conversation message', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    session.options.requestConversationMessage?.('All done.');
+    port.sent.length = 0;
+    session.onEvent?.({ type: 'generating', generating: false });
+
+    expect(port.sent.filter((message) => message.type === 'conversation-message')).toEqual([]);
+    expect(port.sent.at(-1)).toMatchObject({ type: 'state', generating: false });
+  });
+
+  it('suppresses the silent-turn message while a blocking Questionnaire is pending', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    void session.options.requestQuestionnaire?.({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    port.sent.length = 0;
+    session.onEvent?.({ type: 'generating', generating: false });
+
+    expect(port.sent.filter((message) => message.type === 'conversation-message')).toEqual([]);
+    expect(port.sent.at(-1)).toMatchObject({ type: 'state', generating: false });
+  });
+
+  it('posts the silent-turn line once when a turn is stopped mid-flight', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    port.sent.length = 0;
+    port.emit({ type: 'stop' });
+    await tick();
+
+    const messages = port.sent.filter((message) => message.type === 'conversation-message');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.type === 'conversation-message' ? messages[0].record.kind : null).toBe(
+      'silentTurn',
+    );
+    expect(port.sent).toContainEqual({ type: 'exited', code: 0 });
+  });
+
+  it('does not post the silent-turn line on stop when a Questionnaire is pending', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+
+    session.onEvent?.({ type: 'generating', generating: true });
+    void session.options.requestQuestionnaire?.({
+      questions: [{ prompt: 'First?' }, { prompt: 'Second?' }],
+    });
+    port.sent.length = 0;
+    port.emit({ type: 'stop' });
+    await tick();
+
+    expect(port.sent.filter((message) => message.type === 'conversation-message')).toEqual([]);
+    expect(port.sent.some((message) => message.type === 'questionnaire-stale')).toBe(true);
+  });
+
+  it('still delivers a Conversation message posted after the worker finished', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    const exits: number[] = [];
+    runSessionWorker({ port, startSession, exitProcess: (code) => exits.push(code) });
+    port.emit(startMessage());
+    await tick();
+    const session = sessions[0];
+    if (session === undefined) {
+      throw new Error('worker did not start a session');
+    }
+    port.emit({ type: 'stop' });
+    await tick();
+    expect(exits).toEqual([0]);
+    port.sent.length = 0;
+
+    session.options.requestConversationMessage?.('Late closing message.');
+
+    const messages = port.sent.filter((message) => message.type === 'conversation-message');
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.type === 'conversation-message' ? messages[0].record.text : '').toBe(
+      'Late closing message.',
+    );
+  });
+
+  it('forwards Conversation stats events', async () => {
+    const port = createFakePort();
+    const { startSession, sessions } = createStarter();
+    runSessionWorker({ port, startSession, exitProcess: () => undefined });
+    port.emit(startMessage());
+    await tick();
+    const meter = {
+      contextTokens: 38200,
+      contextWindow: 200000,
+      contextPercent: 19.1,
+      sessionTokens: 1234,
+    };
+    port.sent.length = 0;
+    sessions[0]?.onEvent?.({ type: 'stats', meter });
+    expect(port.sent).toEqual([{ type: 'conversation-stats', meter }]);
   });
 
   it('stops pi and reports a clean exit when told to stop', async () => {
@@ -1000,7 +1263,6 @@ describe('Session Worker wrapper', () => {
     expect(record.resolvedAt).toBeDefined();
     expect(Number.isNaN(Date.parse(record.resolvedAt ?? ''))).toBe(false);
 
-    // The pending slot is cleared, so a second Questionnaire can be asked.
     const secondPromise = requestQuestionnaire({
       questions: [{ prompt: 'Third?' }, { prompt: 'Fourth?' }],
     });

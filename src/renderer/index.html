@@ -72,14 +72,14 @@
             Project
           </button>
           <button
-            id="tab-terminal"
+            id="tab-conversation"
             class="main-tab active"
             type="button"
             role="tab"
             aria-selected="true"
-            aria-controls="terminal-views"
+            aria-controls="conversation-pane"
           >
-            Terminal
+            Conversation
           </button>
           <button
             id="tab-questions"
@@ -110,6 +110,16 @@
             aria-controls="sandboxes-pane"
           >
             Sandboxes <span id="sandbox-count" class="tab-count">0</span>
+          </button>
+          <button
+            id="tab-terminal"
+            class="main-tab"
+            type="button"
+            role="tab"
+            aria-selected="false"
+            aria-controls="terminal-views"
+          >
+            Terminal
           </button>
         </div>
         <section
@@ -185,6 +195,13 @@
             Submit or dismiss the Questionnaire to resume terminal input.
           </p>
         </div>
+        <section
+          id="conversation-pane"
+          class="conversation-pane"
+          role="tabpanel"
+          aria-label="Conversation"
+          hidden
+        ></section>
         <section
           id="questions-pane"
           class="questions-pane"

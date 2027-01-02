@@ -93,6 +93,16 @@ describe('parseMainToWorkerMessage', () => {
       type: 'input',
       data: 'ls\r',
     });
+    expect(
+      parseMainToWorkerMessage({ type: 'input', data: 'hello\r', origin: 'conversation' }),
+    ).toEqual({
+      type: 'input',
+      data: 'hello\r',
+      origin: 'conversation',
+    });
+    expect(
+      parseMainToWorkerMessage({ type: 'input', data: 'hello\r', origin: 'other' }),
+    ).toBeNull();
     expect(parseMainToWorkerMessage({ type: 'resize', cols: 120, rows: 40 })).toEqual({
       type: 'resize',
       cols: 120,
@@ -602,6 +612,45 @@ describe('parseWorkerToMainMessage', () => {
       type: 'questionnaire-stale',
       id: 'q-1',
     });
+    const agentMessage = {
+      id: 'm-1',
+      kind: 'agentMessage' as const,
+      text: 'Working on it.',
+      createdAt: '2026-12-30T10:00:00.000Z',
+    };
+    expect(
+      parseWorkerToMainMessage({ type: 'conversation-message', record: agentMessage }),
+    ).toEqual({ type: 'conversation-message', record: agentMessage });
+    const silentTurn = {
+      id: 'm-2',
+      kind: 'silentTurn' as const,
+      text: 'The agent ended its turn without a conversation message.',
+      createdAt: '2026-12-30T10:01:00.000Z',
+    };
+    expect(parseWorkerToMainMessage({ type: 'conversation-message', record: silentTurn })).toEqual({
+      type: 'conversation-message',
+      record: silentTurn,
+    });
+    const meter = {
+      contextTokens: 38200,
+      contextWindow: 200000,
+      contextPercent: 19.1,
+      sessionTokens: 1234,
+    };
+    expect(parseWorkerToMainMessage({ type: 'conversation-stats', meter })).toEqual({
+      type: 'conversation-stats',
+      meter,
+    });
+    const nullMeter = {
+      contextTokens: null,
+      contextWindow: 200000,
+      contextPercent: null,
+      sessionTokens: 1234,
+    };
+    expect(parseWorkerToMainMessage({ type: 'conversation-stats', meter: nullMeter })).toEqual({
+      type: 'conversation-stats',
+      meter: nullMeter,
+    });
     expect(parseWorkerToMainMessage({ type: 'retro-pending', pending: PENDING_RETRO })).toEqual({
       type: 'retro-pending',
       pending: PENDING_RETRO,
@@ -700,6 +749,57 @@ describe('parseWorkerToMainMessage', () => {
       { type: 'questionnaire-stale' },
       { type: 'questionnaire-stale', id: '' },
       { type: 'questionnaire-stale', id: 7 },
+      { type: 'conversation-message' },
+      { type: 'conversation-message', record: null },
+      { type: 'conversation-message', record: {} },
+      {
+        type: 'conversation-message',
+        record: {
+          id: 'm-1',
+          kind: 'humanMessage',
+          text: 'Spoofed',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      },
+      {
+        type: 'conversation-message',
+        record: {
+          id: '',
+          kind: 'agentMessage',
+          text: 'Missing id',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      },
+      {
+        type: 'conversation-message',
+        record: {
+          id: 'm-1',
+          kind: 'agentMessage',
+          text: '   ',
+          createdAt: '2026-12-30T10:00:00.000Z',
+        },
+      },
+      { type: 'conversation-message', record: { id: 'm-1', kind: 'resolvedQuestionnaire' } },
+      { type: 'conversation-stats' },
+      { type: 'conversation-stats', meter: null },
+      { type: 'conversation-stats', meter: {} },
+      {
+        type: 'conversation-stats',
+        meter: { contextTokens: -1, contextWindow: 200000, contextPercent: 19, sessionTokens: 1 },
+      },
+      {
+        type: 'conversation-stats',
+        meter: { contextTokens: 1, contextWindow: '200k', contextPercent: 19, sessionTokens: 1 },
+      },
+      {
+        type: 'conversation-stats',
+        meter: {
+          contextTokens: null,
+          contextWindow: null,
+          contextPercent: null,
+          sessionTokens: -5,
+        },
+      },
       { type: 'retro-pending' },
       { type: 'retro-pending', pending: null },
       { type: 'retro-pending', pending: {} },

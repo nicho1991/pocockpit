@@ -8,6 +8,8 @@ import { APP_STATE_FILENAME, createStateStore } from './app-state';
 import { registerArtifactBridge } from './artifact-bridge';
 import { createAttachmentStore } from './attachment-store';
 import { registerClipboardBridge } from './clipboard';
+import { registerConversationBridge } from './conversation-bridge';
+import { createConversationStore } from './conversation-store';
 import { registerDraftBridge } from './draft-bridge';
 import { showMessageBoxForWindow, showOpenDialogForWindow } from './dialogs';
 import { createFootprintScanner } from './footprint';
@@ -122,6 +124,7 @@ if (!hasSingleInstanceLock) {
     const stateStore = createStateStore(statePath);
     const attachments = createAttachmentStore({ appState: stateStore });
     const questionnaires = createQuestionnaireStore({ appState: stateStore });
+    const conversations = createConversationStore({ appState: stateStore, questionnaires });
     const retros = createRetroStore({ appState: stateStore });
     const retroHandoffWriter = createRetroHandoffWriter({
       handoffsDir: resolveRetroHandoffsDir(),
@@ -142,6 +145,7 @@ if (!hasSingleInstanceLock) {
       store: sessionStore,
       attachments,
       questionnaires,
+      conversations,
       retros,
       retroHandoffWriter,
       spawnWorker: createUtilityProcessWorkerFactory(),
@@ -193,6 +197,7 @@ if (!hasSingleInstanceLock) {
       openExternal: (url) => shell.openExternal(url),
     });
     const questionnaireBridge = registerQuestionnaireBridge(ipcMain, () => mainWindow, manager);
+    const conversationBridge = registerConversationBridge(ipcMain, () => mainWindow, manager);
     const retroBridge = registerRetroBridge(ipcMain, () => mainWindow, manager);
     registerArtifactBridge(ipcMain, () => mainWindow, manager, {
       openExternal: (url) => shell.openExternal(url),
@@ -344,6 +349,7 @@ if (!hasSingleInstanceLock) {
     });
     registerShutdownHook(() => {
       questionnaireBridge.dispose();
+      conversationBridge.dispose();
       retroBridge.dispose();
       themeBridge.dispose();
       footprintBridge.dispose();

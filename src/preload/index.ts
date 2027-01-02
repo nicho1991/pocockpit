@@ -11,6 +11,9 @@ import {
   parseCatalogSnapshot,
   parseChooseWorkingDirectoryRequest,
   parseCreateProjectDetailsRequest,
+  parseConversationSendRequest,
+  parseConversationSnapshot,
+  parseConversationSnapshotRequest,
   parseCreateProjectResult,
   parseDeleteProjectRequest,
   parseDraftCommandsResponse,
@@ -63,12 +66,14 @@ import {
 } from '../shared/bridge';
 import type { ArtifactKind } from '../shared/artifact';
 import type { ArtifactSnapshot } from '../shared/attachment-store';
+import type { ConversationSnapshot } from '../shared/conversation';
 import { PROJECT_CREATE_FAILED_ERROR, PROJECT_DIRECTORY_INVALID_ERROR } from '../shared/project';
 import { EMPTY_SANDBOX_SNAPSHOT } from '../shared/sandbox';
 import type { QueueKind } from '../shared/queue';
 import type { SandboxSnapshot } from '../shared/sandbox';
 import type {
   CatalogSnapshot,
+  ConversationSendMode,
   CreateProjectDetailsRequest,
   CreateProjectResult,
   DraftCommand,
@@ -595,6 +600,42 @@ const bridge: PocockpitBridge = {
   onQuestionnaireChanged(listener): void {
     ipcRenderer.on(IPC_CHANNELS.questionnaireChanged, (_event, payload: unknown) => {
       const snapshot = parseQuestionnaireSnapshot(payload);
+      if (snapshot !== null) {
+        listener(snapshot);
+      }
+    });
+  },
+  async getConversationSnapshot(sessionId: string): Promise<ConversationSnapshot> {
+    const request = parseConversationSnapshotRequest({ sessionId });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Conversation snapshot request');
+    }
+    const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSnapshot, request);
+    const snapshot = parseConversationSnapshot(payload);
+    if (snapshot === null || snapshot.sessionId.length === 0) {
+      throw new Error('Refused to accept an invalid Conversation snapshot');
+    }
+    return snapshot;
+  },
+  async sendConversationMessage(
+    sessionId: string,
+    text: string,
+    mode: ConversationSendMode = 'send',
+  ): Promise<boolean> {
+    const request = parseConversationSendRequest({ sessionId, text, mode });
+    if (request === null) {
+      throw new Error('Refused to send an invalid Conversation message request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.conversationSend, request);
+      return payload === true;
+    } catch {
+      return false;
+    }
+  },
+  onConversationChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.conversationChanged, (_event: unknown, payload: unknown) => {
+      const snapshot = parseConversationSnapshot(payload);
       if (snapshot !== null) {
         listener(snapshot);
       }

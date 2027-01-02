@@ -28,6 +28,8 @@ import type {
   StateErrorLogger,
 } from '../src/main/app-state';
 import type { AttachmentsState } from '../src/shared/attachment-store';
+import { CONVERSATIONS_STATE_VERSION } from '../src/shared/conversation';
+import type { ConversationRecord, ConversationsState } from '../src/shared/conversation';
 import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
 import type { QuestionnaireRecord, QuestionnairesState } from '../src/shared/questionnaire';
 
@@ -125,6 +127,25 @@ const pendingQuestionnaire: QuestionnaireRecord = {
 const questionnaires: QuestionnairesState = {
   version: QUESTIONNAIRES_STATE_VERSION,
   sessions: { 'sess-1': [answeredQuestionnaire] },
+};
+
+const humanMessage: ConversationRecord = {
+  id: 'm-human',
+  kind: 'humanMessage',
+  text: 'Fix the sidebar counts.',
+  createdAt: '2026-12-30T10:00:00.000Z',
+};
+
+const agentMessage: ConversationRecord = {
+  id: 'm-agent',
+  kind: 'agentMessage',
+  text: 'Counts fixed.',
+  createdAt: '2026-12-30T10:05:00.000Z',
+};
+
+const conversations: ConversationsState = {
+  version: CONVERSATIONS_STATE_VERSION,
+  sessions: { 'sess-1': [humanMessage, agentMessage] },
 };
 
 describe('parseAppState catalog v4', () => {
@@ -963,5 +984,62 @@ describe('createStateStore', () => {
 
     expect(store.getQuestionnaires()).toEqual(questionnaires);
     expect(readAppState(statePath)?.questionnaires).toEqual(questionnaires);
+  });
+});
+
+describe('app state conversations section', () => {
+  it('parses Conversations independently and drops a malformed section without losing others', () => {
+    expect(parseAppState({ catalog, questionnaires, conversations })).toEqual({
+      catalog,
+      questionnaires,
+      conversations,
+    });
+    expect(parseAppState({ catalog, conversations: { version: 99, sessions: {} } })).toEqual({
+      catalog,
+    });
+    expect(parseAppState({ conversations: 'nope' })).toEqual({});
+  });
+
+  it('merges Conversations with the other sections in both directions', () => {
+    expect(mergeAppState({ conversations }, { catalog })).toEqual({ conversations, catalog });
+    expect(mergeAppState({ catalog }, { conversations })).toEqual({ catalog, conversations });
+    expect(mergeAppState({ conversations }, {})).toEqual({ conversations });
+  });
+
+  it('persists Conversations without clobbering window, catalog, attachments or Questionnaires', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.getConversations()).toBeNull();
+    expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveAttachments(attachments)).toBe(true);
+    expect(store.saveQuestionnaires(questionnaires)).toBe(true);
+    expect(store.saveConversations(conversations)).toBe(true);
+
+    expect(store.getConversations()).toEqual(conversations);
+    expect(readAppState(statePath)).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      attachments,
+      questionnaires,
+      conversations,
+    });
+  });
+
+  it('keeps Conversations when other sections are saved afterwards', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.saveConversations(conversations)).toBe(true);
+    expect(store.saveQuestionnaires(questionnaires)).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveWindowGeometry({ width: 1024, height: 768 })).toBe(true);
+    expect(store.saveAttachments(attachments)).toBe(true);
+
+    expect(store.getConversations()).toEqual(conversations);
+    expect(readAppState(statePath)?.conversations).toEqual(conversations);
   });
 });

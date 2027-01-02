@@ -16,6 +16,9 @@ import {
   QUESTIONNAIRE_UNAVAILABLE_TEXT,
   createQuestionnaireExtension,
 } from './questionnaire-extension';
+import { TALK_HARNESS_NOTE, createConversationExtension } from './conversation-extension';
+import { metersEqual } from '../shared/conversation';
+import type { ConversationMeter } from '../shared/conversation';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
 import {
   RETRO_HARNESS_NOTE,
@@ -67,7 +70,8 @@ export type PiSessionEvent =
       readonly type: 'queue';
       readonly steering: readonly string[];
       readonly followUp: readonly string[];
-    };
+    }
+  | { readonly type: 'stats'; readonly meter: ConversationMeter };
 
 export interface StartPiSessionOptions {
   readonly cwd: string;
@@ -82,6 +86,7 @@ export interface StartPiSessionOptions {
     input: QuestionnaireInput,
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
+  readonly requestConversationMessage?: (text: string) => void;
   readonly requestRetro?: (input: RetroInput, signal?: AbortSignal) => Promise<RetroRecord>;
   readonly requestProjectNotes?: () => Promise<string>;
   readonly requestProjectTldr?: () => Promise<string>;
@@ -134,6 +139,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
   const requestQuestionnaire =
     options.requestQuestionnaire ??
     (() => Promise.reject(new Error(QUESTIONNAIRE_UNAVAILABLE_TEXT)));
+  const requestConversationMessage = options.requestConversationMessage ?? ((): void => undefined);
   const requestRetro =
     options.requestRetro ?? (() => Promise.reject(new Error(RETRO_UNAVAILABLE_TEXT)));
 
@@ -173,6 +179,10 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
               (() => Promise.reject(new Error(PROJECT_TLDR_SAVE_UNAVAILABLE_TEXT))),
           }),
           createQuestionnaireExtension({ requestQuestionnaire }),
+          createConversationExtension({
+            requestMessage: requestConversationMessage,
+            requestQuestionnaire,
+          }),
           createRetroExtension({ requestRetro }),
           createSandboxExtension({
             readSnapshot: readSandboxSnapshot,
@@ -182,6 +192,7 @@ export async function startPiSession(options: StartPiSessionOptions): Promise<Pi
         appendSystemPrompt: [
           ARTIFACT_HARNESS_NOTE,
           QUESTIONNAIRE_HARNESS_NOTE,
+          TALK_HARNESS_NOTE,
           RETRO_HARNESS_NOTE,
           PROJECT_TLDR_HARNESS_NOTE,
         ],
@@ -441,6 +452,8 @@ async function awaitInitialized(
 interface SessionManagerSource {
   getSessionFile?: () => string | undefined;
   getSessionId?: () => string;
+  getLeafId?: () => string | null;
+  getEntryCount?: () => number;
 }
 
 interface SessionSubscriptionEvent {
@@ -452,11 +465,20 @@ interface SessionSubscriptionEvent {
 interface SessionEventSource {
   readonly isStreaming?: boolean;
   readonly sessionManager?: SessionManagerSource;
+  readonly model?: unknown;
+  readonly routedModel?: { readonly model?: unknown };
   getSessionFile?: () => string | undefined;
   getSessionId?: () => string;
+  getSessionStats?: () => unknown;
+  getContextUsage?: () => unknown;
   getSteeringMessages?: () => readonly string[];
   getFollowUpMessages?: () => readonly string[];
   subscribe?: (listener: (event: SessionSubscriptionEvent) => void) => () => void;
+}
+
+interface SessionRuntimeRebindSource {
+  readonly session?: SessionEventSource;
+  setRebindSession?: (rebind?: (session: SessionEventSource) => Promise<void>) => void;
 }
 
 function sessionFileOf(session: SessionEventSource): string | undefined {
@@ -465,6 +487,86 @@ function sessionFileOf(session: SessionEventSource): string | undefined {
 
 function sessionIdOf(session: SessionEventSource): string {
   return session.getSessionId?.() ?? session.sessionManager?.getSessionId?.() ?? '';
+}
+
+function safely<T>(read: () => T): T | undefined {
+  try {
+    return read();
+  } catch {
+    return undefined;
+  }
+}
+
+const sessionIdentityIds = new WeakMap<object, number>();
+let nextSessionIdentity = 1;
+
+function sessionIdentityOf(session: SessionEventSource): number {
+  const existing = sessionIdentityIds.get(session);
+  if (existing !== undefined) {
+    return existing;
+  }
+  const id = nextSessionIdentity;
+  nextSessionIdentity += 1;
+  sessionIdentityIds.set(session, id);
+  return id;
+}
+
+function modelIdentityOf(session: SessionEventSource): string {
+  const model = safely(() => session.routedModel?.model ?? session.model);
+  if (typeof model === 'string') {
+    return model;
+  }
+  if (isRecord(model)) {
+    const provider = typeof model['provider'] === 'string' ? model['provider'] : '';
+    const rawId = model['id'] ?? model['modelId'];
+    const id = typeof rawId === 'string' ? rawId : '';
+    return `${provider}:${id}`;
+  }
+  return '';
+}
+
+function statsKeyOf(session: SessionEventSource): string {
+  const manager = session.sessionManager;
+  const sessionId = safely(() => session.getSessionId?.() ?? manager?.getSessionId?.()) ?? '';
+  const leafId = safely(() => manager?.getLeafId?.() ?? null) ?? '';
+  const entryCount = safely(() => manager?.getEntryCount?.() ?? null) ?? '';
+  return `${String(sessionIdentityOf(session))}:${sessionId}:${leafId}:${String(entryCount)}:${modelIdentityOf(session)}`;
+}
+
+function nullableCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function meterFromSession(session: SessionEventSource): ConversationMeter {
+  const stats = safely(() => session.getSessionStats?.());
+  let usage: unknown = safely(() => session.getContextUsage?.());
+  if (!isRecord(usage) && isRecord(stats) && isRecord(stats['contextUsage'])) {
+    usage = stats['contextUsage'];
+  }
+  let sessionTokens = 0;
+  if (isRecord(stats)) {
+    const tokens = stats['tokens'];
+    if (isRecord(tokens)) {
+      const total = tokens['total'];
+      if (typeof total === 'number' && Number.isFinite(total) && total >= 0) {
+        sessionTokens = total;
+      }
+    }
+  }
+  if (isRecord(usage)) {
+    return {
+      contextTokens: nullableCount(usage['tokens']),
+      contextWindow: nullableCount(usage['contextWindow']),
+      contextPercent: nullableCount(usage['percent']),
+      sessionTokens,
+    };
+  }
+  return {
+    contextTokens: null,
+    contextWindow: null,
+    contextPercent: null,
+    sessionTokens,
+  };
 }
 
 interface SessionNamingApi {
@@ -487,16 +589,21 @@ function subscribePiSessionEvents(
   if (onEvent === undefined) {
     return () => undefined;
   }
-  const session = (runtime as { readonly session?: SessionEventSource }).session;
-  if (session === undefined) {
-    return () => undefined;
-  }
-  let lastFile = sessionFileOf(session);
-  const reportSession = (): void => {
+  const runtimeSource = runtime as SessionRuntimeRebindSource;
+  let active = true;
+  let currentSession: SessionEventSource | undefined;
+  let unsubscribeCurrent: (() => void) | undefined;
+  let lastSession: SessionEventSource | undefined;
+  let lastFile: string | undefined;
+  let cachedStatsKey: string | null = null;
+  let lastEmittedMeter: ConversationMeter | null = null;
+
+  const emitSession = (session: SessionEventSource, force: boolean): void => {
     const sessionFile = sessionFileOf(session);
-    if (sessionFile === lastFile && sessionFile === undefined) {
+    if (!force && session === lastSession && sessionFile === lastFile) {
       return;
     }
+    lastSession = session;
     lastFile = sessionFile;
     onEvent({
       type: 'session',
@@ -505,37 +612,115 @@ function subscribePiSessionEvents(
       ...(agentTempDir !== undefined ? { agentTempDir } : {}),
     });
   };
-  reportSession();
-  onEvent({
-    type: 'queue',
-    steering: [...(session.getSteeringMessages?.() ?? [])],
-    followUp: [...(session.getFollowUpMessages?.() ?? [])],
-  });
-  onEvent({ type: 'generating', generating: session.isStreaming === true });
 
-  return (
-    session.subscribe?.((event) => {
-      if (event.type === 'agent_start') {
-        onEvent({ type: 'generating', generating: true });
-        return;
+  const refreshStats = (session: SessionEventSource, force = false): void => {
+    const key = statsKeyOf(session);
+    if (!force && key === cachedStatsKey) {
+      return;
+    }
+    cachedStatsKey = key;
+    const meter = meterFromSession(session);
+    if (lastEmittedMeter !== null && metersEqual(lastEmittedMeter, meter)) {
+      return;
+    }
+    lastEmittedMeter = meter;
+    onEvent({ type: 'stats', meter });
+  };
+
+  const emitQueueAndGenerating = (session: SessionEventSource): void => {
+    onEvent({
+      type: 'queue',
+      steering: [...(session.getSteeringMessages?.() ?? [])],
+      followUp: [...(session.getFollowUpMessages?.() ?? [])],
+    });
+    onEvent({ type: 'generating', generating: session.isStreaming === true });
+  };
+
+  const handleEvent = (session: SessionEventSource, event: SessionSubscriptionEvent): void => {
+    if (!active || session !== currentSession) {
+      return;
+    }
+    if (event.type === 'agent_start') {
+      onEvent({ type: 'generating', generating: true });
+      return;
+    }
+    if (event.type === 'agent_settled') {
+      refreshStats(session);
+      onEvent({ type: 'generating', generating: false });
+      return;
+    }
+    if (event.type === 'queue_update') {
+      onEvent({
+        type: 'queue',
+        steering: [...(event.steering ?? [])],
+        followUp: [...(event.followUp ?? [])],
+      });
+      return;
+    }
+    if (
+      event.type === 'entry_appended' ||
+      event.type === 'message_end' ||
+      event.type === 'turn_end'
+    ) {
+      emitSession(session, false);
+      refreshStats(session);
+      return;
+    }
+    if (event.type === 'compaction_end') {
+      refreshStats(session, true);
+    }
+  };
+
+  const attach = (session: SessionEventSource): void => {
+    unsubscribeCurrent?.();
+    unsubscribeCurrent = undefined;
+    currentSession = session;
+    lastSession = undefined;
+    unsubscribeCurrent =
+      session.subscribe?.((event) => {
+        handleEvent(session, event);
+      }) ?? undefined;
+    emitSession(session, true);
+    emitQueueAndGenerating(session);
+    refreshStats(session, true);
+  };
+
+  const initial = runtimeSource.session;
+  if (initial !== undefined) {
+    attach(initial);
+  }
+  const setRebind = runtimeSource.setRebindSession;
+  if (typeof setRebind === 'function') {
+    try {
+      setRebind.call(runtimeSource, (nextSession) => {
+        if (!active) {
+          return Promise.resolve();
+        }
+        attach(nextSession);
+        return Promise.resolve();
+      });
+    } catch {
+      // A runtime without rebind support keeps the initial subscription only.
+    }
+  }
+
+  return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
+    unsubscribeCurrent?.();
+    unsubscribeCurrent = undefined;
+    currentSession = undefined;
+    const clearRebind = runtimeSource.setRebindSession;
+    if (typeof clearRebind === 'function') {
+      try {
+        clearRebind.call(runtimeSource, undefined);
+      } catch {
+        // Ignore cleanup failures on a disposed runtime.
       }
-      if (event.type === 'agent_settled') {
-        onEvent({ type: 'generating', generating: false });
-        return;
-      }
-      if (event.type === 'queue_update') {
-        onEvent({
-          type: 'queue',
-          steering: [...(event.steering ?? [])],
-          followUp: [...(event.followUp ?? [])],
-        });
-        return;
-      }
-      if (event.type === 'entry_appended' || event.type === 'message_end') {
-        reportSession();
-      }
-    }) ?? (() => undefined)
-  );
+    }
+  };
 }
 
 function resolveSandboxChildExtensionPath(): string | undefined {
