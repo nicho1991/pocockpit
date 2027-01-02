@@ -41,9 +41,9 @@ project-tldr subagent and save it with set_project_tldr.` after the Project
   `directory`, `branch` and the `hasTldr` boolean, and `notifyCatalog` sends
   another update whenever a Session's Project id, name, Project Directory,
   Project Branch or TLDR presence changes (move/create, rename, set-directory,
-  TLDR save/clear, delete becomes `project: null`). `sameProject` compares
-  `hasTldr`, so saving a TLDR pushes a fresh `project-context`. The worker
-  protocol parser accepts an optional boolean `hasTldr` and rejects
+  TLDR save/presence change, delete becomes `project: null`). `sameProject`
+  compares `hasTldr`, so saving a TLDR pushes a fresh `project-context`. The
+  worker protocol parser accepts an optional boolean `hasTldr` and rejects
   non-boolean values, emitting `hasTldr: false` when absent.
   New and resumed Sessions use the same live lookup before any `submit`. The
   worker keeps only the latest context and `before_agent_start` reads it each
@@ -169,7 +169,7 @@ project-tldr subagent and save it with set_project_tldr.` after the Project
   `src/main/session-manager.ts`, `src/main/pi-runtime.ts`,
   `src/shared/session-worker-protocol.ts`.
 - Tests: `tests/project-context.test.ts` (exact in-Project prompt wording with
-  and without a TLDR, the no-TLDR line placement and absence on Ungrouped,
+  and without a TLDR, the no-TLDR line placement, the exact Ungrouped wording,
   `hasTldr` in state payloads, notes and TLDR paragraph kept out of prompts,
   project state payloads and `project_notes`, plus save payload round-trip), `tests/project-extension.test.ts` (`current_project`,
   `all_projects`, `project_notes`, `project_tldr` and `set_project_tldr`
