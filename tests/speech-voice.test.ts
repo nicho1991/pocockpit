@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { createSpeechVoiceController, parecordArgs, whisperArgs } from '../src/main/speech-voice';
+import {
+  createSpeechVoiceController,
+  parecordArgs,
+  recorderExitFailed,
+  transcribeArgs,
+} from '../src/main/speech-voice';
 import type {
   RecorderOutcome,
   TranscriberRequest,
@@ -13,6 +18,7 @@ interface FakeRecorder {
   stopCalls: number;
   abortCalls: number;
   stopResult: RecorderOutcome;
+  stopGate: Promise<void> | null;
   watch(listener: (outcome: RecorderOutcome) => void): void;
   stop(): Promise<RecorderOutcome>;
   abort(): void;
@@ -27,12 +33,17 @@ function createFakeRecorder(binary: string, args: readonly string[]): FakeRecord
     stopCalls: 0,
     abortCalls: 0,
     stopResult: { failed: false },
+    stopGate: null,
     watch(listener) {
       watchers.push(listener);
     },
     stop() {
       recorder.stopCalls += 1;
-      return Promise.resolve(recorder.stopResult);
+      const gate = recorder.stopGate;
+      if (gate === null) {
+        return Promise.resolve(recorder.stopResult);
+      }
+      return gate.then(() => recorder.stopResult);
     },
     abort() {
       recorder.abortCalls += 1;
@@ -80,7 +91,7 @@ function createHarness(options: { readonly enginePath?: string | null } = {}): H
   };
   const controller = createSpeechVoiceController({
     modelPath: '/models/ggml-base.en.bin',
-    enginePath:
+    transcriberPath:
       options.enginePath === undefined ? '/app/assets/whisper/whisper-cli' : options.enginePath,
     temporaryDirectory: '/tmp/pocockpit-voice',
     createId: () => 'abc',
@@ -124,8 +135,17 @@ describe('Voice Input recorder and engine arguments', () => {
     expect(args[args.length - 1]).toBe('/tmp/voice.wav');
   });
 
+  it('treats a recorder exit as a failure only when no stop was requested', () => {
+    expect(recorderExitFailed(0, false)).toBe(false);
+    expect(recorderExitFailed(3, false)).toBe(true);
+    expect(recorderExitFailed(null, false)).toBe(true);
+    expect(recorderExitFailed(null, true)).toBe(false);
+    expect(recorderExitFailed(0, true)).toBe(false);
+    expect(recorderExitFailed(3, true)).toBe(false);
+  });
+
   it('runs the bundled whisper-cli with the model, the WAV, -t 4 and a text output file', () => {
-    const args = whisperArgs({
+    const args = transcribeArgs({
       modelPath: '/models/ggml-base.en.bin',
       wavPath: '/tmp/voice.wav',
       outputPrefix: '/tmp/voice',
@@ -282,6 +302,27 @@ describe('Voice Input controller', () => {
     expect(harness.controller.status()).toEqual({ state: 'idle', dictation: '' });
     expect(harness.statuses.every((status) => status.dictation === '')).toBe(true);
     expect(harness.removals).toContain('/tmp/pocockpit-voice/pocockpit-voice-abc.wav');
+  });
+
+  it('aborts the recorder when cancel arrives before it finishes stopping', async () => {
+    const harness = createHarness();
+    await harness.controller.start();
+    const recorder = harness.recorders[0];
+    let openGate: () => void = () => undefined;
+    if (recorder !== undefined) {
+      recorder.stopGate = new Promise<void>((resolve) => {
+        openGate = resolve;
+      });
+    }
+    const stopping = harness.controller.stop();
+    await Promise.resolve();
+    await harness.controller.cancel();
+    expect(recorder?.abortCalls).toBe(1);
+    openGate();
+    await stopping;
+    expect(harness.transcriberCalls).toHaveLength(0);
+    expect(harness.controller.status()).toEqual({ state: 'idle', dictation: '' });
+    expect(harness.statuses.every((status) => status.dictation === '')).toBe(true);
   });
 
   it('resets a lingering No speech detected status on cancel and shutdown', async () => {

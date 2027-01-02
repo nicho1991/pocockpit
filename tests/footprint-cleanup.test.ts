@@ -10,6 +10,7 @@ import type { FootprintAppTempOptions } from '../src/main/footprint-app-temp';
 import type { CommandResult, CommandRunner } from '../src/main/project-repos';
 import type { PodmanCommandResult } from '../src/main/sandbox-observation';
 import { FOOTPRINT_CLEANUP_REFUSED_ERROR } from '../src/shared/footprint';
+import { SPEECH_MODEL_DIRECTORY_NAME, SPEECH_MODEL_FILE_NAME } from '../src/shared/speech';
 import type { FootprintReport } from '../src/shared/footprint';
 import type { SandboxEnvironment } from '../src/shared/sandbox';
 
@@ -405,8 +406,8 @@ describe('Footprint main cleanup: Sandboxes and Temp', () => {
 
   it('refuses cleanup of the Speech Model rows and never offers them a command', async () => {
     const harness = createHarness();
-    const whisperDir = path.join(harness.paths.appConfigDir, 'whisper');
-    const modelFile = path.join(whisperDir, 'ggml-base.en.bin');
+    const whisperDir = path.join(harness.paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
     writeBytes(modelFile, 640);
     writeBytes(path.join(whisperDir, 'notes.txt'), 12);
     const report = await harness.scan();

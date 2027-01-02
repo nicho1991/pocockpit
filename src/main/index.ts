@@ -31,7 +31,8 @@ import { createSessionManager } from './session-manager';
 import type { SessionManager } from './session-manager';
 import { registerSandboxBridge } from './sandbox-bridge';
 import { createSandboxObserver, runPodman } from './sandbox-observation';
-import { createSandboxCoordinator, resolveSandboxHarnessPath } from './sandbox-start';
+import { resolveExecutablePath } from './executable-path';
+import { createSandboxCoordinator } from './sandbox-start';
 import type { SandboxStartSession } from './sandbox-start';
 import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
@@ -39,15 +40,16 @@ import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerSpeechBridge } from './speech-bridge';
 import { createSpeechModelManager } from './speech-model';
-import { createSpeechVoiceController, resolveSpeechEnginePath } from './speech-voice';
+import { createSpeechVoiceController, resolveTranscriberPath } from './speech-voice';
+import { prepareVoiceTempDirectory } from './speech-temp';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
 import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
 import {
-  SPEECH_ENGINE_BINARY_NAME,
-  SPEECH_ENGINE_DIRECTORY_NAME,
+  SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+  SPEECH_TRANSCRIBER_BINARY_NAME,
   SPEECH_MODEL_DIRECTORY_NAME,
   SPEECH_MODEL_FILE_NAME,
 } from '../shared/speech';
@@ -143,7 +145,7 @@ if (!hasSingleInstanceLock) {
       discover: discoverPiSessions,
     });
     const harnessPath = (): string | null =>
-      resolveSandboxHarnessPath([
+      resolveExecutablePath([
         join(app.getAppPath(), 'tools/kde-sandbox/kde-harness'),
         join(process.cwd(), 'tools/kde-sandbox/kde-harness'),
         join(process.resourcesPath, 'tools/kde-sandbox/kde-harness'),
@@ -358,17 +360,21 @@ if (!hasSingleInstanceLock) {
     });
     const speechVoice = createSpeechVoiceController({
       modelPath: join(speechDirectory, SPEECH_MODEL_FILE_NAME),
-      enginePath: resolveSpeechEnginePath([
-        join(app.getAppPath(), 'assets', SPEECH_ENGINE_DIRECTORY_NAME, SPEECH_ENGINE_BINARY_NAME),
-        join(process.cwd(), 'assets', SPEECH_ENGINE_DIRECTORY_NAME, SPEECH_ENGINE_BINARY_NAME),
+      transcriberPath: resolveTranscriberPath([
+        join(
+          app.getAppPath(),
+          'assets',
+          SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+          SPEECH_TRANSCRIBER_BINARY_NAME,
+        ),
         join(
           process.resourcesPath,
           'assets',
-          SPEECH_ENGINE_DIRECTORY_NAME,
-          SPEECH_ENGINE_BINARY_NAME,
+          SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME,
+          SPEECH_TRANSCRIBER_BINARY_NAME,
         ),
       ]),
-      temporaryDirectory: tmpdir(),
+      temporaryDirectory: prepareVoiceTempDirectory(tmpdir()),
     });
     const speechBridge = registerSpeechBridge(
       ipcMain,
@@ -413,6 +419,10 @@ if (!hasSingleInstanceLock) {
     });
     window.on('closed', () => {
       mainWindow = null;
+      void speechVoice.cancel();
+    });
+    window.webContents.on('did-start-navigation', () => {
+      void speechVoice.cancel();
     });
 
     void sessionStore.refresh().then(

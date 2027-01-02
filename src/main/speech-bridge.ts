@@ -6,11 +6,7 @@ import {
   SPEECH_VOICE_FAILED_ERROR,
   parseSpeechModelDownloadRequest,
 } from '../shared/speech';
-import type {
-  SpeechModelDownloadResult,
-  SpeechModelStatus,
-  SpeechVoiceResult,
-} from '../shared/speech';
+import type { SpeechModelDownloadResult, SpeechVoiceResult } from '../shared/speech';
 import { isFromWindow, sendToWindow } from './ipc-window';
 import type { SpeechModelManager } from './speech-model';
 import type { SpeechVoiceController } from './speech-voice';
@@ -32,45 +28,27 @@ export function registerSpeechBridge(
   manager: SpeechModelManager,
   voice: SpeechVoiceController,
 ): SpeechBridge {
-  ipc.handle(IPC_CHANNELS.speechModelStatus, (event): Promise<SpeechModelStatus> => {
-    if (!isFromWindow(event.sender, getWindow())) {
-      return Promise.resolve(EMPTY_SPEECH_MODEL_STATUS);
-    }
-    return Promise.resolve(manager.status());
-  });
-
-  ipc.handle(
-    IPC_CHANNELS.speechModelDownload,
-    async (event, payload: unknown): Promise<SpeechModelDownloadResult> => {
+  const handle = <Result>(
+    channel: string,
+    reject: Result,
+    handler: (payload: unknown) => Result | Promise<Result>,
+  ): void => {
+    ipc.handle(channel, (event, payload: unknown): Promise<Result> => {
       if (!isFromWindow(event.sender, getWindow())) {
-        return REJECTED_DOWNLOAD;
+        return Promise.resolve(reject);
       }
-      const request = parseSpeechModelDownloadRequest(payload);
-      if (request === null) {
-        return REJECTED_DOWNLOAD;
-      }
-      return manager.startDownload();
-    },
-  );
+      return Promise.resolve(handler(payload));
+    });
+  };
 
-  ipc.handle(IPC_CHANNELS.speechVoiceStart, async (event): Promise<SpeechVoiceResult> => {
-    if (!isFromWindow(event.sender, getWindow())) {
-      return REJECTED_VOICE;
-    }
-    return voice.start();
+  handle(IPC_CHANNELS.speechModelStatus, EMPTY_SPEECH_MODEL_STATUS, () => manager.status());
+  handle(IPC_CHANNELS.speechModelDownload, REJECTED_DOWNLOAD, (payload) => {
+    const request = parseSpeechModelDownloadRequest(payload);
+    return request === null ? REJECTED_DOWNLOAD : manager.startDownload();
   });
-
-  ipc.handle(IPC_CHANNELS.speechVoiceStop, async (event): Promise<SpeechVoiceResult> => {
-    if (!isFromWindow(event.sender, getWindow())) {
-      return REJECTED_VOICE;
-    }
-    return voice.stop();
-  });
-
-  ipc.handle(IPC_CHANNELS.speechVoiceCancel, async (event): Promise<SpeechVoiceResult> => {
-    if (!isFromWindow(event.sender, getWindow())) {
-      return REJECTED_VOICE;
-    }
+  handle(IPC_CHANNELS.speechVoiceStart, REJECTED_VOICE, () => voice.start());
+  handle(IPC_CHANNELS.speechVoiceStop, REJECTED_VOICE, () => voice.stop());
+  handle(IPC_CHANNELS.speechVoiceCancel, REJECTED_VOICE, async () => {
     await voice.cancel();
     return { ok: true };
   });

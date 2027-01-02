@@ -1,7 +1,7 @@
 import { SPEECH_COPY } from '../shared/speech';
 import type { SpeechModelStatus } from '../shared/speech';
 import { createButton, createElement } from './dom';
-import { speechTabProjection } from './speech-model';
+import { speechTabProjection } from './speech-projection';
 
 export interface SpeechTabActions {
   readonly download: () => void;

@@ -13,6 +13,7 @@ import type {
 import type { PodmanCommandResult, PodmanRunner } from '../src/main/sandbox-observation';
 import { footprintGroupStats, footprintReportTotals } from '../src/shared/footprint';
 import type { FootprintItem, FootprintReport } from '../src/shared/footprint';
+import { SPEECH_MODEL_DIRECTORY_NAME, SPEECH_MODEL_FILE_NAME } from '../src/shared/speech';
 import type { SandboxEnvironment } from '../src/shared/sandbox';
 
 const cleanups: (() => void)[] = [];
@@ -556,8 +557,8 @@ describe('Footprint main scanner: App data rules', () => {
 
   it('lists the Speech Model directory and file as App-owned info with settled metas', async () => {
     const { paths } = setupHome();
-    const whisperDir = path.join(paths.appConfigDir, 'whisper');
-    const modelFile = path.join(whisperDir, 'ggml-base.en.bin');
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
     writeFile(path.join(paths.appConfigDir, 'other.bin'), 28);
     writeFile(modelFile, 1000);
     writeFile(path.join(whisperDir, 'notes.txt'), 20);
@@ -603,8 +604,8 @@ describe('Footprint main scanner: App data rules', () => {
 
   it('reports the Speech Model size once in the App data total without double counting', async () => {
     const { paths } = setupHome();
-    const whisperDir = path.join(paths.appConfigDir, 'whisper');
-    writeFile(path.join(whisperDir, 'ggml-base.en.bin'), 100_000);
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    writeFile(path.join(whisperDir, SPEECH_MODEL_FILE_NAME), 100_000);
 
     const report = await scanReport({ paths });
 
@@ -615,8 +616,8 @@ describe('Footprint main scanner: App data rules', () => {
 
   it('lists only the whisper directory row when the model file is absent', async () => {
     const { paths } = setupHome();
-    const whisperDir = path.join(paths.appConfigDir, 'whisper');
-    writeFile(path.join(whisperDir, 'ggml-base.en.bin.part'), 512);
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    writeFile(path.join(whisperDir, `${SPEECH_MODEL_FILE_NAME}.part`), 512);
 
     const report = await scanReport({ paths });
 
@@ -643,8 +644,8 @@ describe('Footprint main scanner: App data rules', () => {
 
   it('reports the model file row without the directory row when only the file is present', async () => {
     const { paths } = setupHome();
-    const whisperDir = path.join(paths.appConfigDir, 'whisper');
-    const modelFile = path.join(whisperDir, 'ggml-base.en.bin');
+    const whisperDir = path.join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+    const modelFile = path.join(whisperDir, SPEECH_MODEL_FILE_NAME);
     writeFile(modelFile, 900);
     const hidingFs: FootprintFileSystem = {
       listDirectory: (target) => {

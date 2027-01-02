@@ -18,7 +18,8 @@ import {
   sandboxStartArgs,
   sandboxStartTimeoutMs,
 } from '../src/shared/sandbox-start';
-import { createSandboxCoordinator, resolveSandboxHarnessPath } from '../src/main/sandbox-start';
+import { resolveExecutablePath } from '../src/main/executable-path';
+import { createSandboxCoordinator } from '../src/main/sandbox-start';
 import type { SandboxChild, SandboxStartSession } from '../src/main/sandbox-start';
 import type { AttachmentStore } from '../src/main/attachment-store';
 
@@ -79,10 +80,8 @@ describe('Sandbox Name generation', () => {
   });
 
   it('resolves the Harness tool from candidate paths', () => {
-    expect(resolveSandboxHarnessPath(['/missing', HARNESS], (path) => path === HARNESS)).toBe(
-      HARNESS,
-    );
-    expect(resolveSandboxHarnessPath(['/missing'], () => false)).toBeNull();
+    expect(resolveExecutablePath(['/missing', HARNESS], (path) => path === HARNESS)).toBe(HARNESS);
+    expect(resolveExecutablePath(['/missing'], () => false)).toBeNull();
   });
 });
 

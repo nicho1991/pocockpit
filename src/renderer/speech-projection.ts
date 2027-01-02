@@ -63,8 +63,20 @@ export function composerVoiceProjection(
   };
 }
 
-export function composerHintForVoice(voice: SpeechVoiceState, baseHint: string): string {
-  return speechVoiceHint(voice) ?? baseHint;
+export function shouldCancelVoiceOnLeave(voice: SpeechVoiceState, pending: boolean): boolean {
+  return pending || voice !== 'idle';
+}
+
+export function resolveDictationCaret(
+  voiceCaret: number | null,
+  promptCaret: number | null,
+  textLength: number,
+): number {
+  const caret = voiceCaret ?? promptCaret;
+  if (caret === null) {
+    return textLength;
+  }
+  return Math.min(Math.max(caret, 0), textLength);
 }
 
 const MODEL_IDENTITY = {

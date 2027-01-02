@@ -115,6 +115,15 @@ import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
 
+async function invokeVoiceChannel(channel: string): Promise<SpeechVoiceResult> {
+  try {
+    const payload: unknown = await ipcRenderer.invoke(channel);
+    return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+  } catch {
+    return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
+  }
+}
+
 const bridge: PocockpitBridge = {
   sendTerminalInput(sessionId: string, data: string): void {
     const parsed = parseSessionTerminalInput({ sessionId, data });
@@ -785,29 +794,14 @@ const bridge: PocockpitBridge = {
       }
     });
   },
-  async startSpeechVoiceInput(): Promise<SpeechVoiceResult> {
-    try {
-      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceStart);
-      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    } catch {
-      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    }
+  startSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceStart);
   },
-  async stopSpeechVoiceInput(): Promise<SpeechVoiceResult> {
-    try {
-      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceStop);
-      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    } catch {
-      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    }
+  stopSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceStop);
   },
-  async cancelSpeechVoiceInput(): Promise<SpeechVoiceResult> {
-    try {
-      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechVoiceCancel);
-      return parseSpeechVoiceResult(payload) ?? { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    } catch {
-      return { ok: false, error: SPEECH_VOICE_FAILED_ERROR };
-    }
+  cancelSpeechVoiceInput(): Promise<SpeechVoiceResult> {
+    return invokeVoiceChannel(IPC_CHANNELS.speechVoiceCancel);
   },
   onSpeechVoiceChanged(listener): void {
     ipcRenderer.on(IPC_CHANNELS.speechVoiceChanged, (_event, payload: unknown) => {

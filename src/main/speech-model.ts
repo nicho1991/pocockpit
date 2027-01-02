@@ -182,7 +182,7 @@ export function createSpeechModelManager(options: SpeechModelManagerOptions): Sp
       setStatus({ state: 'ready', percent: 0 });
       return { ok: true };
     } catch (error: unknown) {
-      await fileSystem.remove(partialPath).catch(() => undefined);
+      await discardPartial();
       if (closing || controller.signal.aborted) {
         setStatus(EMPTY_SPEECH_MODEL_STATUS);
       } else {
@@ -220,11 +220,7 @@ export function createSpeechModelManager(options: SpeechModelManagerOptions): Sp
     abortController?.abort();
     const pending = activeDownload;
     if (pending !== null) {
-      try {
-        await pending;
-      } catch {
-        // The download reports its own failure result.
-      }
+      await pending;
     }
     await discardPartial();
     setStatus(EMPTY_SPEECH_MODEL_STATUS);

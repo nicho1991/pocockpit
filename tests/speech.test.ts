@@ -55,7 +55,6 @@ describe('Speech Model vocabulary', () => {
 
   it('uses the settled Speech-to-Text Tab copy', () => {
     expect(SPEECH_COPY).toEqual({
-      tabLabel: 'Speech-to-Text',
       modelRow: 'Model',
       languageRow: 'Language',
       locationRow: 'Location',
@@ -231,7 +230,10 @@ describe('Voice Input payloads', () => {
     expect(parseSpeechVoiceStatus({ state: 'idle' })).toBeNull();
     expect(parseSpeechVoiceStatus({ state: 'idle', dictation: 5 })).toBeNull();
     expect(parseSpeechVoiceStatus({ state: 'listening', dictation: 'hello' })).toBeNull();
-    expect(parseSpeechVoiceStatus({ state: 'idle', dictation: 'x'.repeat(5000) })).toBeNull();
+    expect(parseSpeechVoiceStatus({ state: 'idle', dictation: 'x'.repeat(5000) })).toEqual({
+      state: 'idle',
+      dictation: 'x'.repeat(5000),
+    });
   });
 
   it('parses voice operation results both ways', () => {

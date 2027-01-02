@@ -134,9 +134,7 @@ function sessionCountMeta(counts: FootprintSessionCounts): string {
 function appDataItems(scan: FootprintAppTempScanOptions): readonly FootprintItem[] {
   const { paths, appTemp, fileSystem } = scan;
   const items: FootprintItem[] = [];
-  // The Speech Model lives under the app config directory and is listed as its own
-  // App-owned rows, so app-config excludes the whisper folder (as it excludes state.json)
-  // and the whisper folder row excludes the separately listed model file.
+  // The Speech Model folder and file are listed as their own rows, so parent sizes exclude them.
   const speechModelDir = join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
   const speechModelFile = join(speechModelDir, SPEECH_MODEL_FILE_NAME);
   if (isDirectory(fileSystem, paths.appConfigDir)) {

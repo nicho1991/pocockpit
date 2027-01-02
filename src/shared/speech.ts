@@ -16,9 +16,9 @@ export const SPEECH_MODEL_DIRECTORY_NAME = 'whisper';
 
 export const SPEECH_MODEL_FILE_NAME = 'ggml-base.en.bin';
 
-export const SPEECH_ENGINE_DIRECTORY_NAME = 'whisper';
+export const SPEECH_TRANSCRIBER_ASSETS_DIRECTORY_NAME = 'whisper';
 
-export const SPEECH_ENGINE_BINARY_NAME = 'whisper-cli';
+export const SPEECH_TRANSCRIBER_BINARY_NAME = 'whisper-cli';
 
 export const SPEECH_VOICE_THREADS = 4;
 
@@ -31,7 +31,6 @@ export const SPEECH_MODEL_SHA256 =
   'a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002';
 
 export const SPEECH_COPY = {
-  tabLabel: SPEECH_TAB_LABEL,
   modelRow: 'Model',
   languageRow: 'Language',
   locationRow: 'Location',
@@ -58,8 +57,10 @@ export interface SpeechModelDownloadRequest {
   readonly modelId: typeof SPEECH_MODEL_ID;
 }
 
-export type SpeechModelDownloadResult =
+export type SpeechActionResult =
   { readonly ok: true } | { readonly ok: false; readonly error: string };
+
+export type SpeechModelDownloadResult = SpeechActionResult;
 
 export function clampDownloadPercent(value: number): number {
   if (!Number.isFinite(value) || value <= 0) {
@@ -125,8 +126,6 @@ export const SPEECH_VOICE_COPY = {
   unavailable: 'Microphone unavailable',
 } as const;
 
-export const SPEECH_VOICE_DICTATION_MAX_LENGTH = 4000;
-
 export const SPEECH_VOICE_FAILED_ERROR = 'Voice Input failed.';
 
 export interface SpeechVoiceStatus {
@@ -136,8 +135,7 @@ export interface SpeechVoiceStatus {
 
 export const EMPTY_SPEECH_VOICE_STATUS: SpeechVoiceStatus = { state: 'idle', dictation: '' };
 
-export type SpeechVoiceResult =
-  { readonly ok: true } | { readonly ok: false; readonly error: string };
+export type SpeechVoiceResult = SpeechActionResult;
 
 export interface DictationInsertion {
   readonly text: string;
@@ -207,16 +205,13 @@ export function parseSpeechVoiceStatus(value: unknown): SpeechVoiceStatus | null
   if (!isSpeechVoiceState(state) || typeof dictation !== 'string') {
     return null;
   }
-  if (dictation.length > SPEECH_VOICE_DICTATION_MAX_LENGTH) {
-    return null;
-  }
   if (state !== 'idle' && dictation.length > 0) {
     return null;
   }
   return { state, dictation };
 }
 
-export function parseSpeechVoiceResult(value: unknown): SpeechVoiceResult | null {
+function parseActionResult(value: unknown): SpeechActionResult | null {
   if (!isRecord(value)) {
     return null;
   }
@@ -230,16 +225,10 @@ export function parseSpeechVoiceResult(value: unknown): SpeechVoiceResult | null
   return null;
 }
 
+export function parseSpeechVoiceResult(value: unknown): SpeechVoiceResult | null {
+  return parseActionResult(value);
+}
+
 export function parseSpeechModelDownloadResult(value: unknown): SpeechModelDownloadResult | null {
-  if (!isRecord(value)) {
-    return null;
-  }
-  if (value['ok'] === true) {
-    return { ok: true };
-  }
-  if (value['ok'] === false) {
-    const error = value['error'];
-    return typeof error === 'string' && error.length > 0 ? { ok: false, error } : null;
-  }
-  return null;
+  return parseActionResult(value);
 }

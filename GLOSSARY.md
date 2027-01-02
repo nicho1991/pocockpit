@@ -204,6 +204,10 @@ _Avoid_: transcript, transcription, voice text
 The local speech-recognition model **Voice Input** uses to produce a **Dictation**, managed in the **Speech-to-Text Tab** and reported in the **Footprint** as an App-owned item.
 _Avoid_: whisper model, STT engine, engine
 
+**Speech Transcriber**:
+The bundled local executable (`assets/whisper/whisper-cli`) that **Voice Input** runs against the **Speech Model** and a recording to produce a **Dictation**.
+_Avoid_: engine, STT engine, whisper binary
+
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
 _Avoid_: kde-sandbox, session runner

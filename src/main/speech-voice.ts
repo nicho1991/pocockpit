@@ -9,7 +9,7 @@ import {
   normalizeDictation,
 } from '../shared/speech';
 import type { SpeechVoiceResult, SpeechVoiceStatus } from '../shared/speech';
-import { resolveSandboxHarnessPath } from './sandbox-start';
+import { resolveExecutablePath } from './executable-path';
 
 const PARECORD_BINARY = 'parecord';
 const RECORDER_STOP_GRACE_MS = 2000;
@@ -56,7 +56,7 @@ export interface SpeechVoiceFileSystem {
 
 export interface SpeechVoiceControllerOptions {
   readonly modelPath: string;
-  readonly enginePath: string | null;
+  readonly transcriberPath: string | null;
   readonly temporaryDirectory: string;
   readonly startRecorder?: RecorderStarter;
   readonly runTranscriber?: TranscriberRunner;
@@ -73,8 +73,8 @@ export interface SpeechVoiceController {
   onChange(listener: (status: SpeechVoiceStatus) => void): () => void;
 }
 
-export function resolveSpeechEnginePath(candidates: readonly string[]): string | null {
-  return resolveSandboxHarnessPath(candidates);
+export function resolveTranscriberPath(candidates: readonly string[]): string | null {
+  return resolveExecutablePath(candidates);
 }
 
 export function parecordArgs(path: string): readonly string[] {
@@ -89,7 +89,7 @@ export function parecordArgs(path: string): readonly string[] {
   ];
 }
 
-export function whisperArgs(options: {
+export function transcribeArgs(options: {
   readonly modelPath: string;
   readonly wavPath: string;
   readonly outputPrefix: string;
@@ -109,15 +109,8 @@ export function whisperArgs(options: {
   ];
 }
 
-function killQuietly(
-  child: { kill(signal: NodeJS.Signals): boolean },
-  signal: NodeJS.Signals,
-): void {
-  try {
-    child.kill(signal);
-  } catch {
-    // The process already exited.
-  }
+export function recorderExitFailed(code: number | null, stopRequested: boolean): boolean {
+  return !stopRequested && code !== 0;
 }
 
 function spawnParecord(request: RecorderRequest): RecorderHandle {
@@ -154,9 +147,8 @@ function spawnParecord(request: RecorderRequest): RecorderHandle {
     finish({ failed: true });
   });
   child.once('exit', (code) => {
-    finish({ failed: code !== 0 });
+    finish({ failed: recorderExitFailed(code, stopRequested) });
   });
-
   return {
     watch(listener) {
       watchers.push(listener);
@@ -166,9 +158,9 @@ function spawnParecord(request: RecorderRequest): RecorderHandle {
       if (settled !== null) {
         return exited;
       }
-      killQuietly(child, 'SIGINT');
+      child.kill('SIGINT');
       graceTimer = setTimeout(() => {
-        killQuietly(child, 'SIGKILL');
+        child.kill('SIGKILL');
         graceTimer = setTimeout(() => {
           finish({ failed: true });
         }, RECORDER_KILL_SETTLE_MS);
@@ -177,12 +169,13 @@ function spawnParecord(request: RecorderRequest): RecorderHandle {
     },
     abort() {
       stopRequested = true;
-      killQuietly(child, 'SIGKILL');
+      child.kill('SIGKILL');
     },
   };
 }
 
-function runWhisperCli(
+function runTranscriberCli(
+  readText: (path: string) => Promise<string>,
   request: TranscriberRequest,
   signal: AbortSignal,
 ): Promise<TranscriberResult> {
@@ -206,7 +199,7 @@ function runWhisperCli(
         finish({ ok: false, text: '' });
         return;
       }
-      void readFile(request.textPath, 'utf8').then(
+      void readText(request.textPath).then(
         (text) => {
           finish({ ok: true, text });
         },
@@ -216,7 +209,7 @@ function runWhisperCli(
       );
     });
     const abort = (): void => {
-      killQuietly(child, 'SIGKILL');
+      child.kill('SIGKILL');
     };
     if (signal.aborted) {
       abort();
@@ -237,22 +230,35 @@ const nodeFileSystem: SpeechVoiceFileSystem = {
 
 type VoicePhase = 'idle' | 'listening' | 'transcribing';
 
+function voicePhaseOf(status: SpeechVoiceStatus): VoicePhase {
+  if (status.state === 'listening') {
+    return 'listening';
+  }
+  return status.state === 'transcribing' ? 'transcribing' : 'idle';
+}
+
 export function createSpeechVoiceController(
   options: SpeechVoiceControllerOptions,
 ): SpeechVoiceController {
   const fileSystem = options.fileSystem ?? nodeFileSystem;
   const startRecorder = options.startRecorder ?? spawnParecord;
-  const runTranscriber = options.runTranscriber ?? runWhisperCli;
+  const readText = (path: string): Promise<string> => fileSystem.readText(path);
+  const runTranscriber =
+    options.runTranscriber ??
+    ((request: TranscriberRequest, signal: AbortSignal) =>
+      runTranscriberCli(readText, request, signal));
   const createId = options.createId ?? (() => randomUUID());
 
   const listeners = new Set<(status: SpeechVoiceStatus) => void>();
   let current: SpeechVoiceStatus = EMPTY_SPEECH_VOICE_STATUS;
-  let phase: VoicePhase = 'idle';
   let generation = 0;
   let recorder: RecorderHandle | null = null;
   let abortController: AbortController | null = null;
+  let filePrefix: string | null = null;
   let wavPath: string | null = null;
   let textPath: string | null = null;
+
+  const phase = (): VoicePhase => voicePhaseOf(current);
 
   function setStatus(next: SpeechVoiceStatus): void {
     if (current.state === next.state && current.dictation === next.dictation) {
@@ -277,6 +283,7 @@ export function createSpeechVoiceController(
 
   async function discardRecording(): Promise<void> {
     const paths = { wav: wavPath, text: textPath };
+    filePrefix = null;
     wavPath = null;
     textPath = null;
     await removeFile(paths.wav);
@@ -284,7 +291,6 @@ export function createSpeechVoiceController(
   }
 
   async function failUnavailable(): Promise<void> {
-    phase = 'idle';
     recorder = null;
     abortController = null;
     setStatus({ state: 'unavailable', dictation: '' });
@@ -292,15 +298,14 @@ export function createSpeechVoiceController(
   }
 
   async function start(): Promise<SpeechVoiceResult> {
-    if (phase !== 'idle') {
+    if (phase() !== 'idle') {
       return { ok: true };
     }
     const activeGeneration = (generation += 1);
-    const id = createId();
-    const prefix = join(options.temporaryDirectory, `pocockpit-voice-${id}`);
+    const prefix = join(options.temporaryDirectory, `pocockpit-voice-${createId()}`);
+    filePrefix = prefix;
     wavPath = `${prefix}.wav`;
     textPath = `${prefix}.txt`;
-    phase = 'listening';
     setStatus({ state: 'listening', dictation: '' });
     let handle: RecorderHandle;
     try {
@@ -316,7 +321,7 @@ export function createSpeechVoiceController(
     }
     recorder = handle;
     handle.watch((outcome) => {
-      if (activeGeneration !== generation || phase !== 'listening' || !outcome.failed) {
+      if (activeGeneration !== generation || phase() !== 'listening' || !outcome.failed) {
         return;
       }
       console.error('[pocockpit] the microphone recorder exited before recording finished');
@@ -326,15 +331,20 @@ export function createSpeechVoiceController(
   }
 
   async function stop(): Promise<SpeechVoiceResult> {
-    if (phase !== 'listening' || recorder === null) {
+    const handle = recorder;
+    if (handle === null || phase() !== 'listening') {
       return { ok: true };
     }
     const activeGeneration = generation;
-    const handle = recorder;
-    recorder = null;
-    phase = 'transcribing';
     setStatus({ state: 'transcribing', dictation: '' });
-    const outcome = await handle.stop();
+    let outcome: RecorderOutcome;
+    try {
+      outcome = await handle.stop();
+    } finally {
+      if (recorder === handle) {
+        recorder = null;
+      }
+    }
     if (activeGeneration !== generation) {
       return { ok: true };
     }
@@ -342,8 +352,8 @@ export function createSpeechVoiceController(
       await failUnavailable();
       return { ok: true };
     }
-    const enginePath = options.enginePath;
-    if (enginePath === null || wavPath === null || textPath === null) {
+    const transcriberPath = options.transcriberPath;
+    if (transcriberPath === null || filePrefix === null || wavPath === null || textPath === null) {
       await failUnavailable();
       return { ok: true };
     }
@@ -353,11 +363,11 @@ export function createSpeechVoiceController(
     try {
       result = await runTranscriber(
         {
-          binary: enginePath,
-          args: whisperArgs({
+          binary: transcriberPath,
+          args: transcribeArgs({
             modelPath: options.modelPath,
             wavPath,
-            outputPrefix: textPath.slice(0, -'.txt'.length),
+            outputPrefix: filePrefix,
           }),
           textPath,
         },
@@ -372,7 +382,6 @@ export function createSpeechVoiceController(
     }
     await discardRecording();
     abortController = null;
-    phase = 'idle';
     if (!result.ok) {
       setStatus({ state: 'unavailable', dictation: '' });
       return { ok: true };
@@ -390,7 +399,6 @@ export function createSpeechVoiceController(
     abortController = null;
     const active = recorder;
     recorder = null;
-    phase = 'idle';
     active?.abort();
     await discardRecording();
     setStatus({ ...EMPTY_SPEECH_VOICE_STATUS });
