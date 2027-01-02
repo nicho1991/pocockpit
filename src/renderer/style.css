@@ -5997,8 +5997,6 @@ button.sbx-session-prefix {
   bottom: calc(100% + 6px);
   z-index: 40;
   max-height: min(300px, 45vh);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
   box-shadow: 0 12px 30px var(--shadow);
 }
 

@@ -1,5 +1,4 @@
-// 13px font at 1.5 line-height plus the textarea's 20px block padding: a two-line floor,
-// an eight-line ceiling and internal scrolling past that.
+// 13px font at 1.5 line-height plus 20px block padding: two-line floor, eight-line ceiling.
 export const COMPOSER_PROMPT_MIN_HEIGHT = 59;
 export const COMPOSER_PROMPT_MAX_HEIGHT = 176;
 
