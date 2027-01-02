@@ -44,7 +44,9 @@ describe('Draft composer Voice Input wiring', () => {
     expect(update).toContain('mic.disabled = projection.disabled;');
     expect(update).toContain("mic.setAttribute('aria-pressed', String(projection.pressed));");
     expect(update).toContain("mic.setAttribute('aria-label', projection.ariaLabel);");
-    expect(functionBody(rendererSource, 'updateDraftSendState')).toContain('composerHintForVoice(');
+    expect(functionBody(rendererSource, 'updateDraftSendState')).toContain(
+      'projection.hintOverride ??',
+    );
     expect(functionBody(rendererSource, 'updateDraftSendState')).toContain('draftComposerHint({');
     const pane = functionBody(rendererSource, 'renderDraftPane');
     expect(pane).toContain('updateDraftVoiceUi();');
@@ -67,10 +69,22 @@ describe('Draft composer Voice Input wiring', () => {
     expect(insert).toContain('resizeComposerPrompt(prompt);');
     const apply = functionBody(rendererSource, 'applySpeechVoiceStatus');
     expect(apply).toContain('draftUi.voiceState = status.state;');
-    expect(apply).toContain('insertDictationIntoDraft(status.dictation');
+    expect(apply).toContain('insertDictationIntoDraft(');
+    expect(apply).toContain('resolveDictationCaret(draftUi.voiceCaret, promptCaret, text.length)');
+    expect(apply).toContain('draftUi.voiceCaret = prompt.selectionStart;');
+    expect(apply).toContain("if (currentPaneMode() !== 'draft') {");
     expect(rendererSource).toContain(
       'window.pocockpit.onSpeechVoiceChanged(applySpeechVoiceStatus)',
     );
+  });
+
+  it('keeps the prompt caret across the voice-state composer rebuild', () => {
+    const pane = functionBody(rendererSource, 'renderDraftPane');
+    expect(pane).toContain('const previousCaret = draftUi.promptElement?.selectionStart ?? null;');
+    expect(pane).toContain(
+      'draftUi.promptElement.setSelectionRange(caret, previousSelectionEnd ?? caret);',
+    );
+    expect(pane).not.toContain('const end = draftUi.promptElement.value.length;');
   });
 
   it('cancels Voice Input silently when leaving the composer', () => {
@@ -78,6 +92,7 @@ describe('Draft composer Voice Input wiring', () => {
     expect(functionBody(rendererSource, 'openSettingsPage')).toContain('leaveSpeechVoiceInput();');
     expect(functionBody(rendererSource, 'render')).toContain('leaveSpeechVoiceInput();');
     const leave = functionBody(rendererSource, 'leaveSpeechVoiceInput');
+    expect(leave).toContain('shouldCancelVoiceOnLeave(draftUi.voiceState, draftUi.voicePending)');
     expect(leave).toContain('window.pocockpit.cancelSpeechVoiceInput()');
     expect(leave).not.toContain('toast');
     expect(rendererSource).toMatch(

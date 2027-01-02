@@ -170,7 +170,11 @@ import {
   renderSettingsPage,
 } from './settings-page';
 import { resizeComposerPrompt } from './composer-prompt';
-import { composerHintForVoice, composerVoiceProjection } from './speech-model';
+import {
+  composerVoiceProjection,
+  resolveDictationCaret,
+  shouldCancelVoiceOnLeave,
+} from './speech-projection';
 import {
   SVG_NS,
   createButton,
@@ -416,6 +420,8 @@ interface DraftUiState {
   promptElement: HTMLTextAreaElement | null;
   menuElement: HTMLElement | null;
   voiceState: SpeechVoiceState;
+  voicePending: boolean;
+  voiceCaret: number | null;
   commands: readonly DraftCommand[];
   commandsStatus: 'idle' | 'loading' | 'ready';
   commandsDirectory: string | null;
@@ -484,6 +490,8 @@ const INITIAL_DRAFT_UI: DraftUiState = {
   promptElement: null,
   menuElement: null,
   voiceState: 'idle',
+  voicePending: false,
+  voiceCaret: null,
   commands: [],
   commandsStatus: 'idle',
   commandsDirectory: null,
@@ -2866,13 +2874,13 @@ function updateDraftSendState(): void {
     draftUi.sendButton.disabled = draftUi.draft === null || draftUi.sending || !sendable;
   }
   if (draftUi.hint !== null) {
-    draftUi.hint.textContent = composerHintForVoice(
-      draftUi.voiceState,
+    const projection = composerVoiceProjection(speechModelStatus, draftUi.voiceState);
+    draftUi.hint.textContent =
+      projection.hintOverride ??
       draftComposerHint({
         sending: draftUi.sending,
         optIn: draftUi.draft !== null && draftUi.sandboxOptIn,
-      }),
-    );
+      });
   }
 }
 
@@ -2921,20 +2929,27 @@ function toggleSpeechVoiceInput(): void {
   if (!projection.visible || projection.disabled) {
     return;
   }
-  const pending =
-    draftUi.voiceState === 'listening'
-      ? window.pocockpit.stopSpeechVoiceInput()
-      : window.pocockpit.startSpeechVoiceInput();
-  void pending.catch((error: unknown) => {
+  if (draftUi.voiceState === 'listening') {
+    void window.pocockpit.stopSpeechVoiceInput().catch((error: unknown) => {
+      console.error('[pocockpit] Voice Input request failed:', error);
+    });
+    return;
+  }
+  draftUi.voicePending = true;
+  void window.pocockpit.startSpeechVoiceInput().catch((error: unknown) => {
+    draftUi.voicePending = false;
     console.error('[pocockpit] Voice Input request failed:', error);
   });
 }
 
 function leaveSpeechVoiceInput(): void {
-  if (draftUi.voiceState === 'idle') {
+  const active = shouldCancelVoiceOnLeave(draftUi.voiceState, draftUi.voicePending);
+  draftUi.voiceState = 'idle';
+  draftUi.voicePending = false;
+  draftUi.voiceCaret = null;
+  if (!active) {
     return;
   }
-  draftUi.voiceState = 'idle';
   void window.pocockpit.cancelSpeechVoiceInput().catch((error: unknown) => {
     console.error('[pocockpit] failed to cancel Voice Input:', error);
   });
@@ -2957,15 +2972,27 @@ function insertDictationIntoDraft(dictation: string, text: string, caret: number
 }
 
 function applySpeechVoiceStatus(status: SpeechVoiceStatus): void {
+  if (currentPaneMode() !== 'draft') {
+    return;
+  }
   const prompt = draftUi.promptElement;
-  const caret = prompt === null ? null : prompt.selectionStart;
-  const text = prompt === null ? (draftUi.draft?.prompt ?? '') : prompt.value;
+  if (status.state === 'listening' && prompt !== null) {
+    draftUi.voiceCaret = prompt.selectionStart;
+  }
+  draftUi.voicePending = false;
   draftUi.voiceState = status.state;
   if (draftUi.draft !== null) {
     render(false);
   }
   if (status.dictation.length > 0) {
-    insertDictationIntoDraft(status.dictation, text, caret ?? text.length);
+    const text = draftUi.promptElement?.value ?? draftUi.draft?.prompt ?? '';
+    const promptCaret = draftUi.promptElement?.selectionStart ?? null;
+    insertDictationIntoDraft(
+      status.dictation,
+      text,
+      resolveDictationCaret(draftUi.voiceCaret, promptCaret, text.length),
+    );
+    draftUi.voiceCaret = null;
   }
 }
 
@@ -3002,6 +3029,8 @@ function renderDraftPane(): void {
     return;
   }
   draftPane.hidden = false;
+  const previousCaret = draftUi.promptElement?.selectionStart ?? null;
+  const previousSelectionEnd = draftUi.promptElement?.selectionEnd ?? null;
   const draftProjection: DraftProjection = projectDraft(draftUi.draft, catalog.projects);
   const sandboxStatus = draftSandboxStatusFor(sandboxSnapshot, draftUi.draftId);
   const gating = draftSandboxGating(sandboxSnapshot);
@@ -3354,10 +3383,12 @@ function renderDraftPane(): void {
     activeId === 'draft-mic' ||
     activeId === 'draft-send';
   draftPane.replaceChildren(inner);
+  if (previousCaret !== null) {
+    const caret = Math.min(previousCaret, draftUi.promptElement.value.length);
+    draftUi.promptElement.setSelectionRange(caret, previousSelectionEnd ?? caret);
+  }
   if (promptFocused) {
     draftUi.promptElement.focus();
-    const end = draftUi.promptElement.value.length;
-    draftUi.promptElement.setSelectionRange(end, end);
   } else if (checkboxFocused) {
     draftPane.querySelector<HTMLInputElement>('#draft-sandbox-optin')?.focus();
   } else if (controlFocused) {
@@ -4002,7 +4033,11 @@ function startSpeechModelDownload(): void {
   speechModelStatus = { state: 'downloading', percent: 0 };
   renderSpeechIfVisible();
   void window.pocockpit.startSpeechModelDownload({ modelId: SPEECH_MODEL_ID }).then(
-    () => undefined,
+    (result) => {
+      if (!result.ok) {
+        refreshSpeechModelStatus();
+      }
+    },
     () => {
       refreshSpeechModelStatus();
     },
