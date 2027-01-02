@@ -4,9 +4,9 @@
 
 ## Variants
 
-- **A · Stacked sections** — single full-width column; dense bordered skill rows (name, source chip, description, invocation count, switch) followed by a dense read-only commands table.
-- **B · Master–detail** — 250px index of compact skill rows (with switches) and read-only command rows beside a detail card showing the selected skill's SKILL.md path, invocation breakdown, and full-width On/Off row, or the selected command's read-only detail.
-- **C · Source cards** — summary strip then one card per skill source (`User`, `Project · workspace`, `Project · deepco`) with pill On/Off switches, followed by read-only command tiles grouped by type.
+- **A · Stacked sections** — single full-width column; dense read-only commands table **first**, then dense bordered skill rows (name, source chip, description, invocation count, switch).
+- **B · Master–detail** — 250px index with compact read-only command rows first, then compact skill rows (with switches), beside a detail card showing the selected skill's SKILL.md path, invocation breakdown, and full-width On/Off row, or the selected command's read-only detail.
+- **C · Source cards** — summary strip then read-only command tiles grouped by type **first**, then one card per skill source (`User`, `Project · workspace`, `Project · deepco`) with pill On/Off switches.
 
 ## Scenes and URL keys
 

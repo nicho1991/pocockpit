@@ -1163,13 +1163,6 @@ button { color: inherit; }
         filterInputHtml() +
         '<span class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</span>' +
       '</div>' +
-      '<section class="settings-section" aria-labelledby="skills-heading-a">' +
-        '<div class="section-heading">' +
-          '<h3 id="skills-heading-a">Skills</h3>' +
-          '<span class="section-count">' + skills.length + '</span>' +
-        '</div>' +
-        '<div class="dense-table">' + skillRows + '</div>' +
-      '</section>' +
       '<section class="settings-section" aria-labelledby="commands-heading-a">' +
         '<div class="section-heading">' +
           '<h3 id="commands-heading-a">Commands</h3>' +
@@ -1177,6 +1170,13 @@ button { color: inherit; }
           '<span class="readonly-cue">Read-only</span>' +
         '</div>' +
         '<div class="dense-table">' + commandRows + '</div>' +
+      '</section>' +
+      '<section class="settings-section" aria-labelledby="skills-heading-a">' +
+        '<div class="section-heading">' +
+          '<h3 id="skills-heading-a">Skills</h3>' +
+          '<span class="section-count">' + skills.length + '</span>' +
+        '</div>' +
+        '<div class="dense-table">' + skillRows + '</div>' +
       '</section>';
   }
 
@@ -1283,13 +1283,13 @@ button { color: inherit; }
       '<aside class="ms-index" aria-label="Skills and commands index">' +
         filterInputHtml() +
         '<div class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</div>' +
-        '<div class="index-group" role="group" aria-labelledby="b-skills-head">' +
-          '<div class="index-group-head" id="b-skills-head"><span>Skills</span><span class="count">' + skills.length + '</span></div>' +
-          skillRows +
-        '</div>' +
         '<div class="index-group" role="group" aria-labelledby="b-commands-head">' +
           '<div class="index-group-head" id="b-commands-head"><span>Commands</span><span class="index-head-meta"><span class="count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></span></div>' +
           commandRows +
+        '</div>' +
+        '<div class="index-group" role="group" aria-labelledby="b-skills-head">' +
+          '<div class="index-group-head" id="b-skills-head"><span>Skills</span><span class="count">' + skills.length + '</span></div>' +
+          skillRows +
         '</div>' +
       '</aside>' +
       '<section class="ms-detail" aria-label="Selected entry detail">' + detailHtml(selection) + '</section>';
@@ -1370,13 +1370,13 @@ button { color: inherit; }
           '<div class="result-summary">' + escapeHtml(summary) + '</div>' +
         '</div>' +
       '</div>' +
-      '<section class="settings-section" aria-labelledby="skills-heading-c">' +
-        '<div class="section-heading"><h3 id="skills-heading-c">Skills</h3><span class="section-count">' + skills.length + '</span></div>' +
-        skillsHtml +
-      '</section>' +
       '<section class="settings-section" aria-labelledby="commands-heading-c">' +
         '<div class="section-heading"><h3 id="commands-heading-c">Commands</h3><span class="section-count">' + commands.length + '</span><span class="readonly-cue">Read-only</span></div>' +
         commandsHtml +
+      '</section>' +
+      '<section class="settings-section" aria-labelledby="skills-heading-c">' +
+        '<div class="section-heading"><h3 id="skills-heading-c">Skills</h3><span class="section-count">' + skills.length + '</span></div>' +
+        skillsHtml +
       '</section>';
   }
 
