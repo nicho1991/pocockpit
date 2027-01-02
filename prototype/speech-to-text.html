@@ -1,0 +1,1350 @@
+<!DOCTYPE html>
+<!--
+  QUESTION: What should the Voice Input (mic button) affordance in the Draft Session composer and the
+            Settings -> Speech-to-Text tab look like across their states?
+  VARIANTS (switch with ?variant=A|B|C, bottom-centre pill, or <-/-> arrow keys):
+    A - Flat rows / Icon square      (flat definition list + hairline rules; 30x30 icon mic left of Send)
+    B - Status banner + spec cards   (wide status banner + 2-col info cards; labelled pill mic "Dictate")
+    C - Split summary + grouped sections (200px sticky aside + grouped sections + pipeline; icon mic right of Send)
+  STATE INVENTORY:
+    Model   : missing | downloading (0..100%, ~3.5s) | ready | failed          (shared by both surfaces)
+    Voice   : idle | listening | transcribing (1.5s) | no speech detected | microphone unavailable
+    Mic     : hidden unless model=ready; idle / recording / busy (transcribing)
+    Views   : Draft Session composer | Settings: General, Appearance, Skills (placeholders),
+              Speech-to-Text | Footprint (settled layout, identical in A/B/C)
+    Footprint groups: App data (selected), Sandboxes, Temp & agent scratch, Repos
+  PROTOTYPE-ONLY CHROME (not part of the design): bottom-centre variant switcher, bottom-left
+  PROTOTYPE STATE panel. No network, no storage, all state in memory; reload resets.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocockpit prototype - Voice Input / Speech-to-Text</title>
+<style>
+  :root {
+    --titlebar-height: 36px;
+    --titlebar-bg: #181b22;
+    --titlebar-border: #2a2f3a;
+    --titlebar-fg: #e6e9ef;
+    --titlebar-muted: #c9ced8;
+    --titlebar-hover: rgba(255, 255, 255, .09);
+    --close-hover: #d1363c;
+    --focus-ring: #3daee9;
+    --app-bg: #12141a;
+    --surface: #171a21;
+    --surface-2: #1b1f27;
+    --border: #2a2f3a;
+    --border-strong: #3a4150;
+    --text: #e6e9ef;
+    --text-muted: #9aa3b2;
+    --hover: rgba(255, 255, 255, .06);
+    --selected: rgba(61, 174, 233, .16);
+    --accent: #3daee9;
+    --accent-hover: #61c0f0;
+    --accent-fg: #07131b;
+    --green: #98c379;
+    --amber: #e5c07b;
+    --red: #e06c75;
+    --rail-width: 56px;
+    --session-list-width: 220px;
+    --mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, 'Liberation Mono', monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --titlebar-bg: #e9ecf1;
+      --titlebar-border: #c7ccd6;
+      --titlebar-fg: #1d232c;
+      --titlebar-muted: #454d5a;
+      --titlebar-hover: rgba(0, 0, 0, .07);
+      --close-hover: #d1363c;
+      --focus-ring: #1d74b8;
+      --app-bg: #f6f7f9;
+      --surface: #ffffff;
+      --surface-2: #eef1f5;
+      --border: #c7ccd6;
+      --border-strong: #aeb5c2;
+      --text: #1d232c;
+      --text-muted: #5c6573;
+      --hover: rgba(0, 0, 0, .05);
+      --selected: rgba(29, 116, 184, .12);
+      --accent: #1d74b8;
+      --accent-hover: #175f96;
+      --accent-fg: #ffffff;
+      --green: #2e7d32;
+      --amber: #8a6100;
+      --red: #b3261e;
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    font-size: 13px;
+    background: var(--app-bg);
+    color: var(--text);
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button { font: inherit; color: inherit; }
+  button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  button:disabled { cursor: default; }
+
+  #app { height: 100vh; display: flex; flex-direction: column; }
+
+  /* ---------- titlebar ---------- */
+  .titlebar {
+    height: var(--titlebar-height);
+    flex: 0 0 var(--titlebar-height);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--titlebar-bg);
+    border-bottom: 1px solid var(--titlebar-border);
+    color: var(--titlebar-fg);
+    padding-left: 12px;
+    user-select: none;
+  }
+  .app-title { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+  .win-controls { display: flex; height: 100%; }
+  .win-controls button {
+    width: 44px; height: 100%; border: 0; background: transparent;
+    color: var(--titlebar-muted); display: grid; place-items: center;
+    cursor: pointer; font-size: 12px;
+  }
+  .win-controls button:hover { background: var(--titlebar-hover); color: var(--titlebar-fg); }
+  .win-controls button.close:hover { background: var(--close-hover); color: #fff; }
+
+  /* ---------- shell ---------- */
+  .body-row { flex: 1; display: flex; min-height: 0; }
+  .rail {
+    width: var(--rail-width); flex: 0 0 var(--rail-width);
+    background: var(--surface); border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 10px 0; gap: 8px;
+  }
+  .rail-btn {
+    width: 34px; height: 34px; border-radius: 6px;
+    border: 1px solid var(--border);
+    background-color: var(--surface-2);
+    background-image: repeating-linear-gradient(135deg, rgba(140, 150, 165, .16) 0 3px, transparent 3px 6px);
+    color: var(--text-muted); padding: 0; cursor: pointer;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: .04em;
+  }
+  .rail-btn:hover { border-color: var(--border-strong); }
+  .rail-btn.active { border-color: var(--accent); color: var(--accent); background-color: var(--selected); }
+  .rail-spacer { flex: 1; }
+  .sessions {
+    width: var(--session-list-width); flex: 0 0 var(--session-list-width);
+    border-right: 1px solid var(--border); background: var(--surface);
+    display: flex; flex-direction: column; overflow: auto; padding-bottom: 4px;
+  }
+  .sessions-head { padding: 11px 12px 9px; display: flex; flex-direction: column; gap: 3px; }
+  .proj-name { font-size: 12px; font-weight: 600; }
+  .new-session { font-size: 11.5px; color: var(--text-muted); }
+  .session-row {
+    text-align: left; width: 100%; border: 0; background: transparent;
+    padding: 7px 12px 7px 10px; font-size: 12.5px; color: var(--text-muted);
+    border-left: 2px solid transparent; cursor: pointer; display: flex; align-items: center; gap: 7px;
+  }
+  .session-row:hover { background: var(--hover); }
+  .session-row.selected { background: var(--selected); border-left-color: var(--accent); color: var(--text); }
+  .session-row .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: .55; }
+
+  .main { flex: 1; min-width: 0; background: var(--app-bg); overflow: auto; }
+
+  /* ---------- shared pane geometry ---------- */
+  .pane-wrap { padding: 26px 28px 30px; }
+  .pane-inner { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .pane-head h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  .sub { margin: 4px 0 0; font-size: 12px; color: var(--text-muted); }
+  .micro {
+    font-size: 10.5px; font-weight: 700; letter-spacing: .07em;
+    text-transform: uppercase; color: var(--text-muted);
+  }
+  .mono { font-family: var(--mono); font-size: 11.5px; }
+
+  /* ---------- composer ---------- */
+  .field-grid { display: grid; grid-template-columns: minmax(160px, .85fr) minmax(240px, 1.35fr); gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+  .field-box {
+    height: 32px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 0 10px; font-size: 12.5px; min-width: 0;
+  }
+  .field-box .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .field-box .chev { color: var(--text-muted); font-size: 9px; }
+
+  .draft-composer {
+    border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); overflow: hidden;
+  }
+  .draft-composer:focus-within { border-color: var(--accent); }
+  .draft-composer textarea {
+    display: block; width: 100%; min-height: 168px; padding: 13px 14px;
+    border: 0; outline: none; resize: vertical;
+    background: transparent; color: var(--text); font: inherit; line-height: 1.55;
+  }
+  .draft-composer textarea::placeholder { color: var(--text-muted); }
+  .composer-actions {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-top: 1px solid var(--border); background: var(--surface-2);
+    padding: 9px 10px 9px 14px;
+  }
+  .composer-hint {
+    font-size: 11.5px; color: var(--text-muted); min-height: 16px;
+    display: flex; align-items: center; gap: 6px; min-width: 0;
+  }
+  .composer-right { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+
+  .btn-primary {
+    height: 30px; padding: 0 12px; min-width: 72px; border-radius: 6px;
+    font-size: 12.5px; font-weight: 600;
+    border: 1px solid var(--accent); background: var(--accent); color: var(--accent-fg);
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-sm { min-width: 0; height: 28px; padding: 0 10px; font-size: 12px; }
+  .btn-secondary {
+    height: 30px; padding: 0 12px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+    background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text); cursor: pointer;
+  }
+  .btn-secondary:hover { background: var(--hover); }
+
+  /* ---------- pills, dots, spinners ---------- */
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11px; font-weight: 600; line-height: 1.5;
+    color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; white-space: nowrap;
+  }
+  .pill.micro-pill {
+    font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 2px 7px;
+  }
+  .pill.amber { color: var(--amber); }
+  .pill.green { color: var(--green); }
+  .pill.red { color: var(--red); }
+  .pill.accent { color: var(--accent); }
+  .pill.muted { color: var(--text-muted); }
+  .pill-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: 0 0 auto; }
+  .pill-dot.standalone.amber { background: var(--amber); }
+  .pill-dot.standalone.green { background: var(--green); }
+  .pill-dot.standalone.red { background: var(--red); }
+  .pill-dot.standalone.accent { background: var(--accent); }
+  .pill-dot.standalone.muted { background: var(--text-muted); }
+
+  .spinner {
+    width: 15px; height: 15px; border-radius: 50%; display: inline-block;
+    border: 2px solid var(--accent); border-right-color: transparent;
+    animation: spin .8s linear infinite;
+  }
+  .spinner.small { width: 12px; height: 12px; border-width: 1.5px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* ---------- mic controls ---------- */
+  .mic-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .mic-btn:hover { background: var(--hover); }
+
+  /* A: 30x30 icon square */
+  .mic-square {
+    width: 30px; height: 30px; padding: 0; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  }
+  .mic-square.is-rec { background: var(--red); border-color: var(--red); color: #1a0d10; animation: halo 1.5s ease-out infinite; }
+  .mic-square.is-busy { color: var(--accent); background: var(--surface-2); }
+  @keyframes halo {
+    0% { box-shadow: 0 0 0 0 rgba(224, 108, 117, .55); }
+    100% { box-shadow: 0 0 0 9px rgba(224, 108, 117, 0); }
+  }
+
+  /* B: labelled pill */
+  .mic-pill {
+    height: 30px; padding: 0 11px; border-radius: 999px; gap: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+    font-size: 12.5px; font-weight: 600;
+  }
+  .mic-pill.is-rec { background: var(--red); border-color: var(--red); color: #1c0d10; }
+  .mic-pill.is-busy { color: var(--text-muted); background: var(--surface-2); }
+  .sq-glyph { width: 9px; height: 9px; border-radius: 1.5px; background: currentColor; display: inline-block; }
+
+  /* C: icon square right of Send, accent outline + pulse dot */
+  .mic-outline {
+    width: 30px; height: 30px; padding: 0; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  }
+  .mic-outline.is-rec { border-color: var(--accent); background: var(--selected); color: var(--accent); }
+  .mic-outline.is-rec .pulse-dot {
+    position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--red); animation: pulse-dot 1.2s ease-in-out infinite;
+  }
+  .mic-outline.is-busy { color: var(--accent); background: var(--surface-2); }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .3; transform: scale(.78); }
+  }
+
+  /* C: level bars in hint slot */
+  .c-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 11px; }
+  .c-bars i { display: block; width: 2.5px; border-radius: 1px; background: var(--red); height: 11px; transform-origin: bottom; animation: bar 1s ease-in-out infinite; }
+  .c-bars i:nth-child(2) { animation-delay: .16s; }
+  .c-bars i:nth-child(3) { animation-delay: .32s; }
+  @keyframes bar {
+    0%, 100% { transform: scaleY(.35); }
+    50% { transform: scaleY(1); }
+  }
+
+  /* ---------- settings page ---------- */
+  .settings-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .settings-page { display: flex; flex-direction: column; }
+  .tabbar {
+    height: 32px; display: flex; align-items: stretch;
+    border-bottom: 1px solid var(--border); background: var(--surface); padding: 0 16px;
+  }
+  .tab {
+    position: relative; height: 32px; padding: 0 8px; border: 0; background: none;
+    color: var(--text-muted); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); }
+  .tab.active::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--accent); }
+  .tab-body { padding: 18px 24px 76px; }
+  .tab-body .pane-inner { gap: 14px; }
+  .placeholder-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 16px 18px; font-size: 12.5px; color: var(--text-muted);
+  }
+
+  /* ---------- variant A: flat rows ---------- */
+  .a-panel { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .a-row {
+    display: grid; grid-template-columns: minmax(88px, 150px) minmax(0, 1fr) auto;
+    gap: 14px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border);
+  }
+  .a-row:first-child { border-top: 0; }
+  .a-val { font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+  .a-ctl { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+  .a-status { display: flex; flex-direction: column; gap: 5px; align-items: flex-start; }
+  .a-fail { font-size: 11.5px; color: var(--red); }
+  .a-indet { height: 2px; background: var(--border); position: relative; overflow: hidden; }
+  .a-indet span { position: absolute; top: 0; bottom: 0; width: 34%; background: var(--accent); animation: indet 1.15s ease-in-out infinite; }
+  @keyframes indet {
+    0% { left: -34%; }
+    100% { left: 100%; }
+  }
+
+  /* ---------- variant B: status banner + spec cards ---------- */
+  .b-banner {
+    position: relative; background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 8px; padding: 16px; overflow: hidden;
+  }
+  .b-banner.has-progress { padding-bottom: 22px; }
+  .b-banner-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .b-banner-ctl { flex: 0 0 auto; }
+  .b-banner-main { min-width: 0; }
+  .b-model { font-size: 15px; font-weight: 600; }
+  .b-state   { margin-top: 5px; font-size: 12.5px; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+  .b-banner.failed .b-state { color: var(--red); }
+  .b-banner.ready .b-state { color: var(--green); }
+  .b-banner.downloading .b-state { color: var(--text); font-variant-numeric: tabular-nums; }
+  .b-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: var(--border); }
+  .b-progress span { display: block; height: 100%; background: var(--accent); }
+  .b-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .b-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0;
+  }
+  .b-card-val { font-size: 12.5px; overflow-wrap: anywhere; }
+  .b-card-meta { font-size: 11.5px; color: var(--text-muted); overflow-wrap: anywhere; }
+
+  /* ---------- variant C: split summary + grouped sections ---------- */
+  .c-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .c-aside {
+    position: sticky; top: 0; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .c-aside-top { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+  .c-model { font-size: 13.5px; font-weight: 600; }
+  .c-meta { font-size: 12px; color: var(--text-muted); }
+  .c-aside-ctl { margin-top: 4px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+  .c-ring-wrap { position: relative; width: 44px; height: 44px; }
+  .c-ring-pct {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums;
+  }
+  .c-bar { width: 100%; height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; }
+  .c-bar span { display: block; height: 100%; background: var(--accent); }
+  .c-detail { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .c-sec { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .c-sec-h { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .c-row {
+    display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 12px;
+    padding: 10px 14px; border-top: 1px solid var(--border); font-size: 12.5px; align-items: center;
+  }
+  .c-row:first-of-type { border-top: 0; }
+  .c-row-label { font-size: 12px; color: var(--text-muted); }
+  .c-row-val { min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+  .c-fail-copy { font-size: 11.5px; color: var(--red); }
+  .c-pipe {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; font-size: 11.5px; color: var(--text-muted);
+  }
+  .c-step { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .c-step-mark { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--border-strong); flex: 0 0 auto; }
+  .c-step.done { color: var(--text); }
+  .c-step.done .c-step-mark { background: var(--green); border-color: var(--green); }
+  .c-step.active { color: var(--text); }
+  .c-step.active .c-step-mark { background: var(--accent); border-color: var(--accent); animation: pulse-dot 1s ease-in-out infinite; }
+  .c-step.error { color: var(--red); }
+  .c-step.error .c-step-mark { background: var(--red); border-color: var(--red); }
+  .c-pipe-line { flex: 1; height: 1px; background: var(--border); }
+  .c-pipe-line.done { background: var(--green); }
+
+  /* ---------- footprint (settled, identical in A/B/C) ---------- */
+  .fp-grid { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; align-items: start; }
+  .fp-index { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .fp-group {
+    display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left;
+    border: 0; border-top: 1px solid var(--border); background: none; padding: 10px 12px; cursor: pointer;
+  }
+  .fp-group:first-child { border-top: 0; }
+  .fp-group:hover { background: var(--hover); }
+  .fp-group.selected { background: var(--selected); box-shadow: inset 2px 0 0 var(--accent); }
+  .fp-g-name { font-size: 12.5px; }
+  .fp-g-meta { font-size: 11px; color: var(--text-muted); }
+  .fp-detail { min-width: 0; }
+  .fp-note { font-size: 11.5px; color: var(--text-muted); margin-bottom: 10px; }
+  .fp-table { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .fp-row {
+    display: grid; grid-template-columns: minmax(0, 1fr) 70px 92px 48px;
+    gap: 12px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--border);
+  }
+  .fp-row:first-child { border-top: 0; }
+  .fp-path { min-width: 0; }
+  .fp-p { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .fp-meta { font-size: 11px; color: var(--text-muted); margin-top: 2px; }
+  .fp-size { font-size: 11.5px; color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+  .fp-pill { justify-self: start; }
+  .fp-action { justify-self: end; }
+  .fp-placeholder {
+    background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 8px;
+    padding: 16px; font-size: 12px; color: var(--text-muted);
+  }
+
+  /* ---------- prototype-only chrome ---------- */
+  .switcher {
+    position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 60;
+    display: flex; align-items: center; gap: 6px;
+    background: #0a0c10; color: #e8edf3; border: 1px solid #2c3642; border-radius: 999px;
+    padding: 5px 6px; box-shadow: 0 10px 24px rgba(0, 0, 0, .45);
+    font-family: var(--mono); font-size: 11.5px; font-weight: 700;
+  }
+  .switcher button {
+    width: 24px; height: 24px; border-radius: 50%; border: 1px solid #303a46;
+    background: #151a21; color: #cfd6de; cursor: pointer; font-size: 13px; line-height: 1;
+    display: grid; place-items: center; padding: 0;
+  }
+  .switcher button:hover { border-color: #7f8ea0; }
+  .switcher .sw-label { min-width: 168px; text-align: center; }
+
+  .proto-panel {
+    position: fixed; left: 12px; bottom: 12px; z-index: 70; width: 322px;
+    background: #0a0c10; color: #dfe4ea; border: 1px dashed #5c6b7a; border-radius: 10px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+    font-family: var(--mono); font-size: 11px; padding: 10px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .proto-head { display: flex; align-items: center; justify-content: space-between; font-size: 10px; letter-spacing: .08em; color: #8f9aa8; }
+  .proto-head button {
+    background: #161a22; color: #dfe4ea; border: 1px solid #35404d; border-radius: 4px;
+    width: 20px; height: 18px; line-height: 1; cursor: pointer; padding: 0;
+  }
+  .proto-body { display: flex; flex-direction: column; gap: 8px; }
+  .proto-label { font-size: 9.5px; letter-spacing: .08em; color: #8f9aa8; }
+  .proto-row { display: flex; flex-wrap: wrap; gap: 4px; }
+  .proto-panel button.pb {
+    background: #151a21; color: #cfd6de; border: 1px solid #303a46; border-radius: 5px;
+    padding: 4px 6px; font: inherit; font-size: 10.5px; cursor: pointer;
+  }
+  .proto-panel button.pb:hover { border-color: #7f8ea0; }
+  .proto-panel button.pb.on { background: #d7ff5f; color: #0a0c10; border-color: #d7ff5f; font-weight: 700; }
+  .proto-check { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: #cfd6de; cursor: pointer; }
+  .proto-readout { font-size: 10px; color: #8ee7ff; border-top: 1px dashed #2c3642; padding-top: 6px; word-break: break-word; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="switcher" class="switcher" role="group" aria-label="Prototype variant switcher"></div>
+<div id="panel" class="proto-panel" role="region" aria-label="Prototype state panel"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var VARIANTS = [
+    { id: 'A', name: 'A (Flat rows)' },
+    { id: 'B', name: 'B (Status banner)' },
+    { id: 'C', name: 'C (Split summary)' }
+  ];
+  var DICTATION = 'Please check the microphone flow before sending.';
+  var SAMPLE_TEXT = 'Can you review the prototype branches and summarize what is ready to merge?';
+  var MODEL_PATH = '~/.config/pocockpit/whisper/ggml-base.en.bin';
+  var DOWNLOAD_MS = 3500;
+  var TRANSCRIBE_MS = 1500;
+
+  var TABS = [
+    ['general', 'General'],
+    ['appearance', 'Appearance'],
+    ['skills', 'Skills'],
+    ['speech', 'Speech-to-Text'],
+    ['footprint', 'Footprint']
+  ];
+
+  var TITLES = {
+    composer: 'Draft Session',
+    speech: 'Settings - Speech-to-Text',
+    footprint: 'Settings - Footprint'
+  };
+
+  function variantFromUrl() {
+    var v = null;
+    try {
+      v = new URLSearchParams(window.location.search).get('variant');
+    } catch (err) { v = null; }
+    if (v) v = String(v).toUpperCase();
+    for (var i = 0; i < VARIANTS.length; i++) {
+      if (VARIANTS[i].id === v) return v;
+    }
+    return 'A';
+  }
+
+  var state = {
+    variant: variantFromUrl(),
+    view: 'composer',          // composer | settings
+    tab: 'speech',             // general | appearance | skills | speech | footprint
+    model: 'missing',          // missing | downloading | ready | failed
+    progress: 0,
+    failNext: false,
+    voice: 'idle',             // idle | listening | transcribing | nospeech | unavailable
+    textarea: SAMPLE_TEXT,
+    selStart: SAMPLE_TEXT.length,
+    selEnd: SAMPLE_TEXT.length,
+    fpGroup: 'app',
+    panelCollapsed: false
+  };
+
+  var downloadTimer = null;
+  var downloadToken = 0;
+  var voiceTimer = null;
+  var voiceToken = 0;
+
+  /* ------------------------------------------------------------------ utils */
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function pillHTML(text, cls, extraCls) {
+    return '<span class="pill ' + (cls || '') + (extraCls ? ' ' + extraCls : '') + '">' +
+      '<span class="pill-dot"></span>' + esc(text) + '</span>';
+  }
+
+  function standaloneDot(cls) {
+    return '<span class="pill-dot standalone ' + cls + '" aria-hidden="true"></span>';
+  }
+
+  function viewKey() {
+    if (state.view === 'composer') return 'composer';
+    if (state.tab === 'speech') return 'speech';
+    if (state.tab === 'footprint') return 'footprint';
+    return 'settings/' + state.tab;
+  }
+
+  function statusInfo() {
+    var m = state.model;
+    if (m === 'ready') {
+      return { kind: 'ready', pillText: 'Ready', pillClass: 'green', banner: 'Ready \u2014 English, local', short: 'Ready' };
+    }
+    if (m === 'downloading') {
+      return {
+        kind: 'downloading',
+        pillText: 'Downloading\u2026 ' + state.progress + '%',
+        pillClass: 'accent',
+        banner: 'Downloading\u2026 ' + state.progress + '%',
+        short: 'Downloading\u2026 ' + state.progress + '%'
+      };
+    }
+    if (m === 'failed') {
+      return {
+        kind: 'failed',
+        pillText: 'Download failed',
+        pillClass: 'red',
+        banner: 'Download failed \u2014 check your connection and try again.',
+        short: 'Download failed'
+      };
+    }
+    return { kind: 'missing', pillText: 'Not downloaded', pillClass: 'amber', banner: 'Not downloaded \u2014 142 MB', short: 'Not downloaded' };
+  }
+
+  function checksumText() {
+    if (state.model === 'ready') return 'Verified \u00b7 sha256';
+    if (state.model === 'downloading') return 'Pending \u00b7 sha256';
+    if (state.model === 'failed') return 'Not verified \u00b7 sha256';
+    return 'Not downloaded \u00b7 sha256';
+  }
+
+  function modelActionHTML(pid) {
+    if (state.model === 'missing') {
+      return '<button type="button" class="btn-primary btn-sm" data-action="download" data-pid="' + pid + '">Download</button>';
+    }
+    if (state.model === 'failed') {
+      return '<button type="button" class="btn-primary btn-sm" data-action="download" data-pid="' + pid + '">Retry</button>';
+    }
+    return '';
+  }
+
+  /* ------------------------------------------------------------------ shell */
+
+  function railHTML() {
+    var settingsActive = state.view === 'settings';
+    return '<nav class="rail" aria-label="Projects">' +
+      '<button type="button" class="rail-btn active" data-action="session-row" data-pid="rail-project" title="speech to text" aria-label="Project: speech to text">SP</button>' +
+      '<button type="button" class="rail-btn" data-action="noop" title="Project: indigo" aria-label="Project: indigo">IN</button>' +
+      '<button type="button" class="rail-btn" data-action="noop" title="Project: teal" aria-label="Project: teal">TE</button>' +
+      '<div class="rail-spacer"></div>' +
+      '<button type="button" class="rail-btn' + (settingsActive ? ' active' : '') + '" data-action="open-settings" data-pid="rail-gear" title="Settings" aria-label="Settings" aria-pressed="' + settingsActive + '">' +
+      '<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true">' +
+      '<circle cx="8" cy="8" r="2.4"/>' +
+      '<path d="M8 1.6v1.8M8 12.6v1.8M1.6 8h1.8M12.6 8h1.8M3.5 3.5l1.3 1.3M11.2 11.2l1.3 1.3M12.5 3.5l-1.3 1.3M4.8 11.2l-1.3 1.3"/>' +
+      '</svg></button>' +
+      '</nav>';
+  }
+
+  function sessionsHTML() {
+    var rows = ['Draft Session', 'Session 1', 'Session 2', 'Session 3'];
+    var out = '<aside class="sessions" aria-label="Sessions">' +
+      '<div class="sessions-head">' +
+      '<div class="proj-name">speech to text</div>' +
+      '<div class="new-session">+ New session</div>' +
+      '</div>';
+    for (var i = 0; i < rows.length; i++) {
+      var label = rows[i];
+      var selected = i === 0 && state.view === 'composer';
+      out += '<button type="button" class="session-row' + (selected ? ' selected' : '') + '" data-action="session-row" data-pid="session-' + i + '"' +
+        (selected ? ' aria-current="true"' : '') + '>' +
+        '<span class="dot" aria-hidden="true"></span>' + esc(label) + '</button>';
+    }
+    out += '</aside>';
+    return out;
+  }
+
+  function shellHTML() {
+    var main = state.view === 'composer' ? composerViewHTML() : settingsViewHTML();
+    return '<div class="titlebar">' +
+      '<div class="app-title">Pocockpit</div>' +
+      '<div class="win-controls">' +
+      '<button type="button" aria-label="Minimize">\u2013</button>' +
+      '<button type="button" aria-label="Maximize">\u25a1</button>' +
+      '<button type="button" class="close" aria-label="Close">\u2715</button>' +
+      '</div>' +
+      '</div>' +
+      '<div class="body-row">' + railHTML() + sessionsHTML() +
+      '<main class="main">' + main + '</main>' +
+      '</div>';
+  }
+
+  /* --------------------------------------------------------------- composer */
+
+  function hintHTML() {
+    var v = state.voice;
+    var text = '';
+    if (v === 'listening') text = 'Listening\u2026';
+    else if (v === 'transcribing') text = 'Transcribing\u2026';
+    else if (v === 'nospeech') text = 'No speech detected';
+    else if (v === 'unavailable') text = 'Microphone unavailable';
+    if (!text) return '<div class="composer-hint" role="status" aria-live="polite"></div>';
+    var bars = (state.variant === 'C' && v === 'listening')
+      ? '<span class="c-bars" aria-hidden="true"><i></i><i></i><i></i></span>'
+      : '';
+    return '<div class="composer-hint" role="status" aria-live="polite">' + bars + '<span>' + text + '</span></div>';
+  }
+
+  function micIconSVG() {
+    return '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<rect x="5.6" y="1.8" width="4.8" height="8" rx="2.4"/>' +
+      '<path d="M3.2 7.6a4.8 4.8 0 0 0 9.6 0"/>' +
+      '<path d="M8 12.4v2"/>' +
+      '</svg>';
+  }
+
+  function micButtonHTML() {
+    if (state.model !== 'ready') return '';
+    var rec = state.voice === 'listening';
+    var busy = state.voice === 'transcribing';
+    var label = rec ? 'Stop voice input' : (busy ? 'Transcribing voice input' : 'Start voice input');
+    var disabled = busy ? ' disabled' : '';
+    var busyAttr = busy ? ' aria-busy="true"' : '';
+    var cls = rec ? ' is-rec' : (busy ? ' is-busy' : '');
+    var glyph = busy ? '<span class="spinner' + (state.variant === 'B' ? ' small' : '') + '" aria-hidden="true"></span>' : micIconSVG();
+
+    if (state.variant === 'A') {
+      return '<button type="button" class="mic-btn mic-square' + cls + '" data-action="mic" aria-label="' + label + '"' + disabled + busyAttr + '>' +
+        (busy ? '<span class="spinner" aria-hidden="true"></span>' : micIconSVG()) + '</button>';
+    }
+    if (state.variant === 'B') {
+      var text = rec ? 'Stop' : (busy ? 'Transcribing' : 'Dictate');
+      var bGlyph = rec ? '<span class="sq-glyph" aria-hidden="true"></span>'
+        : (busy ? '<span class="spinner small" aria-hidden="true"></span>' : micIconSVG());
+      return '<button type="button" class="mic-btn mic-pill' + cls + '" data-action="mic" aria-label="' + label + '"' + disabled + busyAttr + '>' +
+        bGlyph + '<span>' + text + '</span></button>';
+    }
+    return '<button type="button" class="mic-btn mic-outline' + cls + '" data-action="mic" aria-label="' + label + '"' + disabled + busyAttr + '>' +
+      glyph + (rec ? '<span class="pulse-dot" aria-hidden="true"></span>' : '') + '</button>';
+  }
+
+  function composerRightHTML() {
+    var send = '<button type="button" class="btn-primary" data-action="noop" data-pid="send">Send</button>';
+    var mic = micButtonHTML();
+    if (state.variant === 'C') return send + mic;
+    return mic + send;
+  }
+
+  function composerViewHTML() {
+    return '<div class="pane-wrap"><div class="pane-inner">' +
+      '<div class="pane-head">' +
+      '<h1>Draft Session</h1>' +
+      '<p class="sub">Start a new session in a project. Nothing runs until you send it.</p>' +
+      '</div>' +
+      '<div class="field-grid">' +
+      '<div class="field">' +
+      '<span class="micro">Project</span>' +
+      '<div class="field-box"><span class="val">speech to text</span><span class="chev" aria-hidden="true">\u25be</span></div>' +
+      '</div>' +
+      '<div class="field">' +
+      '<span class="micro">Branch</span>' +
+      '<div class="field-box"><span class="val mono">feat/olive-kyoto-heron</span><span class="chev" aria-hidden="true">\u25be</span></div>' +
+      '</div>' +
+      '</div>' +
+      '<div class="draft-composer">' +
+      '<textarea id="composer-text" data-pid="composer-text" aria-label="Draft Session prompt" placeholder="Describe the task or question for this session\u2026">' + esc(state.textarea) + '</textarea>' +
+      '<div class="composer-actions">' +
+      hintHTML() +
+      '<div class="composer-right">' + composerRightHTML() + '</div>' +
+      '</div>' +
+      '</div>' +
+      '</div></div>';
+  }
+
+  /* --------------------------------------------------------------- settings */
+
+  function settingsViewHTML() {
+    var body;
+    if (state.tab === 'speech') body = speechTabHTML();
+    else if (state.tab === 'footprint') body = footprintHTML();
+    else body = '<div class="placeholder-card">Nothing here yet. This is a placeholder for future settings content.</div>';
+
+    var tabsOut = '';
+    for (var i = 0; i < TABS.length; i++) {
+      var id = TABS[i][0], label = TABS[i][1];
+      var active = id === state.tab;
+      tabsOut += '<button type="button" role="tab" class="tab' + (active ? ' active' : '') + '" aria-selected="' + active + '"' +
+        ' data-action="tab" data-tab="' + id + '" data-pid="tab-' + id + '">' + esc(label) + '</button>';
+    }
+
+    return '<div class="settings-page">' +
+      '<div class="pane-wrap"><div class="pane-inner">' +
+      '<div class="settings-head">' +
+      '<div class="pane-head">' +
+      '<h1>Settings</h1>' +
+      '<p class="sub">App preferences and what Pocockpit leaves on your computer</p>' +
+      '</div>' +
+      '<button type="button" class="btn-secondary" data-action="close-settings" data-pid="close-settings">Close</button>' +
+      '</div>' +
+      '</div></div>' +
+      '<div class="tabbar" role="tablist" aria-label="Settings sections">' + tabsOut + '</div>' +
+      '<div class="tab-body"><div class="pane-inner">' + body + '</div></div>' +
+      '</div>';
+  }
+
+  function speechTabHTML() {
+    if (state.variant === 'B') return speechTabB();
+    if (state.variant === 'C') return speechTabC();
+    return speechTabA();
+  }
+
+  /* --- variant A: flat rows + indeterminate line --- */
+  function speechTabA() {
+    var s = statusInfo();
+    var failedCopy = s.kind === 'failed'
+      ? '<div class="a-fail">Download failed \u2014 check your connection and try again.</div>'
+      : '';
+    var indet = s.kind === 'downloading'
+      ? '<div class="a-indet" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + state.progress + '"><span></span></div>'
+      : '';
+    var ctl = modelActionHTML('a-download');
+    return '<div class="a-panel">' +
+      '<div class="a-row"><div class="micro">Model</div><div class="a-val">Whisper base.en</div><div class="a-ctl"></div></div>' +
+      '<div class="a-row"><div class="micro">Language</div><div class="a-val">English</div><div class="a-ctl"></div></div>' +
+      '<div class="a-row"><div class="micro">Location</div><div class="a-val mono">' + esc(MODEL_PATH) + '</div><div class="a-ctl"></div></div>' +
+      '<div class="a-row"><div class="micro">Status</div><div class="a-val"><div class="a-status">' +
+      pillHTML(s.pillText, s.pillClass) + failedCopy +
+      '</div></div><div class="a-ctl">' + ctl + '</div></div>' +
+      indet +
+      '</div>';
+  }
+
+  /* --- variant B: status banner + spec cards --- */
+  function speechTabB() {
+    var s = statusInfo();
+    var downloading = s.kind === 'downloading';
+    var banner = '<div class="b-banner ' + s.kind + (downloading ? ' has-progress' : '') + '">' +
+      '<div class="b-banner-row">' +
+      '<div class="b-banner-main">' +
+      '<div class="b-model">Whisper base.en</div>' +
+      '<div class="b-state">' + standaloneDot(s.pillClass) + '<span>' + esc(s.banner) + '</span></div>' +
+      '</div>' +
+      '<div class="b-banner-ctl">' + modelActionHTML('b-download') + '</div>' +
+      '</div>' +
+      (downloading
+        ? '<div class="b-progress" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + state.progress + '"><span style="width:' + state.progress + '%"></span></div>'
+        : '') +
+      '</div>';
+
+    function card(label, value, meta, mono) {
+      return '<div class="b-card">' +
+        '<div class="micro">' + esc(label) + '</div>' +
+        '<div class="b-card-val' + (mono ? ' mono' : '') + '">' + value + '</div>' +
+        (meta ? '<div class="b-card-meta">' + esc(meta) + '</div>' : '') +
+        '</div>';
+    }
+
+    return banner + '<div class="b-cards">' +
+      card('Model', 'Whisper base.en', 'base.en \u00b7 142 MB') +
+      card('Language', 'English', 'English-only model') +
+      card('Location', esc(MODEL_PATH), '~/.config/pocockpit/whisper/', true) +
+      card('Checksum', esc(checksumText()), 'sha256') +
+      '</div>';
+  }
+
+  /* --- variant C: split summary aside + grouped sections + pipeline --- */
+  function cRingHTML() {
+    var r = 17;
+    var circ = 2 * Math.PI * r;
+    var dash = circ * (state.progress / 100);
+    return '<div class="c-ring-wrap">' +
+      '<svg width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">' +
+      '<circle cx="22" cy="22" r="' + r + '" fill="none" stroke="var(--border)" stroke-width="3.5"/>' +
+      '<circle cx="22" cy="22" r="' + r + '" fill="none" stroke="var(--accent)" stroke-width="3.5" stroke-linecap="round"' +
+      ' stroke-dasharray="' + dash.toFixed(2) + ' ' + circ.toFixed(2) + '" transform="rotate(-90 22 22)"/>' +
+      '</svg>' +
+      '<div class="c-ring-pct">' + state.progress + '%</div>' +
+      '</div>' +
+      '<div class="c-bar" role="progressbar" aria-label="Download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + state.progress + '"><span style="width:' + state.progress + '%"></span></div>';
+  }
+
+  function cPipelineHTML(kind) {
+    var marks = [0, 0, 0]; // 0 pending, 1 active, 2 done, 3 error
+    if (kind === 'ready') marks = [2, 2, 2];
+    else if (kind === 'downloading') marks = state.progress >= 80 ? [2, 1, 0] : [1, 0, 0];
+    else if (kind === 'failed') marks = [3, 0, 0];
+    var names = ['Download', 'Verify', 'Ready'];
+    var clsFor = ['', 'active', 'done', 'error'];
+    var out = '<div class="c-pipe" aria-label="Download pipeline">';
+    for (var i = 0; i < 3; i++) {
+      out += '<div class="c-step ' + clsFor[marks[i]] + '">' +
+        '<span class="c-step-mark" aria-hidden="true"></span><span>' + names[i] + '</span></div>';
+      if (i < 2) out += '<span class="c-pipe-line' + (marks[i] === 2 ? ' done' : '') + '" aria-hidden="true"></span>';
+    }
+    out += '</div>';
+    return out;
+  }
+
+  function cRow(label, valueHTML) {
+    return '<div class="c-row"><div class="c-row-label">' + esc(label) + '</div>' +
+      '<div class="c-row-val">' + valueHTML + '</div></div>';
+  }
+
+  function speechTabC() {
+    var s = statusInfo();
+    var asideCtl = s.kind === 'downloading' ? cRingHTML() : modelActionHTML('c-download');
+    var statusVal = pillHTML(s.pillText, s.pillClass) +
+      (s.kind === 'failed' ? '<div class="c-fail-copy">Download failed \u2014 check your connection and try again.</div>' : '');
+
+    return '<div class="c-grid">' +
+      '<aside class="c-aside" aria-label="Speech model summary">' +
+      '<div class="c-aside-top">' + standaloneDot(s.pillClass) + '<span>' + esc(s.short) + '</span></div>' +
+      '<div class="c-model">Whisper base.en</div>' +
+      '<div class="c-meta">142 MB \u00b7 English</div>' +
+      '<div class="c-aside-ctl">' + asideCtl + '</div>' +
+      '</aside>' +
+      '<div class="c-detail">' +
+      '<section class="c-sec">' +
+      '<h2 class="micro c-sec-h">Model</h2>' +
+      cRow('Model', esc('Whisper base.en')) +
+      cRow('Language', esc('English')) +
+      '</section>' +
+      '<section class="c-sec">' +
+      '<h2 class="micro c-sec-h">Storage</h2>' +
+      cRow('Location', '<span class="mono">' + esc(MODEL_PATH) + '</span>') +
+      cRow('Status', statusVal) +
+      cRow('Checksum', esc(checksumText())) +
+      '</section>' +
+      cPipelineHTML(s.kind) +
+      '</div>' +
+      '</div>';
+  }
+
+  /* --------------------------------------------------------------- footprint */
+
+  function fpGroups() {
+    var ready = state.model === 'ready';
+    return [
+      { id: 'app', name: 'App data', meta: ready ? '4 items \u00b7 142 MB' : '3 items \u00b7 4 KB' },
+      { id: 'sandboxes', name: 'Sandboxes', meta: '2 items \u00b7 1.2 GB' },
+      { id: 'temp', name: 'Temp & agent scratch', meta: '7 items \u00b7 84 MB' },
+      { id: 'repos', name: 'Repos', meta: '3 items \u00b7 9.1 MB' }
+    ];
+  }
+
+  function fpRowsApp() {
+    var ready = state.model === 'ready';
+    var downloading = state.model === 'downloading';
+    var rows = [
+      {
+        path: '~/.config/pocockpit',
+        meta: 'App-owned \u00b7 folder',
+        size: ready ? '142 MB' : '4 KB',
+        pill: 'App-owned',
+        pillClass: 'muted'
+      },
+      {
+        path: '~/.config/pocockpit/state.json',
+        meta: 'App-owned',
+        size: '4 KB',
+        pill: 'App-owned',
+        pillClass: 'muted'
+      },
+      {
+        path: '~/.config/pocockpit/whisper/',
+        meta: ready ? 'App-owned \u00b7 model folder' : (downloading ? 'App-owned \u00b7 downloading' : 'App-owned \u00b7 empty'),
+        size: ready ? '142 MB' : '0 B',
+        pill: ready ? 'Ready' : 'Empty',
+        pillClass: ready ? 'green' : 'muted'
+      }
+    ];
+    if (ready) {
+      rows.push({
+        path: '~/.config/pocockpit/whisper/ggml-base.en.bin',
+        meta: 'Speech Model \u00b7 base.en \u00b7 App-owned',
+        size: '142 MB',
+        pill: 'Ready',
+        pillClass: 'green'
+      });
+    }
+    return rows;
+  }
+
+  function fpRowHTML(r) {
+    return '<div class="fp-row">' +
+      '<div class="fp-path"><div class="fp-p">' + esc(r.path) + '</div><div class="fp-meta">' + esc(r.meta) + '</div></div>' +
+      '<div class="fp-size">' + esc(r.size) + '</div>' +
+      '<div class="fp-pill">' + pillHTML(r.pill, r.pillClass, 'micro-pill') + '</div>' +
+      '<div class="fp-action"></div>' +
+      '</div>';
+  }
+
+  function footprintHTML() {
+    var groups = fpGroups();
+    var indexOut = '';
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      var sel = g.id === state.fpGroup;
+      indexOut += '<button type="button" class="fp-group' + (sel ? ' selected' : '') + '" data-action="fp-group" data-group="' + g.id + '" data-pid="fp-' + g.id + '"' +
+        (sel ? ' aria-current="true"' : '') + '>' +
+        '<span class="fp-g-name">' + esc(g.name) + '</span>' +
+        '<span class="fp-g-meta">' + esc(g.meta) + '</span></button>';
+    }
+
+    var detail;
+    if (state.fpGroup === 'app') {
+      var rows = fpRowsApp();
+      var rowsOut = '';
+      for (var j = 0; j < rows.length; j++) rowsOut += fpRowHTML(rows[j]);
+      detail = '<div class="fp-table">' + rowsOut + '</div>';
+    } else {
+      detail = '<div class="fp-placeholder">Only the App data group is populated in this prototype.</div>';
+    }
+
+    return '<div class="fp-grid">' +
+      '<div class="fp-index" role="navigation" aria-label="Footprint groups">' + indexOut + '</div>' +
+      '<div class="fp-detail">' +
+      '<div class="fp-note">App-owned data is reported only \u2014 never offered for deletion.</div>' +
+      detail +
+      '</div>' +
+      '</div>';
+  }
+
+  /* ------------------------------------------------------------ proto chrome */
+
+  function switcherHTML() {
+    var i = 0;
+    for (var k = 0; k < VARIANTS.length; k++) if (VARIANTS[k].id === state.variant) i = k;
+    return '<button type="button" data-action="variant-prev" data-pid="variant-prev" aria-label="Previous variant">\u2039</button>' +
+      '<span class="sw-label" aria-live="polite">' + esc(VARIANTS[i].name) + '</span>' +
+      '<button type="button" data-action="variant-next" data-pid="variant-next" aria-label="Next variant">\u203a</button>';
+  }
+
+  function panelHTML() {
+    var cur = viewKey();
+    var views = [['composer', 'Composer'], ['speech', 'Settings \u00b7 Speech-to-Text'], ['footprint', 'Settings \u00b7 Footprint']];
+    var models = [['missing', 'Missing'], ['downloading', 'Downloading'], ['ready', 'Ready'], ['failed', 'Failed']];
+    var sims = [
+      ['start', 'Start listening', state.voice === 'listening'],
+      ['stop', 'Stop \u2192 transcribe', state.voice === 'transcribing'],
+      ['nospeech', 'No speech', state.voice === 'nospeech'],
+      ['unavailable', 'Mic unavailable', state.voice === 'unavailable'],
+      ['reset', 'Reset composer', false]
+    ];
+
+    var head = '<div class="proto-head"><span>PROTOTYPE STATE</span>' +
+      '<button type="button" data-action="panel-toggle" data-pid="panel-toggle" aria-expanded="' + (!state.panelCollapsed) + '" aria-label="' +
+      (state.panelCollapsed ? 'Expand prototype state panel' : 'Collapse prototype state panel') + '">' +
+      (state.panelCollapsed ? '+' : '\u2013') + '</button></div>';
+
+    if (state.panelCollapsed) return head;
+
+    var out = head + '<div class="proto-body">';
+    out += '<div class="proto-label">VIEW</div><div class="proto-row">';
+    for (var i = 0; i < views.length; i++) {
+      out += '<button type="button" class="pb' + (views[i][0] === cur ? ' on' : '') + '" data-action="view" data-view="' + views[i][0] + '" data-pid="pv-' + views[i][0] + '">' + esc(views[i][1]) + '</button>';
+    }
+    out += '</div>';
+    out += '<div class="proto-label">MODEL STATE</div><div class="proto-row">';
+    for (var m = 0; m < models.length; m++) {
+      out += '<button type="button" class="pb' + (models[m][0] === state.model ? ' on' : '') + '" data-action="set-model" data-model="' + models[m][0] + '" data-pid="pm-' + models[m][0] + '" aria-pressed="' + (models[m][0] === state.model) + '">' + esc(models[m][1]) + '</button>';
+    }
+    out += '</div>';
+    out += '<label class="proto-check"><input type="checkbox" data-change="fail-next" data-pid="fail-next"' + (state.failNext ? ' checked' : '') + '> Fail next download</label>';
+    out += '<div class="proto-label">COMPOSER SIMULATION</div><div class="proto-row">';
+    for (var s = 0; s < sims.length; s++) {
+      out += '<button type="button" class="pb' + (sims[s][2] ? ' on' : '') + '" data-action="sim" data-sim="' + sims[s][0] + '" data-pid="sim-' + sims[s][0] + '">' + esc(sims[s][1]) + '</button>';
+    }
+    out += '</div>';
+    out += '<div class="proto-readout">model=' + esc(state.model) +
+      ' \u00b7 voice=' + esc(state.voice) +
+      ' \u00b7 view=' + esc(cur) +
+      ' \u00b7 variant=' + esc(state.variant) +
+      (state.failNext ? ' \u00b7 failNext=on' : '') +
+      '</div>';
+    out += '</div>';
+    return out;
+  }
+
+  /* ------------------------------------------------------------------ render */
+
+  function render() {
+    var active = document.activeElement;
+    var focusPid = (active && active.dataset && active.dataset.pid) ? active.dataset.pid : null;
+
+    var appEl = document.getElementById('app');
+    var swEl = document.getElementById('switcher');
+    var pnEl = document.getElementById('panel');
+    if (appEl) appEl.innerHTML = shellHTML();
+    if (swEl) swEl.innerHTML = switcherHTML();
+    if (pnEl) pnEl.innerHTML = panelHTML();
+
+    if (focusPid) {
+      var target = document.querySelector('[data-pid="' + focusPid + '"]');
+      if (target) {
+        try { target.focus({ preventScroll: true }); } catch (err) { /* ignore */ }
+        if (target.tagName === 'TEXTAREA') {
+          try { target.setSelectionRange(state.selStart, state.selEnd); } catch (err2) { /* ignore */ }
+        }
+      }
+    }
+  }
+
+  function focusComposer() {
+    var ta = document.getElementById('composer-text');
+    if (!ta) return;
+    try { ta.focus({ preventScroll: true }); } catch (err) { ta.focus(); }
+    try { ta.setSelectionRange(state.selStart, state.selEnd); } catch (err2) { /* ignore */ }
+  }
+
+  /* ------------------------------------------------------------- voice logic */
+
+  function cancelVoice() {
+    if (voiceTimer !== null) {
+      clearTimeout(voiceTimer);
+      voiceTimer = null;
+    }
+    voiceToken++;
+    state.voice = 'idle';
+  }
+
+  function beginTranscribe() {
+    if (state.view !== 'composer') return;
+    if (voiceTimer !== null) {
+      clearTimeout(voiceTimer);
+      voiceTimer = null;
+    }
+    var token = ++voiceToken;
+    state.voice = 'transcribing';
+    render();
+    voiceTimer = setTimeout(function () {
+      if (token !== voiceToken) return;
+      voiceTimer = null;
+      insertDictation();
+    }, TRANSCRIBE_MS);
+  }
+
+  function insertDictation() {
+    var val = state.textarea;
+    var start = Math.max(0, Math.min(state.selStart, val.length));
+    var end = Math.max(0, Math.min(state.selEnd, val.length));
+    if (end < start) { var t = start; start = end; end = t; }
+    var before = val.slice(0, start);
+    var after = val.slice(end);
+    var pre = (before && !/\s$/.test(before)) ? ' ' : '';
+    var post = (after && !/^\s/.test(after)) ? ' ' : '';
+    var ins = pre + DICTATION + post;
+    state.textarea = before + ins + after;
+    var caret = before.length + ins.length;
+    state.selStart = caret;
+    state.selEnd = caret;
+    state.voice = 'idle';
+    render();
+    focusComposer();
+  }
+
+  function micClick() {
+    if (state.model !== 'ready') return;
+    if (state.voice === 'transcribing') return;
+    if (state.voice === 'listening') {
+      beginTranscribe();
+      return;
+    }
+    state.voice = 'listening';
+    render();
+  }
+
+  /* ---------------------------------------------------------- download logic */
+
+  function nowMs() {
+    return (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  }
+
+  function cancelDownload() {
+    if (downloadTimer !== null) {
+      clearTimeout(downloadTimer);
+      downloadTimer = null;
+    }
+    downloadToken++;
+  }
+
+  function startDownload() {
+    cancelDownload();
+    cancelVoice();
+    state.model = 'downloading';
+    state.progress = 0;
+    var token = ++downloadToken;
+    var t0 = nowMs();
+    render();
+
+    function tick() {
+      if (token !== downloadToken) return;
+      var elapsed = nowMs() - t0;
+      state.progress = Math.min(100, Math.round((elapsed / DOWNLOAD_MS) * 100));
+      if (state.progress >= 100) {
+        downloadTimer = null;
+        if (state.failNext) {
+          state.failNext = false;
+          state.model = 'failed';
+          state.progress = 0;
+        } else {
+          state.model = 'ready';
+          state.progress = 100;
+        }
+        render();
+        return;
+      }
+      if (state.view === 'settings') render();
+      downloadTimer = setTimeout(tick, 100);
+    }
+
+    downloadTimer = setTimeout(tick, 100);
+  }
+
+  /* ------------------------------------------------------------------ events */
+
+  function cycleVariant(dir) {
+    var i = 0;
+    for (var k = 0; k < VARIANTS.length; k++) if (VARIANTS[k].id === state.variant) i = k;
+    var next = VARIANTS[(i + dir + VARIANTS.length) % VARIANTS.length].id;
+    setVariant(next);
+  }
+
+  function setVariant(id) {
+    state.variant = id;
+    try {
+      var url = new URL(window.location.href);
+      url.searchParams.set('variant', id);
+      window.history.replaceState(null, '', url.toString());
+    } catch (err) { /* file:// or restricted environment: keep state only */ }
+    render();
+  }
+
+  function openView(view) {
+    if (view === 'composer') {
+      state.view = 'composer';
+      cancelVoice();
+    } else {
+      if (state.view !== 'settings') cancelVoice();
+      state.view = 'settings';
+      state.tab = view;
+    }
+    render();
+  }
+
+  document.addEventListener('click', function (e) {
+    var el = e.target && e.target.closest ? e.target.closest('[data-action]') : null;
+    if (!el) return;
+    var action = el.dataset.action;
+
+    if (action === 'variant-prev') { cycleVariant(-1); return; }
+    if (action === 'variant-next') { cycleVariant(1); return; }
+
+    if (action === 'view') { openView(el.dataset.view); return; }
+
+    if (action === 'tab') {
+      state.tab = el.dataset.tab;
+      render();
+      return;
+    }
+
+    if (action === 'open-settings') {
+      if (state.view !== 'settings') cancelVoice();
+      state.view = 'settings';
+      render();
+      return;
+    }
+
+    if (action === 'close-settings' || action === 'session-row') {
+      state.view = 'composer';
+      cancelVoice();
+      render();
+      return;
+    }
+
+    if (action === 'download') { startDownload(); return; }
+
+    if (action === 'mic') { micClick(); return; }
+
+    if (action === 'fp-group') {
+      state.fpGroup = el.dataset.group;
+      render();
+      return;
+    }
+
+    if (action === 'panel-toggle') {
+      state.panelCollapsed = !state.panelCollapsed;
+      render();
+      return;
+    }
+
+    if (action === 'set-model') {
+      var m = el.dataset.model;
+      if (m === 'downloading') {
+        startDownload();
+      } else {
+        cancelDownload();
+        cancelVoice();
+        state.model = m;
+        state.progress = m === 'ready' ? 100 : 0;
+        render();
+      }
+      return;
+    }
+
+    if (action === 'sim') {
+      var sim = el.dataset.sim;
+      if (sim === 'start') {
+        if (voiceTimer !== null) { clearTimeout(voiceTimer); voiceTimer = null; }
+        voiceToken++;
+        state.voice = 'listening';
+        render();
+      } else if (sim === 'stop') {
+        beginTranscribe();
+      } else if (sim === 'nospeech') {
+        cancelVoice();
+        state.voice = 'nospeech';
+        render();
+      } else if (sim === 'unavailable') {
+        cancelVoice();
+        state.voice = 'unavailable';
+        render();
+      } else if (sim === 'reset') {
+        cancelVoice();
+        state.textarea = SAMPLE_TEXT;
+        state.selStart = SAMPLE_TEXT.length;
+        state.selEnd = SAMPLE_TEXT.length;
+        render();
+        if (state.view === 'composer') focusComposer();
+      }
+      return;
+    }
+
+    if (action === 'noop') return;
+  });
+
+  document.addEventListener('change', function (e) {
+    var el = e.target;
+    if (!el || !el.dataset) return;
+    if (el.dataset.change === 'fail-next') {
+      state.failNext = !!el.checked;
+      render();
+    }
+  });
+
+  document.addEventListener('input', function (e) {
+    var el = e.target;
+    if (el && el.id === 'composer-text') {
+      state.textarea = el.value;
+      state.selStart = el.selectionStart;
+      state.selEnd = el.selectionEnd;
+    }
+  });
+
+  document.addEventListener('selectionchange', function () {
+    var ta = document.getElementById('composer-text');
+    if (ta && document.activeElement === ta) {
+      state.selStart = ta.selectionStart;
+      state.selEnd = ta.selectionEnd;
+    }
+  });
+
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    var ae = document.activeElement;
+    if (ae) {
+      var tag = ae.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || ae.isContentEditable) return;
+    }
+    e.preventDefault();
+    cycleVariant(e.key === 'ArrowRight' ? 1 : -1);
+  });
+
+  /* -------------------------------------------------------------------- init */
+
+  render();
+})();
+</script>
+</body>
+</html>
