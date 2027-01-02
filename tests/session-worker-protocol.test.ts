@@ -6,6 +6,10 @@ import {
 } from '../src/shared/session-worker-protocol';
 import type { WorkerSandboxSnapshot } from '../src/shared/sandbox-agent';
 import {
+  QUESTIONNAIRE_ANSWER_MAX_LENGTH,
+  QUESTIONNAIRE_REMARKS_MAX_LENGTH,
+} from '../src/shared/questionnaire';
+import {
   RETRO_ADDITION_DESCRIPTION_MAX_LENGTH,
   RETRO_FIX_MAX_LENGTH,
   RETRO_REMARKS_MAX_LENGTH,
@@ -337,6 +341,19 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: null },
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: [7] },
       { type: 'questionnaire-resolve', id: 'q-1', outcome: 'Answered', answers: ['ok', null] },
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: ['x'.repeat(QUESTIONNAIRE_ANSWER_MAX_LENGTH + 1)],
+      },
+      {
+        type: 'questionnaire-resolve',
+        id: 'q-1',
+        outcome: 'Answered',
+        answers: ['ok'],
+        remarks: 'x'.repeat(QUESTIONNAIRE_REMARKS_MAX_LENGTH + 1),
+      },
       {
         type: 'questionnaire-resolve',
         id: 'q-1',

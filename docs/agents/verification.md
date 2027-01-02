@@ -40,10 +40,12 @@ states.
 **Assert state as text before reading an image.** First call `sandbox_a11y` for
 the Nested Desktop's accessibility tree as text (roles, names, text, and node
 bounds; `kde-harness a11y` for the same data as JSON); also read the app's
-`state.json`, mock log, or `sandbox_windows` output directly. Read a screenshot
-or video frame only to confirm what text cannot show, and prefer assertions on
-the `sandbox_a11y` text over per-step screenshots. Most clicks need no image
-read at all.
+`state.json`, mock log, or `sandbox_windows` output directly. Take these cheap
+text/`sandbox_a11y` snapshots for every state before starting or extracting a
+recording clip; clips supplement text evidence, they do not replace it. Read a
+screenshot or video frame only to confirm what text cannot show, and prefer
+assertions on the `sandbox_a11y` text over per-step screenshots. Most clicks
+need no image read at all.
 
 GitHub cannot embed WebM, so attach proof derived on the host from the Outbox
 `.webm` (the recording itself stays out of the repository):
@@ -73,6 +75,7 @@ Run the same checklist for `npm start` and for the installed desktop entry (`npm
 - **Chrome/theme:** the frameless header shows the icon left, "Pocockpit" centred, and controls right; switching the system light/dark appearance updates xterm and the header; dragging the header moves the window; resize edges work on Wayland.
 - **Session fidelity:** typing a prompt streams the response and shows tool calls; Enter submits, Shift+Enter inserts a newline, Esc interrupts, Tab autocomplete works, and Ctrl+C stays pi's clear/exit and is never hijacked for copy; `/` commands and `/skill:` commands work; `/login` works in the pane; `/session` and `/settings` render; resizing reflows the TUI; copy/paste (Ctrl+Shift+C/V) works under Wayland and Ctrl+C must not copy; sessions started in the app are visible to terminal `pi` (`/resume`) and vice versa; the last-used directory is recorded in app state on session start and restored on relaunch, else `$HOME`.
 - **Robustness:** no-auth startup shows pi's own message; a runtime exit or crash shows the status panel with Restart; an invalid `.desktop` install fails loudly; uninstall removes only the `.desktop` file and the icon.
+- **Visual parity:** when the change touches a UI that has a settled prototype variant in its spec or ADR, compare each rendered state against that variant (layout, component states, labels, spacing, and copy). Record the variant reference and any intentional deviations; an unrecorded deviation is a finding.
 
 Mark checklist items that the current change cannot exercise yet as "not applicable yet" and say why.
 
@@ -81,6 +84,7 @@ Mark checklist items that the current change cannot exercise yet as "not applica
 1. **Static gates:** run `npm run check` (typecheck, lint, format, tests, and Sandbox Python tests) and `npm run build` and record the results.
 2. **Live check in the KDE Sandbox by default:** walk the checklist items the change affects in the Sandbox for both `npm start` and the installed desktop entry when the install path is touched. Host desktop is fallback only for host-specific or OS-level claims or when the Sandbox cannot run; ask first, state the commands and actions, and run it only once the user explicitly hands over the desktop and the host safety rules apply.
 3. **Record real proof in the PR per `../../../docs/agents/proof-and-review.md`:** exact commands and results, a screenshot, or a short GIF or recording-derived GIF/contact sheet for multi-step GUI flows, showing the real interaction/state (for example the running terminal with typed input/response plus panel/dock/tray where relevant) and environment, manifest/transcript or key artifacts, and known platform limits (Wayland, fractional scaling, KDE version, or journeys not exercised). Weak proof (idle state, text-file wall, marker-dominated frame, or missing desktop chrome) blocks the PR; do not claim live verification without real proof. If no Sandbox run and no handoff were possible, record the missing live verification under Known limits instead of claiming it passed.
+4. **Visual-parity acceptance:** take cheap text/`sandbox_a11y` snapshots of each rendered state before recording clips. When the spec or ADR settles a prototype variant, the reviewer compares every rendered state the change touches against that settled variant and records any intentional deviation. Before declaring the PR ready, the parent inspects at least one frame for every state the change touches (text/`sandbox_a11y` snapshot first, then a clip or extracted frame); an uninspected state or unreviewed visual-parity deviation blocks PR readiness.
 
 ## Briefs and reviews
 

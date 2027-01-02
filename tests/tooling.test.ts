@@ -25,6 +25,10 @@ describe('test tooling wiring', () => {
     expect(check).toContain('npm run format:check');
     expect(check).toContain('npm run check:unused-exports');
     expect(check).toContain('npm run check:glossary');
+    expect(check).toContain('npm run check:limits');
+    expect(check).toContain('npm run check:extension-duplication');
+    expect(check).toContain('npm run check:test-source-assertions');
+    expect(check).toContain('npm run check:prototype-palette');
     expect(check).toContain('npm run test');
   });
 
@@ -35,10 +39,25 @@ describe('test tooling wiring', () => {
 
     expect(scripts['check:unused-exports']).toBe('node scripts/check-unused-exports.mjs');
     expect(scripts['check:glossary']).toBe('node scripts/check-glossary-vocabulary.mjs');
-    expect(check.indexOf('npm run check:unused-exports')).toBeLessThan(
-      check.indexOf('npm run test'),
+    expect(scripts['check:limits']).toBe('node scripts/check-input-limits.mjs');
+    expect(scripts['check:extension-duplication']).toBe(
+      'node scripts/check-extension-duplication.mjs',
     );
-    expect(check.indexOf('npm run check:glossary')).toBeLessThan(check.indexOf('npm run test'));
+    expect(scripts['check:test-source-assertions']).toBe(
+      'node scripts/check-test-source-assertions.mjs',
+    );
+    expect(scripts['check:prototype-palette']).toBe('node scripts/check-prototype-palette.mjs');
+    for (const script of [
+      'check:unused-exports',
+      'check:glossary',
+      'check:limits',
+      'check:extension-duplication',
+      'check:test-source-assertions',
+      'check:prototype-palette',
+    ]) {
+      expect(check.indexOf(`npm run ${script}`)).toBeGreaterThanOrEqual(0);
+      expect(check.indexOf(`npm run ${script}`)).toBeLessThan(check.indexOf('npm run test'));
+    }
   });
 
   it('keeps the glossary vocabulary check clean for the current source tree', () => {
@@ -51,6 +70,18 @@ describe('test tooling wiring', () => {
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('sandbox link');
+  }, 20000);
+
+  it('keeps the prototype palette check clean for the current tree', () => {
+    const result = spawnSync(
+      process.execPath,
+      [path.join(rootDir, 'scripts/check-prototype-palette.mjs')],
+      { cwd: rootDir, encoding: 'utf8' },
+    );
+
+    expect(result.stderr).toBe('');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Prototype palette clean');
   }, 20000);
 
   it('builds the app before installing the desktop entry', () => {

@@ -11,6 +11,7 @@ import { errorMessage } from './error-message';
 import { transcriptRow } from './quiet-transcript-row';
 import { isRecord } from '../shared/record';
 import {
+  QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
   isQuestionnaireStatus,
   questionnaireDismissedTranscriptRow,
   questionnairePendingTranscriptRow,
@@ -38,8 +39,8 @@ export const QUESTIONNAIRE_HARNESS_NOTE =
 const QUESTIONNAIRE_PARAMETERS = Type.Object({
   context: Type.Optional(
     Type.String({
-      description:
-        'Optional short context note shown above the Questions to explain why they are being asked',
+      description: `Optional short context note shown above the Questions to explain why they are being asked. Maximum ${String(QUESTIONNAIRE_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+      maxLength: QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
     }),
   ),
   questions: Type.Array(

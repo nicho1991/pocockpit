@@ -11,6 +11,7 @@ import { errorMessage } from './error-message';
 import { transcriptRow } from './quiet-transcript-row';
 import { isRecord } from '../shared/record';
 import {
+  RETRO_CONTEXT_MAX_LENGTH,
   RETRO_FIX_MAX_LENGTH,
   isRetroStatus,
   retroDismissedTranscriptRow,
@@ -34,8 +35,8 @@ export const RETRO_HARNESS_NOTE =
 const RETRO_PARAMETERS = Type.Object({
   context: Type.Optional(
     Type.String({
-      description:
-        'Optional short context note shown above the Retro Items to explain why the Retro is being raised',
+      description: `Optional short context note shown above the Retro Items to explain why the Retro is being raised. Maximum ${String(RETRO_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+      maxLength: RETRO_CONTEXT_MAX_LENGTH,
     }),
   ),
   items: Type.Array(

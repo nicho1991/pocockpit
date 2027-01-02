@@ -9,14 +9,15 @@ local mock model calls the real `retro` tool when a user turn contains
 ## Run inside the outer KDE Sandbox
 
 Run `npm run build` immediately before staging; `stage_proof.py` fails on a
-stale or incomplete build. From the worktree root (mounted at
-`/work/pocockpit/.worktrees/slate-lagos-otter` inside the Sandbox):
+stale or incomplete build. The worktree is mounted at its path under `/work`
+(for example `/work/pocockpit/.worktrees/<slug>`); set `WT` to that path:
 
 ```bash
+WT=/work/pocockpit/.worktrees/<slug>
 npm run build
 
 ./tools/kde-sandbox/kde-harness run --name <sandbox> -- \
-  python3 /work/pocockpit/.worktrees/slate-lagos-otter/tools/kde-sandbox/proofs/retro-ui/stage_proof.py --reset-state
+  python3 "$WT/tools/kde-sandbox/proofs/retro-ui/stage_proof.py" --reset-state
 
 ./tools/kde-sandbox/kde-harness run --name <sandbox> -- sh -c '
   nohup python3 /tmp/pocockpit-r-mock/mock_llm.py --port 8898 \
@@ -47,13 +48,21 @@ available in the container (otherwise `"git": {"available": false, ...}`), so a
 capture manifest records exactly what was staged.
 
 `stage_proof.py` pre-seeds `$XDG_CONFIG_HOME/pocockpit/state.json` with a
-`1280x746` window (filling the 1280x800 Nested Desktop work area above the KDE
-panel), a `Retro Proof` Project (directory
-`/work/pocockpit/.worktrees/slate-lagos-otter`, branch `feat/slate-lagos-otter`),
-and a seeded `Retro Proof Session` belonging to that Project, so the seeded
-Session appears under the Project in the sidebar and the Retro Handoff slug
-derives from the Project name (`retro-proof.md`). The seeded Session transcript
-and last Working Directory also point at the feature worktree.
+`1280x746` window (the default 1280x800 Nested Desktop work area above the KDE
+panel), a `Retro Proof` Project, and a seeded `Retro Proof Session` belonging to
+that Project, so the seeded Session appears under the Project in the sidebar and
+the Retro Handoff slug derives from the Project name (`retro-proof.md`). The
+Project directory defaults to the running worktree path (the path the script
+lives under, such as `/work/pocockpit/.worktrees/<slug>`); override it with
+`POCOCKPIT_PROOF_PROJECT_DIRECTORY`. The Project branch is detected from git in
+the worktree, falling back to `feat/<worktree-slug>`; override it with
+`POCOCKPIT_PROOF_PROJECT_BRANCH`. The seeded Session transcript and last Working
+Directory also point at the feature worktree.
+
+Override the seeded window with `POCOCKPIT_PROOF_WINDOW=WIDTHxHEIGHT` (for
+example `1400x900`) or derive it from a different Nested Desktop geometry with
+`POCOCKPIT_PROOF_DESKTOP_SIZE=WIDTHxHEIGHT` (window height is the desktop height
+minus the 54 px panel allowance).
 
 The seeded Session is selected in the Sidebar on launch; open its `Terminal`
 tab, send `RETRO-DEMO` there, and the mock model calls the real `retro` tool

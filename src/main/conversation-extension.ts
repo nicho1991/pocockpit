@@ -5,13 +5,13 @@ import type {
   ExtensionFactory,
   ToolDefinition,
 } from '@earendil-works/pi-coding-agent';
-import type { Component } from '@earendil-works/pi-tui';
 import { Type } from 'typebox';
 import type { Static } from 'typebox';
 
 import { errorMessage } from './error-message';
+import { transcriptRow } from './quiet-transcript-row';
 import { isRecord } from '../shared/record';
-import { questionnaireResultText } from '../shared/questionnaire';
+import { QUESTIONNAIRE_CONTEXT_MAX_LENGTH, questionnaireResultText } from '../shared/questionnaire';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
 import { validateTalkParams } from '../shared/conversation';
 
@@ -34,7 +34,8 @@ const TALK_PARAMETERS = Type.Object({
   ),
   context: Type.Optional(
     Type.String({
-      description: 'Optional short context note for questionnaire mode, shown above the Questions',
+      description: `Optional short context note for questionnaire mode, shown above the Questions to explain why they are being asked. Maximum ${String(QUESTIONNAIRE_CONTEXT_MAX_LENGTH)} characters; longer context is rejected.`,
+      maxLength: QUESTIONNAIRE_CONTEXT_MAX_LENGTH,
     }),
   ),
   questions: Type.Optional(
@@ -75,36 +76,6 @@ const TALK_ERROR_ROW = '[talk] error';
 const TALK_MESSAGE_ROW = '[talk] message';
 const TALK_QUESTIONNAIRE_ROW = '[talk] questionnaire';
 const TALK_MESSAGE_RESULT_TEXT = 'Conversation message sent to the human.';
-
-class TalkTranscriptRow implements Component {
-  readonly #text: string;
-  #cachedLines: readonly string[] | null = null;
-  #cachedWidth = 0;
-
-  constructor(text: string) {
-    this.#text = text;
-  }
-
-  render(width: number): readonly string[] {
-    if (this.#cachedLines !== null && this.#cachedWidth === width) {
-      return this.#cachedLines;
-    }
-    const line =
-      !Number.isFinite(width) || width <= 0 ? this.#text : this.#text.slice(0, Math.floor(width));
-    this.#cachedWidth = width;
-    this.#cachedLines = [line];
-    return this.#cachedLines;
-  }
-
-  invalidate(): void {
-    this.#cachedLines = null;
-    this.#cachedWidth = 0;
-  }
-}
-
-function transcriptRow(text: string): Component {
-  return new TalkTranscriptRow(text);
-}
 
 function resultRowText(details: unknown, isError: boolean): string {
   if (isError) {

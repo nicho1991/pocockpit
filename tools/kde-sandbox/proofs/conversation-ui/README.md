@@ -8,8 +8,11 @@ and renderer run unchanged; a deterministic local mock model calls the real
 
 ## Seeded Sessions
 
-The fixture stages one Project (`Conversation Proof`, directory `/work/pocockpit`)
-and four Sessions under `/tmp/pi-conv-agent/sessions/proof/`:
+The fixture stages one Project (`Conversation Proof`) and four Sessions under
+`/tmp/pi-conv-agent/sessions/proof/`. The Project directory defaults to the
+running worktree path (override with `POCOCKPIT_PROOF_PROJECT_DIRECTORY`), and
+its branch is detected from git (override with
+`POCOCKPIT_PROOF_PROJECT_BRANCH`), falling back to `feat/<worktree-slug>`:
 
 | Session                      | JSONL                                   | Used for                                                                |
 | ---------------------------- | --------------------------------------- | ----------------------------------------------------------------------- |
@@ -24,7 +27,7 @@ The Sandbox `/work` mount is the workspace root, not the worktree root, so use
 the full worktree path. From the host worktree root:
 
 ```bash
-WT=/work/pocockpit/.worktrees/coral-lagos-marmot
+WT=/work/pocockpit/.worktrees/<slug>
 H=./tools/kde-sandbox/kde-harness
 S=<sandbox-name>
 
@@ -59,7 +62,10 @@ The mock log at `/tmp/pocockpit-conv-mock-state/llm-log.jsonl` records every
 model request: message roles, offered `toolNames`, and the planned tool call.
 The staged app writes `state.json` under
 `$XDG_CONFIG_HOME/pocockpit/state.json`; `stage_proof.py --reset-state` clears
-it (and the staged app, agent dir, and mock state) between runs.
+it (and the staged app, agent dir, and mock state) between runs. The seeded
+window defaults to `1280x746` (the 1280x800 Nested Desktop minus the KDE panel);
+override it with `POCOCKPIT_PROOF_WINDOW=WIDTHxHEIGHT` or
+`POCOCKPIT_PROOF_DESKTOP_SIZE=WIDTHxHEIGHT`.
 
 ## Limits
 
