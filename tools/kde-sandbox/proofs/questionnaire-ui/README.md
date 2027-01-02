@@ -24,6 +24,14 @@ npm run build
 ./tools/kde-sandbox/kde-harness launch --name <sandbox> -- /tmp/pocockpit-q-mock/run-app.sh
 ```
 
+`stage_proof.py` fails on a stale or incomplete build (missing
+`dist/renderer/index.html` or referenced assets, any source input newer than the
+newest `dist` file, missing Questionnaire CSS/JS markers, or staged `dist` files
+that do not match the built hashes) and prints/writes
+`/tmp/pocockpit-q-mock/build-info.json` with the source repo path, `dist` file
+hashes and mtimes, and git `HEAD`/dirty status when git is available in the
+container.
+
 Then click the seeded `Questionnaire Proof Session` row and type
 `QUESTIONNAIRE-DEMO` in the Terminal to make the mock model call the
 `questionnaire` tool with two Questions, recommendations, and a context note.
