@@ -53,6 +53,9 @@ import {
   parseSandboxTerminateResult,
   parseSaveProjectNoteRequest,
   parseSessionArtifact,
+  parseSpeechModelDownloadRequest,
+  parseSpeechModelDownloadResult,
+  parseSpeechModelStatus,
   parseSessionRenameRequest,
   parseSessionTerminalInput,
   parseSessionTerminalOutput,
@@ -92,11 +95,15 @@ import type {
   RetroSubmitResult,
   SandboxStartResult,
   SandboxTerminateRequest,
+  SpeechModelDownloadRequest,
+  SpeechModelDownloadResult,
+  SpeechModelStatus,
   SandboxTerminateResult,
   TerminalSize,
   WindowState,
 } from '../shared/bridge';
 import { FOOTPRINT_CLEANUP_FAILED_ERROR, FOOTPRINT_SCAN_FAILED_ERROR } from '../shared/footprint';
+import { EMPTY_SPEECH_MODEL_STATUS, SPEECH_MODEL_DOWNLOAD_FAILED_ERROR } from '../shared/speech';
 import type { RetroAddition } from '../shared/retro';
 import { DEFAULT_THEME_MODE, parseThemeMode } from '../shared/theme';
 import type { ThemeMode } from '../shared/theme';
@@ -735,6 +742,41 @@ const bridge: PocockpitBridge = {
     } catch {
       return { ok: false, error: FOOTPRINT_CLEANUP_FAILED_ERROR };
     }
+  },
+  async getSpeechModelStatus(): Promise<SpeechModelStatus> {
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechModelStatus);
+      return parseSpeechModelStatus(payload) ?? EMPTY_SPEECH_MODEL_STATUS;
+    } catch {
+      return EMPTY_SPEECH_MODEL_STATUS;
+    }
+  },
+  async startSpeechModelDownload(
+    request: SpeechModelDownloadRequest,
+  ): Promise<SpeechModelDownloadResult> {
+    const parsed = parseSpeechModelDownloadRequest(request);
+    if (parsed === null) {
+      throw new Error('Refused to send an invalid Speech Model download request');
+    }
+    try {
+      const payload: unknown = await ipcRenderer.invoke(IPC_CHANNELS.speechModelDownload, parsed);
+      return (
+        parseSpeechModelDownloadResult(payload) ?? {
+          ok: false,
+          error: SPEECH_MODEL_DOWNLOAD_FAILED_ERROR,
+        }
+      );
+    } catch {
+      return { ok: false, error: SPEECH_MODEL_DOWNLOAD_FAILED_ERROR };
+    }
+  },
+  onSpeechModelChanged(listener): void {
+    ipcRenderer.on(IPC_CHANNELS.speechModelChanged, (_event, payload: unknown) => {
+      const status = parseSpeechModelStatus(payload);
+      if (status !== null) {
+        listener(status);
+      }
+    });
   },
 };
 

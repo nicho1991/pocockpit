@@ -1,3 +1,5 @@
+import { SPEECH_TAB_LABEL } from './speech';
+
 interface SettingsTabShape {
   readonly id: string;
   readonly label: string;
@@ -16,6 +18,7 @@ export const SETTINGS_TABS = [
   { id: 'general', label: 'General', body: PLACEHOLDER_BODY },
   { id: 'appearance', label: 'Appearance', body: PLACEHOLDER_BODY },
   { id: 'skills', label: 'Skills', body: 'A Skills section would live here later.' },
+  { id: 'speech', label: SPEECH_TAB_LABEL, body: '' },
   { id: 'footprint', label: 'Footprint', body: '' },
 ] as const satisfies readonly SettingsTabShape[];
 

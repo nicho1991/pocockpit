@@ -9,6 +9,8 @@ import type { SettingsTabId } from '../shared/settings';
 import { createButton, createElement } from './dom';
 import { renderFootprintTab } from './footprint-page';
 import type { FootprintTabModel } from './footprint-page';
+import { renderSpeechTab } from './speech-page';
+import type { SpeechTabModel } from './speech-page';
 
 export const SETTINGS_RAIL_BUTTON_ID = 'rail-settings';
 
@@ -20,6 +22,7 @@ export interface SettingsPageActions {
 export interface SettingsPageModel {
   readonly activeTab: SettingsTabId;
   readonly footprint: FootprintTabModel;
+  readonly speech: SpeechTabModel;
   readonly actions: SettingsPageActions;
 }
 
@@ -74,6 +77,8 @@ export function renderSettingsPage(container: HTMLElement, model: SettingsPageMo
 
   if (activeTab.id === 'footprint') {
     renderFootprintTab(body, model.footprint);
+  } else if (activeTab.id === 'speech') {
+    renderSpeechTab(body, model.speech);
   } else {
     const wrap = createElement('div', 'placeholder-wrap');
     const card = createElement('div', 'placeholder-card');

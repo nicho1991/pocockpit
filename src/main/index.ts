@@ -37,11 +37,14 @@ import { registerSessionBridge } from './session-bridge';
 import { createSessionStore } from './session-store';
 import { createUtilityProcessWorkerFactory } from './session-worker-host';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
+import { registerSpeechBridge } from './speech-bridge';
+import { createSpeechModelManager } from './speech-model';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
 import { registerWindowControls } from './window-controls';
 import { EMPTY_SANDBOX_SNAPSHOT, resolveSandboxEnvironment } from '../shared/sandbox';
 import { workerSandboxSnapshotFor } from '../shared/sandbox-agent';
+import { SPEECH_MODEL_DIRECTORY_NAME } from '../shared/speech';
 import type { SandboxObserver } from './sandbox-observation';
 
 app.setName(APP_CONFIG.productName);
@@ -343,8 +346,19 @@ if (!hasSingleInstanceLock) {
         manager.notifyThemeChanged(mode);
       },
     });
+    const speechManager = createSpeechModelManager({
+      modelDirectory: join(userDataDir, SPEECH_MODEL_DIRECTORY_NAME),
+    });
+    const speechBridge = registerSpeechBridge(ipcMain, () => mainWindow, speechManager);
+    void speechManager.initialize().catch((error: unknown) => {
+      console.error('[pocockpit] failed to verify the Speech Model:', error);
+    });
     registerShutdownHook(async () => {
-      await Promise.all([manager.shutdown(), sandboxCoordinator.stopOwnedSandboxes()]);
+      await Promise.all([
+        manager.shutdown(),
+        sandboxCoordinator.stopOwnedSandboxes(),
+        speechManager.shutdown(),
+      ]);
       await attachments.flush();
     });
     registerShutdownHook(() => {
@@ -352,6 +366,7 @@ if (!hasSingleInstanceLock) {
       conversationBridge.dispose();
       retroBridge.dispose();
       themeBridge.dispose();
+      speechBridge.dispose();
       footprintBridge.dispose();
       sandboxCoordinator.dispose();
       sandboxBridge.dispose();
