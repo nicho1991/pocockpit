@@ -134,7 +134,37 @@ describe('parseMainToWorkerMessage', () => {
       }),
     ).toEqual({
       type: 'project-context',
-      project: { id: 'p_acme', name: 'Acme', archived: false, directory: null, branch: null },
+      project: {
+        id: 'p_acme',
+        name: 'Acme',
+        archived: false,
+        directory: null,
+        branch: null,
+        hasTldr: false,
+      },
+    });
+    expect(
+      parseMainToWorkerMessage({
+        type: 'project-context',
+        project: {
+          id: 'p_acme',
+          name: 'Acme',
+          archived: false,
+          directory: '/work/acme',
+          branch: 'feat/teal-kyoto-otter',
+          hasTldr: true,
+        },
+      }),
+    ).toEqual({
+      type: 'project-context',
+      project: {
+        id: 'p_acme',
+        name: 'Acme',
+        archived: false,
+        directory: '/work/acme',
+        branch: 'feat/teal-kyoto-otter',
+        hasTldr: true,
+      },
     });
     expect(parseMainToWorkerMessage({ type: 'project-context', project: null })).toEqual({
       type: 'project-context',
@@ -316,6 +346,12 @@ describe('parseMainToWorkerMessage', () => {
       { type: 'project-context', project: { id: '', name: 'Acme' } },
       { type: 'project-context', project: { id: 'p_acme', name: '' } },
       { type: 'project-context', project: { id: 'p_acme', name: 7 } },
+      {
+        type: 'project-context',
+        project: { id: 'p_acme', name: 'Acme', hasTldr: 'yes' },
+      },
+      { type: 'project-context', project: { id: 'p_acme', name: 'Acme', hasTldr: 1 } },
+      { type: 'project-context', project: { id: 'p_acme', name: 'Acme', hasTldr: null } },
       { type: 'projects-state-response', payload: '{}' },
       { type: 'projects-state-response', requestId: 0, payload: '{}' },
       { type: 'projects-state-response', requestId: -1, payload: '{}' },

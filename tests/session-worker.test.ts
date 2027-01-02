@@ -1028,6 +1028,7 @@ describe('Session Worker wrapper', () => {
       archived: false,
       directory: null,
       branch: null,
+      hasTldr: false,
     };
     port.emit({ type: 'project-context', project: acme });
     expect(readContext()).toEqual(acme);
@@ -1038,6 +1039,7 @@ describe('Session Worker wrapper', () => {
       archived: false,
       directory: null,
       branch: null,
+      hasTldr: true,
     };
     port.emit({ type: 'project-context', project: renamed });
     expect(readContext()).toEqual(renamed);

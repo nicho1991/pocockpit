@@ -169,10 +169,14 @@ function parseProjectSummaryField(
   }
   const directory = value['directory'];
   const branch = value['branch'];
+  const hasTldr = value['hasTldr'];
   if (!(directory === undefined || directory === null || typeof directory === 'string')) {
     return { ok: false };
   }
   if (!(branch === undefined || branch === null || typeof branch === 'string')) {
+    return { ok: false };
+  }
+  if (hasTldr !== undefined && typeof hasTldr !== 'boolean') {
     return { ok: false };
   }
   return {
@@ -183,6 +187,7 @@ function parseProjectSummaryField(
       archived: archived === true,
       directory: directory ?? null,
       branch: branch ?? null,
+      hasTldr: hasTldr === true,
     },
   };
 }

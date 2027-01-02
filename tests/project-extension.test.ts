@@ -495,10 +495,13 @@ describe('set_project_tldr tool', () => {
     expect(tool.promptGuidelines?.length ?? 0).toBeGreaterThan(0);
     const guidelines = tool.promptGuidelines?.join(' ') ?? '';
     expect(guidelines).toContain('set_project_tldr');
+    expect(guidelines).toContain('Keep the Project TLDR current');
+    expect(guidelines).toContain('as soon as the Project has no TLDR yet');
     expect(guidelines).toContain('purpose or scope');
-    expect(guidelines).toContain('no TLDR yet');
     expect(guidelines).toContain('human asks');
     expect(guidelines).toContain('routine progress');
+    expect(guidelines).not.toContain('only when');
+    expect(tool.description).not.toContain('only when');
     expect(guidelines).toContain('project-tldr');
     expect(guidelines).toContain('Project Note');
     expect(guidelines).toContain('unchanged');
@@ -650,11 +653,12 @@ describe('set_project_tldr tool', () => {
     expect(ungrouped.details).toEqual({ ok: true });
   });
 
-  it('includes harness prompt guidance for purpose changes, the project-tldr subagent and manual saves', () => {
+  it('includes harness prompt guidance for the positive TLDR trigger, the project-tldr subagent and manual saves', () => {
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('Keep the Project TLDR current');
+    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('as soon as a Project has no TLDR yet');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('set_project_tldr');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('project-tldr');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('purpose or scope');
-    expect(PROJECT_TLDR_HARNESS_NOTE).toContain('no TLDR yet');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('human asks');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('routine progress');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('Project Note');
@@ -662,6 +666,7 @@ describe('set_project_tldr tool', () => {
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('Children have no Project tools');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('synchronously');
     expect(PROJECT_TLDR_HARNESS_NOTE).toContain('Ungrouped');
+    expect(PROJECT_TLDR_HARNESS_NOTE).not.toContain('only when');
   });
 });
 
@@ -717,6 +722,9 @@ describe('Project pi extension', () => {
     expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
       projectPromptContext({ id: 'p_acme', name: 'Acme', archived: false }),
     );
+    expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toContain(
+      'This Project has no TLDR yet',
+    );
     expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).not.toContain(
       'Ship small PRs.',
     );
@@ -748,7 +756,7 @@ describe('Project pi extension', () => {
     expect(tldrCalls).toBe(1);
     expect(resultText(tldrResult)).toBe(TLDR_TEXT);
 
-    project = { id: 'p_acme', name: 'Acme Labs', archived: false };
+    project = { id: 'p_acme', name: 'Acme Labs', archived: false, hasTldr: true };
     const renamed = promptEvent();
     const secondResult = await fake.beforeAgentStartHandler?.(renamed, {});
     expect(secondResult).toBeUndefined();
@@ -759,6 +767,9 @@ describe('Project pi extension', () => {
         'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
         "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
       ].join('\n'),
+    );
+    expect(renamed.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).not.toContain(
+      'This Project has no TLDR yet',
     );
 
     project = null;
@@ -772,5 +783,49 @@ describe('Project pi extension', () => {
       ].join('\n'),
     );
     expect(tldrCalls).toBe(1);
+  });
+
+  it('updates the no-TLDR line on each before_agent_start as the Project TLDR presence changes', async () => {
+    let project: ProjectSummary | null = {
+      id: 'p_acme',
+      name: 'Acme',
+      archived: false,
+      hasTldr: false,
+    };
+    const fake = createFakeExtensionApi();
+    await createProjectExtension({
+      readProjectContext: () => project,
+      requestProjectState: () => Promise.resolve(EMPTY_PAYLOAD),
+      requestProjectNotes: () => Promise.resolve('{"status":"ungrouped"}'),
+      requestProjectTldr: () => Promise.resolve('{"status":"ungrouped"}'),
+      requestSetProjectTldr: () => Promise.resolve('{"status":"saved"}'),
+    })(fake.api);
+
+    const first = promptEvent();
+    await fake.beforeAgentStartHandler?.(first, {});
+    expect(first.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toContain(
+      'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+    );
+
+    project = { id: 'p_acme', name: 'Acme', archived: false, hasTldr: true };
+    const second = promptEvent();
+    await fake.beforeAgentStartHandler?.(second, {});
+    expect(second.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toBe(
+      [
+        'Pocockpit Projects: This Session belongs to Project "Acme" (id: p_acme).',
+        'Call current_project to read this Project and its Sessions; call all_projects only when a cross-Project overview is requested.',
+        "Work happens on the Project Branch in each repo this Project touches; Slice PRs target the Project Branch; open each repo's Project Pull Request early as a Draft when the Branch is first pushed and mark it ready when the Project's work is done; do not target default branches without explicit user request.",
+      ].join('\n'),
+    );
+    expect(second.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).not.toContain(
+      'This Project has no TLDR yet',
+    );
+
+    project = { id: 'p_acme', name: 'Acme', archived: false, hasTldr: false };
+    const third = promptEvent();
+    await fake.beforeAgentStartHandler?.(third, {});
+    expect(third.systemPromptOptions.sections[PROJECT_PROMPT_SECTION_NAME]).toContain(
+      'This Project has no TLDR yet — produce one with the project-tldr subagent and save it with set_project_tldr.',
+    );
   });
 });

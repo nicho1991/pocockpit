@@ -31,11 +31,20 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `before_agent_start` it writes `projectPromptContext(...)` into
   `event.systemPromptOptions.sections['projects']` and returns no `systemPrompt`
   override or `forceSystemPrompt`, preserving section diffing. The exact
-  in-Project and Ungrouped wording lives in `src/shared/project-context.ts`.
+  in-Project and Ungrouped wording lives in `src/shared/project-context.ts`; the
+  in-Project section adds `This Project has no TLDR yet — produce one with the
+project-tldr subagent and save it with set_project_tldr.` after the Project
+  Directory and Project Branch lines only when the Project has no TLDR, so the
+  line disappears from the next run after `set_project_tldr` saves one.
 - Main pushes live membership to workers: `project-context { project }` follows
-  `start` and `sandbox-snapshot` on spawn, and `notifyCatalog` sends another update
-  whenever a Session's Project id, name, Project Directory or Project Branch
-  changes (move/create, rename, set-directory, delete becomes `project: null`).
+  `start` and `sandbox-snapshot` on spawn, carries `id`, `name`, `archived`,
+  `directory`, `branch` and the `hasTldr` boolean, and `notifyCatalog` sends
+  another update whenever a Session's Project id, name, Project Directory,
+  Project Branch or TLDR presence changes (move/create, rename, set-directory,
+  TLDR save/clear, delete becomes `project: null`). `sameProject` compares
+  `hasTldr`, so saving a TLDR pushes a fresh `project-context`. The worker
+  protocol parser accepts an optional boolean `hasTldr` and rejects
+  non-boolean values, emitting `hasTldr: false` when absent.
   New and resumed Sessions use the same live lookup before any `submit`. The
   worker keeps only the latest context and `before_agent_start` reads it each
   run, so a move, rename, set-directory or delete mid-run appears from the next
@@ -62,8 +71,9 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `state.json` or a per-worker copy. It includes Projects in creation order and
   discovered Sessions only (Draft Sessions and dormant missing-transcript records
   are absent), ordered by Project creation then `modifiedAt` descending with an id
-  tie-break and Ungrouped last, with each Project's `directory` and `branch` and
-  no Session paths or Working Directory. With a
+  tie-break and Ungrouped last, with each Project's `directory`, `branch` and
+  `hasTldr` boolean (`projectHasTldr`, derived from the stored TLDR paragraph
+  when absent) and no Session paths or Working Directory. With a
   `projectId`, both Projects and Sessions are filtered to that Project (archived
   Sessions included), an unknown id returns empty lists, and
   `projectsTotal`/`sessionsTotal`/truncation describe the filtered set. It caps
@@ -122,22 +132,25 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   validates again, rejects ungrouped requests with an `ungrouped` status,
   persists a valid save as `{ paragraph }` through
   `SessionStore.setProjectTldr`, and broadcasts the catalog snapshot through
-  `notifyCatalog`. Prompt guidance (`promptGuidelines` and the appended
-  `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to update the Project TLDR
-  only when the Project's purpose or scope changes, when the Project has no
-  TLDR yet, or when the human asks, never for routine progress; to produce it,
-  spawn the `project-tldr` subagent with a task prompt giving Project name,
-  Project Directory and Project Note (call `project_notes` if needed) and no
-  PR/issue/status material, wait for its result, then call `set_project_tldr`
-  with the returned paragraph unchanged. Children have no Project tools, so the
-  parent supplies the facts in the task prompt. The tool saves synchronously in
-  the turn and fails gracefully when ungrouped.
+  `notifyCatalog`. Prompt guidance (`promptGuidelines`, the tool description and
+  the appended `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to keep the
+  Project TLDR current: write it as soon as a Project has no TLDR yet, update it
+  when the Project's purpose or scope changes, and update it when the human
+  asks, never for routine progress; to produce it, spawn the `project-tldr`
+  subagent with a task prompt giving Project name, Project Directory and Project
+  Note (call `project_notes` if needed) and no PR/issue/status material, wait
+  for its result, then call `set_project_tldr` with the returned paragraph
+  unchanged. Children have no Project tools, so the parent supplies the facts
+  in the task prompt. The tool saves synchronously in the turn and fails
+  gracefully when ungrouped.
 - **Explicit-only exposure:** Project TLDR content is never written into Session
   prompts, the `projects` prompt section (`projectPromptContext`),
   `current_project`/`all_projects` payloads, `project_notes` payloads or text,
-  Project Note data, or subagent/child prompts. `project_tldr` returns it only
-  when the agent calls it explicitly; the prompt guidance only explains when to
-  call the tool.
+  Project Note data, or subagent/child prompts. Only the `hasTldr` boolean is
+  visible in the `current_project`/`all_projects` payloads and adds the
+  no-TLDR line to the `projects` prompt section. `project_tldr` returns the
+  paragraph only when the agent calls it explicitly; the prompt guidance only
+  explains when to call the tool.
 - Subagents: pi-subagents children build their own `DefaultResourceLoader` with
   `extensionFactories: [...launch.hooks, ...commands, ...codemode, ...builtinMcp]`
   and `appendSystemPrompt` only from the launch's tagged prompt
@@ -155,22 +168,25 @@ no speculation here. Vocabulary: [`GLOSSARY.md`](../../GLOSSARY.md).
   `src/main/project-tldr-agent.ts`, `src/main/session-worker.ts`,
   `src/main/session-manager.ts`, `src/main/pi-runtime.ts`,
   `src/shared/session-worker-protocol.ts`.
-- Tests: `tests/project-context.test.ts` (including notes and TLDR kept out of
-  prompts, project state payloads and `project_notes`, plus save payload
-  round-trip), `tests/project-extension.test.ts` (`current_project`,
+- Tests: `tests/project-context.test.ts` (exact in-Project prompt wording with
+  and without a TLDR, the no-TLDR line placement and absence on Ungrouped,
+  `hasTldr` in state payloads, notes and TLDR paragraph kept out of prompts,
+  project state payloads and `project_notes`, plus save payload round-trip), `tests/project-extension.test.ts` (`current_project`,
   `all_projects`, `project_notes`, `project_tldr` and `set_project_tldr`
   metadata, schema, output, validation and fail-closed errors),
   `tests/session-worker-protocol.test.ts`,
   `tests/session-worker.test.ts` (`project-notes-request`/`-response`,
   `project-tldr-request`/`-response` and `set-project-tldr-request`/`-response`
   round-trip, timeout, malformed response, stop/exit rejection),
-  `tests/session-manager.test.ts` (live catalog round-trip, context push, Draft
+  `tests/session-manager.test.ts` (live catalog round-trip, context push with
+  `hasTldr` and TLDR-save refresh, Draft
   and dormant exclusions, live `project_notes` and `project_tldr` across moves,
   renames and updates, `set_project_tldr` save/invalid/ungrouped handling and
   catalog broadcast, TLDR absence from state and notes payloads),
   `tests/pi-runtime.test.ts` ("registers the Project extension with live prompt
   context, current_project, all_projects, project_notes, set_project_tldr and
-  project_tldr tools", plus the fail-closed default requesters),
+  project_tldr tools", the first-Session no-TLDR preamble line versus a Project
+  with a TLDR, plus the fail-closed default requesters),
   `tests/sandbox-extension.test.ts` ("registers the Session toolset into child
   Sessions from the shared snapshot provider" — child gets only `sandbox_*`
   tools and the `<sandbox>` section, no `current_project`, `all_projects`,
@@ -196,16 +212,17 @@ read, grep, find, ls, bash`, `systemPromptMode: replace`,
 - The main agent owns updates through the explicit tools: `project_tldr` reads
   the live paragraph and `set_project_tldr` saves one (see the Project tools
   section above). Prompt guidance (`promptGuidelines` and the appended
-  `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to update the Project TLDR
-  only when the Project's purpose or scope changes, when the Project has no
-  TLDR yet, or when the human asks, never for routine progress; to produce it,
-  spawn the `project-tldr` subagent with a task prompt giving the Project name,
-  Project Directory and Project Note (call `project_notes` if needed) and no PR,
-  issue or status material; wait for its result, then pass the returned
-  paragraph unchanged to `set_project_tldr` without rewriting. Children have no
-  Project tools, so the parent supplies the Project facts in the task prompt.
-  `set_project_tldr` saves synchronously in the turn and fails gracefully when
-  the Session is not in a Project (Ungrouped).
+  `PROJECT_TLDR_HARNESS_NOTE`) tells the main agent to keep the Project TLDR
+  current: write it as soon as a Project has no TLDR yet, update it when the
+  Project's purpose or scope changes, and update it when the human asks, never
+  for routine progress; to produce it, spawn the `project-tldr` subagent with a
+  task prompt giving the Project name, Project Directory and Project Note (call
+  `project_notes` if needed) and no PR, issue or status material; wait for its
+  result, then pass the returned paragraph unchanged to `set_project_tldr`
+  without rewriting. Children have no Project tools, so the parent supplies the
+  Project facts in the task prompt. `set_project_tldr` saves synchronously in
+  the turn and fails gracefully when the Session is not in a Project
+  (Ungrouped).
 - Validation: `set_project_tldr` validates the paragraph with
   `validateProjectTldrParagraph` (a trimmed, single plain present-tense
   paragraph of 1–40 words with no heading, label, markdown, bullets, quotes or
@@ -220,8 +237,9 @@ read, grep, find, ls, bash`, `systemPromptMode: replace`,
   existing `state.json` files load and are rewritten as `{ paragraph }` through
   the existing catalog path. There is no background writer, retry loop,
   `turn-complete` report, `tldrUpdating` overlay or Project TLDR coordinator:
-  Project TLDR updates happen only through `set_project_tldr` during a Session
-  turn.
+  Project TLDR updates happen through `set_project_tldr` during a Session turn,
+  surfaced by the `hasTldr` flag in the Project context and state payloads and
+  the no-TLDR line in the `projects` prompt section.
 - Source: `src/main/project-extension.ts`, `src/main/project-tldr-agent.ts`,
   `src/shared/project-tldr.ts`, `src/main/pi-runtime.ts`,
   `src/shared/session-worker-protocol.ts`, `src/main/session-worker.ts`,
@@ -240,7 +258,8 @@ read, grep, find, ls, bash`, `systemPromptMode: replace`,
   fail-closed requesters), `tests/sandbox-extension.test.ts` (child has no
   `set_project_tldr`), `tests/sandbox-agent-dir.test.ts` (bundled `project-tldr`
   overlay file, user agent symlinks, discovery and Sandbox tool overrides),
-  `tests/project-context.test.ts` (save payload round-trip),
+  `tests/project-context.test.ts` (presence-derived `hasTldr` in state payloads,
+  prompt no-TLDR line and save payload round-trip),
   `tests/project-tldr-persistence.test.ts` (old shape tolerance, paragraph-only
   records, malformed records), `tests/session-manager.test.ts` (`project_tldr`
   and `set_project_tldr` save/invalid/ungrouped handling, catalog broadcast and
