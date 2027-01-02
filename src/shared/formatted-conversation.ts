@@ -116,22 +116,26 @@ export function parseFormattedConversationMessage(text: string): readonly Format
       continue;
     }
     const bullet = BULLET_ITEM.exec(line);
-    const number = NUMBER_ITEM.exec(line);
-    if (bullet !== null || number !== null) {
-      const itemKind = bullet !== null ? 'bulletList' : 'numberList';
-      if (current === null || current.kind !== itemKind) {
-        const list: MutableBlock =
-          bullet !== null ? { kind: 'bulletList', items: [] } : { kind: 'numberList', items: [] };
+    if (bullet !== null) {
+      if (current?.kind !== 'bulletList') {
+        const list: MutableBlock = { kind: 'bulletList', items: [] };
         blocks.push(list);
         current = list;
       }
-      const content = bullet?.[1] ?? number?.[1] ?? '';
-      if (current.kind === 'bulletList' || current.kind === 'numberList') {
-        current.items.push([...inlineSpans(content)]);
-      }
+      current.items.push([...inlineSpans(bullet[1] ?? '')]);
       continue;
     }
-    if (current === null || current.kind !== 'paragraph') {
+    const numbered = NUMBER_ITEM.exec(line);
+    if (numbered !== null) {
+      if (current?.kind !== 'numberList') {
+        const list: MutableBlock = { kind: 'numberList', items: [] };
+        blocks.push(list);
+        current = list;
+      }
+      current.items.push([...inlineSpans(numbered[1] ?? '')]);
+      continue;
+    }
+    if (current?.kind !== 'paragraph') {
       const next: MutableBlock = { kind: 'paragraph', spans: [...inlineSpans(line)] };
       blocks.push(next);
       current = next;
