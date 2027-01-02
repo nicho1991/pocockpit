@@ -63,7 +63,36 @@ describe('Footprint filesystem helpers', () => {
         );
       },
     };
-    expect(directorySizeExcluding(reader, configDir, stateFile)).toBe(40);
-    expect(directorySizeExcluding(reader, configDir, null)).toBe(440);
+    expect(directorySizeExcluding(reader, configDir, [stateFile])).toBe(40);
+    expect(directorySizeExcluding(reader, configDir, [])).toBe(440);
+  });
+
+  it('excludes several paths at once, including a nested directory', () => {
+    const home = tempDir('pocockpit-footprint-fs-multi-');
+    const configDir = path.join(home, '.config', 'pocockpit');
+    const stateFile = path.join(configDir, 'state.json');
+    const whisperDir = path.join(configDir, 'whisper');
+    writeBytes(stateFile, 400);
+    writeBytes(path.join(whisperDir, 'ggml-base.en.bin'), 1000);
+    writeBytes(path.join(configDir, 'other.bin'), 28);
+    const reader: FootprintFsFileReader = {
+      listDirectory: (directory) => readdirSync(directory),
+      isDirectory: (target) => lstatSync(target).isDirectory(),
+      isFile: (target) => lstatSync(target).isFile(),
+      sizeOf: (target) => {
+        const stats = lstatSync(target);
+        if (!stats.isDirectory()) {
+          return stats.size;
+        }
+        return readdirSync(target).reduce(
+          (total, entry) => total + reader.sizeOf(path.join(target, entry)),
+          0,
+        );
+      },
+    };
+    expect(directorySizeExcluding(reader, configDir, [stateFile, whisperDir])).toBe(28);
+    expect(
+      directorySizeExcluding(reader, whisperDir, [path.join(whisperDir, 'ggml-base.en.bin')]),
+    ).toBe(0);
   });
 });
