@@ -169,16 +169,11 @@ export function createConversationStore(options: ConversationStoreOptions): Conv
       if (text.length === 0) {
         return null;
       }
+      const base = { id: randomUUID(), text, createdAt: now() };
       const record: ConversationRecord =
         message.kind === 'agentMessage'
-          ? {
-              id: randomUUID(),
-              kind: 'agentMessage',
-              text,
-              createdAt: now(),
-              format: CONVERSATION_MESSAGE_FORMAT,
-            }
-          : { id: randomUUID(), kind: 'humanMessage', text, createdAt: now() };
+          ? { ...base, kind: 'agentMessage', format: CONVERSATION_MESSAGE_FORMAT }
+          : { ...base, kind: 'humanMessage' };
       replaceSessionRecords(sessionId, [...recordsFor(sessionId), record]);
       persist();
       emit(sessionId);

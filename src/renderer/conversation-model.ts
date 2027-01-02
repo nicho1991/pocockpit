@@ -25,7 +25,7 @@ import {
 import type { DraftCommand } from '../shared/draft-command';
 import { queuedMessageCount, queueEntries } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
-import { formatConversationEntry } from '../shared/formatted-conversation';
+import { formattedBlocksForEntry } from '../shared/formatted-conversation';
 import type { FormattedBlock } from '../shared/formatted-conversation';
 
 export type ConversationStateKind = 'empty' | 'idle' | 'working' | 'questionnaire' | 'retro';
@@ -161,36 +161,25 @@ function pendingRetroItem(pending: PendingRetro): ConversationViewItem {
   };
 }
 
-function messageItem(
-  entry: HumanMessageEntry | AgentMessageEntry,
-  kind: 'humanMessage' | 'agentMessage',
-  label: string,
-  blocks: readonly FormattedBlock[] | null,
-): ConversationViewItem {
+function messageItem(entry: HumanMessageEntry | AgentMessageEntry): ConversationViewItem {
+  const label =
+    entry.kind === 'humanMessage' ? CONVERSATION_COPY.humanLabel : CONVERSATION_COPY.agentLabel;
   const timestamp = formatClockTime(entry.createdAt);
   return {
     id: entry.id,
-    kind,
+    kind: entry.kind,
     label,
     ariaLabel: `${label} at ${timestamp}`,
     header: null,
     text: entry.text,
     timestamp,
-    blocks,
+    blocks: formattedBlocksForEntry(entry),
   };
 }
 
 function entryItem(entry: ConversationSnapshotEntry): ConversationViewItem {
-  if (entry.kind === 'humanMessage') {
-    return messageItem(entry, 'humanMessage', CONVERSATION_COPY.humanLabel, null);
-  }
-  if (entry.kind === 'agentMessage') {
-    return messageItem(
-      entry,
-      'agentMessage',
-      CONVERSATION_COPY.agentLabel,
-      formatConversationEntry(entry),
-    );
+  if (entry.kind === 'humanMessage' || entry.kind === 'agentMessage') {
+    return messageItem(entry);
   }
   if (entry.kind === 'resolvedQuestionnaire') {
     return {
@@ -307,13 +296,23 @@ function buildMeter(meter: ConversationMeter | null): ConversationMeterText | nu
   return meter === null ? null : formatConversationMeter(meter);
 }
 
+export interface ConversationBootingSession {
+  readonly booting?: boolean;
+  readonly running?: boolean;
+  readonly error?: string;
+}
+
 export function conversationComposerBooting(
-  session: { readonly booting?: boolean; readonly error?: string } | undefined,
+  session: ConversationBootingSession | undefined,
 ): boolean {
-  if (session?.booting !== true) {
+  if (session === undefined) {
     return false;
   }
-  return session.error === undefined || session.error.length === 0;
+  if (session.error !== undefined && session.error.length > 0) {
+    return false;
+  }
+  // A focused Session without a runtime yet is still booting even before the worker exists.
+  return session.booting === true || session.running !== true;
 }
 
 export function buildConversationViewModel(
@@ -335,25 +334,26 @@ export function buildConversationViewModel(
       : snapshot.pendingRetro !== null
         ? 'retro'
         : null;
+  const readyComposer: ConversationComposerModel = {
+    placeholder: CONVERSATION_COPY.composerPlaceholder,
+    hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
+    mode: working ? 'queue-steer' : 'send',
+    value: input.composerDraft ?? '',
+    slashMenu: input.slashMenu ?? null,
+  };
   const composer: ConversationComposerModel | null =
     pendingKind !== null
       ? null
       : input.booting === true
         ? {
+            ...readyComposer,
             placeholder: CONVERSATION_COPY.bootingPlaceholder,
             hint: '',
             mode: 'send',
-            value: input.composerDraft ?? '',
             slashMenu: null,
             disabled: true,
           }
-        : {
-            placeholder: CONVERSATION_COPY.composerPlaceholder,
-            hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
-            mode: working ? 'queue-steer' : 'send',
-            value: input.composerDraft ?? '',
-            slashMenu: input.slashMenu ?? null,
-          };
+        : readyComposer;
   return {
     sessionId: snapshot.sessionId,
     state,

@@ -23,6 +23,73 @@ function isSemanticColourRole(value: string): value is SemanticColourRole {
 }
 
 const ROLE_OPEN = /^\{([a-z]+)\}/u;
+const CODE_RUN = /^`+/u;
+
+type InlineRuleResult =
+  | { readonly kind: 'span'; readonly span: FormattedInlineSpan; readonly advance: number }
+  | { readonly kind: 'literal'; readonly text: string; readonly advance: number };
+
+type InlineRule = (line: string, index: number) => InlineRuleResult | null;
+
+function codeRule(line: string, index: number): InlineRuleResult | null {
+  if (line.charAt(index) !== '`') {
+    return null;
+  }
+  // Fenced or double backticks are a disallowed code block and stay literal.
+  const run = CODE_RUN.exec(line.slice(index))?.[0] ?? '`';
+  const close = run.length === 1 ? line.indexOf('`', index + 1) : -1;
+  if (close > index + 1) {
+    return {
+      kind: 'span',
+      span: { kind: 'code', text: line.slice(index + 1, close) },
+      advance: close + 1 - index,
+    };
+  }
+  return { kind: 'literal', text: run, advance: run.length };
+}
+
+function emphasisRule(line: string, index: number): InlineRuleResult | null {
+  const delimiter = line.startsWith('**', index) ? '**' : line.charAt(index) === '*' ? '*' : null;
+  if (delimiter === null) {
+    return null;
+  }
+  const close = line.indexOf(delimiter, index + delimiter.length);
+  if (close > index + delimiter.length) {
+    return {
+      kind: 'span',
+      span: {
+        kind: delimiter === '**' ? 'bold' : 'italic',
+        text: line.slice(index + delimiter.length, close),
+      },
+      advance: close + delimiter.length - index,
+    };
+  }
+  return { kind: 'literal', text: delimiter, advance: delimiter.length };
+}
+
+function roleRule(line: string, index: number): InlineRuleResult | null {
+  if (line.charAt(index) !== '{') {
+    return null;
+  }
+  const open = ROLE_OPEN.exec(line.slice(index));
+  const role = open?.[1] ?? '';
+  if (!isSemanticColourRole(role)) {
+    return { kind: 'literal', text: '{', advance: 1 };
+  }
+  const bodyStart = index + (open?.[0].length ?? 0);
+  const closing = `{/${role}}`;
+  const close = line.indexOf(closing, bodyStart);
+  if (close > bodyStart) {
+    return {
+      kind: 'span',
+      span: { kind: 'role', role, text: line.slice(bodyStart, close) },
+      advance: close + closing.length - index,
+    };
+  }
+  return { kind: 'literal', text: '{', advance: 1 };
+}
+
+const INLINE_RULES: readonly InlineRule[] = [codeRule, emphasisRule, roleRule];
 
 function inlineSpans(line: string): readonly FormattedInlineSpan[] {
   const spans: FormattedInlineSpan[] = [];
@@ -39,61 +106,25 @@ function inlineSpans(line: string): readonly FormattedInlineSpan[] {
   };
   let index = 0;
   while (index < line.length) {
-    const char = line.charAt(index);
-    if (char === '`') {
-      // Fenced or double backticks are a disallowed code block and stay literal.
-      const run = /^`+/u.exec(line.slice(index))?.[0] ?? '`';
-      const close = run.length === 1 ? line.indexOf('`', index + 1) : -1;
-      if (close > index + 1) {
-        push({ kind: 'code', text: line.slice(index + 1, close) });
-        index = close + 1;
+    let matched = false;
+    for (const rule of INLINE_RULES) {
+      const result = rule(line, index);
+      if (result === null) {
         continue;
       }
-      literal += run;
-      index += run.length;
-      continue;
+      matched = true;
+      if (result.kind === 'span') {
+        push(result.span);
+      } else {
+        literal += result.text;
+      }
+      index += result.advance;
+      break;
     }
-    if (line.startsWith('**', index)) {
-      const close = line.indexOf('**', index + 2);
-      if (close > index + 2) {
-        push({ kind: 'bold', text: line.slice(index + 2, close) });
-        index = close + 2;
-        continue;
-      }
-      literal += '**';
-      index += 2;
-      continue;
-    }
-    if (char === '*') {
-      const close = line.indexOf('*', index + 1);
-      if (close > index + 1) {
-        push({ kind: 'italic', text: line.slice(index + 1, close) });
-        index = close + 1;
-        continue;
-      }
-      literal += char;
+    if (!matched) {
+      literal += line.charAt(index);
       index += 1;
-      continue;
     }
-    if (char === '{') {
-      const open = ROLE_OPEN.exec(line.slice(index));
-      const role = open?.[1] ?? '';
-      if (isSemanticColourRole(role)) {
-        const afterOpen = index + (open?.[0].length ?? 0);
-        const closing = `{/${role}}`;
-        const close = line.indexOf(closing, afterOpen);
-        if (close > afterOpen) {
-          push({ kind: 'role', role, text: line.slice(afterOpen, close) });
-          index = close + closing.length;
-          continue;
-        }
-      }
-      literal += char;
-      index += 1;
-      continue;
-    }
-    literal += char;
-    index += 1;
   }
   flushLiteral();
   return spans;
@@ -146,7 +177,7 @@ export function parseFormattedConversationMessage(text: string): readonly Format
   return blocks;
 }
 
-export function formatConversationEntry(
+export function formattedBlocksForEntry(
   entry: ConversationSnapshotEntry,
 ): readonly FormattedBlock[] | null {
   if (entry.kind !== 'agentMessage' || entry.format !== CONVERSATION_MESSAGE_FORMAT) {

@@ -270,13 +270,17 @@ describe('SessionManager restored Focused Session auto-start', () => {
 
   it('wires window-open refresh to restore the Focused Session before broadcasting the catalog', () => {
     const indexSource = readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
+    const helper = indexSource.indexOf('const restoreFocusedSessionAndNotify = (): void => {');
+    expect(helper).toBeGreaterThan(-1);
+    const restore = indexSource.indexOf('manager.restoreFocusedSession();', helper);
+    const broadcast = indexSource.indexOf('catalogBridge.notifyCatalogChanged();', helper);
+    expect(restore).toBeGreaterThan(helper);
+    expect(broadcast).toBeGreaterThan(restore);
     const start = indexSource.indexOf('void sessionStore.refresh().then(');
     expect(start).toBeGreaterThan(-1);
     const block = indexSource.slice(start, indexSource.indexOf('});', start));
-    const restore = block.indexOf('manager.restoreFocusedSession();');
-    const broadcast = block.indexOf('catalogBridge.notifyCatalogChanged();');
-    expect(restore).toBeGreaterThan(-1);
-    expect(broadcast).toBeGreaterThan(restore);
+    expect(block).toContain('restoreFocusedSessionAndNotify,');
+    expect(block).toContain('restoreFocusedSessionAndNotify();');
   });
 
   it('sends, queues and steers after restore boot like a clicked Session', async () => {

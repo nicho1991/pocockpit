@@ -54,8 +54,51 @@ describe('Conversation booting composer view model', () => {
     expect(conversationComposerBooting({ booting: true })).toBe(true);
     expect(conversationComposerBooting({ booting: true, error: '' })).toBe(true);
     expect(conversationComposerBooting({ booting: true, error: 'pi failed to start' })).toBe(false);
-    expect(conversationComposerBooting({ booting: false })).toBe(false);
+    expect(conversationComposerBooting({ error: 'Working Directory is missing' })).toBe(false);
     expect(conversationComposerBooting(undefined)).toBe(false);
+  });
+
+  it('derives booting for a focused Session whose runtime does not exist yet', () => {
+    expect(conversationComposerBooting({})).toBe(true);
+    expect(conversationComposerBooting({ running: false })).toBe(true);
+    expect(conversationComposerBooting({ running: true })).toBe(false);
+    expect(conversationComposerBooting({ running: true, booting: true })).toBe(true);
+  });
+
+  it('moves from the disabled booting composer to the ready composer with hint and slash menu', () => {
+    const booting = buildConversationViewModel({
+      snapshot: EMPTY_SNAPSHOT,
+      booting: conversationComposerBooting({}),
+      composerDraft: 'next',
+    });
+    expect(booting.composer).toMatchObject({
+      placeholder: CONVERSATION_COPY.bootingPlaceholder,
+      hint: '',
+      mode: 'send',
+      value: 'next',
+      slashMenu: null,
+      disabled: true,
+    });
+    const slashMenu = {
+      query: 're',
+      matches: [],
+      loading: false,
+      visible: true,
+      selectedIndex: 0,
+    };
+    const ready = buildConversationViewModel({
+      snapshot: EMPTY_SNAPSHOT,
+      booting: conversationComposerBooting({ running: true }),
+      composerDraft: 'next',
+      slashMenu,
+    });
+    expect(ready.composer).toEqual({
+      placeholder: CONVERSATION_COPY.composerPlaceholder,
+      hint: IDLE_HINT,
+      mode: 'send',
+      value: 'next',
+      slashMenu,
+    });
   });
 });
 
@@ -63,12 +106,26 @@ describe('Conversation booting composer DOM and renderer wiring', () => {
   it('renders the disabled composer without hint, send, queue or slash affordances', () => {
     const build = functionBody(conversationSource, 'buildComposer');
     expect(build).toContain('prompt.disabled = composer.disabled === true');
-    expect(build).toContain('composer.disabled === true');
-    expect(build).toContain('conversation-hint');
-    expect(build).toContain('conversation-send');
+    expect(build).toContain('if (!disabled)');
+    expect(build).toContain('buildComposerBar(prompt, composer, actions)');
+    expect(build).toContain('buildSlashMenu(composer, actions)');
+    const bar = functionBody(conversationSource, 'buildComposerBar');
+    expect(bar).toContain('conversation-hint');
+    expect(bar).toContain('conversation-send');
     const update = functionBody(conversationSource, 'updateConversationComposer');
     expect(update).toContain('prompt.disabled = composer.disabled === true');
     expect(update).toContain('prompt.placeholder = composer.placeholder');
+  });
+
+  it('reconciles hint, Send, queue tray and slash menu when the composer is updated incrementally', () => {
+    const update = functionBody(conversationSource, 'updateConversationComposer');
+    expect(update).toContain('composerStateKey(composer)');
+    expect(update).toContain('buildComposer(view, actions)');
+    expect(update).toContain("field.querySelector('.conversation-slash-menu')?.remove()");
+    expect(update).toContain('buildSlashMenu(composer, actions)');
+    expect(update).toContain('buildQueueTray(view, actions)');
+    expect(update).toContain('buildComposerBar(prompt, composer, actions)');
+    expect(update).toContain('send.disabled = composer.value.trim().length === 0');
   });
 
   it('wires the focused Session booting flag from the catalog with error replacement', () => {

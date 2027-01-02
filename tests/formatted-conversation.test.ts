@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  formatConversationEntry,
+  formattedBlocksForEntry,
   parseFormattedConversationMessage,
 } from '../src/shared/formatted-conversation';
 import type {
@@ -113,7 +113,7 @@ describe('parseFormattedConversationMessage inline spans', () => {
   });
 });
 
-describe('formatConversationEntry', () => {
+describe('formattedBlocksForEntry', () => {
   it('formats only agent messages that carry the format marker', () => {
     const formatted = {
       id: 'm1',
@@ -122,9 +122,9 @@ describe('formatConversationEntry', () => {
       createdAt: CREATED_AT,
       format: 'formatted' as const,
     };
-    expect(formatConversationEntry(formatted)).toEqual([paragraph({ kind: 'bold', text: 'Done' })]);
+    expect(formattedBlocksForEntry(formatted)).toEqual([paragraph({ kind: 'bold', text: 'Done' })]);
     expect(
-      formatConversationEntry({
+      formattedBlocksForEntry({
         id: 'm2',
         kind: 'agentMessage',
         text: '**Done**',
@@ -132,7 +132,7 @@ describe('formatConversationEntry', () => {
       }),
     ).toBeNull();
     expect(
-      formatConversationEntry({
+      formattedBlocksForEntry({
         id: 'm3',
         kind: 'humanMessage',
         text: '**Done**',
@@ -140,7 +140,7 @@ describe('formatConversationEntry', () => {
       }),
     ).toBeNull();
     expect(
-      formatConversationEntry({
+      formattedBlocksForEntry({
         id: 'm4',
         kind: 'silentTurn',
         text: 'Silent turn.',
@@ -148,7 +148,7 @@ describe('formatConversationEntry', () => {
       }),
     ).toBeNull();
     expect(
-      formatConversationEntry({
+      formattedBlocksForEntry({
         id: 'q1',
         kind: 'resolvedQuestionnaire',
         status: 'Answered',
@@ -176,6 +176,13 @@ describe('parseFormattedConversationMessage literal fallbacks', () => {
     expect(parseFormattedConversationMessage('**bold')).toEqual([paragraph(text('**bold'))]);
     expect(parseFormattedConversationMessage('*italic')).toEqual([paragraph(text('*italic'))]);
     expect(parseFormattedConversationMessage('`code')).toEqual([paragraph(text('`code'))]);
+  });
+
+  it('keeps double-backtick spans literal instead of treating them as inline code', () => {
+    expect(parseFormattedConversationMessage('``code``')).toEqual([paragraph(text('``code``'))]);
+    expect(parseFormattedConversationMessage('``**bold**``')).toEqual([
+      paragraph(text('``'), { kind: 'bold', text: 'bold' }, text('``')),
+    ]);
   });
 
   it('keeps disallowed constructs literal without dropping text', () => {

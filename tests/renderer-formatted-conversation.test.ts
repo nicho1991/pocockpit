@@ -220,7 +220,6 @@ describe('Formatted Conversation Message DOM rendering', () => {
     expect(formatted).toContain('createElement(');
     expect(formatted).not.toContain('innerHTML');
     expect(formatted).toContain('conversation-md-role');
-    expect(formatted).toContain('dataset');
   });
 
   it('styles formatted blocks, semantic roles and inline code with existing theme tokens', () => {

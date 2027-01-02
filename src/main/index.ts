@@ -373,15 +373,14 @@ if (!hasSingleInstanceLock) {
       mainWindow = null;
     });
 
-    void sessionStore.refresh().then(
-      () => {
-        manager.restoreFocusedSession();
-        catalogBridge.notifyCatalogChanged();
-      },
-      (error: unknown) => {
-        console.error('[pocockpit] failed to refresh the Session catalog:', error);
-      },
-    );
+    const restoreFocusedSessionAndNotify = (): void => {
+      manager.restoreFocusedSession();
+      catalogBridge.notifyCatalogChanged();
+    };
+    void sessionStore.refresh().then(restoreFocusedSessionAndNotify, (error: unknown) => {
+      console.error('[pocockpit] failed to refresh the Session catalog:', error);
+      restoreFocusedSessionAndNotify();
+    });
   });
 
   app.on('before-quit', (event) => {

@@ -78,13 +78,9 @@ function buildFormattedInline(spans: readonly FormattedInlineSpan[]): HTMLElemen
         break;
       }
       case 'role': {
-        const role = createElement(
-          'span',
-          `conversation-md-role conversation-role-${span.role}`,
-          span.text,
+        nodes.push(
+          createElement('span', `conversation-md-role conversation-role-${span.role}`, span.text),
         );
-        role.dataset['role'] = span.role;
-        nodes.push(role);
         break;
       }
     }
@@ -375,6 +371,26 @@ function buildQueueTray(
   return tray;
 }
 
+function composerStateKey(composer: ConversationComposerModel): string {
+  return `${composer.disabled === true ? 'disabled' : 'enabled'}:${composer.mode}`;
+}
+
+function buildComposerBar(
+  prompt: HTMLTextAreaElement,
+  composer: ConversationComposerModel,
+  actions: ConversationPaneActions,
+): HTMLElement {
+  const bar = createElement('div', 'conversation-composer-bar');
+  bar.append(createElement('span', 'conversation-hint', composer.hint));
+  const send = createButton('Send', 'btn btn-primary conversation-send');
+  send.disabled = composer.value.trim().length === 0;
+  send.addEventListener('click', () => {
+    actions.onSend(prompt.value, composer.mode === 'queue-steer' ? 'queue' : 'send');
+  });
+  bar.append(send);
+  return bar;
+}
+
 function buildComposer(
   view: ConversationViewModel,
   actions: ConversationPaneActions,
@@ -385,6 +401,7 @@ function buildComposer(
   }
   const disabled = composer.disabled === true;
   const host = createElement('div', 'conversation-composer');
+  host.dataset['composerState'] = composerStateKey(composer);
   const inner = createElement('div', 'conversation-composer-inner');
   const tray = disabled ? null : buildQueueTray(view, actions);
   if (tray !== null) {
@@ -409,15 +426,7 @@ function buildComposer(
   attachComposerKeyboard(prompt, composer, actions);
   box.append(prompt);
   if (!disabled) {
-    const bar = createElement('div', 'conversation-composer-bar');
-    bar.append(createElement('span', 'conversation-hint', composer.hint));
-    const send = createButton('Send', 'btn btn-primary conversation-send');
-    send.disabled = composer.value.trim().length === 0;
-    send.addEventListener('click', () => {
-      actions.onSend(prompt.value, composer.mode === 'queue-steer' ? 'queue' : 'send');
-    });
-    bar.append(send);
-    box.append(bar);
+    box.append(buildComposerBar(prompt, composer, actions));
   }
   field.append(box);
   inner.append(field);
@@ -449,13 +458,27 @@ export function updateConversationComposer(
   actions: ConversationPaneActions,
 ): void {
   const composer = view.composer;
+  const current = container.querySelector<HTMLElement>('.conversation-composer');
   if (composer === null) {
+    current?.remove();
     return;
   }
+  if (current?.dataset['composerState'] !== composerStateKey(composer)) {
+    const rebuilt = buildComposer(view, actions);
+    if (rebuilt !== null) {
+      if (current !== null) {
+        current.replaceWith(rebuilt);
+      } else {
+        container.append(rebuilt);
+      }
+    }
+    return;
+  }
+  const inner = container.querySelector<HTMLElement>('.conversation-composer-inner');
   const field = container.querySelector<HTMLElement>('.conversation-composer-field');
   const box = container.querySelector<HTMLElement>('.conversation-composer-box');
   const prompt = container.querySelector<HTMLTextAreaElement>('#conversation-prompt');
-  if (field === null || box === null || prompt === null) {
+  if (inner === null || field === null || box === null || prompt === null) {
     return;
   }
   if (prompt.value !== composer.value) {
@@ -464,20 +487,40 @@ export function updateConversationComposer(
   prompt.disabled = composer.disabled === true;
   prompt.placeholder = composer.placeholder;
   resizeComposerPrompt(prompt);
-  const menu = buildSlashMenu(composer, actions);
-  const currentMenu = field.querySelector('.conversation-slash-menu');
-  if (currentMenu !== null) {
-    currentMenu.replaceWith(menu);
+  if (composer.disabled === true) {
+    field.querySelector('.conversation-slash-menu')?.remove();
   } else {
-    field.prepend(menu);
+    const menu = buildSlashMenu(composer, actions);
+    const currentMenu = field.querySelector('.conversation-slash-menu');
+    if (currentMenu !== null) {
+      currentMenu.replaceWith(menu);
+    } else {
+      field.prepend(menu);
+    }
   }
-  const send = box.querySelector<HTMLButtonElement>('.conversation-send');
-  if (send !== null) {
-    send.disabled = composer.value.trim().length === 0;
+  const tray = inner.querySelector<HTMLElement>('.conversation-queue-tray');
+  const nextTray = composer.disabled === true ? null : buildQueueTray(view, actions);
+  if (nextTray === null) {
+    tray?.remove();
+  } else if (tray !== null) {
+    tray.replaceWith(nextTray);
+  } else {
+    inner.prepend(nextTray);
   }
-  const hint = box.querySelector<HTMLElement>('.conversation-hint');
-  if (hint !== null) {
-    hint.textContent = composer.hint;
+  const bar = box.querySelector<HTMLElement>('.conversation-composer-bar');
+  if (composer.disabled === true) {
+    bar?.remove();
+  } else if (bar === null) {
+    box.append(buildComposerBar(prompt, composer, actions));
+  } else {
+    const hint = bar.querySelector<HTMLElement>('.conversation-hint');
+    if (hint !== null) {
+      hint.textContent = composer.hint;
+    }
+    const send = bar.querySelector<HTMLButtonElement>('.conversation-send');
+    if (send !== null) {
+      send.disabled = composer.value.trim().length === 0;
+    }
   }
 }
 
