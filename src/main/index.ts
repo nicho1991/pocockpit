@@ -41,6 +41,7 @@ import { createNodeSkillInvocationFs, createSkillInvocationIndex } from './skill
 import type { SkillInvocationIndex } from './skill-invocation-index';
 import { registerSkillsBridge } from './skills-bridge';
 import { normalizeSkillPath } from '../shared/skill-invocations';
+import { normalizeSkillPresentation } from '../shared/skills';
 import { registerShutdownHook, runShutdownHooksBounded } from './shutdown';
 import { registerThemeBridge } from './theme';
 import { createMainWindow } from './window';
@@ -220,6 +221,7 @@ if (!hasSingleInstanceLock) {
       onTranscriptActivity: (sessionId, sessionFile) => {
         invocationIndex.notifyTranscriptAppended(sessionId, sessionFile);
       },
+      getSkillPreferences: () => normalizeSkillPresentation(stateStore.getSkillPreferences()),
     });
     sessionManager = manager;
     const workingDirectoryPicker = createWorkingDirectoryPicker((window, options) =>
@@ -378,7 +380,17 @@ if (!hasSingleInstanceLock) {
         manager.notifyThemeChanged(mode);
       },
     });
-    const skillsBridge = registerSkillsBridge(ipcMain, () => mainWindow, skillsCatalog);
+    const skillsBridge = registerSkillsBridge(ipcMain, () => mainWindow, skillsCatalog, {
+      invalidateDraftRuntime: () => {
+        manager.invalidateDraftRuntime();
+      },
+      pushPresentation: (preferences) => {
+        manager.updateSkillPresentation({
+          order: preferences.order,
+          disabledSkills: preferences.disabledSkills,
+        });
+      },
+    });
     notifySkillsChanged = () => {
       void skillsBridge.notifyChanged();
     };

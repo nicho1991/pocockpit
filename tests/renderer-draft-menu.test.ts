@@ -47,6 +47,35 @@ describe('Draft slash menu grouped model wiring', () => {
     expect(rendererSource).toContain('\nrefreshSkillsOverview();\n');
   });
 
+  it('re-requests Draft commands after skill preferences change while a slash query is active', () => {
+    const refresh = functionBody(rendererSource, 'refreshDraftCommandsForSkills');
+    expect(refresh).toContain('resolveDraftPreparation(');
+    expect(refresh).toContain("'skills'");
+    expect(refresh).toContain('draftCommandsSkillSignature === skillsPresentationSignature()');
+    expect(refresh).toContain('void requestDraftCommands(directory);');
+
+    const signature = functionBody(rendererSource, 'skillsPresentationSignature');
+    expect(signature).toContain('skillsOverview.preferences.order');
+    expect(signature).toContain('skillsOverview.preferences.disabledSkills');
+    expect(signature).not.toContain('skillsOverview.preferences.window');
+
+    expect(functionBody(rendererSource, 'requestDraftCommands')).toContain(
+      'draftCommandsSkillSignature = skillsPresentationSignature();',
+    );
+    for (const name of [
+      'refreshSkillsOverview',
+      'reconcileSkillsOverview',
+      'setSkillsOrder',
+      'toggleSkill',
+      'applySkillsChanged',
+    ]) {
+      expect(functionBody(rendererSource, name)).toContain('refreshDraftCommandsForSkills();');
+    }
+    expect(functionBody(rendererSource, 'setSkillsWindow')).not.toContain(
+      'refreshDraftCommandsForSkills',
+    );
+  });
+
   it('resolves Draft sends from the grouped selectable row order', () => {
     const resolve = functionBody(rendererSource, 'resolveDraftPromptForSend');
     expect(resolve).toContain('const menu = currentSlashMenu();');

@@ -174,6 +174,7 @@ export interface SessionManager {
   notifyThemeChanged(mode: ThemeMode): void;
   refreshSandboxSnapshots(): void;
   updateSkillPresentation(presentation: SkillPresentation): void;
+  invalidateDraftRuntime(): void;
   hasGeneratingSessions(): boolean;
   runningAgentTempDirs(): readonly string[];
   shutdown(): Promise<void>;
@@ -1869,6 +1870,9 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           disabledSkills: [...normalized.disabledSkills],
         });
       }
+    },
+    invalidateDraftRuntime(): void {
+      cancelDraftRuntime();
     },
     hasGeneratingSessions(): boolean {
       for (const runtime of runtimes.values()) {

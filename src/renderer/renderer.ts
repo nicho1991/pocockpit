@@ -326,6 +326,7 @@ let footprintState: FootprintUiState = initialFootprintState();
 let skillsOverview: SkillsOverview = EMPTY_SKILLS_OVERVIEW;
 let skillsFilter = '';
 let skillsOverviewRequest = 0;
+let draftCommandsSkillSignature = '';
 let footprintScanInFlight = false;
 let footprintCleanupInFlight = false;
 let footprintCopyTimer: number | null = null;
@@ -2314,8 +2315,39 @@ function isCurrentCommandRequest(requestId: number, workingDirectory: string): b
   return currentDraftWorkingDirectory() === workingDirectory;
 }
 
+function skillsPresentationSignature(): string {
+  return `${skillsOverview.preferences.order}|${skillsOverview.preferences.disabledSkills.join(',')}`;
+}
+
+function refreshDraftCommandsForSkills(): void {
+  const draft = draftUi.draft;
+  if (draft === null) {
+    return;
+  }
+  const directory = currentDraftWorkingDirectory();
+  if (
+    resolveDraftPreparation(
+      {
+        directory,
+        prompt: draft.prompt,
+        preparedDirectory: draftUi.commandsDirectory,
+        preparedStatus: draftUi.commandsStatus,
+      },
+      'skills',
+    ) !== 'prepare' ||
+    directory === null
+  ) {
+    return;
+  }
+  if (draftCommandsSkillSignature === skillsPresentationSignature()) {
+    return;
+  }
+  void requestDraftCommands(directory);
+}
+
 function requestDraftCommands(workingDirectory: string): Promise<void> {
   const requestId = draftUi.commandRequestId + 1;
+  draftCommandsSkillSignature = skillsPresentationSignature();
   draftUi.commandRequestId = requestId;
   draftUi.commandsDirectory = workingDirectory;
   draftUi.commands = [];
@@ -2370,6 +2402,15 @@ function syncDraftCommandsOnInput(): void {
     'input',
   );
   if (action === 'prepare' && directory !== null) {
+    void requestDraftCommands(directory);
+    return;
+  }
+  if (
+    directory !== null &&
+    draftUi.commandsDirectory === directory &&
+    draftUi.commandsStatus !== 'idle' &&
+    draftCommandsSkillSignature !== skillsPresentationSignature()
+  ) {
     void requestDraftCommands(directory);
   }
 }
@@ -4023,6 +4064,7 @@ function refreshSkillsOverview(): void {
       skillsOverview = overview;
       renderSettingsPaneDom();
       updateSlashMenu();
+      refreshDraftCommandsForSkills();
     },
     (error: unknown) => {
       console.error('[pocockpit] failed to load the Skills overview:', error);
@@ -4038,6 +4080,7 @@ function reconcileSkillsOverview(overview: SkillsOverview | null): void {
   skillsOverview = overview;
   renderSettingsPaneDom();
   updateSlashMenu();
+  refreshDraftCommandsForSkills();
 }
 
 function applySkillsUpdate(update: Promise<SkillsOverview | null>): void {
@@ -4059,6 +4102,7 @@ function setSkillsOrder(order: SkillOrder): void {
   renderSettingsPaneDom();
   updateSlashMenu();
   applySkillsUpdate(window.pocockpit.setSkillsOrder(order));
+  refreshDraftCommandsForSkills();
 }
 
 function setSkillsWindow(windowKey: SkillWindowKey): void {
@@ -4084,12 +4128,14 @@ function toggleSkill(name: string, enabled: boolean): void {
   renderSettingsPaneDom();
   updateSlashMenu();
   applySkillsUpdate(window.pocockpit.toggleSkill(name, enabled));
+  refreshDraftCommandsForSkills();
 }
 
 function applySkillsChanged(overview: SkillsOverview): void {
   skillsOverview = overview;
   renderSettingsPaneDom();
   updateSlashMenu();
+  refreshDraftCommandsForSkills();
 }
 
 function activateSettingsTab(): void {

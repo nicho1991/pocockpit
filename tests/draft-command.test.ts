@@ -517,6 +517,48 @@ describe('Draft command preparation policy', () => {
     ).toBe('none');
   });
 
+  it('re-prepares on a skills change only while a slash query is active', () => {
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: '/grill',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'skills',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: '/grill',
+          preparedDirectory: null,
+          preparedStatus: 'idle',
+        },
+        'skills',
+      ),
+    ).toBe('prepare');
+    expect(
+      resolveDraftPreparation(
+        {
+          directory: '/work/a',
+          prompt: 'Fix it',
+          preparedDirectory: '/work/a',
+          preparedStatus: 'ready',
+        },
+        'skills',
+      ),
+    ).toBe('none');
+    expect(
+      resolveDraftPreparation(
+        { directory: null, prompt: '/grill', preparedDirectory: null, preparedStatus: 'idle' },
+        'skills',
+      ),
+    ).toBe('none');
+  });
+
   it('cancels a prepared runtime on directory change without a slash query and prepares with one', () => {
     expect(
       resolveDraftPreparation(

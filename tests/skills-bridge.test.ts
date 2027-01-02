@@ -3,6 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerSkillsBridge } from '../src/main/skills-bridge';
 import type { SkillsBridgeService } from '../src/main/skills-bridge';
+import { createSkillsCatalogService } from '../src/main/skill-catalog';
+import type { CatalogResourceLoader } from '../src/main/skill-catalog';
+import { SKILL_PREFERENCES_SECTION_VERSION } from '../src/shared/skill-preferences';
+import type { SkillPreferencesState } from '../src/shared/skill-preferences';
 import { EMPTY_SKILLS_OVERVIEW, IPC_CHANNELS } from '../src/shared/bridge';
 import type { SkillsOverview } from '../src/shared/bridge';
 import type { SkillPreferences, SkillsPreferencesUpdate } from '../src/shared/skills';
@@ -60,6 +64,7 @@ function createHarness(
     readonly overview?: SkillsOverview;
     readonly getError?: Error;
     readonly updateError?: Error;
+    readonly service?: SkillsBridgeService;
   } = {},
 ) {
   const handlers = new Map<string, EventListener>();
@@ -84,7 +89,7 @@ function createHarness(
   let overview = options.overview ?? baseOverview;
   const getCalls = { count: 0 };
   const updates: SkillsPreferencesUpdate[] = [];
-  const service: SkillsBridgeService = {
+  const stubService: SkillsBridgeService = {
     getOverview() {
       getCalls.count += 1;
       if (options.getError !== undefined) {
@@ -114,6 +119,7 @@ function createHarness(
       return Promise.resolve(overview);
     },
   };
+  const service = options.service ?? stubService;
   const invalidated: SkillPreferences[] = [];
   const presented: SkillPreferences[] = [];
   const bridge = registerSkillsBridge(fakeIpc as unknown as IpcMain, () => window, service, {
@@ -218,6 +224,164 @@ describe('Skills bridge', () => {
       },
     ]);
     expect(result).toEqual(withPreferences(expectedPreferences));
+  });
+
+  it('treats window changes as presentation-only: persists, pushes and skips runtime hooks', async () => {
+    const harness = createHarness();
+    const updateHandler = harness.handler(IPC_CHANNELS.skillsUpdatePreferences);
+
+    const result = await updateHandler(
+      { sender: harness.sender },
+      { type: 'window', window: 'all' },
+    );
+    const expectedPreferences: SkillPreferences = {
+      order: 'skills',
+      window: 'all',
+      disabledSkills: [],
+    };
+    expect(harness.updates).toEqual([{ type: 'window', window: 'all' }]);
+    expect(harness.invalidated).toEqual([]);
+    expect(harness.presented).toEqual([]);
+    expect(harness.sender.sent).toEqual([
+      { channel: IPC_CHANNELS.skillsChanged, payload: withPreferences(expectedPreferences) },
+    ]);
+    expect(result).toEqual(withPreferences(expectedPreferences));
+  });
+
+  it('invalidates the draft runtime and pushes presentation for order and disabled-set changes', async () => {
+    const harness = createHarness();
+    const updateHandler = harness.handler(IPC_CHANNELS.skillsUpdatePreferences);
+
+    const ordered = (await updateHandler(
+      { sender: harness.sender },
+      { type: 'order', order: 'commands' },
+    )) as SkillsOverview | null;
+    expect(ordered?.preferences.order).toBe('commands');
+    expect(harness.invalidated).toEqual([{ order: 'commands', window: '30d', disabledSkills: [] }]);
+    expect(harness.presented).toEqual([{ order: 'commands', window: '30d', disabledSkills: [] }]);
+
+    const disabled = (await updateHandler(
+      { sender: harness.sender },
+      { type: 'disabled-skills', disabledSkills: ['grill', 'notes'] },
+    )) as SkillsOverview | null;
+    expect(disabled?.preferences.disabledSkills).toEqual(['grill', 'notes']);
+    expect(harness.invalidated.at(-1)).toEqual({
+      order: 'commands',
+      window: '30d',
+      disabledSkills: ['grill', 'notes'],
+    });
+    expect(harness.presented.at(-1)).toEqual({
+      order: 'commands',
+      window: '30d',
+      disabledSkills: ['grill', 'notes'],
+    });
+    expect(harness.sender.sent).toHaveLength(2);
+  });
+
+  it('removes a skill name and still pushes presentation when toggled back on', async () => {
+    const harness = createHarness({
+      overview: withPreferences({ order: 'skills', window: '30d', disabledSkills: ['grill'] }),
+    });
+    const updateHandler = harness.handler(IPC_CHANNELS.skillsUpdatePreferences);
+
+    const result = (await updateHandler(
+      { sender: harness.sender },
+      { type: 'toggle', name: 'grill', enabled: true },
+    )) as SkillsOverview | null;
+    expect(result?.preferences.disabledSkills).toEqual([]);
+    expect(harness.invalidated).toEqual([{ order: 'skills', window: '30d', disabledSkills: [] }]);
+    expect(harness.presented).toEqual([{ order: 'skills', window: '30d', disabledSkills: [] }]);
+  });
+
+  it('rejects malformed update payloads without hooks, writes or pushes', async () => {
+    const saved: SkillPreferencesState[] = [];
+    let stored: SkillPreferencesState | null = null;
+    const catalog = createSkillsCatalogService({
+      appState: {
+        getSkillPreferences: () => stored,
+        saveSkillPreferences: (next) => {
+          saved.push(next);
+          stored = next;
+          return true;
+        },
+      },
+      getProjectDirectories: () => [],
+      agentDir: '/agent',
+      loadRoot: (): CatalogResourceLoader => ({
+        reload: () => undefined,
+        getSkills: () => ({ skills: [] }),
+        getPrompts: () => ({ prompts: [] }),
+        getExtensions: () => ({ extensions: [] }),
+      }),
+      builtinCommands: [],
+    });
+    const harness = createHarness({ service: catalog });
+    const updateHandler = harness.handler(IPC_CHANNELS.skillsUpdatePreferences);
+
+    for (const payload of [
+      null,
+      'toggle',
+      {},
+      { type: 'order', order: 'up' },
+      { type: 'window', window: '90d' },
+      { type: 'toggle', name: '', enabled: false },
+      { type: 'toggle', name: 'grill', enabled: 'no' },
+      { type: 'disabled-skills', disabledSkills: ['grill', 4] },
+    ]) {
+      await expect(updateHandler({ sender: harness.sender }, payload)).resolves.toBeNull();
+    }
+
+    expect(saved).toEqual([]);
+    expect(harness.invalidated).toEqual([]);
+    expect(harness.presented).toEqual([]);
+    expect(harness.sender.sent).toEqual([]);
+  });
+
+  it('saves the exact skill preferences immediately before running runtime hooks', async () => {
+    const saved: SkillPreferencesState[] = [];
+    let stored: SkillPreferencesState | null = null;
+    const catalog = createSkillsCatalogService({
+      appState: {
+        getSkillPreferences: () => stored,
+        saveSkillPreferences: (next) => {
+          saved.push(next);
+          stored = next;
+          return true;
+        },
+      },
+      getProjectDirectories: () => [],
+      agentDir: '/agent',
+      loadRoot: (): CatalogResourceLoader => ({
+        reload: () => undefined,
+        getSkills: () => ({ skills: [] }),
+        getPrompts: () => ({ prompts: [] }),
+        getExtensions: () => ({ extensions: [] }),
+      }),
+      builtinCommands: [],
+    });
+    const harness = createHarness({ service: catalog });
+    const updateHandler = harness.handler(IPC_CHANNELS.skillsUpdatePreferences);
+
+    const result = (await updateHandler(
+      { sender: harness.sender },
+      { type: 'toggle', name: 'grill', enabled: false },
+    )) as SkillsOverview | null;
+
+    const expected: SkillPreferencesState = {
+      version: SKILL_PREFERENCES_SECTION_VERSION,
+      order: 'skills',
+      window: '30d',
+      disabledSkills: ['grill'],
+    };
+    expect(saved).toEqual([expected]);
+    expect(result?.preferences).toEqual({
+      order: 'skills',
+      window: '30d',
+      disabledSkills: ['grill'],
+    });
+    expect(harness.invalidated).toEqual([result?.preferences]);
+    expect(harness.presented).toEqual([result?.preferences]);
+    expect(harness.sender.sent).toEqual([{ channel: IPC_CHANNELS.skillsChanged, payload: result }]);
   });
 
   it('fails soft when updating preferences throws', async () => {

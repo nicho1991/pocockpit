@@ -58,8 +58,12 @@ export function registerSkillsBridge(
       }
       try {
         const overview = await service.updatePreferences(update);
-        options.invalidateDraftRuntime?.(overview.preferences);
-        options.pushPresentation?.(overview.preferences);
+        // Window changes only affect Settings counts; order and disabled skills change slash
+        // surfaces and must invalidate cached draft runtimes and update running Sessions live.
+        if (update.type !== 'window') {
+          options.invalidateDraftRuntime?.(overview.preferences);
+          options.pushPresentation?.(overview.preferences);
+        }
         sendChanged(overview);
         return overview;
       } catch (error) {

@@ -188,6 +188,22 @@ _Avoid_: workspace health, computer health
 The **Settings** tab showing the **Footprint** grouped into App data, Sandboxes, Temp & agent scratch, and Repos, with a Refresh action and cleanup actions for stale or orphan items.
 _Avoid_: health tab, storage tab, cleanup tab
 
+**Skill**:
+A reusable instruction file that pi discovers from user-level skill directories and the skill roots of **Project Directories**, listed in **Settings** and offered to new **Draft Sessions** and **Sessions** unless turned off.
+_Avoid_: plugin, prompt template, tool
+
+**Command**:
+A non-skill slash action offered by pi, an extension, or a prompt template; listed read-only in **Settings** and offered in both slash surfaces.
+_Avoid_: action, macro, alias
+
+**Disabled Skill**:
+A **Skill** turned off globally by name in **Settings**; hidden from new **Draft Sessions**, new **Sessions**, the skills offered to the agent, and both slash surfaces, while already-running **Sessions** keep the skills they loaded.
+_Avoid_: hidden skill, muted skill, banned skill
+
+**Skill Invocation**:
+One explicit `/skill:<name>` use or agent `read` of a **Skill**'s `SKILL.md` in a Pocockpit catalog **Session**, counted once per turn and shown only in **Settings**.
+_Avoid_: skill use, skill run, skill hit
+
 **Harness**:
 The KDE Sandbox host toolset (`tools/kde-sandbox/kde-harness`) that starts, stops, and inspects **Sandboxes**.
 _Avoid_: kde-sandbox, session runner

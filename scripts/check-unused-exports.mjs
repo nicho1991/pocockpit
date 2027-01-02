@@ -8,7 +8,7 @@ const SRC_DIR = join(ROOT, 'src');
 
 // Exports with no `src/` consumer on purpose: the allowlist reason states the test or dynamic entry.
 const SKILLS_SLICE_A_REASON =
-  'Skills domain API (issue #181); consumed by the Settings, Draft, Terminal and runtime wiring slices';
+  'Skills domain API (issue #181); pure helper covered by tests, no src/ consumer yet';
 const ALLOWLIST = new Map([
   [
     'src/main/sandbox-child-extension.ts:default',

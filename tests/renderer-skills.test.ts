@@ -229,6 +229,42 @@ describe('Settings and renderer Skills wiring', () => {
     expect(apply).toContain('void update.then(reconcileSkillsOverview');
   });
 
+  it('applies live updates to Settings and the Draft menu and rolls back on failed updates', () => {
+    const changed = functionBody(rendererSource, 'applySkillsChanged');
+    expect(changed).toContain('skillsOverview = overview;');
+    expect(changed).toContain('renderSettingsPaneDom();');
+    expect(changed).toContain('updateSlashMenu();');
+    expect(changed).toContain('refreshDraftCommandsForSkills();');
+
+    const reconcile = functionBody(rendererSource, 'reconcileSkillsOverview');
+    expect(reconcile).toContain('skillsOverview = overview;');
+    expect(reconcile).toContain('renderSettingsPaneDom();');
+    expect(reconcile).toContain('updateSlashMenu();');
+    expect(reconcile).toContain('refreshDraftCommandsForSkills();');
+
+    const refresh = functionBody(rendererSource, 'refreshSkillsOverview');
+    expect(refresh).toContain('refreshDraftCommandsForSkills();');
+
+    const toggle = functionBody(rendererSource, 'toggleSkill');
+    expect(toggle).toContain('refreshDraftCommandsForSkills();');
+    expect(toggle).not.toContain('confirm');
+    expect(toggle).not.toContain('dialog');
+    expect(toggle).not.toContain('modal');
+
+    const apply = functionBody(rendererSource, 'applySkillsUpdate');
+    expect(apply).toContain('refreshSkillsOverview()');
+  });
+
+  it('dims disabled rows, shows their switch off, and keeps preference changes modal-free', () => {
+    const row = functionBody(skillsPageSource, 'buildSkillRow');
+    expect(row).toContain("`dense-row skill-row${row.off ? ' is-off' : ''}`");
+    expect(row).toContain("`switch${row.off ? '' : ' is-on'}`");
+    expect(row).toContain("toggle.setAttribute('aria-checked', String(!row.off));");
+    expect(row).toContain('actions.toggleSkill(row.name, row.off);');
+    expect(skillsPageSource).not.toMatch(/dialog|modal|aria-modal|backdrop/iu);
+    expect(rendererSource).not.toContain('window.confirm');
+  });
+
   it('subscribes to live skillsChanged pushes and updates counts in place', () => {
     expect(rendererSource).toContain('window.pocockpit.onSkillsChanged(applySkillsChanged);');
     const changed = functionBody(rendererSource, 'applySkillsChanged');

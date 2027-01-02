@@ -351,7 +351,7 @@ export function resolveDraftSendPrompt(input: DraftSendPromptInput): DraftSendPr
   return { prompt: completeDraftCommand(input.prompt, chosen).trim(), completed: true };
 }
 
-export type DraftPreparationChange = 'input' | 'directory';
+export type DraftPreparationChange = 'input' | 'directory' | 'skills';
 export type DraftPreparationAction = 'none' | 'prepare' | 'cancel';
 
 export interface DraftPreparationContext {
@@ -367,6 +367,9 @@ export function resolveDraftPreparation(
 ): DraftPreparationAction {
   const slashActive =
     context.directory !== null && detectSlashCommandQuery(context.prompt) !== null;
+  if (change === 'skills') {
+    return slashActive ? 'prepare' : 'none';
+  }
   if (slashActive) {
     return context.preparedDirectory === context.directory ? 'none' : 'prepare';
   }
