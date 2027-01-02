@@ -1,5 +1,6 @@
 import type {
   AgentToolResult,
+  CustomMessageEntryDraft,
   ExtensionAPI,
   ExtensionFactory,
   ToolDefinition,
@@ -59,7 +60,11 @@ interface ConversationExtensionOptions {
     input: QuestionnaireInput,
     signal?: AbortSignal,
   ) => Promise<QuestionnaireRecord>;
+  readonly onTalkDelivered?: () => void;
 }
+
+const SILENT_TURN_REMINDER_TYPE = 'conversation-silent-turn-reminder';
+const SILENT_TURN_REMINDER_TEXT = `Pocockpit check before you finish: you have not used the ${TALK_TOOL_NAME} tool in this run, so the human has received nothing in the Conversation; ordinary assistant text is never mirrored there. Call ${TALK_TOOL_NAME} with mode "message" now to send the closing Conversation Message, or ${TALK_TOOL_NAME} with mode "questionnaire" if you are blocked on Questions. Do not end the turn with ordinary assistant text alone.`;
 
 type TalkResultDetails =
   | { readonly mode: 'message'; readonly text: string }
@@ -169,6 +174,7 @@ export function createTalkTool(
             isError: true,
           };
         }
+        options.onTalkDelivered?.();
         return {
           content: [{ type: 'text', text: TALK_MESSAGE_RESULT_TEXT }],
           details: { mode: 'message', text },
@@ -190,6 +196,7 @@ export function createTalkTool(
           isError: true,
         };
       }
+      options.onTalkDelivered?.();
       return {
         content: [{ type: 'text', text: questionnaireResultText(record) }],
         details: { mode: 'questionnaire', record },
@@ -219,6 +226,40 @@ export function createConversationExtension(
   options: ConversationExtensionOptions,
 ): ExtensionFactory {
   return function talkExtension(pi: ExtensionAPI): void {
-    pi.registerTool(createTalkTool(options));
+    let talkDelivered = false;
+    let reminded = false;
+    const resetRun = (): void => {
+      talkDelivered = false;
+      reminded = false;
+    };
+
+    pi.registerTool(
+      createTalkTool({
+        ...options,
+        onTalkDelivered: () => {
+          options.onTalkDelivered?.();
+          talkDelivered = true;
+        },
+      }),
+    );
+    pi.on('before_agent_start', () => {
+      resetRun();
+    });
+    pi.on('agent_settled', () => {
+      resetRun();
+    });
+    pi.on('agent_before_settle', (event) => {
+      if (event.outcome !== 'completed' || talkDelivered || reminded) {
+        return;
+      }
+      reminded = true;
+      const reminder: CustomMessageEntryDraft = {
+        type: 'custom_message',
+        customType: SILENT_TURN_REMINDER_TYPE,
+        content: SILENT_TURN_REMINDER_TEXT,
+        display: false,
+      };
+      return { continue: true, entries: [...event.entries, reminder] };
+    });
   };
 }

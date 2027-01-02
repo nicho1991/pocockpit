@@ -7,6 +7,8 @@ export interface FakeExtensionApi {
   readonly handlers: ReadonlyMap<string, readonly ((event: unknown, ctx: unknown) => unknown)[]>;
   startHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
   beforeAgentStartHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
+  agentBeforeSettleHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
+  agentSettledHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
   shutdownHandler: ((event: unknown, ctx: unknown) => unknown) | undefined;
   readonly api: ExtensionAPI;
 }
@@ -23,6 +25,8 @@ export function createFakeExtensionApi(): FakeExtensionApi {
     handlers,
     startHandler: undefined,
     beforeAgentStartHandler: undefined,
+    agentBeforeSettleHandler: undefined,
+    agentSettledHandler: undefined,
     shutdownHandler: undefined,
     api: {
       registerTool: (tool: ToolDefinition) => {
@@ -43,6 +47,12 @@ export function createFakeExtensionApi(): FakeExtensionApi {
         }
         if (event === 'before_agent_start') {
           fake.beforeAgentStartHandler = handler;
+        }
+        if (event === 'agent_before_settle') {
+          fake.agentBeforeSettleHandler = handler;
+        }
+        if (event === 'agent_settled') {
+          fake.agentSettledHandler = handler;
         }
         if (event === 'session_shutdown') {
           fake.shutdownHandler = handler;
