@@ -1606,6 +1606,8 @@ export function createSessionManager(options: SessionManagerOptions): SessionMan
           title: deriveSessionTitle({ firstMessage: prompt }),
           modifiedAt: now().toISOString(),
         });
+        conversations.appendMessage(sessionId, { kind: 'humanMessage', text: prompt });
+        void refreshLegacy(sessionId);
         if (request.draftId !== undefined && request.draftId !== null) {
           promoteDraftSandbox(request.draftId, sessionId);
         }
