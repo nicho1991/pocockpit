@@ -1,0 +1,1067 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Draft Suggestion prototype · Pocockpit</title>
+<style>
+:root {
+  --app-bg:#12141a; --surface:#171a21; --surface-2:#1b1f27; --titlebar:#181b22;
+  --border:#2a2f3a; --border-strong:#3a4150; --text:#e6e9ef; --muted:#9aa3b2;
+  --accent:#3daee9; --accent-hover:#61c0f0; --accent-fg:#07131b;
+  --selected:rgba(61,174,233,.16); --hover:rgba(255,255,255,.06);
+  --green:#98c379; --amber:#e5c07b; --red:#e06c75;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace;
+  --accent-tint:rgba(61,174,233,.12); --accent-border:rgba(61,174,233,.40);
+  --muted-tint:rgba(154,163,178,.10); --muted-border:rgba(154,163,178,.35);
+  --code-bg:rgba(255,255,255,.07); --code-border:rgba(255,255,255,.10);
+  --human-bg:rgba(61,174,233,.13); --human-border:rgba(61,174,233,.28);
+  --dock-shadow:0 6px 18px rgba(0,0,0,.45);
+}
+html[data-theme="light"] {
+  --app-bg:#f6f7f9; --surface:#ffffff; --surface-2:#eef1f5; --titlebar:#e9ecf1;
+  --border:#c7ccd6; --border-strong:#aeb5c2; --text:#1d232c; --muted:#5c6573;
+  --accent:#1d74b8; --accent-hover:#175f96; --accent-fg:#ffffff;
+  --selected:rgba(29,116,184,.12); --hover:rgba(0,0,0,.05);
+  --green:#2e7d32; --amber:#8a6100; --red:#b3261e;
+  --accent-tint:rgba(29,116,184,.10); --accent-border:rgba(29,116,184,.35);
+  --muted-tint:rgba(92,101,115,.09); --muted-border:rgba(92,101,115,.30);
+  --code-bg:rgba(0,0,0,.05); --code-border:rgba(0,0,0,.10);
+  --human-bg:rgba(29,116,184,.10); --human-border:rgba(29,116,184,.22);
+  --dock-shadow:0 6px 18px rgba(0,0,0,.20);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--app-bg);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+button, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.app { height: calc(100vh - 44px); display: flex; flex-direction: column; min-height: 0; }
+
+.titlebar {
+  flex: 0 0 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
+.brand-mark {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.brand-name { font-size: 12.5px; font-weight: 600; letter-spacing: .01em; }
+.titlebar-context {
+  flex: 1;
+  padding: 0 12px;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titlebar-side { font-size: 11px; color: var(--muted); white-space: nowrap; }
+
+.workspace { flex: 1; display: flex; min-height: 0; }
+
+.rail {
+  flex: 0 0 56px;
+  width: 56px;
+  padding: 8px 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.rail-btn {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+}
+.rail-btn:hover { color: var(--text); background: var(--hover); }
+.rail-btn.active { color: var(--accent); background: var(--selected); border-color: var(--accent-border); }
+.rail-spacer { flex: 1; }
+
+.sidebar {
+  flex: 0 0 240px;
+  width: 240px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding-bottom: 8px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.sidebar-count { font-weight: 600; letter-spacing: .02em; }
+.session-list { display: flex; flex-direction: column; gap: 2px; padding: 0 8px; }
+.session-row { padding: 7px 8px; border: 1px solid transparent; border-radius: 6px; }
+.session-row.active { background: var(--selected); border-color: var(--accent-border); }
+.session-row-top { display: flex; align-items: center; gap: 6px; }
+.session-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-row:not(.active) .session-title { color: var(--muted); }
+.session-meta {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dot { flex: 0 0 auto; width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); }
+.dot.green { background: var(--green); }
+.dot.amber { background: var(--amber); }
+
+.main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--app-bg);
+}
+
+.session-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.session-heading { flex: 1; min-width: 0; }
+.session-title-lg {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-sub code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text);
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.status-pill {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.status-pill.is-active .status-dot { background: var(--green); }
+.status-pill.is-draft { color: var(--amber); }
+.status-pill.is-draft .status-dot { background: var(--amber); }
+.status-pill.is-sent { color: var(--green); }
+.status-pill.is-sent .status-dot { background: var(--green); }
+
+.tab-strip {
+  flex: 0 0 36px;
+  height: 36px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 18px;
+  background: var(--app-bg);
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--muted);
+  cursor: default;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+
+.thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 24px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.msg { display: flex; flex-direction: column; min-width: 0; max-width: 720px; }
+.msg.agent { align-self: flex-start; align-items: flex-start; width: 100%; }
+.msg.human { align-self: flex-end; align-items: flex-end; }
+.msg-meta { display: flex; align-items: center; gap: 6px; height: 12px; margin-bottom: 4px; padding: 0 2px; }
+.msg.human .msg-meta { justify-content: flex-end; }
+.role-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1;
+}
+.msg-time { font-size: 10.5px; color: var(--muted); line-height: 1; font-variant-numeric: tabular-nums; }
+.bubble {
+  max-width: 100%;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.msg.agent .bubble { width: fit-content; }
+.msg.human .bubble { background: var(--human-bg); border-color: var(--human-border); }
+.bubble p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--hover); }
+.btn-copy { color: var(--muted); border-color: var(--border); }
+.btn-copy:hover { color: var(--text); border-color: var(--border-strong); }
+.btn-copy.copied { color: var(--green); border-color: var(--green); }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+  font-weight: 600;
+}
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary[disabled] { opacity: .45; cursor: default; }
+.btn-primary[disabled]:hover { background: var(--accent); border-color: var(--accent); }
+
+.code-strip {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Variant A: inline action row inside the message body */
+.suggestion-inline { margin-top: 10px; }
+.action-row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.action-row .btn-primary { margin-left: auto; }
+
+/* Variant B: attached action card docked under the message bubble */
+.suggestion-card {
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+}
+.card-label {
+  margin-bottom: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  line-height: 1;
+}
+.card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+
+/* Variant C: snippet panel with toolbar actions on its rail */
+.snippet-panel {
+  width: 100%;
+  margin-top: 10px;
+  display: flex;
+  align-items: stretch;
+  overflow: hidden;
+  background: var(--code-bg);
+  border: 1px solid var(--accent-border);
+  border-left: 3px solid var(--accent);
+  border-radius: 8px;
+}
+.snippet-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  padding: 10px 12px;
+}
+.snippet-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.snippet-rail {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px;
+  border-left: 1px solid var(--accent-border);
+  background: var(--accent-tint);
+}
+.snippet-rail .btn { height: 24px; padding: 0 9px; font-size: 11.5px; }
+
+/* Draft view */
+.provenance-bar { flex: 0 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.back-link {
+  appearance: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+.back-link:hover { color: var(--accent-hover); text-decoration: underline; }
+.provenance-from {
+  padding-left: 12px;
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+.provenance-from strong { color: var(--text); font-weight: 500; }
+.draft-thread { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; }
+.draft-empty { margin: auto; color: var(--muted); font-size: 12px; }
+
+.composer {
+  flex: 0 0 auto;
+  padding: 8px 24px 10px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+}
+.composer-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.composer-box:focus-within { border-color: var(--accent-border); }
+.composer-input {
+  display: block;
+  width: 100%;
+  height: 40px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+.composer-input::placeholder { color: var(--muted); }
+.composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.composer-hint { font-size: 11px; color: var(--muted); }
+.composer-foot .btn { height: 26px; padding: 0 12px; }
+
+/* Prototype dock */
+.dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 14px;
+  background: var(--titlebar);
+  border-top: 1px solid var(--border-strong);
+  box-shadow: 0 -6px 18px rgba(0,0,0,.35);
+}
+html[data-theme="light"] .dock { box-shadow: 0 -6px 18px rgba(0,0,0,.12); }
+.dock-note { font-size: 11px; color: var(--muted); letter-spacing: .02em; white-space: nowrap; }
+.variant-pill {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--dock-shadow);
+}
+.pill-arrow {
+  width: 26px;
+  height: 24px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1;
+}
+.pill-arrow:hover { background: var(--hover); }
+.variant-label {
+  min-width: 186px;
+  padding: 0 4px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.dock-toggles { display: flex; align-items: center; gap: 6px; }
+.dock-btn {
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.dock-btn:hover { border-color: var(--border-strong); background: var(--hover); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span class="brand-name">Pocockpit</span>
+    </div>
+    <div class="titlebar-context">handoff conversation button</div>
+    <div class="titlebar-side">Local</div>
+  </header>
+  <div class="workspace">
+    <nav class="rail" aria-label="Primary">
+      <button type="button" class="rail-btn active" aria-label="Sessions" title="Sessions">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h13a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" aria-label="Projects" title="Projects">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" aria-label="Questionnaires" title="Questionnaires">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12"/><path d="M4 6h.01M4 12h.01M4 18h.01" stroke-width="2.6"/></svg>
+      </button>
+      <span class="rail-spacer"></span>
+      <button type="button" class="rail-btn" aria-label="Settings" title="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.55 1z"/></svg>
+      </button>
+    </nav>
+    <aside class="sidebar" aria-label="Sessions">
+      <div class="sidebar-head"><span>Sessions</span><span class="sidebar-count">4</span></div>
+      <div class="session-list">
+        <div class="session-row active" aria-current="true">
+          <div class="session-row-top">
+            <span class="session-title">Handoff conversation button</span>
+            <span class="dot green" aria-hidden="true"></span>
+          </div>
+          <div class="session-meta">feat/indigo-perth-walrus · now</div>
+        </div>
+        <div class="session-row">
+          <div class="session-row-top">
+            <span class="session-title">Questionnaire card polish</span>
+            <span class="dot amber" aria-hidden="true"></span>
+          </div>
+          <div class="session-meta">questionnaire-card-polish · 2h</div>
+        </div>
+        <div class="session-row">
+          <div class="session-row-top">
+            <span class="session-title">Sandbox terminal smoke</span>
+            <span class="dot" aria-hidden="true"></span>
+          </div>
+          <div class="session-meta">fix/sandbox-pty · 1d</div>
+        </div>
+        <div class="session-row">
+          <div class="session-row-top">
+            <span class="session-title">Retro summary layout</span>
+            <span class="dot" aria-hidden="true"></span>
+          </div>
+          <div class="session-meta">retro-summary-layout · 2d</div>
+        </div>
+      </div>
+    </aside>
+    <main class="main" id="main"></main>
+  </div>
+</div>
+
+<footer class="dock" aria-label="Prototype controls">
+  <span class="dock-note">Prototype · fake data</span>
+  <div class="variant-pill" role="group" aria-label="Variant switcher">
+    <button type="button" id="prevVariant" class="pill-arrow" aria-label="Previous variant">←</button>
+    <span id="variantLabel" class="variant-label" aria-live="polite">A · Inline action row</span>
+    <button type="button" id="nextVariant" class="pill-arrow" aria-label="Next variant">→</button>
+  </div>
+  <div class="dock-toggles">
+    <button type="button" id="themeToggle" class="dock-btn">Theme: Dark</button>
+    <button type="button" id="contextToggle" class="dock-btn">Draft context: Project</button>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var SNIPPET = '/prototype, read /home/nicholas/.pi/agent/handoffs/pocockpit-handoff-draft-suggestion.md';
+  var WORKING_DIR = '/home/nicholas/workspace';
+
+  var VARIANTS = {
+    a: { name: 'A · Inline action row' },
+    b: { name: 'B · Attached action card' },
+    c: { name: 'C · Snippet toolbar / action rail' }
+  };
+  var ORDER = ['a', 'b', 'c'];
+
+  var CONVERSATION = {
+    title: 'Handoff conversation button',
+    project: 'handoff conversation button',
+    branch: 'feat/indigo-perth-walrus',
+    messages: [
+      {
+        role: 'human',
+        time: '10:42',
+        text: "What's next for the Draft Suggestion button?"
+      },
+      {
+        role: 'agent',
+        time: '10:43',
+        text: "Draft Suggestion is one affordance per agent message: a Start Draft Session button with the raw prompt visible and copyable. Each message has at most one, and clicking it opens a fresh Draft Session with the prompt pre-filled and editable. Nothing sends until Send.",
+        suggestion: SNIPPET
+      },
+      {
+        role: 'human',
+        time: '10:45',
+        text: "So it works on any agent message, not just handoffs?"
+      },
+      {
+        role: 'agent',
+        time: '10:46',
+        text: "Correct. It is generic to any agent message, and the Draft Session targets the same Project — or the Working Directory when the Session is ungrouped."
+      }
+    ]
+  };
+
+  var mainEl = document.getElementById('main');
+  var variantLabel = document.getElementById('variantLabel');
+  var prevBtn = document.getElementById('prevVariant');
+  var nextBtn = document.getElementById('nextVariant');
+  var themeToggle = document.getElementById('themeToggle');
+  var contextToggle = document.getElementById('contextToggle');
+
+  var params = new URLSearchParams(location.search);
+  var requestedVariant = (params.get('variant') || '').toLowerCase();
+
+  var state = {
+    variant: ORDER.indexOf(requestedVariant) !== -1 ? requestedVariant : 'a',
+    theme: params.get('theme') === 'light' ? 'light' : 'dark',
+    context: params.get('context') === 'ungrouped' ? 'ungrouped' : 'project',
+    view: 'conversation',
+    draftSent: false
+  };
+
+  var draftSubEl = null;
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = text;
+    return node;
+  }
+
+  function syncUrl() {
+    var next = new URLSearchParams();
+    next.set('variant', state.variant);
+    if (state.theme === 'light') next.set('theme', 'light');
+    if (state.context === 'ungrouped') next.set('context', 'ungrouped');
+    try {
+      history.replaceState(null, '', location.pathname + '?' + next.toString() + location.hash);
+    } catch (err) {
+      /* history updates are unavailable on some origins; prototype still works */
+    }
+  }
+
+  function applyTheme() {
+    document.documentElement.setAttribute('data-theme', state.theme);
+  }
+
+  function updateDock() {
+    variantLabel.textContent = VARIANTS[state.variant].name;
+    themeToggle.textContent = 'Theme: ' + (state.theme === 'dark' ? 'Dark' : 'Light');
+    contextToggle.textContent = 'Draft context: ' + (state.context === 'project' ? 'Project' : 'Ungrouped');
+  }
+
+  function draftSubText() {
+    if (state.context === 'project') return CONVERSATION.project + ' · Project';
+    return 'Ungrouped · Working Directory · ' + WORKING_DIR;
+  }
+
+  function currentTime() {
+    var d = new Date();
+    return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  }
+
+  function copyText(text, btn, label) {
+    function showCopied() {
+      label.textContent = 'Copied';
+      btn.classList.add('copied');
+      if (btn._copyTimer) clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(function () {
+        label.textContent = 'Copy';
+        btn.classList.remove('copied');
+      }, 1400);
+    }
+
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try {
+        ok = document.execCommand('copy');
+      } catch (err) {
+        ok = false;
+      }
+      ta.remove();
+      if (ok) showCopied();
+    }
+
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(showCopied, fallback);
+        return;
+      }
+    } catch (err) {
+      /* fall through to execCommand fallback */
+    }
+    fallback();
+  }
+
+  function makeCopyButton(text) {
+    var btn = el('button', 'btn btn-copy');
+    btn.type = 'button';
+    var label = el('span', null, 'Copy');
+    btn.appendChild(label);
+    btn.addEventListener('click', function () {
+      copyText(text, btn, label);
+    });
+    return btn;
+  }
+
+  function makeStartButton() {
+    var btn = el('button', 'btn btn-primary', 'Start Draft Session');
+    btn.type = 'button';
+    btn.addEventListener('click', openDraft);
+    return btn;
+  }
+
+  function createSuggestion(snippet, variant) {
+    if (variant === 'a') {
+      var inline = el('div', 'suggestion-inline');
+      inline.appendChild(el('div', 'code-strip', snippet));
+      var row = el('div', 'action-row');
+      row.appendChild(makeCopyButton(snippet));
+      row.appendChild(makeStartButton());
+      inline.appendChild(row);
+      return inline;
+    }
+
+    if (variant === 'b') {
+      var card = el('section', 'suggestion-card');
+      card.setAttribute('aria-label', 'Draft suggestion');
+      card.appendChild(el('div', 'card-label', 'DRAFT SUGGESTION'));
+      card.appendChild(el('div', 'code-strip', snippet));
+      var footer = el('div', 'card-footer');
+      footer.appendChild(makeCopyButton(snippet));
+      footer.appendChild(makeStartButton());
+      card.appendChild(footer);
+      return card;
+    }
+
+    var panel = el('section', 'snippet-panel');
+    panel.setAttribute('aria-label', 'Suggested draft prompt');
+    var textBox = el('div', 'snippet-text');
+    textBox.appendChild(el('span', 'snippet-code', snippet));
+    var rail = el('div', 'snippet-rail');
+    rail.appendChild(makeStartButton());
+    rail.appendChild(makeCopyButton(snippet));
+    panel.appendChild(textBox);
+    panel.appendChild(rail);
+    return panel;
+  }
+
+  function renderMessage(msg, variant) {
+    var isAgent = msg.role === 'agent';
+    var wrap = el('div', 'msg ' + (isAgent ? 'agent' : 'human'));
+    var meta = el('div', 'msg-meta');
+    meta.appendChild(el('span', 'role-label', isAgent ? 'AGENT' : 'YOU'));
+    meta.appendChild(el('span', 'msg-time', msg.time));
+    var bubble = el('div', 'bubble');
+    bubble.appendChild(el('p', null, msg.text));
+    wrap.appendChild(meta);
+    wrap.appendChild(bubble);
+
+    if (msg.suggestion) {
+      var affordance = createSuggestion(msg.suggestion, variant);
+      if (variant === 'b') wrap.appendChild(affordance);
+      else bubble.appendChild(affordance);
+    }
+    return wrap;
+  }
+
+  function createSessionHeader(opts) {
+    var header = el('header', 'session-header');
+    var heading = el('div', 'session-heading');
+    var title = el('div', 'session-title-lg', opts.title);
+    var sub = el('div', 'session-sub');
+    heading.appendChild(title);
+    heading.appendChild(sub);
+
+    var status = el('span', 'status-pill ' + opts.statusClass);
+    var dot = el('span', 'status-dot');
+    var statusLabel = el('span', 'status-text', opts.statusLabel);
+    status.appendChild(dot);
+    status.appendChild(statusLabel);
+
+    header.appendChild(heading);
+    header.appendChild(status);
+    return { header: header, title: title, sub: sub, status: status, statusLabel: statusLabel };
+  }
+
+  function createTabStrip() {
+    var strip = el('div', 'tab-strip');
+    strip.setAttribute('role', 'tablist');
+    ['Project', 'Conversation', 'Questions', 'Artifacts', 'Sandboxes', 'Terminal'].forEach(function (name) {
+      var active = name === 'Conversation';
+      var tab = el('button', 'tab' + (active ? ' active' : ''), name);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
+      strip.appendChild(tab);
+    });
+    return strip;
+  }
+
+  function createComposer(opts) {
+    var wrap = el('div', 'composer');
+    var box = el('div', 'composer-box');
+    var input = document.createElement('textarea');
+    input.className = 'composer-input';
+    input.rows = 2;
+    input.spellcheck = false;
+    input.placeholder = opts.placeholder || '';
+    input.setAttribute('aria-label', opts.ariaLabel || 'Message');
+    if (opts.initialValue) input.value = opts.initialValue;
+
+    var foot = el('div', 'composer-foot');
+    var hint = el('span', 'composer-hint', 'Enter sends · Shift+Enter for a new line');
+    var send = el('button', 'btn btn-primary', 'Send');
+    send.type = 'button';
+    foot.appendChild(hint);
+    foot.appendChild(send);
+
+    box.appendChild(input);
+    box.appendChild(foot);
+    wrap.appendChild(box);
+    return { wrap: wrap, box: box, input: input, send: send };
+  }
+
+  function renderConversationView() {
+    draftSubEl = null;
+    var header = createSessionHeader({
+      title: CONVERSATION.title,
+      statusClass: 'is-active',
+      statusLabel: 'Active'
+    });
+    header.sub.appendChild(el('span', null, CONVERSATION.project + ' · '));
+    header.sub.appendChild(el('code', null, CONVERSATION.branch));
+
+    var tabs = createTabStrip();
+    var thread = el('div', 'thread');
+    thread.setAttribute('role', 'log');
+    thread.setAttribute('aria-label', 'Conversation');
+    CONVERSATION.messages.forEach(function (msg) {
+      thread.appendChild(renderMessage(msg, state.variant));
+    });
+
+    var composer = createComposer({
+      placeholder: 'Describe what should happen next…',
+      ariaLabel: 'Message to ' + CONVERSATION.title
+    });
+
+    mainEl.appendChild(header.header);
+    mainEl.appendChild(tabs);
+    mainEl.appendChild(thread);
+    mainEl.appendChild(composer.wrap);
+    thread.scrollTop = thread.scrollHeight;
+  }
+
+  function createDraftMessage(text, time) {
+    var wrap = el('div', 'msg human');
+    var meta = el('div', 'msg-meta');
+    meta.appendChild(el('span', 'role-label', 'YOU'));
+    meta.appendChild(el('span', 'msg-time', time));
+    var bubble = el('div', 'bubble');
+    bubble.appendChild(el('p', null, text));
+    wrap.appendChild(meta);
+    wrap.appendChild(bubble);
+    return wrap;
+  }
+
+  function renderDraftView() {
+    var header = createSessionHeader({
+      title: state.draftSent ? 'Draft Session · sent' : 'Draft Session',
+      statusClass: state.draftSent ? 'is-sent' : 'is-draft',
+      statusLabel: state.draftSent ? 'Sent' : 'Draft'
+    });
+    header.sub.textContent = draftSubText();
+    draftSubEl = header.sub;
+
+    var tabs = createTabStrip();
+    var thread = el('div', 'thread');
+    thread.setAttribute('role', 'log');
+    thread.setAttribute('aria-label', 'Draft session conversation');
+
+    var provenance = el('div', 'provenance-bar');
+    var back = el('button', 'back-link', '← Back to conversation');
+    back.type = 'button';
+    back.addEventListener('click', closeDraft);
+    var from = el('span', 'provenance-from');
+    from.appendChild(el('span', null, 'From: '));
+    from.appendChild(el('strong', null, CONVERSATION.title));
+    provenance.appendChild(back);
+    provenance.appendChild(from);
+    thread.appendChild(provenance);
+
+    var draftThread = el('div', 'draft-thread');
+    var empty = el('div', 'draft-empty', 'Nothing has been sent yet.');
+    draftThread.appendChild(empty);
+    thread.appendChild(draftThread);
+
+    var composer = createComposer({
+      placeholder: 'Describe what should happen next…',
+      initialValue: SNIPPET,
+      ariaLabel: 'Draft session message'
+    });
+    composer.send.disabled = false;
+
+    function handleSend() {
+      var text = composer.input.value;
+      if (!text.trim()) return;
+      if (empty.parentNode) empty.remove();
+      draftThread.appendChild(createDraftMessage(text, currentTime()));
+      composer.input.value = '';
+      composer.send.disabled = true;
+      if (!state.draftSent) {
+        state.draftSent = true;
+        header.title.textContent = 'Draft Session · sent';
+        header.statusLabel.textContent = 'Sent';
+        header.status.className = 'status-pill is-sent';
+      }
+      thread.scrollTop = thread.scrollHeight;
+      composer.input.focus({ preventScroll: true });
+    }
+
+    composer.input.addEventListener('input', function () {
+      composer.send.disabled = composer.input.value.trim() === '';
+    });
+    composer.input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        handleSend();
+      }
+    });
+    composer.send.addEventListener('click', handleSend);
+
+    mainEl.appendChild(header.header);
+    mainEl.appendChild(tabs);
+    mainEl.appendChild(thread);
+    mainEl.appendChild(composer.wrap);
+
+    composer.input.focus({ preventScroll: true });
+    var end = composer.input.value.length;
+    composer.input.setSelectionRange(end, end);
+  }
+
+  function renderMain() {
+    mainEl.textContent = '';
+    draftSubEl = null;
+    if (state.view === 'draft') renderDraftView();
+    else renderConversationView();
+  }
+
+  function openDraft() {
+    state.view = 'draft';
+    state.draftSent = false;
+    renderMain();
+  }
+
+  function closeDraft() {
+    state.view = 'conversation';
+    state.draftSent = false;
+    renderMain();
+  }
+
+  function setVariant(nextKey) {
+    if (ORDER.indexOf(nextKey) === -1) nextKey = 'a';
+    state.variant = nextKey;
+    updateDock();
+    syncUrl();
+    if (state.view === 'conversation') renderMain();
+  }
+
+  function cycleVariant(direction) {
+    var index = ORDER.indexOf(state.variant);
+    setVariant(ORDER[(index + direction + ORDER.length) % ORDER.length]);
+  }
+
+  function isEditableTarget(node) {
+    if (!node || node.nodeType !== 1) return false;
+    var tag = node.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    if (node.isContentEditable) return true;
+    return false;
+  }
+
+  document.addEventListener('keydown', function (event) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (isEditableTarget(document.activeElement)) return;
+    event.preventDefault();
+    cycleVariant(event.key === 'ArrowRight' ? 1 : -1);
+  });
+
+  prevBtn.addEventListener('click', function () { cycleVariant(-1); });
+  nextBtn.addEventListener('click', function () { cycleVariant(1); });
+  themeToggle.addEventListener('click', function () {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+    updateDock();
+    syncUrl();
+  });
+  contextToggle.addEventListener('click', function () {
+    state.context = state.context === 'project' ? 'ungrouped' : 'project';
+    updateDock();
+    if (state.view === 'draft' && draftSubEl) draftSubEl.textContent = draftSubText();
+    syncUrl();
+  });
+
+  applyTheme();
+  updateDock();
+  renderMain();
+  syncUrl();
+})();
+</script>
+</body>
+</html>
