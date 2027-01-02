@@ -7,10 +7,12 @@ import {
   formatResolvedQuestionnaireLine,
 } from '../shared/conversation';
 import type {
+  AgentMessageEntry,
   ConversationMeter,
   ConversationMeterText,
   ConversationSnapshot,
   ConversationSnapshotEntry,
+  HumanMessageEntry,
   PendingRetro,
 } from '../shared/conversation';
 import type { PendingQuestionnaire } from '../shared/questionnaire';
@@ -23,6 +25,8 @@ import {
 import type { DraftCommand } from '../shared/draft-command';
 import { queuedMessageCount, queueEntries } from '../shared/queue';
 import type { QueuedMessageTarget, SessionQueueState } from '../shared/queue';
+import { formattedBlocksForEntry } from '../shared/formatted-conversation';
+import type { FormattedBlock } from '../shared/formatted-conversation';
 
 export type ConversationStateKind = 'empty' | 'idle' | 'working' | 'questionnaire' | 'retro';
 
@@ -47,9 +51,11 @@ export interface ConversationViewItem {
   readonly id: string;
   readonly kind: ConversationViewItemKind;
   readonly label: string | null;
+  readonly ariaLabel: string | null;
   readonly header: string | null;
   readonly text: string;
   readonly timestamp: string | null;
+  readonly blocks: readonly FormattedBlock[] | null;
   readonly queued?: boolean;
   readonly meta?: string;
   readonly questions?: readonly string[];
@@ -81,6 +87,7 @@ export interface ConversationComposerModel {
   readonly mode: ConversationComposerMode;
   readonly value: string;
   readonly slashMenu: ConversationSlashMenuModel | null;
+  readonly disabled?: boolean;
 }
 
 export interface ConversationQueueModel {
@@ -110,6 +117,7 @@ export interface ConversationViewModelInput {
   readonly generating?: boolean | undefined;
   readonly queue?: SessionQueueState | undefined;
   readonly steeringSent?: boolean | undefined;
+  readonly booting?: boolean | undefined;
   readonly composerDraft?: string | undefined;
   readonly slashMenu?: ConversationSlashMenuModel | null | undefined;
 }
@@ -122,10 +130,12 @@ function pendingQuestionnaireItem(pending: PendingQuestionnaire): ConversationVi
     id: pending.id,
     kind: 'pendingQuestionnaire',
     label: null,
+    ariaLabel: null,
     header: CONVERSATION_COPY.pendingQuestionnaireHeader,
     text: note,
-    meta: note,
     timestamp: formatClockTime(pending.createdAt),
+    blocks: null,
+    meta: note,
     questions: pending.questions.map((question) => question.prompt),
     action: {
       label: CONVERSATION_COPY.answerInFeedback,
@@ -141,43 +151,46 @@ function pendingRetroItem(pending: PendingRetro): ConversationViewItem {
     id: pending.id,
     kind: 'pendingRetro',
     label: null,
+    ariaLabel: null,
     header: CONVERSATION_COPY.pendingRetroHeader,
     text: summary,
-    meta: summary,
     timestamp: formatClockTime(pending.createdAt),
+    blocks: null,
+    meta: summary,
     action: { label: CONVERSATION_COPY.openRetroInFeedback, target: 'questions' },
   };
 }
 
+function messageItem(entry: HumanMessageEntry | AgentMessageEntry): ConversationViewItem {
+  const label =
+    entry.kind === 'humanMessage' ? CONVERSATION_COPY.humanLabel : CONVERSATION_COPY.agentLabel;
+  const timestamp = formatClockTime(entry.createdAt);
+  return {
+    id: entry.id,
+    kind: entry.kind,
+    label,
+    ariaLabel: `${label} at ${timestamp}`,
+    header: null,
+    text: entry.text,
+    timestamp,
+    blocks: formattedBlocksForEntry(entry),
+  };
+}
+
 function entryItem(entry: ConversationSnapshotEntry): ConversationViewItem {
-  if (entry.kind === 'humanMessage') {
-    return {
-      id: entry.id,
-      kind: 'humanMessage',
-      label: CONVERSATION_COPY.humanLabel,
-      header: null,
-      text: entry.text,
-      timestamp: formatClockTime(entry.createdAt),
-    };
-  }
-  if (entry.kind === 'agentMessage') {
-    return {
-      id: entry.id,
-      kind: 'agentMessage',
-      label: CONVERSATION_COPY.agentLabel,
-      header: null,
-      text: entry.text,
-      timestamp: formatClockTime(entry.createdAt),
-    };
+  if (entry.kind === 'humanMessage' || entry.kind === 'agentMessage') {
+    return messageItem(entry);
   }
   if (entry.kind === 'resolvedQuestionnaire') {
     return {
       id: entry.id,
       kind: 'resolvedQuestionnaire',
       label: null,
+      ariaLabel: null,
       header: null,
       text: formatResolvedQuestionnaireLine(entry),
       timestamp: formatClockTime(entry.resolvedAt),
+      blocks: null,
       action: {
         label: CONVERSATION_COPY.viewInFeedback,
         target: 'questions',
@@ -189,9 +202,11 @@ function entryItem(entry: ConversationSnapshotEntry): ConversationViewItem {
     id: entry.id,
     kind: 'silentTurn',
     label: null,
+    ariaLabel: null,
     header: null,
     text: entry.text.trim().length > 0 ? entry.text : CONVERSATION_COPY.silentTurn,
     timestamp: formatClockTime(entry.createdAt),
+    blocks: null,
   };
 }
 
@@ -281,6 +296,25 @@ function buildMeter(meter: ConversationMeter | null): ConversationMeterText | nu
   return meter === null ? null : formatConversationMeter(meter);
 }
 
+export interface ConversationBootingSession {
+  readonly booting?: boolean;
+  readonly running?: boolean;
+  readonly error?: string;
+}
+
+export function conversationComposerBooting(
+  session: ConversationBootingSession | undefined,
+): boolean {
+  if (session === undefined) {
+    return false;
+  }
+  if (session.error !== undefined && session.error.length > 0) {
+    return false;
+  }
+  // A focused Session without a runtime yet is still booting even before the worker exists.
+  return session.booting === true || session.running !== true;
+}
+
 export function buildConversationViewModel(
   input: ConversationViewModelInput,
 ): ConversationViewModel {
@@ -300,16 +334,26 @@ export function buildConversationViewModel(
       : snapshot.pendingRetro !== null
         ? 'retro'
         : null;
+  const readyComposer: ConversationComposerModel = {
+    placeholder: CONVERSATION_COPY.composerPlaceholder,
+    hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
+    mode: working ? 'queue-steer' : 'send',
+    value: input.composerDraft ?? '',
+    slashMenu: input.slashMenu ?? null,
+  };
   const composer: ConversationComposerModel | null =
-    pendingKind === null
-      ? {
-          placeholder: CONVERSATION_COPY.composerPlaceholder,
-          hint: working ? CONVERSATION_COPY.queueHint : CONVERSATION_COPY.idleHint,
-          mode: working ? 'queue-steer' : 'send',
-          value: input.composerDraft ?? '',
-          slashMenu: input.slashMenu ?? null,
-        }
-      : null;
+    pendingKind !== null
+      ? null
+      : input.booting === true
+        ? {
+            ...readyComposer,
+            placeholder: CONVERSATION_COPY.bootingPlaceholder,
+            hint: '',
+            mode: 'send',
+            slashMenu: null,
+            disabled: true,
+          }
+        : readyComposer;
   return {
     sessionId: snapshot.sessionId,
     state,

@@ -153,6 +153,7 @@ import type { ConversationPaneActions } from './conversation';
 import {
   acceptConversationSlashCommand,
   buildConversationViewModel,
+  conversationComposerBooting,
   conversationSlashMenuFor,
   resolveConversationSendPrompt,
 } from './conversation-model';
@@ -1209,7 +1210,7 @@ function ensureConversationCommands(sessionId: string): void {
 
 function focusConversationComposer(moveCaretToEnd: boolean): void {
   const prompt = conversationPane.querySelector<HTMLTextAreaElement>('#conversation-prompt');
-  if (prompt === null) {
+  if (prompt === null || prompt.disabled) {
     return;
   }
   prompt.focus({ preventScroll: true });
@@ -1435,6 +1436,7 @@ function conversationViewForFocused(sessionId: string): ConversationViewModel {
   return buildConversationViewModel({
     snapshot,
     generating: session?.generating === true,
+    booting: conversationComposerBooting(session),
     queue: session?.queue,
     steeringSent: conversationUi.steeringSessionId === sessionId,
     composerDraft: prompt,
@@ -1464,7 +1466,7 @@ function renderConversationPaneForFocused(sessionId: string, focusComposer: bool
   const actions = conversationPaneActions();
   conversationPane.hidden = false;
   renderConversationPane(conversationPane, view, actions);
-  if (composerWasFocused) {
+  if (composerWasFocused && view.composer?.disabled !== true) {
     const promptElement =
       conversationPane.querySelector<HTMLTextAreaElement>('#conversation-prompt');
     if (promptElement !== null) {
@@ -1478,6 +1480,7 @@ function renderConversationPaneForFocused(sessionId: string, focusComposer: bool
   if (
     focusComposer &&
     view.composer !== null &&
+    view.composer.disabled !== true &&
     shouldAutoFocusTerminal({
       renameEditorOpen: renameEditor.isOpen(),
       projectEditorOpen: projectEditor !== null,

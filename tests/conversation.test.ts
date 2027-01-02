@@ -145,6 +145,10 @@ describe('validateTalkParams', () => {
       ok: false,
       error: 'talk message text must be a non-empty string.',
     });
+    expect(validateTalkParams({ mode: 'message', text: '**Bold** with `code`.' })).toEqual({
+      ok: true,
+      value: { mode: 'message', text: '**Bold** with `code`.' },
+    });
     expect(
       validateTalkParams({ mode: 'message', text: 'a'.repeat(TALK_MESSAGE_MAX_LENGTH) }).ok,
     ).toBe(true);
@@ -281,6 +285,64 @@ describe('parseConversationRecord and conversation state', () => {
         sessions: { s1: records, s2: [] },
       }),
     ).toEqual({ version: 1, sessions: { s1: records } });
+  });
+});
+
+describe('formatted Conversation Message marker', () => {
+  const formattedAgent: ConversationRecord = {
+    id: 'm-formatted',
+    kind: 'agentMessage',
+    text: '**Done** with `npm run check`.',
+    createdAt: LATER_AT,
+    format: 'formatted',
+  };
+
+  it('parses the marker on agent messages only and drops unknown marker values', () => {
+    expect(parseConversationRecord(formattedAgent)).toEqual(formattedAgent);
+    expect(parseConversationRecord({ ...agentMessage('m2', 'Done'), format: 'bogus' })).toEqual(
+      agentMessage('m2', 'Done'),
+    );
+    expect(
+      parseConversationRecord({ ...humanMessage('m1', 'Hello'), format: 'formatted' }),
+    ).toEqual(humanMessage('m1', 'Hello'));
+    expect(
+      parseConversationRecord({
+        id: 'm3',
+        kind: 'silentTurn',
+        text: CONVERSATION_SILENT_TURN_TEXT,
+        createdAt: LATER_AT,
+        format: 'formatted',
+      }),
+    ).toEqual({
+      id: 'm3',
+      kind: 'silentTurn',
+      text: CONVERSATION_SILENT_TURN_TEXT,
+      createdAt: LATER_AT,
+    });
+  });
+
+  it('keeps the marker through ConversationsState parse and serialize, leaving older records plain', () => {
+    const plainAgent = agentMessage('m2', 'Plain');
+    const state = {
+      version: CONVERSATIONS_STATE_VERSION,
+      sessions: { s1: [humanMessage('m1', 'Hello'), plainAgent, formattedAgent] },
+    } as const;
+    const serialized = serializeConversationsState(state);
+    expect(serialized).toEqual({
+      version: 1,
+      sessions: { s1: [humanMessage('m1', 'Hello'), plainAgent, formattedAgent] },
+    });
+    expect(serialized.sessions['s1']?.[1]).not.toHaveProperty('format');
+    expect(parseConversationsState(serialized)).toEqual(serialized);
+  });
+
+  it('carries the marker through the Conversation snapshot IPC round trip', () => {
+    const snapshot: ConversationSnapshot = {
+      ...EMPTY_CONVERSATION_SNAPSHOT,
+      sessionId: 's1',
+      entries: [formattedAgent, agentMessage('m2', 'Plain')],
+    };
+    expect(parseConversationSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
   });
 });
 

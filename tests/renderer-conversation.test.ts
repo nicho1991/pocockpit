@@ -295,7 +295,7 @@ describe('Conversation DOM view module', () => {
     );
     expect(functionBody(conversationSource, 'buildResolved')).toContain('conversation-link');
     expect(functionBody(conversationSource, 'buildComposer')).toContain('composer.placeholder');
-    expect(functionBody(conversationSource, 'buildComposer')).toContain('composer.hint');
+    expect(functionBody(conversationSource, 'buildComposerBar')).toContain('composer.hint');
   });
 
   it('handles composer keys with IME guard, Enter/Shift+Enter/Alt+Enter and slash acceptance', () => {

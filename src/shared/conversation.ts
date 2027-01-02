@@ -9,6 +9,7 @@ import { isRecord } from './record';
 
 export const CONVERSATIONS_STATE_VERSION = 1;
 export const TALK_MESSAGE_MAX_LENGTH = 8000;
+export const CONVERSATION_MESSAGE_FORMAT = 'formatted' as const;
 
 export const CONVERSATION_SILENT_TURN_TEXT =
   'The agent ended its turn without a conversation message.';
@@ -23,6 +24,7 @@ export function isConversationSendMode(value: unknown): value is ConversationSen
   return value === 'send' || value === 'queue' || value === 'steer';
 }
 
+export type ConversationMessageFormat = typeof CONVERSATION_MESSAGE_FORMAT;
 export type ConversationMessageKind = 'humanMessage' | 'agentMessage';
 export type StoredConversationEntryKind = ConversationMessageKind | 'silentTurn';
 
@@ -38,6 +40,7 @@ export interface AgentMessageEntry {
   readonly kind: 'agentMessage';
   readonly text: string;
   readonly createdAt: string;
+  readonly format?: ConversationMessageFormat;
 }
 
 export interface SilentTurnEntry {
@@ -130,6 +133,7 @@ export const CONVERSATION_COPY = {
   emptyBody:
     'Messages you and the agent write will show up here. The agent\u2019s work still runs in Terminal.',
   composerPlaceholder: 'Describe what should happen next…',
+  bootingPlaceholder: 'Booting Session…',
   pendingQuestionnaireHeader: 'Pending Questionnaire',
   pendingRetroHeader: 'Pending Retro',
   answerInFeedback: 'Answer in Feedback',
@@ -229,6 +233,9 @@ export function parseConversationRecord(value: unknown): ConversationRecord | nu
   if (typeof rawText !== 'string' || rawText.trim().length === 0) {
     return null;
   }
+  if (kind === 'agentMessage' && value['format'] === CONVERSATION_MESSAGE_FORMAT) {
+    return { id, kind, text: rawText, createdAt, format: CONVERSATION_MESSAGE_FORMAT };
+  }
   return { id, kind, text: rawText, createdAt };
 }
 
@@ -289,7 +296,16 @@ export function parseConversationsState(value: unknown): ConversationsState | nu
   return { version: CONVERSATIONS_STATE_VERSION, sessions };
 }
 
-function plainConversationRecord(record: ConversationRecord): ConversationRecord {
+function storedConversationRecord(record: ConversationRecord): ConversationRecord {
+  if (record.kind === 'agentMessage' && record.format !== undefined) {
+    return {
+      id: record.id,
+      kind: record.kind,
+      text: record.text,
+      createdAt: record.createdAt,
+      format: record.format,
+    };
+  }
   return {
     id: record.id,
     kind: record.kind,
@@ -304,7 +320,7 @@ export function serializeConversationsState(state: ConversationsState): Conversa
     if (sessionId.length === 0 || records.length === 0) {
       continue;
     }
-    sessions[sessionId] = records.map(plainConversationRecord);
+    sessions[sessionId] = records.map(storedConversationRecord);
   }
   return { version: CONVERSATIONS_STATE_VERSION, sessions };
 }
