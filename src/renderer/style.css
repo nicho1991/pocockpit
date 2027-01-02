@@ -5960,6 +5960,11 @@ button.sbx-session-prefix {
   opacity: 1;
 }
 
+.conversation-prompt:disabled {
+  cursor: default;
+  color: var(--text-muted);
+}
+
 .conversation-prompt:focus,
 .conversation-prompt:focus-visible {
   outline: none;

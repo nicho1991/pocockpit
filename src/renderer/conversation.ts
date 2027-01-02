@@ -242,7 +242,7 @@ function attachComposerKeyboard(
   actions: ConversationPaneActions,
 ): void {
   prompt.addEventListener('keydown', (event) => {
-    if (event.isComposing) {
+    if (composer.disabled === true || event.isComposing) {
       return;
     }
     if (actions.onSlashMenuKey(event)) {
@@ -315,14 +315,17 @@ function buildComposer(
   if (composer === null) {
     return null;
   }
+  const disabled = composer.disabled === true;
   const host = createElement('div', 'conversation-composer');
   const inner = createElement('div', 'conversation-composer-inner');
-  const tray = buildQueueTray(view, actions);
+  const tray = disabled ? null : buildQueueTray(view, actions);
   if (tray !== null) {
     inner.append(tray);
   }
   const field = createElement('div', 'conversation-composer-field');
-  field.append(buildSlashMenu(composer, actions));
+  if (!disabled) {
+    field.append(buildSlashMenu(composer, actions));
+  }
   const box = createElement('div', 'conversation-composer-box');
   const prompt = createElement('textarea', 'conversation-prompt');
   prompt.id = 'conversation-prompt';
@@ -330,21 +333,24 @@ function buildComposer(
   prompt.placeholder = composer.placeholder;
   prompt.setAttribute('aria-label', 'Message the agent');
   prompt.value = composer.value;
+  prompt.disabled = composer.disabled === true;
   prompt.addEventListener('input', () => {
     resizeComposerPrompt(prompt);
     actions.onComposerInput(prompt.value);
   });
   attachComposerKeyboard(prompt, composer, actions);
   box.append(prompt);
-  const bar = createElement('div', 'conversation-composer-bar');
-  bar.append(createElement('span', 'conversation-hint', composer.hint));
-  const send = createButton('Send', 'btn btn-primary conversation-send');
-  send.disabled = composer.value.trim().length === 0;
-  send.addEventListener('click', () => {
-    actions.onSend(prompt.value, composer.mode === 'queue-steer' ? 'queue' : 'send');
-  });
-  bar.append(send);
-  box.append(bar);
+  if (!disabled) {
+    const bar = createElement('div', 'conversation-composer-bar');
+    bar.append(createElement('span', 'conversation-hint', composer.hint));
+    const send = createButton('Send', 'btn btn-primary conversation-send');
+    send.disabled = composer.value.trim().length === 0;
+    send.addEventListener('click', () => {
+      actions.onSend(prompt.value, composer.mode === 'queue-steer' ? 'queue' : 'send');
+    });
+    bar.append(send);
+    box.append(bar);
+  }
   field.append(box);
   inner.append(field);
   host.append(inner);
@@ -387,6 +393,8 @@ export function updateConversationComposer(
   if (prompt.value !== composer.value) {
     prompt.value = composer.value;
   }
+  prompt.disabled = composer.disabled === true;
+  prompt.placeholder = composer.placeholder;
   resizeComposerPrompt(prompt);
   const menu = buildSlashMenu(composer, actions);
   const currentMenu = field.querySelector('.conversation-slash-menu');
