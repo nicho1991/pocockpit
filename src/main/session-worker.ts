@@ -12,10 +12,7 @@ import {
   translateSessionInput,
 } from '../shared/queue';
 import type { QueueKind, SessionQueueState } from '../shared/queue';
-import {
-  CONVERSATION_MESSAGE_FORMAT,
-  CONVERSATION_SILENT_TURN_TEXT,
-} from '../shared/conversation';
+import { CONVERSATION_MESSAGE_FORMAT, CONVERSATION_SILENT_TURN_TEXT } from '../shared/conversation';
 import type { ConversationRecord } from '../shared/conversation';
 import type { ProjectSummary } from '../shared/project';
 import {

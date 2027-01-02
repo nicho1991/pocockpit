@@ -134,8 +134,7 @@ export function createTalkTool(
   return {
     name: TALK_TOOL_NAME,
     label: 'Talk to the human',
-    description:
-      `Talk to the human in the Session Conversation. mode "message" sends a human-facing Conversation Message immediately and returns without blocking; call it several times per turn, in order, and always send a closing Conversation Message before ending a turn. mode "questionnaire" raises a blocking Questionnaire in the Feedback Tab exactly like the questionnaire tool, one pending Questionnaire at a time, using an optional context note and two or more questions. mode "retro" is reserved and not available yet. Ordinary assistant text, tool output and thinking never appear in the Conversation. Only the Session main agent has this tool; subagents do not have it. ${TALK_FORMAT_TEACHING} Never use a terminal TUI dialog.`,
+    description: `Talk to the human in the Session Conversation. mode "message" sends a human-facing Conversation Message immediately and returns without blocking; call it several times per turn, in order, and always send a closing Conversation Message before ending a turn. mode "questionnaire" raises a blocking Questionnaire in the Feedback Tab exactly like the questionnaire tool, one pending Questionnaire at a time, using an optional context note and two or more questions. mode "retro" is reserved and not available yet. Ordinary assistant text, tool output and thinking never appear in the Conversation. Only the Session main agent has this tool; subagents do not have it. ${TALK_FORMAT_TEACHING} Never use a terminal TUI dialog.`,
     promptSnippet: 'Talk to the human in the Conversation with message or questionnaire mode',
     promptGuidelines: [
       'talk is the only channel for talking to the human: ordinary assistant text, tool output and thinking never appear in the Conversation.',

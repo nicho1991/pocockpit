@@ -805,10 +805,9 @@ describe('Session Worker wrapper', () => {
     const records = messages.map((message) => message.record);
     expect(records.map((record) => record.kind)).toEqual(['agentMessage', 'agentMessage']);
     expect(records.map((record) => record.text)).toEqual(['First update.', 'Closing message.']);
-    expect(records.map((record) => (record.kind === 'agentMessage' ? record.format : null))).toEqual([
-      'formatted',
-      'formatted',
-    ]);
+    expect(
+      records.map((record) => (record.kind === 'agentMessage' ? record.format : null)),
+    ).toEqual(['formatted', 'formatted']);
     for (const record of records) {
       expect(record.id.trim().length).toBeGreaterThan(0);
       expect(Number.isNaN(Date.parse(record.createdAt))).toBe(false);

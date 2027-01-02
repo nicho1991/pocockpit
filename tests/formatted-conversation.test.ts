@@ -28,9 +28,7 @@ const lineBreak: FormattedInlineSpan = { kind: 'lineBreak' };
 
 describe('parseFormattedConversationMessage blocks', () => {
   it('parses a single paragraph and blank-line separated paragraphs', () => {
-    expect(parseFormattedConversationMessage('One line.')).toEqual([
-      paragraph(text('One line.')),
-    ]);
+    expect(parseFormattedConversationMessage('One line.')).toEqual([paragraph(text('One line.'))]);
     expect(parseFormattedConversationMessage('First paragraph.\n\nSecond paragraph.')).toEqual([
       paragraph(text('First paragraph.')),
       paragraph(text('Second paragraph.')),

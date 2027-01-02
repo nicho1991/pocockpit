@@ -121,9 +121,7 @@ export function parseFormattedConversationMessage(text: string): readonly Format
       const itemKind = bullet !== null ? 'bulletList' : 'numberList';
       if (current === null || current.kind !== itemKind) {
         const list: MutableBlock =
-          bullet !== null
-            ? { kind: 'bulletList', items: [] }
-            : { kind: 'numberList', items: [] };
+          bullet !== null ? { kind: 'bulletList', items: [] } : { kind: 'numberList', items: [] };
         blocks.push(list);
         current = list;
       }
