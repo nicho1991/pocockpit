@@ -16,7 +16,7 @@ Question: What should Pocockpit's Settings → Skills tab look like, and how do 
   - Turning a skill back on restores it everywhere; already-running Sessions are unaffected until restarted.
 - Exact copy: intro — `Turning a skill off hides it globally by name from new Drafts and Sessions; already-running Sessions keep the skills they loaded.`; filter placeholder — `Filter skills and commands…`; order control — `Show first`, `Skills`, `Commands`; read-only cue — `Read-only`; empty states — `No matching commands`, `No matching skills`, `No matching commands or skills`; terminal tags — `Command — `, `Skill — `.
 - Chosen variant: `A` (Stacked sections, dense rows), Skills section first by default, with the `Show first` order toggle. (Variants B and C remain on the prototype branch as comparison only.)
-- Prototype: `prototype/skills-settings` @ `TBD` (full variant set in `prototype/skills-settings/index.html`, switchable with `?variant=A|B|C&scene=settings|draft|terminal&order=skills|commands`).
+- Prototype: `prototype/skills-settings` @ `19ab133` (full variant set in `prototype/skills-settings/index.html`, switchable with `?variant=A|B|C&scene=settings|draft|terminal&order=skills|commands`).
 
 ## Previously settled decisions carried into this block
 
