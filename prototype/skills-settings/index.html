@@ -290,8 +290,9 @@ button { color: inherit; }
 .toolbar .filter-input { max-width: 360px; }
 .toolbar .result-summary { margin-left: auto; }
 
-.order-toggle { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.order-toggle, .window-toggle { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .order-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.window-toggle .order-label { white-space: nowrap; }
 .order-btn {
   font: inherit;
   font-size: 11px;
@@ -305,9 +306,10 @@ button { color: inherit; }
 }
 .order-btn:hover { color: var(--text); border-color: var(--border-strong); }
 .order-btn.is-active { color: var(--accent-fg); background: var(--accent); border-color: var(--accent); }
-.ms-index .order-toggle { margin: 8px 0 2px; }
+.order-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.ms-index .order-toggle, .ms-index .window-toggle { margin: 8px 0 2px; }
 .ms-index .order-label { width: 100%; }
-.summary-meta .order-toggle { margin-top: 4px; }
+.summary-meta .order-toggle, .summary-meta .window-toggle { margin-top: 4px; }
 
 .settings-section { margin-top: 22px; }
 .settings-section:first-of-type { margin-top: 0; }
@@ -380,11 +382,12 @@ button { color: inherit; }
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  min-width: 70px;
+  min-width: 92px;
   line-height: 1.25;
 }
 .metric-num { font-family: var(--mono); font-size: 12.5px; font-weight: 600; }
-.metric-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.metric-label { font-size: 10px; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; white-space: nowrap; }
+.metric-alt { font-family: var(--mono); font-size: 10px; color: var(--text-muted); opacity: 0.75; white-space: nowrap; }
 .skill-switch-cell { flex: none; display: flex; align-items: center; justify-content: flex-end; width: 36px; }
 
 .switch {
@@ -495,11 +498,16 @@ button { color: inherit; }
 .index-skill-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .index-row.skill.is-off .index-name,
 .index-row.skill.is-off .index-source,
-.index-row.skill.is-off .index-count { opacity: 0.5; }
-.index-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.index-skill-meta { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 10px; color: var(--text-muted); }
+.index-row.skill.is-off .index-count,
+.index-row.skill.is-off .index-window-label,
+.index-row.skill.is-off .metric-alt { opacity: 0.5; }
+.index-name-line { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; min-width: 0; }
+.index-name { display: block; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.index-skill-meta { display: flex; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; font-size: 10px; color: var(--text-muted); }
 .index-source { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .index-count { flex: none; font-family: var(--mono); font-size: 10px; color: var(--text-muted); }
+.index-window-label { flex: none; font-size: 9.5px; color: var(--text-muted); white-space: nowrap; }
+.index-skill-meta .metric-alt { flex: none; font-size: 9.5px; }
 .index-off { flex: none; font-size: 9.5px; font-weight: 600; color: var(--amber); text-transform: uppercase; letter-spacing: 0.04em; }
 .index-cmd { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .index-type {
@@ -557,6 +565,13 @@ button { color: inherit; }
 .detail-total .big-num { font-family: var(--mono); font-size: 20px; font-weight: 650; }
 .detail-total .label { font-size: 11.5px; color: var(--text-muted); }
 .detail-breakdown { font-size: 12px; color: var(--text-muted); }
+.detail-secondary { margin-top: 6px; font-family: var(--mono); font-size: 11px; color: var(--text-muted); }
+.detail-sparkline { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.sparkline-label { margin-bottom: 6px; font-size: 10.5px; color: var(--text-muted); }
+.sparkline { display: flex; align-items: flex-end; gap: 2px; height: 36px; }
+.spark-bar { flex: 1 1 0; min-width: 2px; border-radius: 2px 2px 0 0; background: var(--accent); opacity: 0.35; transition: opacity 0.12s ease; }
+.spark-bar:hover { opacity: 0.85; }
+.sparkline-empty { font-size: 11.5px; color: var(--text-muted); }
 .detail-toggle-row {
   margin-top: 16px;
   display: flex;
@@ -632,10 +647,18 @@ button { color: inherit; }
 .source-skill-main { flex: 1; min-width: 0; }
 .source-skill-name { font-size: 13px; font-weight: 600; }
 .source-skill-desc { margin-top: 2px; font-size: 12px; line-height: 1.45; color: var(--text-muted); }
+.source-skill-metric {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 88px;
+  line-height: 1.25;
+}
 .source-skill-count { flex: none; min-width: 36px; text-align: right; font-family: var(--mono); font-size: 12px; font-weight: 600; }
 .source-skill-row.is-off .source-skill-name,
 .source-skill-row.is-off .source-skill-desc,
-.source-skill-row.is-off .source-skill-count { opacity: 0.5; }
+.source-skill-row.is-off .source-skill-metric { opacity: 0.5; }
 .switch-pill {
   flex: none;
   min-width: 46px;
@@ -993,24 +1016,24 @@ button { color: inherit; }
   'use strict';
 
   const SKILLS = [
-    { name: 'grilling', description: 'Grill the user relentlessly about a plan, decision, or idea.', source: 'user', runs: 0, reads: 335 },
-    { name: 'grill-with-docs', description: 'A relentless interview to sharpen a plan or design, which also creates ADRs and glossary docs as we go.', source: 'user', runs: 131, reads: 11 },
-    { name: 'prototype', description: 'Build a throwaway prototype to answer a design question.', source: 'user', runs: 82, reads: 303 },
-    { name: 'code-review', description: 'Review the changes since a fixed point along two axes: Standards and Spec.', source: 'user', runs: 6, reads: 181 },
-    { name: 'research', description: 'Investigate a question against high-trust primary sources and capture the findings as a Markdown file.', source: 'user', runs: 26, reads: 185 },
-    { name: 'handoff', description: 'Write a handoff document for the next session.', source: 'user', runs: 21, reads: 220 },
-    { name: 'tdd', description: 'Test-driven development: build features or fix bugs test-first, red-green-refactor.', source: 'user', runs: 11, reads: 239 },
-    { name: 'implement', description: 'Implement a piece of work based on a spec or set of tickets.', source: 'user', runs: 19, reads: 24 },
-    { name: 'to-spec', description: 'Turn the current conversation into a spec and publish it to the project issue tracker.', source: 'user', runs: 28, reads: 27 },
-    { name: 'wayfinder', description: 'Plan a huge chunk of work as a shared map of decision tickets.', source: 'user', runs: 109, reads: 0 },
-    { name: 'codebase-design', description: 'Shared vocabulary for designing deep modules.', source: 'user', runs: 0, reads: 155 },
-    { name: 'diagnosing-bugs', description: 'Diagnosis loop for hard bugs and performance regressions.', source: 'user', runs: 0, reads: 149 },
-    { name: 'pr', description: 'Use when writing a PR body.', source: 'user', runs: 0, reads: 183 },
-    { name: 'writing-for-agents', description: 'Writing documents for agents: skills, AGENTS.md and CLAUDE.md.', source: 'user', runs: 0, reads: 231 },
-    { name: 'perfect-docs', description: "The target state for a library's documentation site.", source: 'user', runs: 0, reads: 12 },
-    { name: 'wizard', description: 'Generate an interactive bash wizard that walks a human through steps only they can perform.', source: 'user', runs: 0, reads: 4 },
-    { name: 'workspace-repo-status', description: 'List open issues and open pull requests across all workspace repos.', source: 'project', project: 'workspace', runs: 0, reads: 260 },
-    { name: 'deepco-setup', description: 'Bootstrap the deepco Rails app, migrations and security checks.', source: 'project', project: 'deepco', runs: 2, reads: 5 }
+    { name: 'grilling', description: 'Grill the user relentlessly about a plan, decision, or idea.', source: 'user', runs: 0, reads: 335, recent: { runs: 0, reads: 210 } },
+    { name: 'grill-with-docs', description: 'A relentless interview to sharpen a plan or design, which also creates ADRs and glossary docs as we go.', source: 'user', runs: 131, reads: 11, recent: { runs: 80, reads: 6 } },
+    { name: 'prototype', description: 'Build a throwaway prototype to answer a design question.', source: 'user', runs: 82, reads: 303, recent: { runs: 40, reads: 120 } },
+    { name: 'code-review', description: 'Review the changes since a fixed point along two axes: Standards and Spec.', source: 'user', runs: 6, reads: 181, recent: { runs: 3, reads: 70 } },
+    { name: 'research', description: 'Investigate a question against high-trust primary sources and capture the findings as a Markdown file.', source: 'user', runs: 26, reads: 185, recent: { runs: 12, reads: 60 } },
+    { name: 'handoff', description: 'Write a handoff document for the next session.', source: 'user', runs: 21, reads: 220, recent: { runs: 10, reads: 90 } },
+    { name: 'tdd', description: 'Test-driven development: build features or fix bugs test-first, red-green-refactor.', source: 'user', runs: 11, reads: 239, recent: { runs: 5, reads: 80 } },
+    { name: 'implement', description: 'Implement a piece of work based on a spec or set of tickets.', source: 'user', runs: 19, reads: 24, recent: { runs: 9, reads: 8 } },
+    { name: 'to-spec', description: 'Turn the current conversation into a spec and publish it to the project issue tracker.', source: 'user', runs: 28, reads: 27, recent: { runs: 14, reads: 10 } },
+    { name: 'wayfinder', description: 'Plan a huge chunk of work as a shared map of decision tickets.', source: 'user', runs: 109, reads: 0, recent: { runs: 60, reads: 0 } },
+    { name: 'codebase-design', description: 'Shared vocabulary for designing deep modules.', source: 'user', runs: 0, reads: 155, recent: { runs: 0, reads: 40 } },
+    { name: 'diagnosing-bugs', description: 'Diagnosis loop for hard bugs and performance regressions.', source: 'user', runs: 0, reads: 149, recent: { runs: 0, reads: 30 } },
+    { name: 'pr', description: 'Use when writing a PR body.', source: 'user', runs: 0, reads: 183, recent: { runs: 0, reads: 50 } },
+    { name: 'writing-for-agents', description: 'Writing documents for agents: skills, AGENTS.md and CLAUDE.md.', source: 'user', runs: 0, reads: 231, recent: { runs: 0, reads: 80 } },
+    { name: 'perfect-docs', description: "The target state for a library's documentation site.", source: 'user', runs: 0, reads: 12, recent: { runs: 0, reads: 2 } },
+    { name: 'wizard', description: 'Generate an interactive bash wizard that walks a human through steps only they can perform.', source: 'user', runs: 0, reads: 4, recent: { runs: 0, reads: 0 } },
+    { name: 'workspace-repo-status', description: 'List open issues and open pull requests across all workspace repos.', source: 'project', project: 'workspace', runs: 0, reads: 260, recent: { runs: 0, reads: 95 } },
+    { name: 'deepco-setup', description: 'Bootstrap the deepco Rails app, migrations and security checks.', source: 'project', project: 'deepco', runs: 2, reads: 5, recent: { runs: 0, reads: 0 } }
   ];
 
   const COMMANDS = [
@@ -1039,6 +1062,7 @@ button { color: inherit; }
     C: 'C · Source cards'
   };
   const SCENES = ['settings', 'draft', 'terminal'];
+  const WINDOWS = ['30d', 'all'];
   const SESSIONS = [
     { title: 'Skills settings', scene: 'settings' },
     { title: 'New draft', scene: 'draft' },
@@ -1053,6 +1077,7 @@ button { color: inherit; }
     disabled: new Set(['grill-with-docs', 'wizard', 'deepco-setup']),
     filter: '',
     order: 'skills',
+    window: '30d',
     selectedSetting: 'skill:grilling',
     draftText: '/',
     draftSelected: 0,
@@ -1143,11 +1168,134 @@ button { color: inherit; }
     '</div>';
   }
 
+  function windowToggleHtml() {
+    const recent = state.window !== 'all';
+    return '<div class="window-toggle order-toggle" role="group" aria-label="Invocation time window">' +
+      '<span class="order-label">Invocations</span>' +
+      '<button type="button" class="order-btn' + (recent ? ' is-active' : '') + '" aria-pressed="' + recent + '" data-set-window="30d" data-focus-key="window:30d">Last 30 days</button>' +
+      '<button type="button" class="order-btn' + (!recent ? ' is-active' : '') + '" aria-pressed="' + !recent + '" data-set-window="all" data-focus-key="window:all">All time</button>' +
+    '</div>';
+  }
+
+  function windowCounts(skill, windowKey) {
+    return windowKey === 'all' ? { runs: skill.runs, reads: skill.reads } : skill.recent;
+  }
+
+  function windowTotal(skill, windowKey) {
+    const counts = windowCounts(skill, windowKey);
+    return counts.runs + counts.reads;
+  }
+
+  function windowLabel(windowKey) {
+    return windowKey === 'all' ? 'all time' : 'last 30 days';
+  }
+
+  function selectedWindow() {
+    return state.window === 'all' ? 'all' : '30d';
+  }
+
+  function otherWindow(windowKey) {
+    return windowKey === 'all' ? '30d' : 'all';
+  }
+
+  function countTooltip(skill) {
+    const active = selectedWindow();
+    const other = otherWindow(active);
+    const activeCounts = windowCounts(skill, active);
+    const otherCounts = windowCounts(skill, other);
+    const activeTotal = activeCounts.runs + activeCounts.reads;
+    const otherTotal = otherCounts.runs + otherCounts.reads;
+    const activeLabel = active === '30d' ? 'in the last 30 days' : 'all time';
+    const otherLabel = other === '30d' ? 'last 30 days' : 'all time';
+    return activeTotal + ' invocations in Pocockpit sessions ' + activeLabel +
+      ' · ' + activeCounts.runs + ' explicit · ' + activeCounts.reads + ' agent-loaded' +
+      ' · ' + otherTotal + ' ' + otherLabel + ' (' + otherCounts.runs + ' explicit · ' + otherCounts.reads + ' agent-loaded)';
+  }
+
+  function secondaryLabel(windowKey) {
+    return windowKey === 'all' ? 'all time' : windowKey === '30d' ? 'last 30d' : windowLabel(windowKey);
+  }
+
+  function seededBuckets(skill) {
+    const total = skill.recent.runs + skill.recent.reads;
+    const buckets = [];
+    for (let i = 0; i < 30; i++) buckets.push(0);
+    if (!total) return buckets;
+    let seed = 2166136261;
+    for (let i = 0; i < skill.name.length; i++) {
+      seed ^= skill.name.charCodeAt(i);
+      seed = Math.imul(seed, 16777619);
+    }
+    seed = seed >>> 0 || 1;
+    function next() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    const weights = [];
+    let sum = 0;
+    for (let i = 0; i < 30; i++) {
+      const trend = 0.6 + (i / 29) * 0.6;
+      const noise = 0.2 + next();
+      const weight = trend * noise;
+      weights.push(weight);
+      sum += weight;
+    }
+    const raw = weights.map(function (weight) { return (weight / sum) * total; });
+    const base = raw.map(Math.floor);
+    let remainder = total - base.reduce(function (acc, value) { return acc + value; }, 0);
+    const order = raw.map(function (value, index) {
+      return { index: index, fraction: value - Math.floor(value) };
+    }).sort(function (a, b) {
+      return b.fraction - a.fraction || a.index - b.index;
+    });
+    let cursor = 0;
+    while (remainder > 0) {
+      base[order[cursor % order.length].index] += 1;
+      cursor += 1;
+      remainder -= 1;
+    }
+    return base;
+  }
+
+  function sparklineHtml(skill) {
+    const recentTotal = skill.recent.runs + skill.recent.reads;
+    let body;
+    if (!recentTotal) {
+      body = '<div class="sparkline-empty">No invocations in the last 30 days</div>';
+    } else {
+      const buckets = seededBuckets(skill);
+      const max = Math.max.apply(null, buckets);
+      const bars = buckets.map(function (count, index) {
+        const pct = max ? Math.max(4, Math.round((count / max) * 100)) : 0;
+        const title = 'Day ' + (index + 1) + ' · ' + count + (count === 1 ? ' invocation' : ' invocations');
+        return '<span class="spark-bar" style="height: ' + pct + '%" title="' + escapeHtml(title) + '"></span>';
+      }).join('');
+      body = '<div class="sparkline" role="img" aria-label="Daily invocations over the last 30 days, ' + recentTotal + ' total">' + bars + '</div>';
+    }
+    return '<div class="detail-sparkline">' +
+      '<div class="sparkline-label">Daily invocations · last 30 days · Pocockpit sessions only</div>' +
+      body +
+    '</div>';
+  }
+
   /* ---------- Settings variants ---------- */
+
+  function skillMetricHtml(skill) {
+    const active = selectedWindow();
+    const other = otherWindow(active);
+    const activeTotal = windowTotal(skill, active);
+    const otherTotal = windowTotal(skill, other);
+    return {
+      count: activeTotal,
+      label: windowLabel(active),
+      alt: otherTotal + ' ' + secondaryLabel(other),
+      tooltip: countTooltip(skill)
+    };
+  }
 
   function skillRowA(skill) {
     const off = isDisabled(skill.name);
-    const total = skill.runs + skill.reads;
+    const metric = skillMetricHtml(skill);
     return '<div class="dense-row skill-row' + (off ? ' is-off' : '') + '">' +
       '<div class="skill-main">' +
         '<div class="skill-title-line">' +
@@ -1157,9 +1305,10 @@ button { color: inherit; }
         '</div>' +
         '<div class="skill-desc">' + escapeHtml(skill.description) + '</div>' +
       '</div>' +
-      '<div class="skill-metric" title="' + escapeHtml(skill.runs + ' explicit runs + ' + skill.reads + ' agent reads') + '">' +
-        '<span class="metric-num">' + total + '</span>' +
-        '<span class="metric-label">invocations</span>' +
+      '<div class="skill-metric" title="' + escapeHtml(metric.tooltip) + '">' +
+        '<span class="metric-num">' + metric.count + '</span>' +
+        '<span class="metric-label">' + escapeHtml(metric.label) + '</span>' +
+        '<span class="metric-alt">' + escapeHtml(metric.alt) + '</span>' +
       '</div>' +
       '<div class="skill-switch-cell">' + switchMarkup(skill) + '</div>' +
     '</div>';
@@ -1207,6 +1356,7 @@ button { color: inherit; }
       '<div class="toolbar">' +
         filterInputHtml() +
         orderToggleHtml() +
+        windowToggleHtml() +
         '<span class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</span>' +
       '</div>' +
       (state.order === 'commands' ? commandsSection + skillsSection : skillsSection + commandsSection);
@@ -1233,13 +1383,17 @@ button { color: inherit; }
     const off = isDisabled(skill.name);
     const key = 'skill:' + skill.name;
     const selected = selectedKey === key;
-    const total = skill.runs + skill.reads;
+    const metric = skillMetricHtml(skill);
     return '<div class="index-row skill' + (selected ? ' selected' : '') + (off ? ' is-off' : '') + '" role="button" tabindex="0" aria-pressed="' + selected + '" data-select-key="' + escapeHtml(key) + '" data-focus-key="select:' + escapeHtml(key) + '">' +
       '<div class="index-skill-body">' +
-        '<span class="index-name">' + escapeHtml(skill.name) + '</span>' +
+        '<div class="index-name-line">' +
+          '<span class="index-name">' + escapeHtml(skill.name) + '</span>' +
+          '<span class="index-count" title="' + escapeHtml(metric.tooltip) + '">' + metric.count + '</span>' +
+        '</div>' +
         '<span class="index-skill-meta">' +
           '<span class="index-source">' + escapeHtml(sourceLabel(skill)) + '</span>' +
-          '<span class="index-count" title="' + escapeHtml(skill.runs + ' explicit runs + ' + skill.reads + ' agent reads') + '">' + total + '</span>' +
+          '<span class="index-window-label">' + escapeHtml(metric.label) + '</span>' +
+          '<span class="metric-alt">' + escapeHtml(metric.alt) + '</span>' +
           (off ? '<span class="index-off">Off</span>' : '') +
         '</span>' +
       '</div>' +
@@ -1258,7 +1412,14 @@ button { color: inherit; }
 
   function skillDetailHtml(skill) {
     const off = isDisabled(skill.name);
-    const total = skill.runs + skill.reads;
+    const active = selectedWindow();
+    const other = otherWindow(active);
+    const activeCounts = windowCounts(skill, active);
+    const activeTotal = activeCounts.runs + activeCounts.reads;
+    const otherCounts = windowCounts(skill, other);
+    const otherTotal = otherCounts.runs + otherCounts.reads;
+    const activeLabel = windowLabel(active);
+    const otherLabel = windowLabel(other);
     return '<div class="detail-card">' +
       '<div class="detail-eyebrow">' +
         '<span class="source-chip">' + escapeHtml(sourceLabel(skill)) + '</span>' +
@@ -1269,9 +1430,11 @@ button { color: inherit; }
       '<p class="detail-desc">' + escapeHtml(skill.description) + '</p>' +
       '<div class="detail-path"><code>' + escapeHtml(skillPath(skill)) + '</code></div>' +
       '<div class="detail-metrics">' +
-        '<div class="detail-total" title="' + escapeHtml(skill.runs + ' explicit runs + ' + skill.reads + ' agent reads') + '"><span class="big-num">' + total + '</span><span class="label">invocations</span></div>' +
-        '<div class="detail-breakdown">' + skill.runs + ' explicit runs · ' + skill.reads + ' agent reads</div>' +
+        '<div class="detail-total" title="' + escapeHtml(countTooltip(skill)) + '"><span class="big-num">' + activeTotal + '</span><span class="label">invocations · ' + escapeHtml(activeLabel) + '</span></div>' +
+        '<div class="detail-breakdown">' + activeCounts.runs + ' explicit · ' + activeCounts.reads + ' agent-loaded (' + escapeHtml(activeLabel) + ')</div>' +
       '</div>' +
+      '<div class="detail-secondary">' + otherTotal + ' ' + escapeHtml(otherLabel) + ' (' + otherCounts.runs + ' explicit · ' + otherCounts.reads + ' agent-loaded)</div>' +
+      sparklineHtml(skill) +
       '<div class="detail-toggle-row">' +
         '<div>' +
           '<div class="detail-toggle-state">' + (off ? 'Off' : 'On') + '</div>' +
@@ -1324,6 +1487,7 @@ button { color: inherit; }
         filterInputHtml() +
         '<div class="result-summary">' + escapeHtml(summaryText(skills, commands)) + '</div>' +
         orderToggleHtml() +
+        windowToggleHtml() +
         (state.order === 'commands' ? commandsGroup + skillsGroup : skillsGroup + commandsGroup) +
       '</aside>' +
       '<section class="ms-detail" aria-label="Selected entry detail">' + detailHtml(selection) + '</section>';
@@ -1331,13 +1495,17 @@ button { color: inherit; }
 
   function sourceSkillRow(skill) {
     const off = isDisabled(skill.name);
-    const total = skill.runs + skill.reads;
+    const metric = skillMetricHtml(skill);
     return '<div class="source-skill-row' + (off ? ' is-off' : '') + '">' +
       '<div class="source-skill-main">' +
         '<div class="source-skill-name">' + escapeHtml(skill.name) + '</div>' +
         '<div class="source-skill-desc">' + escapeHtml(skill.description) + '</div>' +
       '</div>' +
-      '<span class="source-skill-count" title="' + escapeHtml(skill.runs + ' explicit runs + ' + skill.reads + ' agent reads') + '">' + total + '</span>' +
+      '<span class="source-skill-metric" title="' + escapeHtml(metric.tooltip) + '">' +
+        '<span class="source-skill-count">' + metric.count + '</span>' +
+        '<span class="metric-label">' + escapeHtml(metric.label) + '</span>' +
+        '<span class="metric-alt">' + escapeHtml(metric.alt) + '</span>' +
+      '</span>' +
       pillSwitchMarkup(skill) +
     '</div>';
   }
@@ -1411,6 +1579,7 @@ button { color: inherit; }
           '<div class="summary-stats">' + escapeHtml(stats) + '</div>' +
           '<div class="result-summary">' + escapeHtml(summary) + '</div>' +
           orderToggleHtml() +
+          windowToggleHtml() +
         '</div>' +
       '</div>' +
       (state.order === 'commands' ? commandsSection + skillsSection : skillsSection + commandsSection);
@@ -1723,7 +1892,7 @@ button { color: inherit; }
   }
 
   function updateURL() {
-    const url = location.pathname + '?variant=' + encodeURIComponent(state.variant) + '&scene=' + encodeURIComponent(state.scene) + '&order=' + encodeURIComponent(state.order);
+    const url = location.pathname + '?variant=' + encodeURIComponent(state.variant) + '&scene=' + encodeURIComponent(state.scene) + '&order=' + encodeURIComponent(state.order) + '&window=' + encodeURIComponent(state.window);
     try {
       history.replaceState(null, '', url);
     } catch (error) {
@@ -1760,6 +1929,8 @@ button { color: inherit; }
     state.scene = SCENES.indexOf(sceneParam) !== -1 ? sceneParam : 'settings';
     const orderParam = (params.get('order') || 'skills').toLowerCase();
     state.order = orderParam === 'commands' ? 'commands' : 'skills';
+    const windowParam = (params.get('window') || '30d').toLowerCase();
+    state.window = WINDOWS.indexOf(windowParam) !== -1 ? windowParam : '30d';
   }
 
   function initEventHandlers() {
@@ -1787,6 +1958,13 @@ button { color: inherit; }
         state.order = orderBtn.dataset.setOrder === 'commands' ? 'commands' : 'skills';
         updateURL();
         renderSettings({ focusKey: orderBtn.dataset.focusKey });
+        return;
+      }
+      const windowBtn = event.target.closest('[data-set-window]');
+      if (windowBtn) {
+        state.window = windowBtn.dataset.setWindow === 'all' ? 'all' : '30d';
+        updateURL();
+        renderSettings({ focusKey: windowBtn.dataset.focusKey });
         return;
       }
       const selectRow = event.target.closest('[data-select-key]');
