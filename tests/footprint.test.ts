@@ -257,6 +257,59 @@ describe('Footprint report for App data and Temp & agent scratch', () => {
       footprintReduce(scanned, { type: 'request-group-confirm', group: 'app-data' }).pendingConfirm,
     ).toBeNull();
   });
+
+  it('accepts the App-owned Speech Model rows without making them cleanup candidates', () => {
+    const report: FootprintReport = {
+      scannedAt: '2026-01-02T03:04:05.000Z',
+      groups: [
+        {
+          id: 'app-data',
+          title: 'App data',
+          items: [
+            sampleItem({
+              id: 'speech-model-dir',
+              path: '~/.config/pocockpit/whisper',
+              meta: 'App-owned · model folder',
+              size: 20,
+              status: 'info',
+              statusLabel: 'App-owned',
+            }),
+            sampleItem({
+              id: 'speech-model-file',
+              path: '~/.config/pocockpit/whisper/ggml-base.en.bin',
+              meta: 'Speech Model · base.en · App-owned',
+              size: 1000,
+              status: 'info',
+              statusLabel: 'App-owned',
+            }),
+          ],
+        },
+        { id: 'sandboxes', title: 'Sandboxes', items: [] },
+        { id: 'temp', title: 'Temp & agent scratch', items: [] },
+        { id: 'repos', title: 'Repos', items: [] },
+      ],
+    };
+
+    expect(parseFootprintReport(report)).toEqual(report);
+    expect(footprintGroupStats(report, 'app-data')).toEqual({
+      count: 2,
+      bytes: 1020,
+      safeCount: 0,
+      safeBytes: 0,
+      reportBytes: 0,
+    });
+    const scanned = footprintReduce(
+      footprintReduce(initialFootprintState(), { type: 'select-tab', tab: 'footprint' }),
+      { type: 'scan-succeeded', report },
+    );
+    expect(
+      footprintReduce(scanned, { type: 'request-group-confirm', group: 'app-data' }).pendingCleanup,
+    ).toBeNull();
+    expect(
+      footprintReduce(scanned, { type: 'request-group-confirm', group: 'app-data' }).pendingConfirm,
+    ).toBeNull();
+    expect(report.groups[0]?.items.every((item) => item.command === undefined)).toBe(true);
+  });
 });
 
 describe('Footprint report validators', () => {

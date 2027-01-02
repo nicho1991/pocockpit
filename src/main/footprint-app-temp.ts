@@ -2,6 +2,11 @@ import { join, resolve } from 'node:path';
 
 import { FOOTPRINT_REPORT_STATUS_LABEL } from '../shared/footprint';
 import type { FootprintItem } from '../shared/footprint';
+import {
+  SPEECH_MODEL_DIRECTORY_NAME,
+  SPEECH_MODEL_FILE_NAME,
+  SPEECH_MODEL_ID,
+} from '../shared/speech';
 import type { FootprintFileSystem, FootprintPaths } from './footprint';
 import { RETRO_HANDOFFS_DIR_NAME } from './retro-handoff-writer';
 import {
@@ -129,12 +134,20 @@ function sessionCountMeta(counts: FootprintSessionCounts): string {
 function appDataItems(scan: FootprintAppTempScanOptions): readonly FootprintItem[] {
   const { paths, appTemp, fileSystem } = scan;
   const items: FootprintItem[] = [];
+  // The Speech Model lives under the app config directory and is listed as its own
+  // App-owned rows, so app-config excludes the whisper folder (as it excludes state.json)
+  // and the whisper folder row excludes the separately listed model file.
+  const speechModelDir = join(paths.appConfigDir, SPEECH_MODEL_DIRECTORY_NAME);
+  const speechModelFile = join(speechModelDir, SPEECH_MODEL_FILE_NAME);
   if (isDirectory(fileSystem, paths.appConfigDir)) {
     items.push({
       id: 'app-config',
       path: displayPath(paths.appConfigDir, paths.home),
       meta: 'App config and state directory',
-      size: directorySizeExcluding(fileSystem, paths.appConfigDir, paths.stateFile),
+      size: directorySizeExcluding(fileSystem, paths.appConfigDir, [
+        paths.stateFile,
+        speechModelDir,
+      ]),
       status: 'info',
       statusLabel: 'App-owned',
     });
@@ -145,6 +158,26 @@ function appDataItems(scan: FootprintAppTempScanOptions): readonly FootprintItem
       path: displayPath(paths.stateFile, paths.home),
       meta: sessionCountMeta(readSessionCounts(appTemp.sessionCounts)),
       size: sizeOf(fileSystem, paths.stateFile),
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
+  }
+  if (isDirectory(fileSystem, speechModelDir)) {
+    items.push({
+      id: 'speech-model-dir',
+      path: displayPath(speechModelDir, paths.home),
+      meta: 'App-owned · model folder',
+      size: directorySizeExcluding(fileSystem, speechModelDir, [speechModelFile]),
+      status: 'info',
+      statusLabel: 'App-owned',
+    });
+  }
+  if (isFile(fileSystem, speechModelFile)) {
+    items.push({
+      id: 'speech-model-file',
+      path: displayPath(speechModelFile, paths.home),
+      meta: `Speech Model · ${SPEECH_MODEL_ID} · App-owned`,
+      size: sizeOf(fileSystem, speechModelFile),
       status: 'info',
       statusLabel: 'App-owned',
     });
