@@ -145,6 +145,10 @@ describe('validateTalkParams', () => {
       ok: false,
       error: 'talk message text must be a non-empty string.',
     });
+    expect(validateTalkParams({ mode: 'message', text: '**Bold** with `code`.' })).toEqual({
+      ok: true,
+      value: { mode: 'message', text: '**Bold** with `code`.' },
+    });
     expect(
       validateTalkParams({ mode: 'message', text: 'a'.repeat(TALK_MESSAGE_MAX_LENGTH) }).ok,
     ).toBe(true);

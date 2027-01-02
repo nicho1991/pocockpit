@@ -14,10 +14,13 @@ import { isRecord } from '../shared/record';
 import { questionnaireResultText } from '../shared/questionnaire';
 import type { QuestionnaireInput, QuestionnaireRecord } from '../shared/questionnaire';
 import { validateTalkParams } from '../shared/conversation';
+import { SEMANTIC_COLOUR_ROLES } from '../shared/formatted-conversation';
 
 export const TALK_TOOL_NAME = 'talk';
 
-export const TALK_HARNESS_NOTE = `You are running inside pocockpit. The ${TALK_TOOL_NAME} tool is the only channel for talking to the human: ordinary assistant text, tool output and thinking never appear in the Conversation, so anything the human should read must be sent with ${TALK_TOOL_NAME}. Use ${TALK_TOOL_NAME} with mode "message" for each progress update or summary; message mode returns immediately, so call it as many times as you need, in order, and send a closing Conversation Message with mode "message" before you end every turn. Use ${TALK_TOOL_NAME} with mode "questionnaire" (an optional short context note and two or more questions) to raise a blocking Questionnaire exactly like the questionnaire tool: it appears in the Session's Feedback Tab and pauses the turn until the human answers or dismisses it; only one pending Questionnaire is allowed at a time, so gather and de-duplicate questions from subagents first. Retro mode is not available yet. Only the Session's main agent has the ${TALK_TOOL_NAME} tool; subagents do not have the ${TALK_TOOL_NAME} tool, so gather their input and speak for the Session yourself. Never use a terminal TUI dialog.`;
+const TALK_FORMAT_TEACHING = `Message formatting: paragraphs separated by blank lines, line breaks, bullet lists ("- "), numbered lists ("1. "), **bold**, *italic*, \`inline code\`, and colour spans written {role}text{/role} with one of the roles ${SEMANTIC_COLOUR_ROLES.join(', ')}. Anything else stays literal text: headings, code blocks, tables, images, links, raw HTML, and unknown or unclosed markers.`;
+
+export const TALK_HARNESS_NOTE = `You are running inside pocockpit. The ${TALK_TOOL_NAME} tool is the only channel for talking to the human: ordinary assistant text, tool output and thinking never appear in the Conversation, so anything the human should read must be sent with ${TALK_TOOL_NAME}. Use ${TALK_TOOL_NAME} with mode "message" for each progress update or summary; message mode returns immediately, so call it as many times as you need, in order, and send a closing Conversation Message with mode "message" before you end every turn. Use ${TALK_TOOL_NAME} with mode "questionnaire" (an optional short context note and two or more questions) to raise a blocking Questionnaire exactly like the questionnaire tool: it appears in the Session's Feedback Tab and pauses the turn until the human answers or dismisses it; only one pending Questionnaire is allowed at a time, so gather and de-duplicate questions from subagents first. Retro mode is not available yet. Only the Session's main agent has the ${TALK_TOOL_NAME} tool; subagents do not have the ${TALK_TOOL_NAME} tool, so gather their input and speak for the Session yourself. ${TALK_FORMAT_TEACHING} Never use a terminal TUI dialog.`;
 
 const TALK_PARAMETERS = Type.Object({
   mode: Type.Union(
@@ -132,7 +135,7 @@ export function createTalkTool(
     name: TALK_TOOL_NAME,
     label: 'Talk to the human',
     description:
-      'Talk to the human in the Session Conversation. mode "message" sends a human-facing Conversation Message immediately and returns without blocking; call it several times per turn, in order, and always send a closing Conversation Message before ending a turn. mode "questionnaire" raises a blocking Questionnaire in the Feedback Tab exactly like the questionnaire tool, one pending Questionnaire at a time, using an optional context note and two or more questions. mode "retro" is reserved and not available yet. Ordinary assistant text, tool output and thinking never appear in the Conversation. Only the Session main agent has this tool; subagents do not have it. Never use a terminal TUI dialog.',
+      `Talk to the human in the Session Conversation. mode "message" sends a human-facing Conversation Message immediately and returns without blocking; call it several times per turn, in order, and always send a closing Conversation Message before ending a turn. mode "questionnaire" raises a blocking Questionnaire in the Feedback Tab exactly like the questionnaire tool, one pending Questionnaire at a time, using an optional context note and two or more questions. mode "retro" is reserved and not available yet. Ordinary assistant text, tool output and thinking never appear in the Conversation. Only the Session main agent has this tool; subagents do not have it. ${TALK_FORMAT_TEACHING} Never use a terminal TUI dialog.`,
     promptSnippet: 'Talk to the human in the Conversation with message or questionnaire mode',
     promptGuidelines: [
       'talk is the only channel for talking to the human: ordinary assistant text, tool output and thinking never appear in the Conversation.',
@@ -141,6 +144,7 @@ export function createTalkTool(
       'Call talk with mode "questionnaire" for two or more Questions in one round; it blocks like the questionnaire tool, only one Questionnaire can be pending at a time, and it uses an optional context note plus two or more questions.',
       'Retro mode is not available yet; do not call talk with mode "retro".',
       'Subagents do not have the talk tool; gather their input and talk for the Session yourself.',
+      TALK_FORMAT_TEACHING,
       'Never use a terminal TUI dialog; call talk so messages and the Questionnaire form appear in the Conversation and Feedback Tab.',
     ],
     executionMode: 'sequential',
