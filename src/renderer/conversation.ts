@@ -354,7 +354,10 @@ function isPendingCard(item: ConversationViewItem): boolean {
 
 function threadSignature(view: ConversationViewModel): string {
   const items = view.items
-    .map((item) => `${item.kind}:${item.id}:${item.meta ?? ''}:${item.text}`)
+    .map(
+      (item) =>
+        `${item.kind}:${item.id}:${item.queued === true ? 'queued' : 'active'}:${item.meta ?? ''}:${item.text}`,
+    )
     .join('|');
   return `${view.state}|${view.working ? 'working' : 'idle'}|${items}|${String(
     view.legacy?.turns.length ?? 0,
@@ -426,7 +429,7 @@ export function renderConversationPane(
     thread.append(buildLegacy(view.legacy));
   }
   for (const item of view.items) {
-    if (!isPendingCard(item)) {
+    if (!isPendingCard(item) && !(view.working && item.queued === true)) {
       thread.append(buildItem(item, actions));
     }
   }
@@ -440,6 +443,11 @@ export function renderConversationPane(
     }
     working.append(dots, createElement('span', '', view.workingLabel));
     thread.append(working);
+  }
+  for (const item of view.items) {
+    if (!isPendingCard(item) && view.working && item.queued === true) {
+      thread.append(buildItem(item, actions));
+    }
   }
   for (const item of view.items) {
     if (isPendingCard(item)) {

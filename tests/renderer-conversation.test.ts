@@ -325,6 +325,19 @@ describe('Conversation DOM view module', () => {
     expect(render).toContain('view.emptyBody');
   });
 
+  it('renders Working… above queued thread entries while working', () => {
+    const render = functionBody(conversationSource, 'renderConversationPane');
+    const workingIndex = render.indexOf('if (view.working)');
+    const queuedIndex = render.indexOf(
+      'if (!isPendingCard(item) && view.working && item.queued === true)',
+    );
+    expect(workingIndex).toBeGreaterThan(-1);
+    expect(queuedIndex).toBeGreaterThan(workingIndex);
+    expect(render.indexOf('if (isPendingCard(item))')).toBeGreaterThan(queuedIndex);
+    expect(render).toContain('view.working && item.queued === true');
+    expect(functionBody(conversationSource, 'threadSignature')).toContain('item.queued === true');
+  });
+
   it('renders the queued tray inside the composer with a Remove action', () => {
     const tray = functionBody(conversationSource, 'buildQueueTray');
     expect(tray).toContain('view.queue.count');

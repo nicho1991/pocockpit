@@ -50,6 +50,7 @@ export interface ConversationViewItem {
   readonly header: string | null;
   readonly text: string;
   readonly timestamp: string | null;
+  readonly queued?: boolean;
   readonly meta?: string;
   readonly questions?: readonly string[];
   readonly action?: ConversationCardAction;
@@ -233,6 +234,49 @@ function buildQueueModel(queue: SessionQueueState | undefined): ConversationQueu
   };
 }
 
+// Human entries for messages still sitting in the live queue: they are appended as soon as
+// they are sent, so while working they must render below the Working… indicator rather than
+// pushing it down with every newly queued message.
+function markQueuedItems(
+  items: readonly ConversationViewItem[],
+  queue: SessionQueueState | undefined,
+  working: boolean,
+): ConversationViewItem[] {
+  if (!working) {
+    return [...items];
+  }
+  const queued = new Map<string, number>();
+  for (const entry of queueEntries(queue)) {
+    const key = entry.text.trim();
+    if (key.length === 0) {
+      continue;
+    }
+    queued.set(key, (queued.get(key) ?? 0) + 1);
+  }
+  if (queued.size === 0) {
+    return [...items];
+  }
+  const marked = [...items];
+  for (let index = marked.length - 1; index >= 0 && queued.size > 0; index -= 1) {
+    const item = marked[index];
+    if (item?.kind !== 'humanMessage') {
+      continue;
+    }
+    const key = item.text.trim();
+    const remaining = queued.get(key) ?? 0;
+    if (remaining === 0) {
+      continue;
+    }
+    if (remaining === 1) {
+      queued.delete(key);
+    } else {
+      queued.set(key, remaining - 1);
+    }
+    marked[index] = { ...item, queued: true };
+  }
+  return marked;
+}
+
 function buildMeter(meter: ConversationMeter | null): ConversationMeterText | null {
   return meter === null ? null : formatConversationMeter(meter);
 }
@@ -243,12 +287,13 @@ export function buildConversationViewModel(
   const { snapshot } = input;
   const working = snapshot.working || input.generating === true;
   const state = deriveState(snapshot, working);
-  const items: ConversationViewItem[] = snapshot.entries.map(entryItem);
+  const rawItems: ConversationViewItem[] = snapshot.entries.map(entryItem);
   if (snapshot.pendingQuestionnaire !== null) {
-    items.push(pendingQuestionnaireItem(snapshot.pendingQuestionnaire));
+    rawItems.push(pendingQuestionnaireItem(snapshot.pendingQuestionnaire));
   } else if (snapshot.pendingRetro !== null) {
-    items.push(pendingRetroItem(snapshot.pendingRetro));
+    rawItems.push(pendingRetroItem(snapshot.pendingRetro));
   }
+  const items = markQueuedItems(rawItems, input.queue, working);
   const pendingKind =
     snapshot.pendingQuestionnaire !== null
       ? 'questionnaire'

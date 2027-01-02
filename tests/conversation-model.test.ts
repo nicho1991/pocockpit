@@ -405,6 +405,52 @@ describe('Conversation queue and steering data', () => {
     expect(model({ steeringSent: true }).steeringSent).toBe(true);
     expect(model({}).steeringSent).toBe(false);
   });
+
+  it('marks queued human entries so Working… stays above them while working', () => {
+    const queued: ConversationSnapshotEntry = {
+      id: 'm-queued',
+      kind: 'humanMessage',
+      text: 'Also tighten the empty state.',
+      createdAt: '2026-01-04T14:06:00.000Z',
+    };
+    const steered: ConversationSnapshotEntry = {
+      id: 'm-steered',
+      kind: 'humanMessage',
+      text: 'Keep the copy short.',
+      createdAt: '2026-01-04T14:06:30.000Z',
+    };
+    const view = model({
+      snapshot: snapshot({ working: true, entries: [HUMAN_ENTRY, steered, queued] }),
+      queue: { steering: [steered.text], followUp: [queued.text] },
+    });
+    expect(view.items.map((item) => item.queued === true)).toEqual([false, true, true]);
+    expect(view.items.map((item) => item.id)).toEqual([HUMAN_ENTRY.id, steered.id, queued.id]);
+    expect(view.state).toBe('working');
+  });
+
+  it('keeps the active prompt unmarked when a queued message repeats its text', () => {
+    const view = model({
+      snapshot: snapshot({
+        working: true,
+        entries: [HUMAN_ENTRY, { ...HUMAN_ENTRY, id: 'm-dup' }],
+      }),
+      queue: { steering: [], followUp: [HUMAN_ENTRY.text] },
+    });
+    expect(view.items.map((item) => item.queued === true)).toEqual([false, true]);
+  });
+
+  it('leaves entries unmarked when not working or when the queue is empty', () => {
+    const idle = model({
+      snapshot: snapshot({ working: false, entries: [HUMAN_ENTRY, AGENT_ENTRY] }),
+      queue: { steering: [], followUp: [AGENT_ENTRY.text] },
+    });
+    expect(idle.items.every((item) => item.queued !== true)).toBe(true);
+    const emptyQueue = model({
+      snapshot: snapshot({ working: true, entries: [HUMAN_ENTRY] }),
+      queue: EMPTY_SESSION_QUEUE,
+    });
+    expect(emptyQueue.items.every((item) => item.queued !== true)).toBe(true);
+  });
 });
 
 describe('Conversation composer key translation', () => {
