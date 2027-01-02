@@ -1,0 +1,1353 @@
+<!doctype html>
+<html lang="en" data-theme="dark" data-variant="a">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pocockpit — Formatted messages prototype</title>
+<style>
+:root {
+  --app-bg:#12141a;
+  --surface:#171a21;
+  --surface-2:#1b1f27;
+  --titlebar:#181b22;
+  --border:#2a2f3a;
+  --border-strong:#3a4150;
+  --text:#e6e9ef;
+  --muted:#9aa3b2;
+  --accent:#3daee9;
+  --accent-hover:#61c0f0;
+  --accent-fg:#07131b;
+  --selected:rgba(61,174,233,.16);
+  --hover:rgba(255,255,255,.06);
+  --green:#98c379;
+  --amber:#e5c07b;
+  --red:#e06c75;
+  --mono:ui-monospace,'SFMono-Regular',Menlo,Consolas,'Liberation Mono',monospace;
+  --accent-tint:rgba(61,174,233,.12);
+  --success-tint:rgba(152,195,121,.13);
+  --warning-tint:rgba(229,192,123,.13);
+  --danger-tint:rgba(224,108,117,.13);
+  --muted-tint:rgba(154,163,178,.10);
+  --accent-border:rgba(61,174,233,.40);
+  --success-border:rgba(152,195,121,.38);
+  --warning-border:rgba(229,192,123,.40);
+  --danger-border:rgba(224,108,117,.40);
+  --muted-border:rgba(154,163,178,.35);
+  --code-bg:rgba(255,255,255,.07);
+  --code-border:rgba(255,255,255,.10);
+  --human-bg:rgba(61,174,233,.13);
+  --human-border:rgba(61,174,233,.28);
+  --dock-shadow:0 6px 18px rgba(0,0,0,.45);
+}
+html[data-theme="light"] {
+  --app-bg:#f6f7f9;
+  --surface:#ffffff;
+  --surface-2:#eef1f5;
+  --titlebar:#e9ecf1;
+  --border:#c7ccd6;
+  --border-strong:#aeb5c2;
+  --text:#1d232c;
+  --muted:#5c6573;
+  --accent:#1d74b8;
+  --accent-hover:#175f96;
+  --accent-fg:#ffffff;
+  --selected:rgba(29,116,184,.12);
+  --hover:rgba(0,0,0,.05);
+  --green:#2e7d32;
+  --amber:#8a6100;
+  --red:#b3261e;
+  --accent-tint:rgba(29,116,184,.10);
+  --success-tint:rgba(46,125,50,.10);
+  --warning-tint:rgba(138,97,0,.12);
+  --danger-tint:rgba(179,38,30,.09);
+  --muted-tint:rgba(92,101,115,.09);
+  --accent-border:rgba(29,116,184,.35);
+  --success-border:rgba(46,125,50,.35);
+  --warning-border:rgba(138,97,0,.35);
+  --danger-border:rgba(179,38,30,.32);
+  --muted-border:rgba(92,101,115,.30);
+  --code-bg:rgba(0,0,0,.05);
+  --code-border:rgba(0,0,0,.10);
+  --human-bg:rgba(29,116,184,.10);
+  --human-border:rgba(29,116,184,.22);
+  --dock-shadow:0 6px 18px rgba(0,0,0,.20);
+}
+html[data-theme="dark"] { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 44px;
+  height: 100vh;
+}
+button { font-family: inherit; }
+
+/* App shell */
+.app {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+.titlebar {
+  height: 36px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px;
+  background: var(--titlebar);
+  border-bottom: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+  user-select: none;
+}
+.titlebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: .01em;
+}
+.brand-mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--accent-fg);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+.titlebar-center {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.titlebar-right {
+  font-size: 10px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+.rail {
+  width: 56px;
+  flex: none;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 0;
+}
+.rail-btn {
+  appearance: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: default;
+}
+.rail-btn.active {
+  background: var(--selected);
+  color: var(--accent);
+}
+.rail-spacer { flex: 1; }
+.sessions {
+  width: 240px;
+  flex: none;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-height: 0;
+}
+.sessions-head {
+  padding: 10px 12px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sessions-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.session-add {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  line-height: 1;
+  cursor: default;
+  padding: 0;
+}
+.session-group-label {
+  padding: 8px 12px 4px;
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  opacity: .8;
+}
+.session-item {
+  padding: 7px 12px 8px;
+  border-left: 2px solid transparent;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: default;
+}
+.session-item:hover { background: var(--hover); }
+.session-item.selected {
+  background: var(--selected);
+  border-left-color: var(--accent);
+}
+.session-item .s-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.session-item .s-meta {
+  font-size: 10.5px;
+  color: var(--muted);
+  font-family: var(--mono);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+  display: inline-block;
+  flex: none;
+}
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--app-bg);
+}
+.session-header {
+  flex: none;
+  padding: 10px 16px 9px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.session-header h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -.005em;
+}
+.session-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  font-family: var(--mono);
+}
+.session-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  white-space: nowrap;
+}
+.tabs {
+  flex: none;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  overflow-x: auto;
+}
+.tab {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  padding: 8px 10px 7px;
+  cursor: default;
+  white-space: nowrap;
+}
+.tab:hover { color: var(--text); }
+.tab[aria-current="page"] {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+
+/* Thread and shared inline formatting */
+.thread-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 20px 22px;
+  scrollbar-gutter: stable;
+}
+.thread {
+  width: 100%;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.thread.variant-a { max-width: 860px; }
+.thread.variant-b { max-width: 860px; }
+.thread.variant-c { max-width: 940px; }
+
+.md-p { margin: 0; }
+.md-list { margin: 0; }
+.plain { margin: 0; white-space: pre-wrap; }
+.md-b { font-weight: 600; }
+.md-i { font-style: italic; }
+.md-code {
+  font-family: var(--mono);
+  font-size: .9em;
+  line-height: 1.3;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  border-radius: 4px;
+  padding: 1px 4px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.role-accent { color: var(--accent); --role-color: var(--accent); --role-tint: var(--accent-tint); --role-border: var(--accent-border); }
+.role-success { color: var(--green); --role-color: var(--green); --role-tint: var(--success-tint); --role-border: var(--success-border); }
+.role-warning { color: var(--amber); --role-color: var(--amber); --role-tint: var(--warning-tint); --role-border: var(--warning-border); }
+.role-danger { color: var(--red); --role-color: var(--red); --role-tint: var(--danger-tint); --role-border: var(--danger-border); }
+.role-muted { color: var(--muted); --role-color: var(--muted); --role-tint: var(--muted-tint); --role-border: var(--muted-border); font-family: var(--mono); font-size: .92em; }
+
+/* Variant A — Thread */
+.variant-a .entry {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.variant-a .entry + .entry { margin-top: 14px; }
+.variant-a .entry-agent { align-items: flex-start; }
+.variant-a .entry-human { align-items: flex-end; }
+.variant-a .entry-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 2px;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .08em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.variant-a .entry-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+.variant-a .entry-label { font-weight: 600; }
+.variant-a .entry-time {
+  font-size: 10px;
+  letter-spacing: 0;
+  opacity: .85;
+}
+.variant-a .bubble {
+  max-width: 86%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 13px;
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+}
+.variant-a .entry-human .bubble {
+  max-width: 78%;
+  background: var(--human-bg);
+  border-color: var(--human-border);
+}
+.variant-a .md-p { margin: 0 0 8px; }
+.variant-a .md-p:last-child { margin-bottom: 0; }
+.variant-a .md-list { margin: 4px 0 8px; padding-left: 1.35em; }
+.variant-a .md-list:last-child { margin-bottom: 0; }
+.variant-a .md-ul { list-style: disc; }
+.variant-a .md-ol { list-style: decimal; }
+.variant-a .md-list li + li { margin-top: 2px; }
+.variant-a .md-list li::marker { color: var(--accent); font-family: var(--mono); font-size: .92em; }
+.variant-a .role {
+  background: var(--role-tint);
+  padding: 0 3px;
+  border-radius: 3px;
+  font-weight: 500;
+}
+
+/* Variant B — Journal */
+.variant-b .entry { display: block; }
+.variant-b .j-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 10px;
+}
+.variant-b .entry + .entry .j-head { margin-top: 22px; }
+.variant-b .j-role {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: .1em;
+  color: var(--muted);
+  font-weight: 600;
+}
+.variant-b .entry-agent .j-role { color: var(--accent); }
+.variant-b .j-time {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.variant-b .j-rule {
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.variant-b .j-body {
+  font-size: 13.5px;
+  line-height: 1.64;
+  color: var(--text);
+}
+.variant-b .entry-human .j-body {
+  border-left: 2px solid var(--accent);
+  padding: 1px 0 1px 14px;
+}
+.variant-b .md-p { margin: 0 0 12px; }
+.variant-b .md-p:last-child { margin-bottom: 0; }
+.variant-b .md-list { margin: 6px 0 12px; padding-left: 1.5em; }
+.variant-b .md-list:last-child { margin-bottom: 0; }
+.variant-b .md-ul { list-style: disc; }
+.variant-b .md-ol { list-style: decimal; }
+.variant-b .md-list li { padding-left: 2px; }
+.variant-b .md-list li + li { margin-top: 4px; }
+.variant-b .md-list li::marker { color: var(--muted); font-family: var(--mono); font-size: .92em; }
+.variant-b .role {
+  background: var(--role-tint);
+  box-shadow: inset 0 -1px 0 var(--role-border);
+  padding: 1px 3px;
+  border-radius: 2px;
+  font-weight: 500;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Variant C — Gutter ledger */
+.variant-c .entry {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: start;
+  padding: 12px 0;
+}
+.variant-c .entry:first-child { padding-top: 2px; }
+.variant-c .entry + .entry { border-top: 1px solid var(--border); }
+.variant-c .entry-human { padding-top: 9px; padding-bottom: 9px; }
+.variant-c .g-gutter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-top: 1px;
+}
+.variant-c .g-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 10px;
+  font-weight: 700;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.variant-c .entry-agent .g-badge {
+  background: var(--accent-tint);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.variant-c .g-time {
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.1;
+  color: var(--muted);
+}
+.variant-c .g-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 9px 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.variant-c .g-flat {
+  padding: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.variant-c .md-p { margin: 0 0 7px; }
+.variant-c .md-p:last-child { margin-bottom: 0; }
+.variant-c .md-list { margin: 4px 0 8px; padding-left: 0; list-style: none; }
+.variant-c .md-list:last-child { margin-bottom: 0; }
+.variant-c .md-list li { position: relative; padding-left: 20px; }
+.variant-c .md-list li + li {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border);
+}
+.variant-c .md-list li::before {
+  position: absolute;
+  left: 0;
+  top: 0;
+  line-height: inherit;
+}
+.variant-c .md-list li + li::before { top: 5px; }
+.variant-c .md-ul li::before {
+  content: attr(data-marker);
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.variant-c .md-ol li { padding-left: 22px; }
+.variant-c .md-ol li::before {
+  content: attr(data-marker) ".";
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+.variant-c .role {
+  display: inline;
+  padding: 1px 6px;
+  border: 1px solid var(--role-border);
+  border-radius: 999px;
+  background: var(--role-tint);
+  color: var(--role-color);
+  font-size: .94em;
+  font-weight: 500;
+  line-height: 1.35;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+/* Composer */
+.composer-wrap {
+  flex: none;
+  padding: 8px 20px 12px;
+  background: var(--app-bg);
+  border-top: 1px solid var(--border);
+}
+.composer {
+  max-width: 900px;
+  margin: 0 auto;
+  min-height: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.composer-input {
+  width: 100%;
+  flex: 1 1 auto;
+  resize: none;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 2px 1px;
+  min-height: 38px;
+  max-height: 120px;
+}
+.composer-input::placeholder { color: var(--muted); }
+.composer-input:disabled {
+  color: var(--muted);
+  opacity: 1;
+  cursor: not-allowed;
+}
+.composer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.composer-hint { font-size: 11px; color: var(--muted); }
+.send-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: var(--accent-fg);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 6px;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.send-btn:hover { background: var(--accent-hover); }
+.composer-wrap[data-composer="booting"] .composer {
+  background: var(--surface-2);
+  opacity: .68;
+  cursor: not-allowed;
+}
+.composer-wrap[data-composer="booting"] .composer-footer { display: none; }
+.send-btn:focus-visible,
+.dock-pill button:focus-visible,
+.proto-toggle:focus-visible,
+.tab:focus-visible,
+.rail-btn:focus-visible,
+.session-add:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Prototype dock */
+.dock {
+  position: relative;
+  z-index: 30;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 12px;
+  background: var(--app-bg);
+  border-top: 1px solid var(--border);
+}
+.dock-note {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  white-space: nowrap;
+  opacity: .85;
+}
+.dock-pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 4px;
+  background: var(--text);
+  color: var(--app-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--dock-shadow);
+  font-size: 12px;
+}
+.dock-pill button {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dock-pill button:hover { background: rgba(128,128,128,.28); }
+.dock-pill button:active { transform: translateY(1px); }
+.variant-label {
+  min-width: 104px;
+  padding: 0 2px;
+  text-align: center;
+  font-weight: 600;
+  letter-spacing: .02em;
+  white-space: nowrap;
+}
+.dock-toggles {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.proto-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0,0,0,.18);
+}
+.proto-toggle:hover {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+.proto-toggle:active { transform: translateY(1px); }
+
+@media (max-width: 900px) {
+  .titlebar-center { display: none; }
+  .dock-note { display: none; }
+}
+@media (max-width: 760px) {
+  .sessions { display: none; }
+  .dock {
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 0 8px;
+  }
+  .dock-pill { position: static; transform: none; flex: none; }
+  .dock-toggles { position: static; transform: none; margin-left: auto; }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="titlebar">
+    <div class="titlebar-brand">
+      <span class="brand-mark" aria-hidden="true">P</span>
+      <span>Pocockpit</span>
+    </div>
+    <div class="titlebar-center">formatted-messages-prototype — conversation</div>
+    <div class="titlebar-right">prototype · fake data</div>
+  </header>
+  <div class="workspace">
+    <nav class="rail" aria-label="Primary">
+      <button type="button" class="rail-btn active" title="Sessions" aria-label="Sessions" aria-current="page">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" title="Project" aria-label="Project">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" title="Artifacts" aria-label="Artifacts">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5v8l9 5 9-5z"/><path d="M3 8l9 5 9-5"/><path d="M12 13v8"/></svg>
+      </button>
+      <button type="button" class="rail-btn" title="Sandboxes" aria-label="Sandboxes">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4z"/></svg>
+      </button>
+      <button type="button" class="rail-btn" title="Terminal" aria-label="Terminal">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17l6-5-6-5"/><path d="M12 19h8"/></svg>
+      </button>
+      <span class="rail-spacer"></span>
+      <button type="button" class="rail-btn" title="Settings" aria-label="Settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h2"/><path d="M10 17h10"/><circle cx="8" cy="17" r="2"/></svg>
+      </button>
+    </nav>
+    <aside class="sessions" aria-label="Sessions">
+      <div class="sessions-head">
+        <span class="sessions-title">Sessions</span>
+        <button type="button" class="session-add" title="New session" aria-label="New session">+</button>
+      </div>
+      <div class="session-group-label">Today</div>
+      <div class="session-item selected">
+        <span class="s-title">Rename tab &amp; copy update</span>
+        <span class="s-meta"><span class="status-dot"></span>10:46 · formatted-messages</span>
+      </div>
+      <div class="session-item">
+        <span class="s-title">Composer boot state</span>
+        <span class="s-meta">09:12 · 3 messages</span>
+      </div>
+      <div class="session-item">
+        <span class="s-title">Sandbox mount review</span>
+        <span class="s-meta">08:40 · 12 messages</span>
+      </div>
+      <div class="session-group-label">Earlier</div>
+      <div class="session-item">
+        <span class="s-title">PR #180 review notes</span>
+        <span class="s-meta">Apr 18 · 8 messages</span>
+      </div>
+      <div class="session-item">
+        <span class="s-title">Terminal keybindings</span>
+        <span class="s-meta">Apr 17 · 5 messages</span>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="session-header">
+        <div>
+          <h1>Rename tab &amp; copy update</h1>
+          <div class="session-sub">Session 042 · formatted-messages · main</div>
+        </div>
+        <div class="session-status" title="Agent session status"><span class="status-dot"></span>Agent active</div>
+      </header>
+      <nav class="tabs" aria-label="Session tabs">
+        <button type="button" class="tab">Project</button>
+        <button type="button" class="tab" aria-current="page">Conversation</button>
+        <button type="button" class="tab">Questions</button>
+        <button type="button" class="tab">Artifacts</button>
+        <button type="button" class="tab">Sandboxes</button>
+        <button type="button" class="tab">Terminal</button>
+      </nav>
+      <section class="thread-scroll" id="thread-scroll" aria-label="Conversation thread">
+        <div class="thread variant-a" id="thread"></div>
+      </section>
+      <div class="composer-wrap" id="composer-wrap" data-composer="ready">
+        <form class="composer" id="composer" autocomplete="off">
+          <textarea class="composer-input" id="composer-input" rows="2" placeholder="Describe what should happen next…" aria-label="Message"></textarea>
+          <div class="composer-footer">
+            <span class="composer-hint" id="composer-hint">Enter sends · Shift+Enter for a new line</span>
+            <button type="submit" class="send-btn" id="send-btn">Send</button>
+          </div>
+        </form>
+      </div>
+    </main>
+  </div>
+</div>
+
+<footer class="dock" aria-label="Prototype controls">
+  <span class="dock-note" aria-hidden="true">Prototype · fake data</span>
+  <div class="dock-pill" role="group" aria-label="Variant switcher">
+    <button type="button" id="prev-variant" aria-label="Previous variant">←</button>
+    <span class="variant-label" id="variant-label" aria-live="polite">A · Thread</span>
+    <button type="button" id="next-variant" aria-label="Next variant">→</button>
+  </div>
+  <div class="dock-toggles" role="group" aria-label="Prototype state">
+    <button type="button" class="proto-toggle" id="theme-toggle">Theme: Dark</button>
+    <button type="button" class="proto-toggle" id="composer-toggle">Composer: Ready</button>
+  </div>
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var VARIANTS = [
+    { key: 'a', name: 'Thread' },
+    { key: 'b', name: 'Journal' },
+    { key: 'c', name: 'Gutter ledger' }
+  ];
+  var VARIANT_KEYS = VARIANTS.map(function (v) { return v.key; });
+  var ROLE_RE = /^\{(accent|success|warning|danger|muted)\}/;
+
+  var AGENT_SHORT = "I found the tab label and copy in **two components** — `ConversationTab.tsx` and the empty-state panel. I'll update both, then run the checks.";
+
+  var AGENT_LONG = [
+    "I renamed the tab label to **Chat** and updated the empty-state copy in `ConversationTab.tsx`. The change is small, but it touches the shared tab config, so *both* the desktop app and the storybook fixtures need a pass.",
+    "",
+    "What changed:",
+    "- Updated the visible label in `src/renderer/tabs.ts` and left the route key unchanged for deep links.",
+    "- {accent}npm run test:ui{/accent} now covers the new label and empty-state text.",
+    "- {success}Typecheck and unit checks passed{/success} on the first run.",
+    "- {warning}The running dev session needs a restart{/warning} before the new label appears.",
+    "",
+    "Before we merge:",
+    "1. Run the migration script; note that {danger}this drops the legacy rows{/danger} from `session_tabs`.",
+    "2. Refresh the screenshots in {muted}docs/screenshots/conversation-tab.png{/muted}; the last capture is from 2026-04-18.",
+    "3. Ask QA to re-check the tab shortcut; see the handoff notes from {muted}2026-04-17 16:30{/muted}.",
+    "",
+    "I kept the route key as `conversation`, so existing bookmarks keep working; only the visible label and copy changed."
+  ].join("\n");
+
+  var AGENT_FINAL = [
+    "Next steps:",
+    "1. Restart the dev session so the new tab label loads.",
+    "2. Refresh the two screenshots under {muted}docs/screenshots/{/muted}.",
+    "3. Run the tab-shortcut smoke check once the dev window is back.",
+    "",
+    "{success}All code checks are green{/success}; the remaining items are verification only."
+  ].join("\n");
+
+  var SAMPLE_THREAD = [
+    {
+      role: 'human',
+      time: '10:41',
+      text: "Can you rename the Conversation tab to Chat and tighten the empty-state copy? Keep the existing shortcuts working."
+    },
+    { role: 'agent', time: '10:41', text: AGENT_SHORT },
+    { role: 'agent', time: '10:42', text: AGENT_LONG },
+    {
+      role: 'human',
+      time: '10:45',
+      text: "Thanks. Leave the route key alone and ping me once the tab is renamed in the dev build."
+    },
+    { role: 'agent', time: '10:46', text: AGENT_FINAL }
+  ];
+
+  function isSpecialChar(ch) {
+    return ch === '`' || ch === '*' || ch === '{';
+  }
+
+  function parseInline(text, parent) {
+    var i = 0;
+    while (i < text.length) {
+      var ch = text[i];
+
+      if (ch === '`') {
+        var codeEnd = text.indexOf('`', i + 1);
+        if (codeEnd !== -1) {
+          var code = document.createElement('code');
+          code.className = 'md-code';
+          code.textContent = text.slice(i + 1, codeEnd);
+          parent.appendChild(code);
+          i = codeEnd + 1;
+          continue;
+        }
+      }
+
+      if (ch === '*' && text[i + 1] === '*') {
+        var strongEnd = text.indexOf('**', i + 2);
+        if (strongEnd !== -1) {
+          var strong = document.createElement('strong');
+          strong.className = 'md-b';
+          parseInline(text.slice(i + 2, strongEnd), strong);
+          parent.appendChild(strong);
+          i = strongEnd + 2;
+          continue;
+        }
+      }
+
+      if (ch === '*') {
+        var emEnd = text.indexOf('*', i + 1);
+        if (emEnd !== -1) {
+          var em = document.createElement('em');
+          em.className = 'md-i';
+          parseInline(text.slice(i + 1, emEnd), em);
+          parent.appendChild(em);
+          i = emEnd + 1;
+          continue;
+        }
+      }
+
+      if (ch === '{') {
+        var match = ROLE_RE.exec(text.slice(i));
+        if (match) {
+          var role = match[1];
+          var closeTag = '{/' + role + '}';
+          var roleEnd = text.indexOf(closeTag, i + match[0].length);
+          if (roleEnd !== -1) {
+            var span = document.createElement('span');
+            span.className = 'role role-' + role;
+            span.dataset.role = role;
+            parseInline(text.slice(i + match[0].length, roleEnd), span);
+            parent.appendChild(span);
+            i = roleEnd + closeTag.length;
+            continue;
+          }
+        }
+      }
+
+      var j = i + 1;
+      while (j < text.length && !isSpecialChar(text[j])) j++;
+      parent.appendChild(document.createTextNode(text.slice(i, j)));
+      i = j;
+    }
+  }
+
+  function parseMarkdownBlocks(text) {
+    var lines = text.split('\n');
+    var blocks = [];
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+
+      if (/^\s*-\s+/.test(line)) {
+        var ulItems = [];
+        while (i < lines.length && /^\s*-\s+/.test(lines[i])) {
+          ulItems.push(lines[i].replace(/^\s*-\s+/, ''));
+          i++;
+        }
+        blocks.push({ type: 'ul', items: ulItems });
+        continue;
+      }
+
+      if (/^\s*\d+\.\s+/.test(line)) {
+        var olItems = [];
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          var m = /^\s*(\d+)\.\s+(.*)$/.exec(lines[i]);
+          olItems.push({ marker: m[1], text: m[2] });
+          i++;
+        }
+        blocks.push({ type: 'ol', items: olItems });
+        continue;
+      }
+
+      var paraLines = [];
+      while (i < lines.length && lines[i].trim() && !/^\s*-\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i])) {
+        paraLines.push(lines[i]);
+        i++;
+      }
+      blocks.push({ type: 'p', text: paraLines.join(' ') });
+    }
+    return blocks;
+  }
+
+  var THREAD = SAMPLE_THREAD.map(function (msg) {
+    return {
+      role: msg.role,
+      time: msg.time,
+      text: msg.text,
+      blocks: msg.role === 'agent' ? parseMarkdownBlocks(msg.text) : null
+    };
+  });
+
+  function renderBlocks(blocks, container) {
+    blocks.forEach(function (block) {
+      if (block.type === 'p') {
+        var p = document.createElement('p');
+        p.className = 'md-p';
+        parseInline(block.text, p);
+        container.appendChild(p);
+      } else if (block.type === 'ul') {
+        var ul = document.createElement('ul');
+        ul.className = 'md-list md-ul';
+        block.items.forEach(function (item) {
+          var li = document.createElement('li');
+          li.dataset.marker = '•';
+          parseInline(item, li);
+          ul.appendChild(li);
+        });
+        container.appendChild(ul);
+      } else if (block.type === 'ol') {
+        var ol = document.createElement('ol');
+        ol.className = 'md-list md-ol';
+        block.items.forEach(function (item) {
+          var li = document.createElement('li');
+          li.dataset.marker = item.marker;
+          parseInline(item.text, li);
+          ol.appendChild(li);
+        });
+        container.appendChild(ol);
+      }
+    });
+  }
+
+  function makePlainBody(msg, className) {
+    var p = document.createElement('p');
+    p.className = className;
+    p.textContent = msg.text;
+    return p;
+  }
+
+  function renderThreadEntry(msg) {
+    var isAgent = msg.role === 'agent';
+    var article = document.createElement('article');
+    article.className = 'entry entry-' + msg.role;
+    article.setAttribute('aria-label', (isAgent ? 'Agent' : 'You') + ' at ' + msg.time);
+
+    var head = document.createElement('div');
+    head.className = 'entry-head';
+    var dot = document.createElement('span');
+    dot.className = 'entry-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    var label = document.createElement('span');
+    label.className = 'entry-label';
+    label.textContent = isAgent ? 'AGENT' : 'YOU';
+    var time = document.createElement('span');
+    time.className = 'entry-time';
+    time.textContent = msg.time;
+    head.append(dot, label, time);
+
+    var bubble = document.createElement('div');
+    bubble.className = 'bubble';
+    if (isAgent) renderBlocks(msg.blocks, bubble);
+    else bubble.appendChild(makePlainBody(msg, 'plain'));
+
+    article.append(head, bubble);
+    return article;
+  }
+
+  function renderJournalEntry(msg) {
+    var isAgent = msg.role === 'agent';
+    var article = document.createElement('article');
+    article.className = 'entry entry-' + msg.role;
+    article.setAttribute('aria-label', (isAgent ? 'Agent' : 'You') + ' at ' + msg.time);
+
+    var head = document.createElement('div');
+    head.className = 'j-head';
+    var role = document.createElement('span');
+    role.className = 'j-role';
+    role.textContent = isAgent ? 'AGENT' : 'YOU';
+    var time = document.createElement('span');
+    time.className = 'j-time';
+    time.textContent = msg.time;
+    var rule = document.createElement('span');
+    rule.className = 'j-rule';
+    rule.setAttribute('aria-hidden', 'true');
+    head.append(role, time, rule);
+
+    var body = document.createElement('div');
+    body.className = 'j-body';
+    if (isAgent) renderBlocks(msg.blocks, body);
+    else body.appendChild(makePlainBody(msg, 'plain'));
+
+    article.append(head, body);
+    return article;
+  }
+
+  function renderLedgerEntry(msg) {
+    var isAgent = msg.role === 'agent';
+    var article = document.createElement('article');
+    article.className = 'entry entry-' + msg.role;
+    article.setAttribute('aria-label', (isAgent ? 'Agent' : 'You') + ' at ' + msg.time);
+
+    var gutter = document.createElement('div');
+    gutter.className = 'g-gutter';
+    var badge = document.createElement('span');
+    badge.className = 'g-badge';
+    badge.textContent = isAgent ? 'A' : 'Y';
+    badge.setAttribute('aria-hidden', 'true');
+    var time = document.createElement('span');
+    time.className = 'g-time';
+    time.textContent = msg.time;
+    gutter.append(badge, time);
+
+    var content = document.createElement('div');
+    content.className = 'g-content';
+    if (isAgent) {
+      var card = document.createElement('div');
+      card.className = 'g-card';
+      renderBlocks(msg.blocks, card);
+      content.appendChild(card);
+    } else {
+      var flat = document.createElement('div');
+      flat.className = 'g-flat';
+      flat.appendChild(makePlainBody(msg, 'plain'));
+      content.appendChild(flat);
+    }
+
+    article.append(gutter, content);
+    return article;
+  }
+
+  var params = new URLSearchParams(window.location.search);
+  function pickParam(value, allowed, fallback) {
+    var normalized = value ? value.toLowerCase() : '';
+    return allowed.indexOf(normalized) !== -1 ? normalized : fallback;
+  }
+
+  var state = {
+    variant: pickParam(params.get('variant'), VARIANT_KEYS, 'a'),
+    theme: pickParam(params.get('theme'), ['dark', 'light'], 'dark'),
+    composer: pickParam(params.get('composer'), ['ready', 'booting'], 'ready')
+  };
+
+  var scroller = document.getElementById('thread-scroll');
+  var thread = document.getElementById('thread');
+  var variantLabel = document.getElementById('variant-label');
+  var themeToggle = document.getElementById('theme-toggle');
+  var composerToggle = document.getElementById('composer-toggle');
+  var composerWrap = document.getElementById('composer-wrap');
+  var composerForm = document.getElementById('composer');
+  var composerInput = document.getElementById('composer-input');
+  var composerHint = document.getElementById('composer-hint');
+  var sendBtn = document.getElementById('send-btn');
+
+  function syncUrl() {
+    var url = new URL(window.location.href);
+    url.searchParams.set('variant', state.variant);
+    url.searchParams.set('theme', state.theme);
+    url.searchParams.set('composer', state.composer);
+    try {
+      window.history.replaceState(null, '', url.href);
+    } catch (err) {
+      // Some browsers disallow history updates on file:// URLs; the UI state still applies.
+    }
+  }
+
+  function updateVariantUi() {
+    var meta = VARIANTS.filter(function (v) { return v.key === state.variant; })[0];
+    variantLabel.textContent = meta.key.toUpperCase() + ' · ' + meta.name;
+    document.documentElement.dataset.variant = state.variant;
+  }
+
+  function renderThread() {
+    var prevScroll = scroller.scrollTop;
+    thread.className = 'thread variant-' + state.variant;
+    thread.dataset.variant = state.variant;
+
+    var frag = document.createDocumentFragment();
+    THREAD.forEach(function (msg) {
+      if (state.variant === 'a') frag.appendChild(renderThreadEntry(msg));
+      else if (state.variant === 'b') frag.appendChild(renderJournalEntry(msg));
+      else frag.appendChild(renderLedgerEntry(msg));
+    });
+    thread.replaceChildren(frag);
+
+    var maxScroll = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = Math.min(prevScroll, maxScroll);
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = state.theme;
+    var isLight = state.theme === 'light';
+    themeToggle.textContent = 'Theme: ' + (isLight ? 'Light' : 'Dark');
+    themeToggle.title = isLight ? 'Switch to dark theme' : 'Switch to light theme';
+    themeToggle.setAttribute('aria-label', themeToggle.textContent + ' — click to switch to ' + (isLight ? 'dark' : 'light') + ' theme');
+  }
+
+  function applyComposer() {
+    var booting = state.composer === 'booting';
+    composerWrap.dataset.composer = state.composer;
+    if (booting) {
+      if (document.activeElement === composerInput) composerInput.blur();
+      composerInput.value = '';
+    }
+    composerInput.disabled = booting;
+    composerInput.placeholder = booting ? 'Booting Session…' : 'Describe what should happen next…';
+    composerHint.hidden = booting;
+    sendBtn.hidden = booting;
+    sendBtn.disabled = booting;
+    composerToggle.textContent = 'Composer: ' + (booting ? 'Booting' : 'Ready');
+    composerToggle.title = booting ? 'Switch composer to ready' : 'Switch composer to booting';
+    composerToggle.setAttribute('aria-label', composerToggle.textContent + ' — click to switch to ' + (booting ? 'ready' : 'booting'));
+  }
+
+  function setVariant(key) {
+    if (VARIANT_KEYS.indexOf(key) === -1) return;
+    state.variant = key;
+    updateVariantUi();
+    renderThread();
+    syncUrl();
+  }
+
+  function cycleVariant(step) {
+    var idx = VARIANT_KEYS.indexOf(state.variant);
+    var next = (idx + step + VARIANT_KEYS.length) % VARIANT_KEYS.length;
+    setVariant(VARIANT_KEYS[next]);
+  }
+
+  document.getElementById('prev-variant').addEventListener('click', function () { cycleVariant(-1); });
+  document.getElementById('next-variant').addEventListener('click', function () { cycleVariant(1); });
+
+  themeToggle.addEventListener('click', function () {
+    state.theme = state.theme === 'dark' ? 'light' : 'dark';
+    applyTheme();
+    syncUrl();
+  });
+
+  composerToggle.addEventListener('click', function () {
+    state.composer = state.composer === 'ready' ? 'booting' : 'ready';
+    applyComposer();
+    syncUrl();
+  });
+
+  document.addEventListener('keydown', function (event) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    var target = event.target;
+    if (target instanceof Element) {
+      if (target.closest('input, textarea, [contenteditable]')) return;
+      if (target.isContentEditable) return;
+    }
+    event.preventDefault();
+    cycleVariant(event.key === 'ArrowLeft' ? -1 : 1);
+  });
+
+  composerForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (state.composer !== 'ready') return;
+    if (composerInput.value.trim()) composerInput.value = '';
+  });
+
+  composerInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      if (typeof composerForm.requestSubmit === 'function') composerForm.requestSubmit();
+      else composerForm.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    }
+  });
+
+  applyTheme();
+  applyComposer();
+  updateVariantUi();
+  renderThread();
+})();
+</script>
+</body>
+</html>
