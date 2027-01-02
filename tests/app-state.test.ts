@@ -29,6 +29,10 @@ import type {
 } from '../src/main/app-state';
 import type { AttachmentsState } from '../src/shared/attachment-store';
 import { CONVERSATIONS_STATE_VERSION } from '../src/shared/conversation';
+import { SKILL_PREFERENCES_SECTION_VERSION } from '../src/shared/skill-preferences';
+import type { SkillPreferencesState } from '../src/shared/skill-preferences';
+import { SKILL_INVOCATIONS_STATE_VERSION } from '../src/shared/skill-invocations';
+import type { SkillInvocationsState } from '../src/shared/skill-invocations';
 import type { ConversationRecord, ConversationsState } from '../src/shared/conversation';
 import { QUESTIONNAIRES_STATE_VERSION } from '../src/shared/questionnaire';
 import type { QuestionnaireRecord, QuestionnairesState } from '../src/shared/questionnaire';
@@ -1041,5 +1045,184 @@ describe('app state conversations section', () => {
 
     expect(store.getConversations()).toEqual(conversations);
     expect(readAppState(statePath)?.conversations).toEqual(conversations);
+  });
+});
+
+describe('app state skills and skill invocation sections', () => {
+  const skillPreferences: SkillPreferencesState = {
+    version: SKILL_PREFERENCES_SECTION_VERSION,
+    order: 'commands',
+    window: 'all',
+    disabledSkills: ['deploy', 'grill-me'],
+  };
+
+  const skillInvocations: SkillInvocationsState = {
+    version: SKILL_INVOCATIONS_STATE_VERSION,
+    sessions: {
+      'sess-1': {
+        path: '/home/user/.pi/agent/sessions/--work--/sess-1.jsonl',
+        processedBytes: 2048,
+        nextTurn: 3,
+        events: [
+          { skill: 'grill-me', kind: 'explicit', timestampMs: 1_800_000_000_000, turn: 1 },
+          { skill: 'grilling', kind: 'agentLoaded', timestampMs: 1_800_000_100_000, turn: 2 },
+        ],
+      },
+    },
+  };
+
+  it('parses skill preferences and invocation cache sections independently', () => {
+    expect(parseAppState({ skills: skillPreferences, skillInvocations })).toEqual({
+      skills: skillPreferences,
+      skillInvocations,
+    });
+    expect(parseAppState({ catalog, skills: skillPreferences, skillInvocations })).toEqual({
+      catalog,
+      skills: skillPreferences,
+      skillInvocations,
+    });
+  });
+
+  it('drops malformed skill sections without losing other sections', () => {
+    expect(parseAppState({ catalog, skills: { version: 99, order: 'skills' } })).toEqual({
+      catalog,
+    });
+    expect(parseAppState({ catalog, skills: 'nope' })).toEqual({ catalog });
+    expect(parseAppState({ catalog, skillInvocations: { version: 2, sessions: {} } })).toEqual({
+      catalog,
+    });
+    expect(parseAppState({ catalog, skillInvocations: { version: 1, sessions: 'nope' } })).toEqual({
+      catalog,
+    });
+    expect(parseAppState({ skills: 'nope', skillInvocations: [] })).toEqual({});
+  });
+
+  it('falls back per field for malformed skill preference values', () => {
+    expect(
+      parseAppState({
+        skills: {
+          version: SKILL_PREFERENCES_SECTION_VERSION,
+          order: 'sideways',
+          window: 'all',
+          disabledSkills: [' deploy ', 'deploy', '', 5, 'grill-me'],
+        },
+      }),
+    ).toEqual({
+      skills: {
+        version: SKILL_PREFERENCES_SECTION_VERSION,
+        order: 'skills',
+        window: 'all',
+        disabledSkills: ['deploy', 'grill-me'],
+      },
+    });
+  });
+
+  it('merges both skill sections with the existing sections in both directions', () => {
+    expect(
+      mergeAppState(
+        { window: { width: 800, height: 600 }, catalog },
+        { skills: skillPreferences, skillInvocations },
+      ),
+    ).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      skills: skillPreferences,
+      skillInvocations,
+    });
+    expect(mergeAppState({ skills: skillPreferences }, { catalog })).toEqual({
+      skills: skillPreferences,
+      catalog,
+    });
+    expect(mergeAppState({ skillInvocations }, {})).toEqual({ skillInvocations });
+    expect(mergeAppState(null, { skills: skillPreferences })).toEqual({ skills: skillPreferences });
+    const nextPreferences: SkillPreferencesState = {
+      version: SKILL_PREFERENCES_SECTION_VERSION,
+      order: 'skills',
+      window: '30d',
+      disabledSkills: [],
+    };
+    expect(mergeAppState({ skills: skillPreferences }, { skills: nextPreferences })).toEqual({
+      skills: nextPreferences,
+    });
+  });
+
+  it('persists skill preferences and invocation cache without clobbering other sections', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.getSkillPreferences()).toBeNull();
+    expect(store.getSkillInvocations()).toBeNull();
+    expect(store.saveWindowGeometry({ width: 800, height: 600 })).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveSkillPreferences(skillPreferences)).toBe(true);
+    expect(store.saveSkillInvocations(skillInvocations)).toBe(true);
+
+    expect(store.getSkillPreferences()).toEqual(skillPreferences);
+    expect(store.getSkillInvocations()).toEqual(skillInvocations);
+    expect(readAppState(statePath)).toEqual({
+      window: { width: 800, height: 600 },
+      catalog,
+      skills: skillPreferences,
+      skillInvocations,
+    });
+  });
+
+  it('keeps skill sections when other sections are saved afterwards', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    const store = createStateStore(statePath);
+
+    expect(store.saveSkillPreferences(skillPreferences)).toBe(true);
+    expect(store.saveSkillInvocations(skillInvocations)).toBe(true);
+    expect(store.saveCatalog(catalog)).toBe(true);
+    expect(store.saveWindowGeometry({ width: 1024, height: 768 })).toBe(true);
+
+    expect(store.getSkillPreferences()).toEqual(skillPreferences);
+    expect(store.getSkillInvocations()).toEqual(skillInvocations);
+    expect(readAppState(statePath)?.skills).toEqual(skillPreferences);
+    expect(readAppState(statePath)?.skillInvocations).toEqual(skillInvocations);
+  });
+
+  it('applies defaults to an older state file without skill sections and preserves them on save', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    mkdirSync(path.dirname(statePath), { recursive: true });
+    writeFileSync(statePath, JSON.stringify({ window: { width: 900, height: 600 } }), 'utf8');
+    const store = createStateStore(statePath);
+
+    expect(store.getSkillPreferences()).toBeNull();
+    expect(store.getSkillInvocations()).toBeNull();
+
+    const defaults: SkillPreferencesState = {
+      version: SKILL_PREFERENCES_SECTION_VERSION,
+      order: 'skills',
+      window: '30d',
+      disabledSkills: [],
+    };
+    expect(store.saveSkillPreferences(defaults)).toBe(true);
+    expect(store.getWindowGeometry()).toEqual({ width: 900, height: 600 });
+    expect(readAppState(statePath)).toEqual({
+      window: { width: 900, height: 600 },
+      skills: defaults,
+    });
+  });
+
+  it('drops a corrupt stored invocation cache at read time without losing preferences', () => {
+    const directory = tempDirectory();
+    const statePath = statePathIn(directory);
+    mkdirSync(path.dirname(statePath), { recursive: true });
+    writeFileSync(
+      statePath,
+      JSON.stringify({
+        skills: skillPreferences,
+        skillInvocations: { version: 1, sessions: { 'sess-1': { path: '', processedBytes: -1 } } },
+      }),
+      'utf8',
+    );
+    const store = createStateStore(statePath);
+
+    expect(store.getSkillPreferences()).toEqual(skillPreferences);
+    expect(store.getSkillInvocations()).toEqual({ version: 1, sessions: {} });
   });
 });

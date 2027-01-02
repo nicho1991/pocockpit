@@ -17,6 +17,10 @@ import { parseQuestionnairesState } from '../shared/questionnaire';
 import type { QuestionnairesState } from '../shared/questionnaire';
 import { parseRetrosState } from '../shared/retro';
 import type { RetrosState } from '../shared/retro';
+import { parseSkillPreferencesState } from '../shared/skill-preferences';
+import type { SkillPreferencesState } from '../shared/skill-preferences';
+import { parseSkillInvocationsState } from '../shared/skill-invocations';
+import type { SkillInvocationsState } from '../shared/skill-invocations';
 import { parseWindowGeometry } from './window-geometry';
 import type { WindowGeometry } from './window-geometry';
 
@@ -48,6 +52,8 @@ export interface AppState {
   readonly questionnaires?: QuestionnairesState;
   readonly conversations?: ConversationsState;
   readonly retros?: RetrosState;
+  readonly skills?: SkillPreferencesState;
+  readonly skillInvocations?: SkillInvocationsState;
 }
 
 export type StateErrorLogger = (message: string, error: unknown) => void;
@@ -60,12 +66,16 @@ export interface AppStateStore {
   getQuestionnaires(): QuestionnairesState | null;
   getConversations(): ConversationsState | null;
   getRetros(): RetrosState | null;
+  getSkillPreferences(): SkillPreferencesState | null;
+  getSkillInvocations(): SkillInvocationsState | null;
   saveWindowGeometry(geometry: WindowGeometry): boolean;
   saveCatalog(catalog: CatalogState): boolean;
   saveAttachments(attachments: AttachmentsState): boolean;
   saveQuestionnaires(questionnaires: QuestionnairesState): boolean;
   saveConversations(conversations: ConversationsState): boolean;
   saveRetros(retros: RetrosState): boolean;
+  saveSkillPreferences(skills: SkillPreferencesState): boolean;
+  saveSkillInvocations(skillInvocations: SkillInvocationsState): boolean;
 }
 
 function logStateError(message: string, error: unknown): void {
@@ -282,6 +292,8 @@ export function parseAppState(value: unknown): AppState | null {
     questionnaires?: QuestionnairesState;
     conversations?: ConversationsState;
     retros?: RetrosState;
+    skills?: SkillPreferencesState;
+    skillInvocations?: SkillInvocationsState;
   } = {};
 
   const geometry = parseWindowGeometry(value['window']);
@@ -311,6 +323,15 @@ export function parseAppState(value: unknown): AppState | null {
   const parsedRetros = parseRetrosState(value['retros']);
   if (parsedRetros !== null) {
     state.retros = parsedRetros;
+  }
+
+  const parsedSkills = parseSkillPreferencesState(value['skills']);
+  if (parsedSkills !== null) {
+    state.skills = parsedSkills;
+  }
+  const parsedSkillInvocations = parseSkillInvocationsState(value['skillInvocations']);
+  if (parsedSkillInvocations !== null) {
+    state.skillInvocations = parsedSkillInvocations;
   }
 
   return state;
@@ -380,6 +401,8 @@ export function mergeAppState(
     readonly questionnaires?: QuestionnairesState;
     readonly conversations?: ConversationsState;
     readonly retros?: RetrosState;
+    readonly skills?: SkillPreferencesState;
+    readonly skillInvocations?: SkillInvocationsState;
   },
 ): AppState {
   const window = patch.window ?? current?.window;
@@ -388,6 +411,8 @@ export function mergeAppState(
   const questionnaires = patch.questionnaires ?? current?.questionnaires;
   const conversations = patch.conversations ?? current?.conversations;
   const retros = patch.retros ?? current?.retros;
+  const skills = patch.skills ?? current?.skills;
+  const skillInvocations = patch.skillInvocations ?? current?.skillInvocations;
   const next: {
     window?: WindowGeometry;
     catalog?: CatalogState;
@@ -395,6 +420,8 @@ export function mergeAppState(
     questionnaires?: QuestionnairesState;
     conversations?: ConversationsState;
     retros?: RetrosState;
+    skills?: SkillPreferencesState;
+    skillInvocations?: SkillInvocationsState;
   } = {};
   if (window !== undefined) {
     next.window = window;
@@ -413,6 +440,12 @@ export function mergeAppState(
   }
   if (retros !== undefined) {
     next.retros = retros;
+  }
+  if (skills !== undefined) {
+    next.skills = skills;
+  }
+  if (skillInvocations !== undefined) {
+    next.skillInvocations = skillInvocations;
   }
   return next;
 }
@@ -443,6 +476,12 @@ export function createStateStore(
     getRetros() {
       return readState()?.retros ?? null;
     },
+    getSkillPreferences() {
+      return readState()?.skills ?? null;
+    },
+    getSkillInvocations() {
+      return readState()?.skillInvocations ?? null;
+    },
     saveWindowGeometry(geometry) {
       return writeAppState(statePath, mergeAppState(readState(), { window: geometry }), logError);
     },
@@ -460,6 +499,12 @@ export function createStateStore(
     },
     saveRetros(retros) {
       return writeAppState(statePath, mergeAppState(readState(), { retros }), logError);
+    },
+    saveSkillPreferences(skills) {
+      return writeAppState(statePath, mergeAppState(readState(), { skills }), logError);
+    },
+    saveSkillInvocations(skillInvocations) {
+      return writeAppState(statePath, mergeAppState(readState(), { skillInvocations }), logError);
     },
   };
 }

@@ -7,6 +7,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SRC_DIR = join(ROOT, 'src');
 
 // Exports with no `src/` consumer on purpose: the allowlist reason states the test or dynamic entry.
+const SKILLS_SLICE_A_REASON =
+  'Skills domain API (issue #181); consumed by the Settings, Draft, Terminal and runtime wiring slices';
 const ALLOWLIST = new Map([
   [
     'src/main/sandbox-child-extension.ts:default',
@@ -20,6 +22,22 @@ const ALLOWLIST = new Map([
     'src/shared/sandbox-agent.ts:sandboxStatusText',
     'agents read the rendered status through renderSandboxStatus; tests assert the plain-text status',
   ],
+  ['src/shared/skills.ts:mergeDiscoveredSkills', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:skillSourceLabel', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:filterVisibleSkills', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:orderSections', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:skillMatchesQuery', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:commandMatchesQuery', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:commandTypeLabel', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:windowPrimaryLabel', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:windowSecondaryLabel', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:buildInvocationTooltip', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:slashItemTag', SKILLS_SLICE_A_REASON],
+  ['src/shared/skills.ts:slashEmptyStateLabel', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-preferences.ts:defaultSkillPreferencesState', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-invocations.ts:applyTranscriptChunk', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-invocations.ts:aggregateInvocationCounts', SKILLS_SLICE_A_REASON],
+  ['src/shared/skill-invocations.ts:invocationCountsFor', SKILLS_SLICE_A_REASON],
 ]);
 
 function listSourceFiles(directory) {
